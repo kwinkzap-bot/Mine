@@ -124,25 +124,25 @@ SPECS: Dict[int, Spec] = {s.n: s for s in (
 
 
 def _touch_break(n, tab, bar, st_period, st_mult, modes, stop_touch, min_wick, touch_tol, min_body, outside_bar,
-                 entry_start, entry_end, exit_cutoff, max_trades, direction):
+                 entry_start, entry_end, exit_cutoff, max_trades, direction, symbol='NIFTY', premium=250):
     """One more Mine sub-tab: ST Touch Break with the numbers of one saved Find Best Params row (the
     Backtest page's ★ Saved list of 2026-10-30, in its order: timeframe · ST len / factor · setups ·
     stop · wick / tol / body · outside bar · entry from / until · square-off · trades a day). Premium
-    250 and no premium SL / trail, as the run priced them. Each is its own thread, flags (ST<n>_*) and
-    files, paper first."""
+    250 (≈500 on SENSEX / BANKNIFTY) and no premium SL / trail, as the run priced them. Each is its own thread, flags
+    (ST<n>_*) and files, paper first."""
     side = {'both': 'CE (PE)', 'long': 'CE', 'short': 'PE'}[direction]
     dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
     kind = {'bounce': 'Bounce', 'through': 'Through', 'both': 'Bounce + Through'}[modes]
-    return Spec(n, 'ST Touch Break', StTouchBreakEngine, 'tb', 'NIFTY', 'spot', bar,
-                'short' if direction == 'short' else 'long', 250, entry_start, 0, 0, 0, max_trades,
+    return Spec(n, 'ST Touch Break', StTouchBreakEngine, 'tb', symbol, 'spot', bar,
+                'short' if direction == 'short' else 'long', premium, entry_start, 0, 0, 0, max_trades,
                 dict(st_period=st_period, st_mult=st_mult, stop_touch=stop_touch, min_wick_pct=float(min_wick),
                      min_body_pct=float(min_body), touch_tol_pct=float(touch_tol)),
                 fixed=dict(direction=direction, outside_bar=outside_bar, modes=modes, entry_end=entry_end,
                            exit_cutoff=exit_cutoff),
-                rule=f'NIFTY {bar}-min, entries {entry_start}-{entry_end}: a wick (≥ {min_wick:g} % of the range) touching'
+                rule=f'{symbol} {bar}-min, entries {entry_start}-{entry_end}: a wick (≥ {min_wick:g} % of the range) touching'
                      f' SuperTrend({st_period},{st_mult:g}) arms the next candle; a {kind} break of the touch high (low)'
                      + (f' with a body ≥ {min_body:g} %' if min_body else '') +
-                     f' buys the ≈250 {side} ({dirs}, outside bar → {outside_bar}); exit when the index'
+                     f' buys the ≈{premium:g} {side} ({dirs}, outside bar → {outside_bar}); exit when the index'
                      f' {"trades through" if stop_touch else "closes beyond"} the previous candle\'s SuperTrend line,'
                      f' square-off {exit_cutoff}; up to {max_trades} a day',
                 tab=tab)
@@ -164,10 +164,6 @@ for _sp in (
     _touch_break(15, 'NIFTY - Buy - 5m - #2',   5,  10, 2,   'bounce',  1, 40, 0, 50, 'first', '09:30', '15:14', '15:15', 1, 'long'),
 ):
     SPECS[_sp.n] = _sp
-
-# The Mine group's sub-tabs in order: (spec number, page key, DOM prefix). 8 keeps its original key.
-MINE_TABS = [(n, 'mine-nifty' if n == 8 else f'mine-{n}', 'mnn' if n == 8 else f'mn{n}')
-             for n, sp in SPECS.items() if sp.kind == 'tb']
 
 
 def _hull(n, tab, bar, slow, medium, fast, pullback_bars, max_wait, rr, slope_bars, slow_slope, pullback_pct,
@@ -207,6 +203,86 @@ for _sp in (
 
 # The Hull Suite top tab's sub-tabs: (spec number, page key, DOM prefix).
 HULL_TABS = [(n, f'hull-{n}', f'hl{n}') for n, sp in SPECS.items() if sp.kind == 'hs']
+
+
+# The ST Touch Break SENSEX sub-tab (2026-11-29): the 13 rows the user ticked on the /backtest 🧩 Combined — Best
+# Params popup of a SENSEX ST Touch Break sweep priced at ≈500 (Both #1 #2 #3 #5 #7 #8 #9 #10 #12 #18, BUY #1,
+# SELL #1 #2). Specs 19-31 had never been used (no ST19-31 flags, no simple_trader_19-31 files), so they start
+# paper with empty books. "#n" is the row's place on its board.
+def _sensex(*a):
+    return _touch_break(*a, symbol='SENSEX', premium=500)
+
+
+#   n   tab                            bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir
+for _sp in (
+    _sensex(19, 'SENSEX - Both - 3m - #1',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 1, 'both'),
+    _sensex(20, 'SENSEX - Both - 15m - #2', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
+    _sensex(21, 'SENSEX - Both - 3m - #3',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 2, 'both'),
+    _sensex(22, 'SENSEX - Both - 3m - #5',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 3, 'both'),
+    _sensex(23, 'SENSEX - Both - 15m - #7', 15, 10, 2,   'through', 0, 40, 0.02, 0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
+    _sensex(24, 'SENSEX - Both - 3m - #8',  3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 1, 'both'),
+    _sensex(25, 'SENSEX - Both - 15m - #9', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '14:30', '15:15', 5, 'both'),
+    _sensex(26, 'SENSEX - Both - 3m - #10', 3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 2, 'both'),
+    _sensex(27, 'SENSEX - Both - 15m - #12', 15, 10, 2,  'through', 0, 40, 0,    0,  'first', '10:00', '15:14', '15:15', 5, 'both'),
+    _sensex(28, 'SENSEX - Both - 5m - #18', 5,  10, 3,   'through', 1, 0,  0,    50, 'close', '10:30', '15:14', '15:15', 1, 'both'),
+    _sensex(29, 'SENSEX - Buy - 3m - #1',   3,  7,  2,   'bounce',  1, 40, 0,    0,  'first', '09:30', '13:00', '15:15', 1, 'long'),
+    _sensex(30, 'SENSEX - Sell - 5m - #1',  5,  14, 2.5, 'through', 0, 0,  0,    0,  'first', '09:15', '14:30', '15:00', 1, 'short'),
+    _sensex(31, 'SENSEX - Sell - 3m - #2',  3,  10, 2.5, 'bounce',  1, 25, 0,    0,  'first', '10:30', '13:00', '15:00', 5, 'short'),
+):
+    SPECS[_sp.n] = _sp
+
+# The ST Touch Break BANKNIFTY sub-tab (2026-11-29, evening): the 22 rows ticked on a BANKNIFTY sweep's 🧩 Combined —
+# Best Params popup (2020-01-01 →, ≈500): Both #2 #4 #7 #17, BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13
+# #16. Specs 32-53 had never been used, so they start paper with empty books. BANKNIFTY lists monthly options only:
+# the contract is the nearest listed expiry, as every BANKNIFTY order path takes it. Both #2 and #4 take Bounce AND
+# Through in both directions — a touch arms both sides (st_touch_break_live_engine).
+def _banknifty(*a):
+    return _touch_break(*a, symbol='BANKNIFTY', premium=500)
+
+
+#   n   tab                                 bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir
+for _sp in (
+    _banknifty(32, 'BANKNIFTY - Both - 5m - #2',   5,  14, 3,   'both',    1, 25, 0,    0,  'close', '10:30', '11:30', '15:15', 2, 'both'),
+    _banknifty(33, 'BANKNIFTY - Both - 5m - #4',   5,  14, 2,   'both',    1, 40, 0,    50, 'first', '10:00', '11:30', '15:00', 1, 'both'),
+    _banknifty(34, 'BANKNIFTY - Both - 15m - #7',  15, 7,  2,   'through', 0, 40, 0,    0,  'first', '09:15', '15:14', '15:15', 5, 'both'),
+    _banknifty(35, 'BANKNIFTY - Both - 3m - #17',  3,  14, 2,   'through', 1, 40, 0.02, 50, 'first', '10:30', '13:00', '15:15', 5, 'both'),
+    _banknifty(36, 'BANKNIFTY - Buy - 3m - #7',    3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 1, 'long'),
+    _banknifty(37, 'BANKNIFTY - Buy - 3m - #8',    3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 5, 'long'),
+    _banknifty(38, 'BANKNIFTY - Buy - 15m - #9',   15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '15:14', '15:00', 3, 'long'),
+    _banknifty(39, 'BANKNIFTY - Buy - 15m - #10',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 3, 'long'),
+    _banknifty(40, 'BANKNIFTY - Buy - 15m - #12',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 2, 'long'),
+    _banknifty(41, 'BANKNIFTY - Buy - 3m - #14',   3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 1, 'long'),
+    _banknifty(42, 'BANKNIFTY - Buy - 5m - #15',   5,  14, 2,   'through', 1, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 5, 'long'),
+    _banknifty(43, 'BANKNIFTY - Buy - 3m - #16',   3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 5, 'long'),
+    _banknifty(44, 'BANKNIFTY - Buy - 5m - #17',   5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
+    _banknifty(45, 'BANKNIFTY - Buy - 15m - #18',  15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 1, 'long'),
+    _banknifty(46, 'BANKNIFTY - Buy - 15m - #20',  15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 5, 'long'),
+    _banknifty(47, 'BANKNIFTY - Buy - 5m - #21',   5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 1, 'long'),
+    _banknifty(48, 'BANKNIFTY - Buy - 5m - #22',   5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 2, 'long'),
+    _banknifty(49, 'BANKNIFTY - Sell - 3m - #1',   3,  10, 2.5, 'through', 1, 25, 0,    0,  'first', '10:00', '11:30', '15:00', 2, 'short'),
+    _banknifty(50, 'BANKNIFTY - Sell - 5m - #7',   5,  10, 2.5, 'bounce',  1, 40, 0,    50, 'close', '09:15', '14:30', '15:00', 5, 'short'),
+    _banknifty(51, 'BANKNIFTY - Sell - 3m - #10',  3,  7,  2.5, 'through', 0, 0,  0,    0,  'close', '10:00', '11:30', '15:00', 2, 'short'),
+    _banknifty(52, 'BANKNIFTY - Sell - 3m - #13',  3,  7,  2.5, 'through', 0, 40, 0,    0,  'close', '09:30', '13:00', '15:00', 2, 'short'),
+    _banknifty(53, 'BANKNIFTY - Sell - 5m - #16',  5,  14, 3,   'through', 0, 0,  0,    50, 'first', '09:15', '15:14', '15:00', 1, 'short'),
+):
+    SPECS[_sp.n] = _sp
+
+# The ST Touch Break top tab's sub-tabs in order: (spec number, page key, DOM prefix). 8 keeps its original key.
+# They are grouped by index on /algo (NIFTY, BANKNIFTY, SENSEX), and each index numbers its own from 1 (`mine_serial`).
+_MINE_ORDER = {'NIFTY': 0, 'BANKNIFTY': 1, 'SENSEX': 2}
+MINE_TABS = [(n, 'mine-nifty' if n == 8 else f'mine-{n}', 'mnn' if n == 8 else f'mn{n}')
+             for n, sp in sorted(SPECS.items(), key=lambda kv: (_MINE_ORDER.get(kv[1].symbol, 9), kv[0]))
+             if sp.kind == 'tb']
+MINE_SYMBOLS = list(dict.fromkeys(SPECS[n].symbol for n, _k, _p in MINE_TABS))
+
+
+def mine_serial(n: int) -> int:
+    """The number /algo, /backtest and the alerts show for ST Touch Break spec `n`: its place among the
+    tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-13 = specs 19-31, BANKNIFTY 1-22 = specs 32-53)."""
+    sym = SPECS[n].symbol
+    return [m for m, _k, _p in MINE_TABS if SPECS[m].symbol == sym].index(n) + 1
+
+
 
 
 def new_day(date_str: str) -> Dict[str, Any]:
@@ -356,5 +432,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'HULL_TABS', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
            'engine_kwargs', 'brokerage_for']

@@ -23,9 +23,13 @@ AWAY from the line (an uptrend touch, then the touch high); a Through breaks THR
 touch, then the touch LOW — a short against the trend; mirror for a downtrend). The backtest does not
 need the SuperTrend to flip for a Through: it fills at the level and, if the break candle's close
 leaves the trend still against the trade, exits at that close (``SuperTrend flip``) — which is what
-step 2 of ``on_bar`` does here too. Only one side is armed per touch: every Mine row is one-sided
-(BUY only / SELL only) or Bounce only, so that is always the one the backtest can take. With
-``modes='both'`` and the direction on Both the bounce side is armed.
+step 2 of ``on_bar`` does here too. A one-sided row (BUY only / SELL only) or a Bounce-only row has one
+side per touch. With ``modes='both'`` and the direction on Both (BANKNIFTY rows, 2026-11-29) a touch arms
+BOTH sides — the bounce above the touch high and the through below its low (mirror for a downtrend) — as
+the backtest watches both: the break decides. Judged at the close, ``_confirm`` resolves the break candle
+the same way for each, so at most one becomes the trade; intrabar, the first crossed is entered and the
+other is dropped (``other side``). Until then the bounce side alone was armed, and a through the backtest
+took was missing live.
 
 **Confirmed at the close** (since 2026-10-28, the "NIFTY - Both - 3m" tab). ``min_body_pct`` (the
 break candle's body share, closing the way it broke) and ``outside_bar='close'`` (an outside bar
@@ -190,25 +194,25 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
              if ok and not (s.get('direction') == 'long' and not lg) and not (s.get('direction') == 'short' and lg)]
     if not sides:
         return events
-    long = sides[0]
-    setup = 'Bounce' if long == up_touch else 'Through'
     entry_start = eng.entry_start
     if (_taken(day) >= eng.max_trades_per_day or not entry_start <= bar_end <= eng.entry_end
             or bar_end >= eng.exit_cutoff):
         return events
     h, l = float(df['high'].iloc[i]), float(df['low'].iloc[i])
-    level = h if long else l
-    # how far past the level is still "at" it: a bounce's risk runs to the line under it; a through's
-    # level sits ON the line, so its touch candle's range is the yardstick
-    risk = abs(level - line[i]) if setup == 'Bounce' and np.isfinite(line[i]) else h - l
-    t = {'n': len(day['trades']) + 1, 'type': 'Long' if long else 'Short', 'status': 'armed', 'setup': setup,
-         'risk': _r(risk),
-         'signal_bar': ts_s, 'break_start': bar_end, 'entry_bar_start': bar_end, 'level': round(level, 2),
-         'line': _r(line[i]), 'confirm': confirm_at_close(s),
-         'signal': {'rsi': None, 'close': round(close, 2), 'level': round(level, 2), 'touch_high': round(h, 2),
-                    'touch_low': round(l, 2), 'supertrend': _r(line[i])}}
-    day['trades'].append(t)
-    events.append({'event': 'armed', 'trade': t, 'bar': ts_s})
+    for long in sides:                         # one side, or both on a Both-direction Bounce + Through row
+        setup = 'Bounce' if long == up_touch else 'Through'
+        level = h if long else l
+        # how far past the level is still "at" it: a bounce's risk runs to the line under it; a through's
+        # level sits ON the line, so its touch candle's range is the yardstick
+        risk = abs(level - line[i]) if setup == 'Bounce' and np.isfinite(line[i]) else h - l
+        t = {'n': len(day['trades']) + 1, 'type': 'Long' if long else 'Short', 'status': 'armed', 'setup': setup,
+             'risk': _r(risk),
+             'signal_bar': ts_s, 'break_start': bar_end, 'entry_bar_start': bar_end, 'level': round(level, 2),
+             'line': _r(line[i]), 'confirm': confirm_at_close(s),
+             'signal': {'rsi': None, 'close': round(close, 2), 'level': round(level, 2), 'touch_high': round(h, 2),
+                        'touch_low': round(l, 2), 'supertrend': _r(line[i])}}
+        day['trades'].append(t)
+        events.append({'event': 'armed', 'trade': t, 'bar': ts_s})
     return events
 
 
@@ -239,6 +243,10 @@ def on_price(day: Dict[str, Any], ltp: Optional[float], hhmm: str, s: Dict[str, 
             t['status'] = 'open'
             t['index_cross'] = round(float(ltp), 2)
             events.append({'event': 'entry', 'trade': t, 'bar': t['signal_bar'], 'stale': False})
+            for o in day['trades']:            # the other side of the same touch: one trade at a time
+                if o is not t and o['status'] == 'armed' and o['signal_bar'] == t['signal_bar']:
+                    o.update(status='expired', error='the other side broke first')
+                    events.append({'event': 'expired', 'trade': o})
         elif t['status'] == 'open' and s.get('stop_touch') and t.get('stop_line'):
             # not on the entry candle itself — the backtest's `k > e`
             if now >= t['entry_bar_start'] + bar_minutes and ((ltp <= t['stop_line']) if long else (ltp >= t['stop_line'])):

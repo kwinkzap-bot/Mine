@@ -464,20 +464,22 @@
     });
 
     // Mine: tabs = the page's mine_tabs ({n, tab}), passed by the button so the list is the server's.
-    let mineOpen = null;
+    const mineOpen = {};
+    // One popup per index (NIFTY / SENSEX): `tabs` are that index's sub-tabs.
     window.mineCombinedOpen = function (tabs) {
-        if (!mineOpen) {
-            mineOpen = makeCombined({
-                title: 'Combined — ST Touch Break (Live Algos)',
-                subtitle: `Every booked trade of the ${tabs.length} ST Touch Break sub-tabs merged into one book.`,
-                csvName: 'combined_mine_live.csv',
+        const sym = (tabs[0] && tabs[0].symbol) || 'NIFTY';
+        if (!mineOpen[sym]) {
+            mineOpen[sym] = makeCombined({
+                title: `Combined — ST Touch Break ${sym} (Live Algos)`,
+                subtitle: `Every booked trade of the ${tabs.length} ST Touch Break ${sym} sub-tabs merged into one book.`,
+                csvName: `combined_mine_live_${sym.toLowerCase()}.csv`,
                 defs: tabs.map((t, i) => ({
-                    n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY',
+                    n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE',      // a Both tab's rows carry their own option_type
                 })),
             });
         }
-        mineOpen();
+        mineOpen[sym]();
     };
 
     // Hull Suite: tabs = the page's hull_tabs ({n, tab}); both directions, so each row carries its own option_type.

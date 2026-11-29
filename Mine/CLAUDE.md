@@ -454,7 +454,7 @@ setups are fixed in the spec (`fixed['modes'|'entry_end'|'exit_cutoff']`), not s
 * **Through setups trade live since 2026-10-30** (9, 14; 12/13 take Bounce + Through on the SELL side). A
   Through breaks THROUGH the line (uptrend touch → short under the touch low); it needs no SuperTrend flip to
   enter — if the break candle closes with the trend still against it, it is out at that close, as the
-  backtest's `SuperTrend flip`. One side is armed per touch (every row is one-sided or Bounce only). The
+  backtest's `SuperTrend flip`. One side is armed per touch unless the row is Both direction + Bounce and Through (BANKNIFTY #2 / #4), which arms both. The
   chase guard measures a Through against the touch candle's range, since its level sits on the line.
 * **An intrabar row only ever watches the side it can trade** (since 2026-11-13). With the break judged
   intrabar (body 0, outside bar `first`), `simulate` drops a side the row's direction / setups rule out
@@ -478,6 +478,19 @@ setups are fixed in the spec (`fixed['modes'|'entry_end'|'exit_cutoff']`), not s
   or outside bar `close`), as live does. Until 2026-10-30 it filled at the level with the close known —
   look-ahead worth half to two-thirds of every such row's points; boards and saved rows from before then
   overstate them.
+**ST Touch Break → NIFTY / SENSEX (2026-11-29, paper).** The /algo top tab now has an index row: NIFTY holds 1-8
+(specs 8-15) and SENSEX 1-13 = **specs 19-31**, the 13 rows ticked on a SENSEX sweep's 🧩 Combined — Best Params popup
+(Both #1 #2 #3 #5 #7 #8 #9 #10 #12 #18, BUY #1, SELL #1 #2), ≈500 premium, BFO, flags `ST19-31_*` /
+`BROKER_N_ST19-31_ACTIVE|LOTS` (none set: all paper, no account). `_sensex()` rows in `simple_trader_live_engine`;
+`MINE_TABS` is NIFTY then SENSEX, and **each index numbers its own** (`mine_serial`) — tab labels, alerts, Active
+Trade, ⚖ Compare and the /backtest 🧲 group all read it. Picking a SENSEX 🧲 row sets SENSEX, premium 500, lot 20.
+Three rows are 15-minute (20, 23, 25) — the first 15m Touch Break rows live.
+**BANKNIFTY (same evening): specs 32-53**, the 22 rows ticked on a BANKNIFTY sweep's Combined popup (Both #2 #4 #7 #17,
+BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13 #16), ≈500, lot 30, monthly contract (nearest listed), `_banknifty()`.
+Page order NIFTY → BANKNIFTY → SENSEX. Both #2 / #4 are Both direction + Bounce AND Through, so **a touch now arms both
+sides** when a row allows both (`st_touch_break_live_engine.on_bar`); at the close `_confirm` leaves at most one, intrabar
+the first crossed enters and the other expires. Before, live armed the bounce side alone. The api blueprint is at 450 rules.
+
 **The 🧲 ST Touch Break group on /backtest (2026-11-05)** lists those eight rows (`MINE_LIVE_TABS` from
 `pages._mine_live_tabs`, so a new `MINE_TABS` row appears by itself). Every option's value is `st_touch_break`, told apart
 by `data-stb-row`, so the form, Find Best Params and the run are the one strategy's; picking one fills the form (still

@@ -490,24 +490,26 @@ document.addEventListener('DOMContentLoaded', function() {
         if (lot) { lot.value = lotValueForSymbol(sym); if (typeof updatePcInvestment === 'function') updatePcInvestment(); }
     }
 
-    // The 🧲 ST Touch Break group's rows (pages._mine_live_tabs: the /algo Mine sub-tabs 8-15, the Saved rows they
-    // came from). Picking one fills the ordinary form, still editable: NIFTY, premium 250, no premium stop, as the
-    // rows were run. It wins over the symbol's saved default, which syncStbSymbol would otherwise lay on top.
+    // The 🧲 ST Touch Break group's rows (pages._mine_live_tabs: the /algo sub-tabs — NIFTY 8-15, SENSEX 19-31,
+    // BANKNIFTY 32-53 — and the rows they came from). Picking one fills the ordinary form, still editable: the row's
+    // index, its premium (≈250 NIFTY, ≈500 SENSEX / BANKNIFTY), no premium stop, as the rows were run. It wins over the symbol's saved default,
+    // which syncStbSymbol would otherwise lay on top.
     function stbSelectedRow() {
         const n = strategySelect?.selectedOptions[0]?.dataset.stbRow;
         return n ? (window.MINE_LIVE_TABS || []).find(t => String(t.n) === n) || null : null;
     }
     function stbApplyRow(t) {
-        selectedSymbol = 'NIFTY';
-        symbolSearch.value = 'NIFTY';
-        _stbKey = 'NIFTY';
-        stbApplyDefaults({ ...t, premium: 250, sl_pct: 0, tsl_x: 0, tsl_y: 0 });
+        const sym = t.symbol || 'NIFTY';
+        selectedSymbol = sym;
+        symbolSearch.value = sym;
+        _stbKey = sym;
+        stbApplyDefaults({ ...t, premium: t.premium || 250, sl_pct: 0, tsl_x: 0, tsl_y: 0 });
         const tf = document.getElementById('interval');
         if (tf) tf.value = t.timeframe;
         const start = document.getElementById('startDate');
         if (start) start.value = '2026-11-01';     // this group's start date
         const lot = document.getElementById('pcLotValue');
-        if (lot) lot.value = lotValueForSymbol('NIFTY');
+        if (lot) lot.value = lotValueForSymbol(sym);
     }
 
     // The 🌀 Hull Suite ★ group: three rows the user ticked on the Hull Suite Find Best Params 🧩 Combined popup
@@ -1040,9 +1042,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // Keep every <option> node around — filtering re-appends from this list, so
     // switching status back restores the original labels and order.
     if (strategySelect) {
-        // Numbered by position, as /algo's ST Touch Break sub-tabs are: the same list, so the same serial.
+        // Numbered as /algo's ST Touch Break sub-tabs are (each index from 1): the same list, so the same serial.
         (window.MINE_LIVE_TABS || []).forEach((t, i) => {
-            const opt = new Option(`🧲 ${i + 1}. ${t.tab}`, 'st_touch_break');
+            const opt = new Option(`🧲 ${t.serial || i + 1}. ${t.tab}`, 'st_touch_break');
             opt.dataset.stbRow = t.n;
             strategySelect.appendChild(opt);
         });
@@ -1075,7 +1077,7 @@ document.addEventListener('DOMContentLoaded', function() {
             let tab = null;
             if (opt.dataset.stbRow) {
                 const i = mine.findIndex(t => String(t.n) === opt.dataset.stbRow);
-                tab = `ST Touch Break · ${i + 1}. ${(mine[i] || {}).tab || ''}`;
+                tab = `ST Touch Break · ${(mine[i] || {}).serial || i + 1}. ${(mine[i] || {}).tab || ''}`;
             } else if (opt.dataset.hsRow) {
                 const i = HS_ROWS.findIndex(t => String(t.n) === opt.dataset.hsRow);
                 tab = `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
@@ -6378,6 +6380,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (x.strategy !== 'st_touch_break') return null;
             const p = x.params || {};
             return (window.MINE_LIVE_TABS || []).find(t => (x.direction || 'both') === t.direction
+                && (x.symbol || 'NIFTY') === (t.symbol || 'NIFTY')
                 && MINE_KEYS.every(k => p[k] != null && same(p[k], t[k]))) || null;
         };
         function paint() {
@@ -6398,7 +6401,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             <button type="button" class="bt-saved-del" data-del="${esc(x.id)}" title="Remove from Saved">✕</button></td>
                         <td><small>${esc(stratName(x.strategy))}</small></td>
                         <td><b>${esc(x.board)} ${esc(x.tag)}</b></td>
-                        <td>${lt ? `<a href="/algo#${esc(lt.key)}" title="ST Touch Break tab on /algo">${window.MINE_LIVE_TABS.indexOf(lt) + 1}. ${esc(lt.tab)}</a>` : '<small>—</small>'}</td>
+                        <td>${lt ? `<a href="/algo#${esc(lt.key)}" title="ST Touch Break tab on /algo">${lt.serial || window.MINE_LIVE_TABS.indexOf(lt) + 1}. ${esc(lt.tab)}</a>` : '<small>—</small>'}</td>
                         <td title="${esc(x.title)}">${esc(x.label)}</td>
                         <td>${p.total_trades ?? ''}</td>
                         <td>${p.win_rate != null ? ap + Number(p.win_rate).toFixed(0) + '%' : ''}</td>

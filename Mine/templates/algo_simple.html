@@ -6,10 +6,16 @@
     <!-- ════════════════════════════════════════════════════════ -->
     <div class="ag-panel" id="algo-{{ key }}-panel">
 
-    <div class="ag-subtabs">
-        {% if group == 'mine' %}{% for m in mine_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ST Touch Break · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
+    {% if group == 'mine' %}{% set idx_tabs = mine_tabs|selectattr('symbol', 'equalto', symbol)|list %}
+    <div class="ag-subtabs ag-index-tabs">
+        {% for sym in mine_tabs|map(attribute='symbol')|unique %}{% set first = mine_tabs|selectattr('symbol', 'equalto', sym)|first %}<button class="ag-subtab{% if sym == symbol %} active{% endif %}" onclick="algoSwitch('{{ first.key }}')" title="ST Touch Break on {{ sym }} options">{{ sym }}</button>
         {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='mineCombinedOpen({{ mine_tabs|tojson }})' title="All the live ST Touch Break algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+    </div>
+    {% endif %}
+    <div class="ag-subtabs">
+        {% if group == 'mine' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ST Touch Break · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
+        {% endfor %}
+        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='mineCombinedOpen({{ idx_tabs|tojson }})' title="All the live ST Touch Break {{ symbol }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
         {% elif group == 'hull' %}{% for m in hull_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="Hull Suite · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
         {% endfor %}
         <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='hullCombinedOpen({{ hull_tabs|tojson }})' title="All the live Hull Suite algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>

@@ -280,9 +280,11 @@ def test_one_trade_a_day_for_strategy_1_and_five_for_the_rest():
 def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
-    nums = list(range(1, 19))                                 # 8-15 = ST Touch Break (Mine), 16-18 = Hull Suite
+    nums = list(range(1, 54))          # 8-15 = Touch Break NIFTY, 16-18 = Hull Suite, 19-31 SENSEX, 32-53 BANKNIFTY
     assert [p.pfx for p in pr.values()] == [f'ST{n}' for n in nums]
-    assert len({p.state_file() for p in pr.values()}) == 18 and len({p.history_file() for p in pr.values()}) == 18
+    assert len({p.state_file() for p in pr.values()}) == 53 and len({p.history_file() for p in pr.values()}) == 53
+    assert pr[32].symbol == 'BANKNIFTY' and pr[32].instrument == 'NFO' and pr[53].premium == 500
+    assert pr[19].symbol == 'SENSEX' and pr[19].instrument == 'BFO' and pr[31].premium == 500
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'
     for n in nums:
         assert api._STBB_FLAGS[f'st{n}'] == f'ST{n}'

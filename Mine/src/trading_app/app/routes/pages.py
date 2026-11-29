@@ -139,14 +139,15 @@ def backtest():
 
 
 def _mine_live_tabs():
-    """The Mine sub-tabs (ST Touch Break 8-15) as the numbers a Backtest row carries, so 🔖 Saved
+    """The ST Touch Break sub-tabs (NIFTY 8-15, SENSEX 19-31, BANKNIFTY 32-53) as the numbers a Backtest row carries, so 🔖 Saved
     can name the live tab a saved row runs as. These are the specs' numbers, not ST<n>_* overrides."""
-    from trading_app.service.simple_trader_live_engine import MINE_TABS, SPECS
+    from trading_app.service.simple_trader_live_engine import MINE_TABS, SPECS, mine_serial
     out = []
     for n, key, _p in MINE_TABS:
         sp = SPECS[n]
         pr, fx = sp.params, sp.fixed
-        out.append({'n': n, 'key': key, 'tab': sp.tab, 'direction': fx.get('direction', 'both'),
+        out.append({'n': n, 'key': key, 'tab': sp.tab, 'symbol': sp.symbol, 'serial': mine_serial(n),
+                    'premium': sp.premium, 'direction': fx.get('direction', 'both'),
                     'timeframe': f'{sp.bar}minute', 'st_period': pr['st_period'], 'st_mult': pr['st_mult'],
                     'modes': fx.get('modes', 'bounce'), 'stop_mode': 'touch' if pr.get('stop_touch') else 'close',
                     'min_wick_pct': pr['min_wick_pct'], 'touch_tol_pct': pr['touch_tol_pct'],
@@ -252,8 +253,9 @@ def cpr_logic():
 @login_required
 def algo():
     """Live Algo trading page (2nd candle / swing momentum / TMF / EMA Confluence / CPR / ST+BB+RSI)."""
-    from trading_app.service.simple_trader_live_engine import HULL_TABS, MINE_TABS, SPECS
-    mine_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar}
+    from trading_app.service.simple_trader_live_engine import HULL_TABS, MINE_TABS, SPECS, mine_serial
+    mine_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar,
+                  'symbol': SPECS[n].symbol, 'serial': mine_serial(n)}
                  for n, key, p in MINE_TABS]
     hull_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar}
                  for n, key, p in HULL_TABS]

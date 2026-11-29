@@ -2227,6 +2227,9 @@ body.ocean-theme .sm-gl-overlay {
 }
 .ag-subtab:hover { color: var(--ag-text); background: var(--ag-row-hover); }
 .ag-subtab.active { color: var(--ag-accent); border-bottom-color: var(--ag-accent); background: var(--ag-surface); }
+/* ST Touch Break's index row (NIFTY / SENSEX) above its per-row sub-tabs. */
+.ag-index-tabs { margin-bottom: 4px; }
+.ag-index-tabs .ag-subtab { padding: 7px 22px 8px; letter-spacing: .08em; }
 
 
 /* ── Popup look = the Backtest "Logic" popup (.bt-modal-* in dashboard.css) ──

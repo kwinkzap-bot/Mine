@@ -8,11 +8,13 @@ const _STBB = {};
 for (let n = 1; n <= 7; n++) {
     _STBB['simple-' + n] = { p: 'sim' + n, api: '/api/algo/simple-trader-' + n, sym: n > 5 ? 'SENSEX' : 'NIFTY', pfx: 'ST' + n, simple: true, group: 'simple', fut: n === 4 || n === 5 };
 }
-// The Mine group: ST Touch Break on NIFTY (strategies 8-15 of the same engine), one sub-tab each. The list
-// is the page's (window.MINE_TABS, from simple_trader_live_engine.MINE_TABS); 8 is 'mine-nifty'.
+// The ST Touch Break group (strategies 8-15 on NIFTY, 19-31 on SENSEX, of the same engine), one sub-tab each
+// under its index's row. The list is the page's (window.MINE_TABS, from simple_trader_live_engine.MINE_TABS);
+// 8 is 'mine-nifty'. Each index is its own group, so only the open index's tabs poll.
 (window.MINE_TABS || [{ n: 8, key: 'mine-nifty', p: 'mnn', tab: 'NIFTY - Both - 3m' }]).forEach((m, i) => {
-    _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
-                     group: 'mine', label: `ST Touch Break · ${i + 1}. ${m.tab}`, touch: true };
+    const sym = m.symbol || 'NIFTY';
+    _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym, pfx: 'ST' + m.n, simple: true,
+                     group: 'mine-' + sym, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab}`, touch: true };
 });
 // The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows (strategies 16-18 of the same chassis), window.HULL_TABS.
 (window.HULL_TABS || []).forEach((m, i) => {

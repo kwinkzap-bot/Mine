@@ -400,19 +400,22 @@ window.BtCombinedReport = function (o) {
     ];
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
     // The payload is what stbApplyRow() + the BACKTEST button send for that row; only OPT P&L and Lots are the page's.
-    const STB_DEFS = (window.MINE_LIVE_TABS || []).map((t, i) => ({
-        id: 'stb_' + t.n, name: `${i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
-        side: t.direction === 'short' ? 'PE' : 'CE',
+    const STB_DEFS = (window.MINE_LIVE_TABS || []).map((t, i) => {
+      const sx = t.symbol === 'SENSEX', lot = ({ SENSEX: 20, BANKNIFTY: 30 })[t.symbol] || 65;
+      return {
+        id: 'stb_' + t.n, name: `${t.serial || i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: t.symbol || 'NIFTY',
+        interval: t.timeframe, lot, side: t.direction === 'short' ? 'PE' : 'CE', ...(sx ? { minStart: '2023-10-24' } : {}),
         build: () => ({
             direction: t.direction, modes: t.modes, stop_mode: t.stop_mode, outside_bar: t.outside_bar,
             st_period: t.st_period, st_mult: t.st_mult, touch_tol_pct: t.touch_tol_pct,
             min_wick_pct: t.min_wick_pct, min_body_pct: t.min_body_pct,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
-            premium: 250, price_options: chk('stbPriceOptions', true), sl_pct: 0, tsl_x: 0, tsl_y: 0,
-            lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 0,
+            premium: t.premium || 250, price_options: chk('stbPriceOptions', true), sl_pct: 0, tsl_x: 0, tsl_y: 0,
+            lots: lots(), lot_value: lot, compounding: false, start_capital: 25000, per_lot: 0,
         }),
-    }));
+      };
+    });
 
     const SENSEX_OPTIONS_FROM = '27 May 2024';
     const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];

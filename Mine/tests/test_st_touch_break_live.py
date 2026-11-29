@@ -448,44 +448,93 @@ MINE_ROWS = {
     14: ('NIFTY - Buy - 3m - #8',   3, 14, 3,   'through', 0, 25, 0, 0,  'first', '10:30', '15:14', '15:15', 1, 'long'),
     15: ('NIFTY - Buy - 5m - #2',   5, 10, 2,   'bounce',  1, 40, 0, 50, 'first', '09:30', '15:14', '15:15', 1, 'long'),
 }
+# The SENSEX sub-tab (2026-11-29): the 13 rows ticked on a SENSEX sweep's 🧩 Combined — Best Params popup, ≈500 premium.
+SENSEX_ROWS = {
+    19: ('SENSEX - Both - 3m - #1',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 1, 'both'),
+    20: ('SENSEX - Both - 15m - #2',  15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
+    21: ('SENSEX - Both - 3m - #3',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 2, 'both'),
+    22: ('SENSEX - Both - 3m - #5',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 3, 'both'),
+    23: ('SENSEX - Both - 15m - #7',  15, 10, 2,   'through', 0, 40, 0.02, 0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
+    24: ('SENSEX - Both - 3m - #8',   3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 1, 'both'),
+    25: ('SENSEX - Both - 15m - #9',  15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '14:30', '15:15', 5, 'both'),
+    26: ('SENSEX - Both - 3m - #10',  3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 2, 'both'),
+    27: ('SENSEX - Both - 15m - #12', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '15:14', '15:15', 5, 'both'),
+    28: ('SENSEX - Both - 5m - #18',  5,  10, 3,   'through', 1, 0,  0,    50, 'close', '10:30', '15:14', '15:15', 1, 'both'),
+    29: ('SENSEX - Buy - 3m - #1',    3,  7,  2,   'bounce',  1, 40, 0,    0,  'first', '09:30', '13:00', '15:15', 1, 'long'),
+    30: ('SENSEX - Sell - 5m - #1',   5,  14, 2.5, 'through', 0, 0,  0,    0,  'first', '09:15', '14:30', '15:00', 1, 'short'),
+    31: ('SENSEX - Sell - 3m - #2',   3,  10, 2.5, 'bounce',  1, 25, 0,    0,  'first', '10:30', '13:00', '15:00', 5, 'short'),
+}
+# The BANKNIFTY sub-tab (2026-11-29 evening): the 22 rows ticked on a BANKNIFTY sweep's Combined popup, ≈500 premium.
+BANKNIFTY_ROWS = {
+    32: ('BANKNIFTY - Both - 5m - #2',  5,  14, 3,   'both',    1, 25, 0,    0,  'close', '10:30', '11:30', '15:15', 2, 'both'),
+    33: ('BANKNIFTY - Both - 5m - #4',  5,  14, 2,   'both',    1, 40, 0,    50, 'first', '10:00', '11:30', '15:00', 1, 'both'),
+    34: ('BANKNIFTY - Both - 15m - #7', 15, 7,  2,   'through', 0, 40, 0,    0,  'first', '09:15', '15:14', '15:15', 5, 'both'),
+    35: ('BANKNIFTY - Both - 3m - #17', 3,  14, 2,   'through', 1, 40, 0.02, 50, 'first', '10:30', '13:00', '15:15', 5, 'both'),
+    36: ('BANKNIFTY - Buy - 3m - #7',   3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 1, 'long'),
+    37: ('BANKNIFTY - Buy - 3m - #8',   3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 5, 'long'),
+    38: ('BANKNIFTY - Buy - 15m - #9',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '15:14', '15:00', 3, 'long'),
+    39: ('BANKNIFTY - Buy - 15m - #10', 15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 3, 'long'),
+    40: ('BANKNIFTY - Buy - 15m - #12', 15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 2, 'long'),
+    41: ('BANKNIFTY - Buy - 3m - #14',  3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 1, 'long'),
+    42: ('BANKNIFTY - Buy - 5m - #15',  5,  14, 2,   'through', 1, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 5, 'long'),
+    43: ('BANKNIFTY - Buy - 3m - #16',  3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 5, 'long'),
+    44: ('BANKNIFTY - Buy - 5m - #17',  5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
+    45: ('BANKNIFTY - Buy - 15m - #18', 15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 1, 'long'),
+    46: ('BANKNIFTY - Buy - 15m - #20', 15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 5, 'long'),
+    47: ('BANKNIFTY - Buy - 5m - #21',  5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 1, 'long'),
+    48: ('BANKNIFTY - Buy - 5m - #22',  5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 2, 'long'),
+    49: ('BANKNIFTY - Sell - 3m - #1',  3,  10, 2.5, 'through', 1, 25, 0,    0,  'first', '10:00', '11:30', '15:00', 2, 'short'),
+    50: ('BANKNIFTY - Sell - 5m - #7',  5,  10, 2.5, 'bounce',  1, 40, 0,    50, 'close', '09:15', '14:30', '15:00', 5, 'short'),
+    51: ('BANKNIFTY - Sell - 3m - #10', 3,  7,  2.5, 'through', 0, 0,  0,    0,  'close', '10:00', '11:30', '15:00', 2, 'short'),
+    52: ('BANKNIFTY - Sell - 3m - #13', 3,  7,  2.5, 'through', 0, 40, 0,    0,  'close', '09:30', '13:00', '15:00', 2, 'short'),
+    53: ('BANKNIFTY - Sell - 5m - #16', 5,  14, 3,   'through', 0, 0,  0,    50, 'first', '09:15', '15:14', '15:00', 1, 'short'),
+}
+ALL_ROWS = {**MINE_ROWS, **SENSEX_ROWS, **BANKNIFTY_ROWS}
 
 
-@pytest.mark.parametrize('n', sorted(MINE_ROWS))
+@pytest.mark.parametrize('n', sorted(ALL_ROWS))
 def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, monkeypatch):
-    tab, bar, stp, stm, modes, stop, wick, tol, body, outside, start, end, cutoff, mx, direction = MINE_ROWS[n]
+    tab, bar, stp, stm, modes, stop, wick, tol, body, outside, start, end, cutoff, mx, direction = ALL_ROWS[n]
+    sym, premium, serial = (('SENSEX', 500, n - 18) if n in SENSEX_ROWS else ('BANKNIFTY', 500, n - 31)
+                            if n in BANKNIFTY_ROWS else ('NIFTY', 250, n - 7))
     monkeypatch.setattr(algo, '_DIR', str(tmp_path))
     fake = lambda u, name, default='': default                               # noqa: E731 — an empty env file
     monkeypatch.setattr(algo, '_uvar', fake)
     monkeypatch.setattr(algo.base, '_uvar', fake)
     pr = algo.PROFILES[n]
-    assert pr.pfx == f'ST{n}' and pr.label == f'ST Touch Break · {n - 7}. {tab}' and pr.spec.tab == tab and pr.spec.kind == 'tb'
+    assert pr.pfx == f'ST{n}' and pr.label == f'ST Touch Break · {serial}. {tab}' and pr.spec.tab == tab and pr.spec.kind == 'tb'
+    assert pr.symbol == sym and pr.instrument == ('BFO' if sym == 'SENSEX' else 'NFO') and sim.mine_serial(n) == serial
     assert pr.state_file().endswith(f'simple_trader_{n}_state.json')
     s = algo.settings('u', pr)
     assert s['mode'] == 'paper'                                               # nothing live until the tab says so
     assert (s['bar'], s['st_period'], s['st_mult'], s['stop_touch'], s['min_wick_pct']) == (bar, stp, stm, stop, wick)
     assert (s['touch_tol_pct'], s['min_body_pct'], s['outside_bar'], s['max_trades']) == (tol, body, outside, mx)
-    assert (s['direction'], s['modes'], s['premium'], s['sl_pct'], s['tsl_x'], s['tsl_y']) == (direction, modes, 250, 0, 0, 0)
+    assert (s['direction'], s['modes'], s['premium'], s['sl_pct'], s['tsl_x'], s['tsl_y']) == (direction, modes, premium, 0, 0, 0)
     assert algo.SimpleTraderAlgo._window(SimpleNamespace(spec=pr.spec)) == {
         'entry_start': start, 'entry_end': end, 'exit_cutoff': cutoff}
     from trading_app.app.routes import api
     assert api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
 
 
-def test_the_mine_tabs_are_8_and_the_seven_saved_rows():
-    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16))
+def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex():
+    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16)) + list(range(32, 54)) + list(range(19, 32))
     assert sim.MINE_TABS[0] == (8, 'mine-nifty', 'mnn')
+    assert sim.MINE_SYMBOLS == ['NIFTY', 'BANKNIFTY', 'SENSEX']
     assert sim.SPECS[16].kind == 'hs'                       # the 2026-10-29 rows are gone; 16-18 are Hull Suite now
-    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 8
+    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 43
     assert sim.SPECS[9].tab == 'NIFTY - Sell - 5m - #15' and sim.SPECS[15].tab == 'NIFTY - Buy - 5m - #2'
-    assert len({k for _, k, _ in sim.MINE_TABS}) == 8 and len({p for _, _, p in sim.MINE_TABS}) == 8
+    assert len({k for _, k, _ in sim.MINE_TABS}) == 43 and len({p for _, _, p in sim.MINE_TABS}) == 43
+    assert [sim.mine_serial(n) for n in (8, 15, 19, 31, 32, 53)] == [1, 8, 1, 13, 1, 22]    # each index numbers its own
+    assert all(sim.SPECS[n].symbol == 'BANKNIFTY' and sim.SPECS[n].premium == 500 for n in BANKNIFTY_ROWS)
+    assert all(sim.SPECS[n].symbol == 'SENSEX' and sim.SPECS[n].premium == 500 for n in SENSEX_ROWS)
 
 
-@pytest.mark.parametrize('n', sorted(MINE_ROWS))
+@pytest.mark.parametrize('n', sorted(ALL_ROWS))
 def test_each_mine_row_enters_live_on_the_candles_its_backtest_trades(n, monkeypatch):
     """The row's own numbers, setups and window, walked minute by minute over 20 sessions: every trade
     its backtest enters is entered live — a close-confirmed row at that close and price, an intrabar row
     in the same minute on the same side (Through setups included) — and never outside the window."""
-    tab, bar, stp, stm, modes, stop, wick, tol, body, outside, start, end, cutoff, mx, direction = MINE_ROWS[n]
+    tab, bar, stp, stm, modes, stop, wick, tol, body, outside, start, end, cutoff, mx, direction = ALL_ROWS[n]
     monkeypatch.setattr(tb, 'MAX_CHASE_RISK_FRAC', 1e9)                       # a minute's extreme is not a chase
     anchor = pd.Timedelta(hours=9, minutes=15)
     for seed in range(n, n + 60):                                 # the first data that gives it trades (a Through too)
@@ -535,8 +584,12 @@ def test_each_mine_row_enters_live_on_the_candles_its_backtest_trades(n, monkeyp
     assert want <= got
     if modes != 'bounce':
         assert any(tr['setup'] == 'Through' for tr in trades)                  # the new path was exercised
-    first = pd.Timedelta(minutes=bar if confirm else 0)
-    bad = [t for t, _ in got if not start <= (pd.Timestamp(t) - first).strftime("%H:%M") <= end]
+    # the break CANDLE must start inside the window (backtest: tmin[e] <= entry_end; live: bar_end <= entry_end),
+    # so an intrabar fill may land in the minutes of the candle that starts at entry_end
+    def candle_start(t):
+        t = pd.Timestamp(t) - pd.Timedelta(minutes=bar if confirm else 0)
+        return ((t - t.normalize() - anchor).floor(f'{bar}min') + anchor + t.normalize()).strftime('%H:%M')
+    bad = [t for t, _ in got if not start <= candle_start(t) <= end]
     assert not bad, bad[:5]
 
 
@@ -599,3 +652,22 @@ def test_the_touch_stop_is_polled_every_second_near_its_line():
     t['status'] = 'closed'
     a.state['spot'] = 23247.0
     assert a._poll_wait(now) > 1.0
+
+
+def test_a_both_direction_bounce_and_through_row_arms_both_sides_and_the_first_break_wins():
+    """Direction Both + Bounce and Through (BANKNIFTY Both #2, #4): an uptrend touch arms the bounce above the touch
+    high AND the through below its low, as the backtest watches both. Intrabar, the side crossed first is entered and
+    the other dropped."""
+    rows, _, _ = _touch_setup()
+    s = dict(S, direction='both', modes='both', outside_bar='first', min_body_pct=0.0)
+    day = tb.new_day(DAY)
+    ev = tb.on_bar(day, _bars(rows), s)
+    armed = [e['trade'] for e in ev if e['event'] == 'armed']
+    assert [(t['type'], t['setup']) for t in armed] == [('Long', 'Bounce'), ('Short', 'Through')]
+    assert armed[0]['level'] == round(rows[-1][1], 2) and armed[1]['level'] == round(rows[-1][2], 2)
+    start = armed[0]['break_start']
+    hhmm = f'{start // 60:02d}:{start % 60:02d}'
+    ev = tb.on_price(day, armed[1]['level'] - 0.05, hhmm, s)                   # the low goes first
+    assert [(e['event'], e['trade']['type']) for e in ev] == [('entry', 'Short'), ('expired', 'Long')]
+    assert armed[0]['status'] == 'expired' and armed[1]['status'] == 'open'
+    assert tb.on_price(day, armed[0]['level'] + 1, hhmm, s) == []             # the dropped side never enters

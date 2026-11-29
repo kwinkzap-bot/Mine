@@ -59,14 +59,13 @@ def _minute_before(hhmm) -> Optional[str]:
 
 def _label(spec: sim.Spec) -> str:
     """The title on this algo's alerts. A Touch Break row carries the serial /algo and /backtest show for it:
-    its place in MINE_TABS, not its spec number."""
+    its place among its index's tabs (sim.mine_serial), not its spec number."""
     if spec.kind == 'hs':
         serial = [n for n, _key, _p in sim.HULL_TABS].index(spec.n) + 1
         return f'Hull Suite · {serial}. {spec.tab}'
     if spec.kind != 'tb':
         return f'Simple Trader {spec.n}'
-    serial = [n for n, _key, _p in sim.MINE_TABS].index(spec.n) + 1
-    return f'ST Touch Break · {serial}. {spec.tab}'
+    return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'
 
 
 class SimpleProfile(base.Profile):
