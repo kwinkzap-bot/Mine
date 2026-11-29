@@ -952,3 +952,50 @@ def test_a_settled_contract_is_still_cached_whole(slice_store, monkeypatch):
     adapter.asked.clear()
     adapter.historical_option_range('NIFTY', expiry, 23000, 'CE', frm, expiry)
     assert adapter.asked == []
+
+
+def _minute_rows(prices, day='2023-11-02'):
+    return [{'datetime': f'{day} 11:{30 + i:02d}:00', 'open': p, 'high': p, 'low': p, 'close': p,
+             'volume': 0} for i, p in enumerate(prices)]
+
+
+def _option_info(strike, right='call'):
+    return {'stock_code': 'BSESEN', 'exchange_code': 'BFO', 'product_type': 'options',
+            'expiry_date': '2023-11-03T06:00:00.000Z', 'right': right, 'strike_price': str(strike),
+            'symbol': f'SENSEX:2023-11-03:{strike}:{right}'}
+
+
+def test_an_option_answered_with_the_index_is_dropped(monkeypatch):
+    """Breeze served SENSEX 64000 CE (03-Nov-2023) as the INDEX: ~64,000 a bar,
+    volume 0. Priced as a premium it booked a ₹12.8 L single-lot buy in the
+    Combined popup's Capital needed. It must read as Breeze's clean empty answer
+    (cacheable [], never priced)."""
+    monkeypatch.setattr(ids._rate_limiter, 'wait', lambda: None)
+    adapter = ids.IciciDataServiceAdapter(api_key="test")
+
+    class _Breeze:
+        def get_historical_data_v2(self, **kw):
+            return {'Success': _minute_rows([64001.22, 64008.22, 64002.23]), 'Status': 200, 'Error': None}
+
+    adapter.breeze = _Breeze()
+    day = datetime(2023, 11, 2).date()
+    assert adapter._history_chunk(_option_info(64000), '1minute', day, day) == []
+    assert ids._HIST_ERROR.empty_answer is True
+
+
+@pytest.mark.parametrize('strike, right, prices', [
+    (64000, 'call', [512.4, 498.0, 505.5]),        # an ordinary premium
+    (55000, 'call', [9050.0, 9010.0]),             # deep ITM call (spot ~64,000)
+    (72000, 'put', [8010.0, 7990.0]),              # deep ITM put (spot ~64,000)
+])
+def test_a_real_option_series_is_kept(monkeypatch, strike, right, prices):
+    monkeypatch.setattr(ids._rate_limiter, 'wait', lambda: None)
+    adapter = ids.IciciDataServiceAdapter(api_key="test")
+
+    class _Breeze:
+        def get_historical_data_v2(self, **kw):
+            return {'Success': _minute_rows(prices), 'Status': 200, 'Error': None}
+
+    adapter.breeze = _Breeze()
+    day = datetime(2023, 11, 2).date()
+    assert [b['close'] for b in adapter._history_chunk(_option_info(strike, right), '1minute', day, day)] == prices

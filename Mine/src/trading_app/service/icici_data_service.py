@@ -1590,6 +1590,21 @@ class IciciDataServiceAdapter:
             if oi_val is not None:
                 entry['oi'] = int(oi_val)
             out.append(entry)
+        if info.get('product_type') == 'options' and _is_underlying_series(out, info.get('strike_price')):
+            # Breeze answers some contract codes with the UNDERLYING's bars: SENSEX
+            # 64000 CE on 2022-11-01, 2023-03-01, 06-01, 09-06 and 11-02 came back as
+            # the index (~64,000, volume 0). Priced as a "premium" it bought one lot
+            # for ₹12.8 L in the Combined popup's Capital needed. Treated as Breeze's
+            # clean "nothing here", so it is cached as [] and never priced.
+            logger.warning("[IciciAdapter] %s [%s-%s] at %s returned the underlying's "
+                           "bars (median %.2f vs strike %s) — dropped",
+                           info['symbol'], start, end, breeze_interval,
+                           _median_close(out), info.get('strike_price'))
+            _HIST_ERROR.msg = (f"ICICI returned the underlying, not the option, for "
+                               f"{info['symbol']} between {start} and {end}")
+            _HIST_ERROR.empty_answer = True
+            _HIST_ERROR.clean_empty = True
+            return []
         return out
 
     @staticmethod
@@ -1745,6 +1760,26 @@ def option_cache_available() -> bool:
     """True when the option-slice store on disk opens."""
     with _slice_cache_lock:
         return _slice_cache_conn() is not None
+
+
+def _median_close(bars: List[Dict[str, Any]]) -> float:
+    closes = sorted(float(b.get('close') or 0) for b in bars)
+    return closes[len(closes) // 2] if closes else 0.0
+
+
+def _is_underlying_series(bars: List[Dict[str, Any]], strike: Any) -> bool:
+    """True when an option request's bars are really the underlying's.
+
+    No listed option trades near its own strike: a put is worth at most the
+    strike, and a call at 90 % of it needs the underlying at ~1.9× the strike,
+    far outside any listed series. The index does — which is what Breeze sends
+    for a few contract codes. (A strike under half the spot would be ambiguous,
+    but none is ever listed.)"""
+    try:
+        k = float(strike)
+    except (TypeError, ValueError):
+        return False
+    return bool(bars) and k > 0 and _median_close(bars) >= 0.9 * k
 
 
 def _slice_cache_get(key: str) -> Optional[List[Dict[str, Any]]]:
