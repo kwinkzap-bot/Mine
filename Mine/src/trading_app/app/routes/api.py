@@ -2601,7 +2601,8 @@ def get_triple_supertrend_results() -> EndpointResponse:
             return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
 
     from trading_app.filters.triple_supertrend_scanner import (
-        DAYS_CHOICES, DEFAULT_DAYS, DEFAULT_TOL, TOL_CHOICES, select_matches)
+        DAYS_CHOICES, DEFAULT_DAYS, DEFAULT_TOL, DEFAULT_WICK, TOL_CHOICES, WICK_CHOICES,
+        select_matches)
     mode = request.args.get('mode', 'touch')
     side = request.args.get('side', 'both')
     try:
@@ -2614,11 +2615,16 @@ def get_triple_supertrend_results() -> EndpointResponse:
     except ValueError:
         tol = DEFAULT_TOL
     tol = tol if tol in TOL_CHOICES else DEFAULT_TOL
+    try:
+        wick = float(request.args.get('wick', DEFAULT_WICK))
+    except ValueError:
+        wick = DEFAULT_WICK
+    wick = wick if wick in WICK_CHOICES else DEFAULT_WICK
 
     def _respond(scan: dict):
         base = scan.get('rows', [])
-        return jsonify({**scan, 'rows': select_matches(base, mode, side, days, tol),
-                        'mode': mode, 'side': side, 'days': days, 'tol': tol,
+        return jsonify({**scan, 'rows': select_matches(base, mode, side, days, tol, wick),
+                        'mode': mode, 'side': side, 'days': days, 'tol': tol, 'wick': wick,
                         'all_up': sum(1 for r in base if r.get('all_dir') == 1),
                         'all_down': sum(1 for r in base if r.get('all_dir') == -1)})
 
@@ -10380,6 +10386,457 @@ def weekly_cpr_breakout_status(task_id):
     # not something to keep in memory for a page that already has it.
     with _wcb_tasks_lock:
         _wcb_tasks.pop(task_id, None)
+    return jsonify({'success': True, 'status': 'complete', 'elapsed': elapsed, **task['payload']})
+
+
+# ── 3 SuperTrend Touch backtest (the /backtest default since 2026-11-30) ─────
+# The /scanners 🟢 3 SuperTrend touch traded on daily bars: a rejection candle
+# off a SuperTrend line (10,3 / 10,3.5 / 10,4), entry next open, out on a close
+# beyond the (10,4) line or an optional R:R target. Backtest/triple_supertrend_engine.py.
+# Daily bars from the same Fyers disk store Weekly CPR Breakout fills
+# ('fyers__<SYM>'), so a warm run is local reads. ALL STOCKS = every F&O stock
+# plus NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY, as the scanner scans.
+_TST_INDICES = ('NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY')
+# Find Best Params rows that carry their trade book (for 🧩 Combined): the best
+# by net ₹ and by net ÷ DD. A book is ~2,000 trades, so not every row.
+_TST_BOOK_NET, _TST_BOOK_NET_DD = 20, 10
+
+
+def _tst_unit(data: dict, capital: float) -> Optional[float]:
+    """₹ per slot when the slots grow with booked profit (`compound`, default on;
+    triple_supertrend_engine.cap_mask), else None. Only under ₹ sizing."""
+    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_COMPOUND
+    c = data.get('compound', DEFAULT_COMPOUND)
+    c = c if isinstance(c, bool) else str(c).lower() in ('1', 'true', 'yes')
+    return capital if (c and capital and capital > 0) else None
+
+
+def _tst_max_open(data: dict) -> int:
+    """Open positions allowed across all stocks (the starting count when they
+    compound); absent = the default (10), 0 = no cap."""
+    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_MAX_OPEN
+    try:
+        return max(0, min(500, int(data.get('max_open', DEFAULT_MAX_OPEN))))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_OPEN
+
+
+def _tst_capital(data: dict) -> float:
+    """₹ per trade from the request: absent = the 10,000 default, 0 = lot sizing."""
+    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_CAPITAL
+    try:
+        return max(0.0, float(data.get('capital', DEFAULT_CAPITAL)))
+    except (TypeError, ValueError):
+        return DEFAULT_CAPITAL
+_tst_tasks: dict = {}
+_tst_tasks_lock = threading.Lock()
+
+
+@api_bp.route('/backtest/triple-supertrend', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_triple_supertrend_backtest_api():
+    """Start a 3 SuperTrend Touch backtest; returns {'task_id'} to poll at
+    /backtest/triple-supertrend/status/<task_id>.
+
+    Body: start_date, end_date; symbol ('' = every F&O stock + the four NSE
+    indices); direction 'both' | 'buy' | 'sell'; tol_pct (touch tolerance %,
+    default 0.1); min_wick_pct (rejection wick % of range, default 25);
+    entry 'break' (default; break_days 1-3; gap 'skip' = a session opening past
+    the level is not taken, 'open' = filled at that open; buffer_pct = the break
+    must clear the level by this %, default 0.5; an entry day closing beyond any
+    line exits at that close) | 'next_open' | 'close'; color 'any' |
+    'match'; confirm_days 0-2 (signal candle = the touch or one of the next N);
+    overlap (default false = one trade per stock at a time, the rule; true =
+    every signal, not offered on the page);
+    rr ('none' or 1 / 1.5 / 2 / 3); capital (₹ per
+    trade, default 10,000: ⌊capital ÷ entry⌋ shares, delivery charges; a symbol
+    whose one share costs more is not traded) or capital 0 + lots (F&O lots at
+    ₹300 a trade). See triple_supertrend_engine.size_trade."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start_date_str = str(data.get('start_date') or '')
+    end_date_str = str(data.get('end_date') or '')
+    try:
+        start_dt = datetime.strptime(start_date_str, '%Y-%m-%d')
+        end_dt = datetime.strptime(end_date_str, '%Y-%m-%d')
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'start_date and end_date must be YYYY-MM-DD'}), 400
+    from trading_app.Backtest.triple_supertrend_engine import (
+        BREAK_DAYS, COLORS, CONFIRM_DAYS, DEFAULT_BREAK_DAYS, DEFAULT_COLOR, DEFAULT_DIRECTION,
+        DEFAULT_BUFFER, DEFAULT_CONFIRM_DAYS, DEFAULT_ENTRY, DEFAULT_GAP, DEFAULT_OVERLAP,
+        ENTRIES, GAPS, RR_CHOICES, WARMUP_DAYS)
+    from trading_app.filters.triple_supertrend_scanner import DEFAULT_TOL, DEFAULT_WICK
+    direction = str(data.get('direction', DEFAULT_DIRECTION)).lower()
+    if direction not in ('both', 'buy', 'sell'):
+        direction = 'both'
+
+    def _num(key, default, lo=0.0, hi=100.0):
+        try:
+            return min(hi, max(lo, float(data.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+    from trading_app.filters.triple_supertrend_scanner import MAX_TOL
+    tol = _num('tol_pct', DEFAULT_TOL, 0.0, MAX_TOL)     # a real touch only
+    wick = _num('min_wick_pct', DEFAULT_WICK, 0.0, 95.0)
+    entry = str(data.get('entry', DEFAULT_ENTRY))
+    entry = entry if entry in ENTRIES else DEFAULT_ENTRY
+    try:
+        break_days = int(data.get('break_days', DEFAULT_BREAK_DAYS))
+    except (TypeError, ValueError):
+        break_days = DEFAULT_BREAK_DAYS
+    break_days = break_days if break_days in BREAK_DAYS else DEFAULT_BREAK_DAYS
+    color = str(data.get('color', DEFAULT_COLOR))
+    color = color if color in COLORS else DEFAULT_COLOR
+    try:
+        confirm_days = int(data.get('confirm_days', DEFAULT_CONFIRM_DAYS))
+    except (TypeError, ValueError):
+        confirm_days = DEFAULT_CONFIRM_DAYS
+    confirm_days = confirm_days if confirm_days in CONFIRM_DAYS else DEFAULT_CONFIRM_DAYS
+    # One trade per stock at a time is the rule; the page does not send this.
+    overlap = data.get('overlap', DEFAULT_OVERLAP)
+    overlap = overlap if isinstance(overlap, bool) else str(overlap).lower() in ('1', 'true', 'yes')
+    gap = str(data.get('gap', DEFAULT_GAP))
+    gap = gap if gap in GAPS else DEFAULT_GAP
+    buffer_pct = _num('buffer_pct', DEFAULT_BUFFER, 0.0, 5.0)
+    try:
+        rr = float(data.get('rr'))
+        rr = rr if rr in RR_CHOICES else None
+    except (TypeError, ValueError):
+        rr = None
+    lots = max(1, int(data.get('lots', 1) or 1))
+    capital = _tst_capital(data)
+    max_open = _tst_max_open(data)
+    unit = _tst_unit(data, capital)
+    single = str(data.get('symbol', '') or '').strip().upper()
+
+    fyers = get_fyers_adapter()
+    if fyers is None:
+        return jsonify({'success': False,
+                        'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    try:
+        lot_sizes = _fno_lot_sizes()
+    except FileNotFoundError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+    # NIFTYNXT50 sits in the lot-size map beside the indices but has no
+    # Fyers '-EQ' symbol (or entry in _WCB_INDEX_TOKENS), so it is not a stock.
+    stocks = sorted(s for s in lot_sizes if s not in _WCB_INDEX_TOKENS and s != 'NIFTYNXT50')
+    if not single:
+        universe = stocks + list(_TST_INDICES)
+    elif single in _WCB_INDEX_TOKENS or single in stocks:
+        universe = [single]
+    else:
+        return jsonify({'success': False, 'error': f'{single} is not an F&O stock or a supported index.'}), 400
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': len(universe)}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        import pandas as pd
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+        from trading_app.Backtest.triple_supertrend_engine import apply_cap, run_symbol, size_trade
+        from trading_app.filters.candle_store import get_daily_history
+
+        daily_days = (end_dt - start_dt).days + WARMUP_DAYS
+
+        def _one(symbol):
+            daily = get_daily_history(fyers, _wcb_token(symbol), f'fyers__{symbol}', daily_days,
+                                      end_date=end_dt)
+            if daily is None or daily.empty:
+                return None
+            daily = pd.DataFrame(daily[['open', 'high', 'low', 'close']].astype(float))
+            daily.index = pd.DatetimeIndex(pd.to_datetime(daily.index)).normalize()  # pyright: ignore[reportAttributeAccessIssue]
+            daily = daily[~daily.index.duplicated(keep='last')].sort_index()
+            return run_symbol(daily, start_date_str, end_date_str, direction=direction,
+                              tol_pct=tol, min_wick_pct=wick, entry=entry, rr=rr,
+                              break_days=break_days, color=color,
+                              confirm_days=confirm_days, overlap=overlap, gap=gap,
+                              buffer_pct=buffer_pct)
+
+        all_trades, failed, no_data, done, unaffordable = [], 0, 0, 0, 0
+        try:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                futures = {pool.submit(_one, s): s for s in universe}
+                for fut in as_completed(futures):
+                    sym = futures[fut]
+                    done += 1
+                    task['progress'] = {'done': done, 'total': len(universe)}
+                    try:
+                        trades = fut.result()
+                    except Exception as e:
+                        failed += 1
+                        logger.error(f"[TripleST] {sym} failed: {e}")
+                        continue
+                    if trades is None:
+                        no_data += 1
+                        continue
+                    lot = int(lot_sizes.get(sym) or 1)
+                    for t in trades:
+                        sized = size_trade(t['entry_price'], t['exit_price'], t['direction'], t['pnl'],
+                                           capital, lot, lots)
+                        if sized is None:
+                            unaffordable += 1
+                            continue
+                        qty, gross, charges = sized
+                        t['symbol'] = sym
+                        t['lot_size'] = lot
+                        t['qty'] = qty
+                        t['capital'] = round(t['entry_price'] * qty, 2)
+                        t['brokerage'] = charges
+                        t['sl_risk_rupees'] = round(abs(t['entry_price'] - t['sl_price']) * qty, 2)
+                        t['gross_pnl_rupees'] = gross
+                        t['pnl_rupees'] = round(gross - charges, 2)
+                        all_trades.append(t)
+
+            # Max open positions across all stocks (triple_supertrend_engine.cap_mask).
+            cap_info: Dict[str, Any] = {}
+            all_trades, skipped_cap = apply_cap(all_trades, max_open, unit, cap_info)
+            all_trades.sort(key=lambda t: (t['entry_time'], t['symbol']))
+            summary = summarize_trades(all_trades)
+            rs = summarize_trades([{**t, 'pnl': t['pnl_rupees']} for t in all_trades])
+            gross = summarize_trades([{**t, 'pnl': t['gross_pnl_rupees']} for t in all_trades])
+            # Not `capital`: that is the closure's sizing input, and assigning
+            # it here made it local to _run — an UnboundLocalError at sizing.
+            avg_capital = (sum(t['capital'] for t in all_trades) / len(all_trades)) if all_trades else 0.0
+            summary.update({
+                'total_pnl_rupees': rs['total_pnl'],
+                'total_gross_pnl_rupees': gross['total_pnl'],
+                'avg_win_rupees': rs['avg_win'], 'avg_loss_rupees': rs['avg_loss'],
+                'profit_factor_rupees': rs['profit_factor'],
+                'max_drawdown_rupees': rs['max_drawdown'],
+                'capital_per_trade': round(avg_capital, 2),
+                'total_brokerage': round(sum(t['brokerage'] for t in all_trades), 2),
+                'pnl_basis': 'futures',
+                'sizing': 'capital' if capital else 'lots', 'capital': capital,
+                'unaffordable': unaffordable, 'max_open': max_open, 'skipped_cap': skipped_cap,
+                'compound': bool(unit), **cap_info,
+                'targets': sum(1 for t in all_trades if t['exit_reason'] == 'Target'),
+                'stops': sum(1 for t in all_trades if t['exit_reason'] == 'ST stop'),
+                'time_exits': sum(1 for t in all_trades if t['exit_reason'] == 'Open at end'),
+                'avg_days_held': round(sum(t['days_held'] for t in all_trades) / len(all_trades), 1)
+                if all_trades else 0.0,
+                'avg_pnl_pct': round(sum(t['pnl_pct'] for t in all_trades) / len(all_trades), 2)
+                if all_trades else 0.0,
+                'symbols_scanned': len(universe),
+                'symbols_with_trades': len({t['symbol'] for t in all_trades}),
+                'symbols_no_data': no_data, 'symbols_failed': failed,
+                'rr_ratio': rr if rr else 'none', 'lots': lots, 'multi_symbol': True,
+                'tol_pct': tol, 'min_wick_pct': wick, 'entry': entry,
+                'break_days': break_days, 'color': color,
+                'confirm_days': confirm_days, 'overlap': overlap, 'gap': gap,
+                'buffer_pct': buffer_pct,
+                'invalid_exits': sum(1 for t in all_trades if t['exit_reason'] == 'Invalid (same day)'),
+            })
+            cagr = 0.0
+            try:
+                span = (end_dt - start_dt).days
+                end_value = avg_capital + summary['total_pnl_rupees']
+                if span > 0 and avg_capital > 0 and end_value > 0:
+                    cagr = round(((end_value / avg_capital) ** (365.0 / span) - 1) * 100, 2)
+            except Exception:
+                cagr = 0.0
+            summary['cagr_pct'] = cagr
+            logger.info('[TripleST] %s..%s: %d symbols (%d no data, %d failed) -> %d trades',
+                        start_date_str, end_date_str, len(universe), no_data, failed, len(all_trades))
+            task['payload'] = {'trades': all_trades, 'summary': summary}
+            task['status'] = 'complete'
+        except Exception as e:
+            logger.error(f"[TripleST] run failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'tst-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id,
+                    'progress': task['progress']})
+
+
+@api_bp.route('/backtest/triple-supertrend/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def triple_supertrend_optimise():
+    """Find Best Params for 3 SuperTrend Touch: every direction × touch
+    tolerance × min wick × candle colour × confirm days × break (1/2 days, at
+    the level) × buffer (0 / 0.25 / 0.5 / 1 %) × target, one trade per stock
+    at a time (triple_supertrend_engine.OPT_*, 5,760 combos; the board keeps the best
+    300 by net + 150 by net ÷ DD) over the same universe and dates as the backtest, ₹ at the
+    page's sizing (₹ capital per trade, or lots) less its charges — the
+    backtest's size_trade. Poll
+    /backtest/triple-supertrend/status/<task_id>. A row's backtest reproduces
+    it trade for trade (one shared simulator)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start_date_str = str(data.get('start_date') or '')
+    end_date_str = str(data.get('end_date') or '')
+    try:
+        start_dt = datetime.strptime(start_date_str, '%Y-%m-%d')
+        end_dt = datetime.strptime(end_date_str, '%Y-%m-%d')
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'start_date and end_date must be YYYY-MM-DD'}), 400
+    lots = max(1, int(data.get('lots', 1) or 1))
+    capital = _tst_capital(data)
+    max_open = _tst_max_open(data)
+    unit = _tst_unit(data, capital)
+    single = str(data.get('symbol', '') or '').strip().upper()
+    fyers = get_fyers_adapter()
+    if fyers is None:
+        return jsonify({'success': False,
+                        'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    try:
+        lot_sizes = _fno_lot_sizes()
+    except FileNotFoundError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+    stocks = sorted(s for s in lot_sizes if s not in _WCB_INDEX_TOKENS and s != 'NIFTYNXT50')
+    if not single:
+        universe = stocks + list(_TST_INDICES)
+    elif single in _WCB_INDEX_TOKENS or single in stocks:
+        universe = [single]
+    else:
+        return jsonify({'success': False, 'error': f'{single} is not an F&O stock or a supported index.'}), 400
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': len(universe)}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        import pandas as pd
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from trading_app.Backtest.triple_supertrend_engine import (
+            OPT_COMBOS, OPT_MIN_TRADES, WARMUP_DAYS, ComboRows, apply_cap, row_key, score_arrays,
+            size_trade, sweep_symbol, time_key, trades_for)
+        from trading_app.filters.candle_store import get_daily_history
+
+        daily_days = (end_dt - start_dt).days + WARMUP_DAYS
+        recent_from = (end_dt - timedelta(days=3 * 365)).strftime('%Y-%m-%d')
+
+        def _one(symbol):
+            daily = get_daily_history(fyers, _wcb_token(symbol), f'fyers__{symbol}', daily_days,
+                                      end_date=end_dt)
+            if daily is None or daily.empty:
+                return None
+            daily = pd.DataFrame(daily[['open', 'high', 'low', 'close']].astype(float))
+            daily.index = pd.DatetimeIndex(pd.to_datetime(daily.index)).normalize()  # pyright: ignore[reportAttributeAccessIssue]
+            daily = daily[~daily.index.duplicated(keep='last')].sort_index()
+            return daily, sweep_symbol(daily, start_date_str, end_date_str)
+
+        per_combo: Dict[tuple, Any] = {}
+        frames: Dict[str, Any] = {}          # kept for the board rows' trade books
+        # The cap's tie order is by symbol name — the backtest's apply_cap sorts the same way.
+        sym_id = {s: i for i, s in enumerate(sorted(universe))}
+        used, done = 0, 0
+        try:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                futures = {pool.submit(_one, s): s for s in universe}
+                for fut in as_completed(futures):
+                    # Popped, not looked up: the dict would otherwise hold every
+                    # stock's ~5 MB sweep until the loop ends (~1.2 GB at 215).
+                    sym = futures.pop(fut)
+                    done += 1
+                    task['progress'] = {'done': done, 'total': len(universe)}
+                    try:
+                        got = fut.result()
+                    except Exception as e:
+                        logger.error(f"[TripleST optimise] {sym} failed: {e}")
+                        continue
+                    if got is None:
+                        continue
+                    daily, out = got
+                    frames[sym] = daily
+                    used += 1
+                    lot = int(lot_sizes.get(sym) or 1)
+                    for key, rows in out.items():
+                        ts_, xs_, nets, grosses = [], [], [], []
+                        for entry_time, side, pnl, entry_px, exit_px, exit_time in rows:
+                            sized = size_trade(entry_px, exit_px, side, pnl, capital, lot, lots)
+                            if sized is None:
+                                continue          # one share costs more than the capital
+                            _qty, gross, charges = sized
+                            ts_.append(time_key(entry_time))
+                            xs_.append(time_key(exit_time))
+                            nets.append(gross - charges)
+                            grosses.append(gross)
+                        per_combo.setdefault(key, ComboRows()).add(ts_, nets, grosses, xs_, sym_id[sym])
+                    got = out = None
+                    fut._result = None          # the future is the last holder of the sweep
+            results = score_arrays(per_combo, recent_from, max_open=max_open, unit=unit)
+            per_combo.clear()
+            # 🧩 Combined: the leading rows carry their trades. Re-walked from the
+            # bars in hand for just those keys — the same _walk the sweep scored.
+            book_rows = results[:_TST_BOOK_NET] + [
+                r for r in sorted(results, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]
+                if r not in results[:_TST_BOOK_NET]]
+            keys = {row_key(r): r for r in book_rows}
+            books: Dict[tuple, list] = {k: [] for k in keys}
+            for sym, daily in frames.items():
+                lot = int(lot_sizes.get(sym) or 1)
+                for key, trades in trades_for(daily, start_date_str, end_date_str, list(keys)).items():
+                    for t in trades:
+                        sized = size_trade(t['entry_price'], t['exit_price'], t['direction'], t['pnl'],
+                                           capital, lot, lots)
+                        if sized is None:
+                            continue
+                        qty, gross, charges = sized
+                        books[key].append([t['entry_time'], t['exit_time'], t['direction'], None,
+                                           t['entry_price'], t['exit_price'], qty, t['exit_reason'],
+                                           round(gross, 2), round(gross - charges, 2), sym])
+            frames.clear()
+            for key, r in keys.items():
+                capped, _ = apply_cap([{'entry_time': b[0], 'exit_time': b[1], 'symbol': b[10],
+                                        'net': b[9], 'b': b} for b in books[key]],
+                                      max_open, unit, net_key='net')
+                r['book'] = sorted((c['b'] for c in capped), key=lambda e: (e[0], e[10]))
+            for r in results:
+                r['net_rs'] = r['net_pnl_rupees']
+            task['payload'] = {
+                'results': results, 'best': results[0] if results else None,
+                'total': len(results), 'total_combos_tested': OPT_COMBOS,
+                'symbols_used': used, 'min_trades': OPT_MIN_TRADES,
+                'recent_from': recent_from, 'lots': lots, 'capital': capital, 'max_open': max_open,
+                'compound': bool(unit),
+                'start_date': start_date_str, 'end_date': end_date_str,
+            }
+            task['status'] = 'complete'
+            logger.info('[TripleST optimise] %s..%s: %d symbols, %d combos kept',
+                        start_date_str, end_date_str, used, len(results))
+        except Exception as e:
+            logger.error(f"[TripleST optimise] failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'tst-opt-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id,
+                    'progress': task['progress']})
+
+
+@api_bp.route('/backtest/triple-supertrend/status/<task_id>', methods=['GET'])
+@csrf.exempt
+@require_user_auth
+def triple_supertrend_status(task_id):
+    """Poll a 3 SuperTrend Touch backtest started by the POST above."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    with _tst_tasks_lock:
+        task = _tst_tasks.get(task_id)
+    if not task:
+        return jsonify({'success': False, 'error': 'Task not found'}), 404
+    elapsed = int(_time.time() - task['started'])
+    if task['status'] == 'running':
+        return jsonify({'success': True, 'status': 'running',
+                        'progress': task['progress'], 'elapsed': elapsed})
+    with _tst_tasks_lock:
+        _tst_tasks.pop(task_id, None)
+    if task['status'] == 'error':
+        return jsonify({'success': False, 'status': 'error', 'error': task.get('error', 'Unknown error')}), 500
     return jsonify({'success': True, 'status': 'complete', 'elapsed': elapsed, **task['payload']})
 
 

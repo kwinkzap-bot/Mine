@@ -58,8 +58,20 @@ ST_LABELS = tuple(f'{p},{m:g}' for p, m in SUPERTRENDS)
 MODES = ('touch', 'break', 'both')
 SIDES = ('up', 'down', 'both')
 DAYS_CHOICES = (1, 2, 3, 5)
-TOL_CHOICES = (0.0, 0.25, 0.5, 1.0)
-DEFAULT_MODE, DEFAULT_SIDE, DEFAULT_DAYS, DEFAULT_TOL = 'touch', 'both', 3, 0.0
+# Capped at 0.1 % (the evening of 2026-11-30): a tolerance is only for a low that
+# stops a hair short of the line (LUPIN 2024-09-23, 0.05 short). At 0.5 %,
+# HDFCBANK 2025-11-07 (low 974.75, 4.25 above the 970.5 line) read as a touch.
+MAX_TOL = 0.1
+TOL_CHOICES = (0.0, 0.05, 0.1)
+# Since 2026-11-30 (evening) a touch is also a REJECTION candle: the wick on
+# the line's side is at least this % of the day's range. From the user's eight
+# LUPIN samples (2019-08-23 … 2026-04-02), whose line-side wicks run 28-86 %
+# while the colour and where the close sits vary: it keeps all eight and drops
+# a candle that only opened on the line and ran. The default tolerance is
+# 0.1 % because one of them (2024-09-23) stopped 0.05 short of the line.
+WICK_CHOICES = (0.0, 25.0, 40.0, 60.0)
+DEFAULT_MODE, DEFAULT_SIDE, DEFAULT_DAYS, DEFAULT_TOL = 'touch', 'both', 3, 0.1
+DEFAULT_WICK = 25.0
 
 # Calendar days of daily history per symbol — one Fyers request (its daily
 # cap is 366 days), enough for the bands to forget their seed.
@@ -138,11 +150,26 @@ def evaluate(df: pd.DataFrame, session_date) -> Optional[Dict]:
     return row
 
 
-def touch(row: Dict, side: str, tol_pct: float = DEFAULT_TOL) -> Optional[List[str]]:
+def rejection_wick_pct(row: Dict, side: str) -> float:
+    """The wick on the line's side — lower for 'up', upper for 'down' — as a %
+    of the day's High − Low (0 for a flat day)."""
+    rng = row['high'] - row['low']
+    if rng <= 0:
+        return 0.0
+    if side == 'up':
+        return (min(row['open'], row['close']) - row['low']) / rng * 100
+    return (row['high'] - max(row['open'], row['close'])) / rng * 100
+
+
+def touch(row: Dict, side: str, tol_pct: float = DEFAULT_TOL,
+          min_wick_pct: float = 0.0) -> Optional[List[str]]:
     """The lines the day touched on `side` ('up' | 'down') and closed beyond
-    all three of, or None when it is not a touch."""
+    all three of, as a rejection candle (line-side wick ≥ `min_wick_pct` % of
+    the range), or None when it is not a touch."""
     lines = [row.get(k) for k in ST_KEYS]
     if any(v is None for v in lines):
+        return None
+    if min_wick_pct and rejection_wick_pct(row, side) < min_wick_pct:
         return None
     f = tol_pct / 100.0
     if side == 'up':
@@ -174,7 +201,8 @@ def gap_pct(row: Dict, side: str) -> Optional[float]:
 
 
 def select_matches(rows: List[Dict], mode: str = DEFAULT_MODE, side: str = DEFAULT_SIDE,
-                   days: int = DEFAULT_DAYS, tol_pct: float = DEFAULT_TOL) -> List[Dict]:
+                   days: int = DEFAULT_DAYS, tol_pct: float = DEFAULT_TOL,
+                   min_wick_pct: float = DEFAULT_WICK) -> List[Dict]:
     """The rows `mode` keeps on `side`, each tagged with `signal` ('UP' |
     'DOWN'), `touched` (the lines touched) and `gap_pct`. Indices first, then
     the freshest break, then the closest touch."""
@@ -183,14 +211,15 @@ def select_matches(rows: List[Dict], mode: str = DEFAULT_MODE, side: str = DEFAU
     out = []
     for r in rows:
         for s in sides:
-            hit = touch(r, s, tol_pct) if mode in ('touch', 'both') else None
+            hit = touch(r, s, tol_pct, min_wick_pct) if mode in ('touch', 'both') else None
             if mode in ('touch', 'both') and not hit:
                 continue
             if mode in ('break', 'both') and not broke(r, s, days):
                 continue
             out.append({**r, 'signal': 'UP' if s == 'up' else 'DOWN',
                         'touched': ' · '.join(hit) if hit else '',
-                        'gap_pct': gap_pct(r, s)})
+                        'gap_pct': gap_pct(r, s),
+                        'wick_pct': round(rejection_wick_pct(r, s), 1)})
     return sorted(out, key=lambda r: (not r.get('is_index'),
                                       r['streak'] if r['streak'] is not None else 999,
                                       abs(r['gap_pct'] or 0), r['symbol']))

@@ -275,7 +275,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // Weekly CPR Breakout offers the same pseudo-symbol: every F&O future
     // stock, or the one picked in the Symbol box.
     function isWcbStrategy() {
-        return (document.getElementById('strategySelect')?.value || '') === 'weekly_cpr_breakout';
+        // 3 SuperTrend Touch too: every F&O stock + the NSE indices, or the one picked.
+        return ['weekly_cpr_breakout', 'triple_st'].includes(document.getElementById('strategySelect')?.value || '');
     }
 
     // Kicked off only after ALL_STOCKS above exists — its completion callback
@@ -583,6 +584,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // The shared Lots / Lot Value row (Pivot Confluence's until it was removed).
         const pcLotRow      = document.getElementById('pivotConfluenceLotRow');
         const wcbParamsRow  = document.getElementById('weeklyCprBreakoutParamsRow');
+        const tstParamsRow  = document.getElementById('tripleStParamsRow');
+        if (tstParamsRow)  tstParamsRow.style.display  = 'none';
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -650,7 +653,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -658,6 +661,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (smOptPanel)  smOptPanel.style.display  = 'none';
         const wcbOptPanel = document.getElementById('weeklyCprBreakoutOptimisePanel');
         if (wcbOptPanel) wcbOptPanel.style.display = 'none';
+        const tstOptPanel = document.getElementById('tripleStOptimisePanel');
+        if (tstOptPanel) tstOptPanel.style.display = 'none';
 
         if (mainInputsRow) {
             mainInputsRow.classList.remove('form-row-5','form-row-6','form-row-7');
@@ -924,6 +929,15 @@ document.addEventListener('DOMContentLoaded', function() {
             if (hsRow) hsApplyRow(hsRow);
             updatePcInvestment();
 
+        } else if (val === 'triple_st') {
+            if (tstParamsRow) tstParamsRow.style.display = 'grid';
+            // Daily bars only, so no Timeframe; ALL STOCKS first, as Weekly CPR Breakout.
+            if (intFg) intFg.style.display = 'none';
+            selectedSymbol = ALL_STOCKS;
+            symbolSearch.value = ALL_STOCKS;
+            const tstEnd = document.getElementById('endDate');
+            if (startDateInput) startDateInput.value = '2018-01-01';
+            if (tstEnd) tstEnd.value = localToday();
         } else if (val === 'weekly_cpr_breakout') {
             if (wcbParamsRow) wcbParamsRow.style.display = 'grid';
             // The shared Symbol box, with ALL STOCKS (every F&O future stock)
@@ -965,7 +979,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // "All Stocks" only exists for EMA Confluence Breakout — every other
         // strategy backtests one symbol, so switching away falls back to the
         // default rather than posting a symbol the backend can't resolve.
-        if (val !== 'ema_pullback' && val !== 'weekly_cpr_breakout' && selectedSymbol === ALL_STOCKS) {
+        if (val !== 'ema_pullback' && val !== 'weekly_cpr_breakout' && val !== 'triple_st' && selectedSymbol === ALL_STOCKS) {
             selectedSymbol = 'NIFTY';
             symbolSearch.value = selectedSymbol;
             applyLotValueForSymbol(selectedSymbol);
@@ -1033,7 +1047,7 @@ document.addEventListener('DOMContentLoaded', function() {
         [STB_GROUP]: ['st_touch_break'],
         [HS_GROUP]: ['hull_suite'],
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['hull_suite', 'st_all_indicators'],
+        mine:    ['triple_st', 'hull_suite', 'st_all_indicators'],
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1368,6 +1382,12 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Signal', 'The first candle to close above all three lines (below, for a short).'],
             ['Entry', 'When price breaks that candle\'s High (long) / Low (short) within the next few candles; trading through the stop first cancels it.'],
             ['Exit', 'Stop at the signal candle\'s other end, target 1.5 × that risk, or the 15:15 square-off. Fills are walked on 1-minute bars.']] },
+        triple_st: { sub: 'Daily rejection candle off SuperTrend (10,3) (10,3.5) (10,4)', steps: [
+            ['Trend', 'All three SuperTrends green (BUY) or all three red (SELL), on daily candles.'],
+            ['Touch', 'The day\'s low reaches a green line (high reaches a red line), within the touch tolerance, and the day closes beyond all three lines — any candle shape.'],
+            ['Signal candle', 'The touch candle if it is strong the trade\'s way (red / green, or a wick into the line ≥ Min Rejection Wick %); otherwise the next such candle (Signal Candle box) that still closes beyond all three lines.'],
+        ['Entry', 'Only when a later day trades above the signal candle\'s high (BUY) / below its low (SELL), within Break Within days — past it by Breakout Buffer % (0.5 % default), filled at that buffered level. A day that opens already past it is skipped (or taken at the open, if chosen). No break, no trade. If the entry day closes beyond ANY of the three lines (one turns colour), the trade is out at that close. One trade per stock at a time: a signal while that stock\'s trade is open is ignored.'],
+            ['Exit', 'A daily close beyond the (10,4) line — it trails with the trend — or, with a ratio picked, the R:R target. One trade per symbol at a time.']] },
         weekly_cpr_breakout: { sub: 'Stock opens inside weekly CPR, then breaks the first-hour candle', steps: [
             ['Setup', 'The day opens inside the weekly CPR; the CPR is narrow; the first hour is a decent-sized candle that is not already at weekly R3/S3.'],
             ['Direction', 'Red first-hour candle → SELL, green → BUY.'],
@@ -1520,7 +1540,7 @@ document.addEventListener('DOMContentLoaded', function() {
         call_ratio: 'a three-leg monthly option position, not a single chart',
         swing_momentum: 'a monthly stock portfolio, not a single chart',
     };
-    const BT_LOGIC_DAILY = ['ema_pullback', 'hilega_milega', 'weekly_cpr_breakout'];
+    const BT_LOGIC_DAILY = ['ema_pullback', 'hilega_milega', 'weekly_cpr_breakout', 'triple_st'];
     const BT_LOGIC_INTERVAL = { expiry_breakout: '60minute', thirty_min_fakeout: '5minute', second_candle: 'minute' };
     function btgInterval(key) {
         if (BT_LOGIC_DAILY.includes(key)) return 'day';
@@ -1851,6 +1871,10 @@ document.addEventListener('DOMContentLoaded', function() {
         // Also backgrounded: every F&O stock, minutes on a cold cache.
         if (_strat === 'weekly_cpr_breakout') {
             await runWeeklyCprBreakout();
+            return;
+        }
+        if (_strat === 'triple_st') {
+            await runTripleSt();
             return;
         }
         const symbol = symbolSearch.value.toUpperCase();
@@ -2939,6 +2963,74 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ── 3 SuperTrend Touch — start + poll ──────────────────────────────
+    // Daily bars only, from the Fyers disk store: seconds warm, a few minutes cold.
+    let _tstRun = 0;
+    async function runTripleSt() {
+        const rr = document.getElementById('tstRr')?.value || 'none';
+        const payload = {
+            symbol:       selectedSymbol === ALL_STOCKS ? '' : (selectedSymbol || '').toUpperCase(),
+            start_date:   document.getElementById('startDate')?.value,
+            end_date:     document.getElementById('endDate')?.value,
+            direction:    document.getElementById('tstDirection')?.value || 'buy',
+            tol_pct:      parseFloat(document.getElementById('tstTol')?.value ?? 0.1),
+            min_wick_pct: parseFloat(document.getElementById('tstWick')?.value ?? 25),
+            entry:        'break',            // the only entry: the break of the signal candle
+            gap:          document.getElementById('tstGap')?.value || 'skip',
+            buffer_pct:   Math.max(0, parseFloat(document.getElementById('tstBuffer')?.value ?? 0.5) || 0),
+            break_days:   parseInt(document.getElementById('tstBreakDays')?.value || 2),
+            color:        document.getElementById('tstColor')?.value || 'any',
+            confirm_days: parseInt(document.getElementById('tstConfirm')?.value ?? 1),
+            rr:           rr === 'none' ? null : parseFloat(rr),
+            capital:      Math.max(0, parseFloat(document.getElementById('tstCapital')?.value ?? 10000) || 0),
+            max_open:     Math.max(0, parseInt(document.getElementById('tstMaxOpen')?.value ?? 10) || 0),
+            compound:     (document.getElementById('tstCompound')?.value || 'true') === 'true',
+            lots:         Math.max(1, parseInt(document.getElementById('tstLots')?.value || 1)),
+        };
+        const myRun = ++_tstRun;
+        resultsArea.style.display = 'none';
+        const btTradesSec = document.getElementById('btTradesSection');
+        const periodSec   = document.getElementById('periodBreakdownSection');
+        if (btTradesSec) btTradesSec.style.display = 'none';
+        if (periodSec)   periodSec.style.display   = 'none';
+        _showOptLoader('Running 3 SuperTrend Touch', 'Starting…');
+        try {
+            const resp = await fetch('/api/backtest/triple-supertrend', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            let data = await resp.json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _tstRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _tstRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Running 3 SuperTrend Touch',
+                    `${p.done || 0} / ${p.total || 0} symbols · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            const s = data.summary || {};
+            if (s.symbols_no_data) window.showNotification(
+                `${s.symbols_no_data} symbol${s.symbols_no_data === 1 ? '' : 's'} had no Fyers data for this range`, 'info');
+            if (s.unaffordable) window.showNotification(
+                `${s.unaffordable} trade${s.unaffordable === 1 ? '' : 's'} skipped — one share cost more than ₹${Math.round(s.capital).toLocaleString('en-IN')}`, 'info');
+            displayResults(data);
+        } catch (err) {
+            if (myRun !== _tstRun) return;
+            _hideOptLoader();
+            console.error('3 SuperTrend Touch error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
     // ── 30-Sec Option Breakout — start + poll ───────────────────────────
     // The server fetches one contract's premiums per Breeze request at 1.5
     // req/s, so a run is minutes, not seconds. It answers with a task id and
@@ -3524,7 +3616,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const isEmaAll = !!(isEma && summary && summary.multi_symbol);
         // Weekly CPR Breakout runs every F&O future stock, each trade sized
         // server-side (lots × that stock's lot size) — the same ₹ cards.
-        const isWcb  = strategySelect && strategySelect.value === 'weekly_cpr_breakout';
+        // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
+        const isTst  = strategySelect && strategySelect.value === 'triple_st';
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst);
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'atm_straddle');
@@ -3734,7 +3828,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 // The EMA scan's per-entry figure is an average across very
                 // differently priced stocks, so say how many actually traded.
                 if (isEmaAll || isWcb) sub += ` · ${summary.symbols_with_trades || 0}/${summary.symbols_scanned || 0} stocks`;
-                if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
+                if (isTst) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid same day / ${summary.time_exits || 0} open · avg ${summary.avg_days_held || 0} days, ${summary.avg_pnl_pct || 0}% a trade`
+                    + (summary.sizing === 'capital' ? ` · ≤ ₹${Math.round(summary.capital).toLocaleString('en-IN')} a trade` : '')
+                    + (!summary.max_open ? ' · no position cap'
+                        : summary.compound
+                            ? ` · positions ${summary.max_open} → ${summary.end_slots} (₹${Math.round(summary.start_equity).toLocaleString('en-IN')} → ₹${Math.round(summary.end_equity).toLocaleString('en-IN')}; fewest ${summary.min_slots}, most ${summary.max_slots}; ${summary.skipped_cap || 0} skipped)`
+                            : ` · ≤ ${summary.max_open} open at once (${summary.skipped_cap || 0} skipped)`);
+                else if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
                 if (isWcb && summary.pnl_basis === 'stock_option') sub += ' · ATM option P&L';
                 netSubEl.textContent = sub;
             }
@@ -5328,6 +5428,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'thirty_min_fakeout') runTmfOptimise(false);
         else if (strat === 'ema_pullback') runEmaOptimise(false);
         else if (strat === 'weekly_cpr_breakout') runWcbOptimise(false);
+        else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);
         else if (strat === 'simpler_trader') runSbrOptimise(true);
@@ -5869,6 +5970,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // ticked rows merged into one book under the same report as the Simple Trader "Combined" popup —
     // cards, equity curve, P&L breakdown, month by month, trade history. Each priced row carries its
     // own trades (`book`, BOOK_FIELDS in st_touch_break_optimise.py), so the book is the real one.
+    const TST_COMB_LABEL = {
+        direction: ['Direction'], tol_pct: ['Touch tol %'], min_wick_pct: ['Min wick %'], color: ['Colour'],
+        confirm_days: ['Signal +days'], break_days: ['Break ≤ days'], buffer_pct: ['Buffer %'], rr: ['Target'],
+    };
     (function wireSbrCombined() {
         const btn    = document.getElementById('sbrOptCombinedBtn');
         const modal  = document.getElementById('sbrOptCombinedModal');
@@ -5881,15 +5986,18 @@ document.addEventListener('DOMContentLoaded', function() {
         // position:fixed relative to IT, not the viewport — so the popup lives on <body>.
         document.body.appendChild(modal);
         // The button sits in the toolbar beside Find Best Params and follows the boards' panel.
-        const panel = document.getElementById('stBbRsiOptimisePanel');
-        if (panel) {
-            const sync = () => { btn.style.display = panel.style.display === 'none' ? 'none' : ''; };
-            new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['style'] });
+        // … and the 3 SuperTrend Touch board's panel too.
+        const panels = ['stBbRsiOptimisePanel', 'tripleStOptimisePanel']
+            .map(id => document.getElementById(id)).filter(Boolean);
+        if (panels.length) {
+            const sync = () => { btn.style.display = panels.some(p => p.style.display !== 'none') ? '' : 'none'; };
+            panels.forEach(p => new MutationObserver(sync).observe(p, { attributes: true, attributeFilter: ['style'] }));
             sync();
         }
         const BOARDS = [['sbrOptMainBoard', 'sbrOptGrid', 'sbrOptTitle'],
                         ['sbrOptPosBoard', 'sbrOptPosGrid', 'sbrOptPosTitle'],
-                        ['sbrOptThirdBoard', 'sbrOptThirdGrid', 'sbrOptThirdTitle']];
+                        ['sbrOptThirdBoard', 'sbrOptThirdGrid', 'sbrOptThirdTitle'],
+                        ['tripleStOptimisePanel', 'tstOptGrid', 'tstOptTitle']];
         const BOARD_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777'];
         const slots = () => [...BOARDS, ...[...document.querySelectorAll('.sbr-extra-board')]
             .map(el => [el.id, el.dataset.grid, el.dataset.title])];
@@ -5920,8 +6028,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 const swept = b.data.swept || (b.data.strategy ? [] : SBR_SIMPLE_SWEPT);
                 const label = (r) => swept.filter(k => r[k] !== undefined)
                     .map(k => k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]).join(' / ');
+                // 3 SuperTrend rows name their own boxes (its keys are not SBR_PARAM's).
+                const P = b.data.strategy === 'triple_st' ? TST_COMB_LABEL : SBR_PARAM;
                 const title = (r) => swept.filter(k => r[k] !== undefined)
-                    .map(k => `${(SBR_PARAM[k] || [k])[0]} ${k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]}`).join(' · ');
+                    .map(k => `${(P[k] || [k])[0]} ${k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]}`).join(' · ');
                 (b.data.results || []).forEach((r, i) => {
                     if (Array.isArray(r.book) && r.book.length) items.push({ r, b, tag: `#${i + 1}`, label: label(r), title: title(r) });
                 });
@@ -5968,7 +6078,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 it.color = ROW_COLORS[k % ROW_COLORS.length];
                 it.r.book.forEach(e => {
                     const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0;
-                    out.push({ sid: it.id, sname: it.name, color: it.color, symbol: it.b.data.symbol || 'NIFTY',
+                    // A 3 SuperTrend book names each trade's stock (field 10); the others are one index.
+                    out.push({ sid: it.id, sname: it.name, color: it.color, symbol: e[10] || it.b.data.symbol || 'NIFTY',
                                side: e[B.side], strike: e[B.strike], entry: e[B.entry], exit: e[B.exit],
                                ep: e[B.ep], xp: e[B.xp], lots: e[B.lots], reason: e[B.reason],
                                gross: g, brok: g - nb, nb, net: gross ? g : nb });
@@ -6027,7 +6138,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 it.r.book.forEach(e => {
                     const ep = Number(e[B.ep]), lots = Math.max(1, Number(e[B.lots]) || 1);
                     if (!(ep > 0) || !e[B.entry]) return;
-                    const cost = ep * lots * lot;
+                    // Shares (3 SuperTrend: lots = quantity, cost_mult 1) or lots × the Lot value box.
+                    const cost = ep * lots * (it.b.data.cost_mult || lot);
                     max = Math.max(max, cost); maxLots = Math.max(maxLots, lots);
                     ev.push({ t: e[B.entry], d: cost, it, open: true });
                     ev.push({ t: e[B.exit] || e[B.entry], d: -cost, it, open: false });
@@ -6054,18 +6166,20 @@ document.addEventListener('DOMContentLoaded', function() {
             // At one minute an exit settles before an entry: the sale's premium is usable again intraday.
             ev.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : (a.open === b.open ? 0 : a.open ? 1 : -1));
             const open = new Map();
-            let cur = 0, peak = 0, at = '', who = [], nOpen = 0, maxOpen = 0, maxOpenAt = '';
+            let cur = 0, peak = 0, at = '', who = [], nOpen = 0, maxOpen = 0, maxOpenAt = '', peakN = 0;
             ev.forEach(x => {
                 cur += x.d;
                 nOpen += x.open ? 1 : -1;
                 if (nOpen > maxOpen) { maxOpen = nOpen; maxOpenAt = x.t; }
                 open.set(x.it, (open.get(x.it) || 0) + (x.open ? 1 : -1));
                 if (x.open && cur > peak + 1e-6) {
-                    peak = cur; at = x.t;
+                    peak = cur; at = x.t; peakN = nOpen;      // positions (trades) open at that moment
                     who = [...open].filter(([, n]) => n > 0).map(([k]) => k);
                 }
             });
-            return { peak, at, who, perRow, perDay, maxOpen, maxOpenAt, ...bookStats(list) };
+            // Largest single position of the ticked rows (a 3 SuperTrend trade is ≤ its ₹ per trade).
+            const maxPos = Math.max(0, ...perRow.map(p => p.max));
+            return { peak, at, who, perRow, perDay, maxOpen, maxOpenAt, peakN, maxPos, ...bookStats(list) };
         }
         function paintCapital() {
             if (!capBox) return;
@@ -6081,6 +6195,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const d = c.perDay;
             const card = (l, v, s, cls = '') => `<div class="bc-card ${cls}"><div class="bc-card-l">${l}</div>`
                 + `<div class="bc-card-v">${v}</div><div class="bc-card-s">${s}</div></div>`;
+            // 3 SuperTrend rows are STOCK trades (each ≤ the Investment / Trade box), not option premium.
+            if (list.every(it => it.b.data.cost_mult)) { capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp); return; }
             capBox.innerHTML = `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live</h4>
                 <div class="bc-cards">
                     ${card('Total capital needed', inr(total), 'premium peak + drawdown buffer', 'bc-total')}
@@ -6126,6 +6242,42 @@ document.addEventListener('DOMContentLoaded', function() {
                     <tbody>${c.perRow.map(p => `<tr><td><i class="bc-dot" style="background:${p.it.color}"></i>${esc(p.it.name)}</td>`
                         + `<td>${p.trades}</td><td>${p.days}</td><td>${p.rowDay}${p.rowDayAt ? ` <small>(${esc(p.rowDayAt)})</small>` : ''}</td>`
                         + `<td>${inr(p.max)}</td><td>${p.maxLots}</td><td>${c.who.includes(p.it) ? 'yes' : '—'}</td></tr>`).join('')}</tbody>
+                </table></div>`;
+        }
+        // The capital panel for stock rows: each trade buys ≤ ₹ per trade of one stock (delivery), and
+        // a row takes many stocks at once — one open trade per stock — so the money needed is how many
+        // stocks are held together × what each one cost, plus the drawdown.
+        function stockCapitalHtml(c, list, inr, card, stamp) {
+            const d = c.perDay;
+            const per = inr(c.maxPos);
+            return `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live — stock trades</h4>
+                <div class="bc-cards">
+                    ${card('Total capital needed', inr(c.peak + c.dd), 'money in stocks at the peak + drawdown buffer', 'bc-total')}
+                    ${card('① Stocks held at once (peak ₹)', inr(c.peak), `${c.peakN} positions open · ${esc(stamp)}`)}
+                    ${card('Most positions open at once', `${c.maxOpen}`, c.maxOpenAt ? `each ≤ ${per} · ${esc(c.maxOpenAt.replace('T', ' '))}` : '')}
+                    ${card('② Drawdown buffer', inr(c.dd), 'worst fall of the merged net book')}
+                    ${card('Net P&L of the book', `<span class="${c.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(c.net)}</span>`,
+                           c.peak + c.dd > 0 ? `${(c.net / (c.peak + c.dd) * 100).toFixed(0)} % on the capital needed` : '')}
+                </div>
+                <ul class="bc-cap-why">
+                    <li><b>Each entry</b> buys whole shares for at most ${per} (the Investment / Trade box), so no single position is bigger than that.</li>
+                    <li><b>But many are open together:</b> a row takes one trade per stock, across every F&amp;O stock, and a trade is held
+                        until a daily close beyond the (10,4) line — often weeks. At the peak, ${esc(stamp)}, <b>${c.peakN} stocks</b> were held at once
+                        (${inr(c.peak)} in all${list.length > 1 ? ', across the ticked rows' : ''}); the most ever open together was <b>${c.maxOpen}</b>.
+                        Without that much cash, later entries cannot be bought and the live book is no longer the backtest's.</li>
+                    <li><b>② Drawdown:</b> the merged book once fell ${inr(c.dd)} from a high (net of charges), so the peak must still be
+                        affordable after it — hence ① + ②.</li>
+                    <li>To run with less money, lower Investment / Trade (each position shrinks) — the number of stocks held at once stays the same.</li>
+                </ul>
+                <h4 style="margin-top:14px">📅 Entries per day</h4>
+                <div class="bc-cards">
+                    ${card('Days with an entry', d.days.toLocaleString('en-IN'), `${d.trades.toLocaleString('en-IN')} entries · ${d.days ? (d.trades / d.days).toFixed(2) : '0'} a day on average`)}
+                    ${card('Busiest day', d.busy ? `${d.busy.n} entries` : '—', d.busy ? esc(d.busy.day) : '')}
+                </div>
+                <div class="bc-scroll" style="margin-top:8px"><table class="bc-tbl">
+                    <thead><tr><th>Entries that day</th><th>Days</th><th>Share of days</th></tr></thead>
+                    <tbody>${['1', '2', '3', '4 or more'].map((l, i) => `<tr><td>${l}</td><td>${d.hist[i].toLocaleString('en-IN')}</td>`
+                        + `<td>${d.days ? (d.hist[i] / d.days * 100).toFixed(1) : '0'} %</td></tr>`).join('')}</tbody>
                 </table></div>`;
         }
         capBtn?.addEventListener('click', () => {
@@ -6442,6 +6594,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
             if (x.strategy === 'atm_straddle') applyStraddleOptResult(x.params || {});
+            else if (x.strategy === 'triple_st') applyTstOptResult(x.params || {});
             else if (x.strategy === 'simpler_trader') applySbrSimpleResult(x.params || {});
             else withDirection(applySbrStrategyResult(x.strategy, x.swept || []), x.direction)(x.params || {});
             close();
@@ -6978,6 +7131,134 @@ document.addEventListener('DOMContentLoaded', function() {
             + ` · 1H range ${r.min_range_pct ? '≥ ' + r.min_range_pct + '%' : 'off'} · ${r.direction}`
             + ` · ${_wcbOptBasis === 'option' ? 'option' : 'futures'} basis · Win% ${r.win_rate}%`, 'success');
     }
+
+    // ── 3 SuperTrend Touch — Find Best Params ──────────────────────────
+    // 2,400 combos (direction × touch tolerance × min wick × colour × entry × target) over
+    // the backtest's universe and dates; a row's backtest reproduces it.
+    let _tstOptRun = 0;
+    const _tstPct = v => `${Number(v)}%`;
+    const TST_OPT_COLS = [
+        { label: '#',              key: null,                   fmt: (r, i) => i + 1 },
+        { label: 'Direction',      key: 'direction',            fmt: r => r.direction === 'both' ? 'Buy & Sell' : (r.direction === 'buy' ? 'Buy' : 'Sell') },
+        { label: 'Touch Tol.',     key: 'tol_pct',              fmt: r => r.tol_pct ? _tstPct(r.tol_pct) : 'Exact' },
+        { label: 'Min Wick',       key: 'min_wick_pct',         fmt: r => r.min_wick_pct ? `≥ ${_tstPct(r.min_wick_pct)}` : 'Any' },
+        { label: 'Colour',         key: 'color',                fmt: r => r.color === 'match' ? 'Green / Red' : 'Any' },
+        { label: 'Signal',         key: 'confirm_days',         fmt: r => r.confirm_days ? `Touch +${r.confirm_days}d` : 'Touch only' },
+        { label: 'Break',          key: 'break_days',           fmt: r => `≤ ${r.break_days}d` },
+        { label: 'Buffer',         key: 'buffer_pct',           fmt: r => r.buffer_pct ? `${r.buffer_pct}%` : '0' },
+        { label: 'Target',         key: 'rr',                   fmt: r => r.rr === 'none' ? 'Trail (10,4)' : `1 : ${r.rr}` },
+        { label: 'Trades',         key: 'total_trades',         fmt: r => r.total_trades },
+        { label: 'Win%',           key: 'win_rate',             fmt: r => `${r.win_rate ?? 0}%` },
+        { label: 'Total P&L (gross)', key: 'gross_pnl_rupees',  fmt: r => _rs(r.gross_pnl_rupees || 0) },
+        { label: 'Net P&L (₹)',    key: 'net_pnl_rupees',       fmt: r => _rs(r.net_pnl_rupees) },
+        { label: 'Avg / Trade',    key: 'avg_pnl_rupees',       fmt: r => _rs(r.avg_pnl_rupees) },
+        { label: 'Prof. Factor',   key: 'profit_factor_rupees', fmt: r => (r.profit_factor_rupees || 0).toFixed(2) },
+        { label: 'Max DD (₹)',     key: 'max_drawdown_rupees',  fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_drawdown_rupees || 0)).toLocaleString('en-IN')}</span>` },
+        { label: 'Net ÷ DD',       key: 'net_dd',               fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
+        { label: 'Last 3 yrs',     key: 'recent_net_rupees',    fmt: r => r.recent_trades
+              ? `${_rs(r.recent_net_rupees)} <small>(${r.recent_trades} · ${r.recent_win_rate}%)</small>` : '—' },
+        { label: '',               key: null,                   fmt: () => '' },   // Use button
+    ];
+
+    function renderTstOptResults(data) {
+        const panel     = document.getElementById('tripleStOptimisePanel');
+        const metaEl    = document.getElementById('tstOptMeta');
+        const recalcBtn = document.getElementById('tstRecalcOptBtn');
+        if (metaEl) metaEl.textContent =
+            `${data.total_combos_tested} combos · ${data.total} with ≥ ${data.min_trades} trades · `
+            + `${data.symbols_used} symbol${data.symbols_used === 1 ? '' : 's'} · `
+            + (data.capital
+                ? `up to ₹${Math.round(data.capital).toLocaleString('en-IN')} a trade, delivery charges`
+                : `₹ at ${data.lots} lot${data.lots === 1 ? '' : 's'}, ₹300 a trade`)
+            + (data.max_open ? (data.compound ? ` · ${data.max_open} positions to start, growing with profit` : ` · ≤ ${data.max_open} positions open`) : ' · no position cap')
+            + ` · "Last 3 yrs" = from ${data.recent_from}`
+            + ' · in-sample: check a row on dates it was not swept on';
+        _mountSingleOptGrid('tstOptGrid', data.results || [], TST_OPT_COLS, 'net_pnl_rupees', applyTstOptResult);
+        // 🧩 New Combined reads the board from here: the leading rows carry their trade books
+        // (one row per stock trade, its own symbol in the book's 11th field).
+        const tstGrid = document.getElementById('tstOptGrid');
+        if (tstGrid) tstGrid._board = {
+            results: (data.results || []).filter(r => Array.isArray(r.book) && r.book.length),
+            strategy: 'triple_st', symbol: 'F&O stocks', cost_mult: 1,
+            swept: ['direction', 'tol_pct', 'min_wick_pct', 'color', 'confirm_days', 'break_days', 'buffer_pct', 'rr'],
+            start_date: data.start_date, end_date: data.end_date,
+        };
+        if (panel)     panel.style.display     = '';
+        if (recalcBtn) recalcBtn.style.display = '';
+        if (data.best) applyTstOptResult(data.best);
+    }
+
+    function applyTstOptResult(r) {
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        set('tstDirection', r.direction);
+        set('tstTol', String(r.tol_pct));
+        set('tstWick', String(r.min_wick_pct));
+        set('tstGap', r.gap || 'skip');
+        set('tstBuffer', String(r.buffer_pct ?? 0.5));
+        set('tstBreakDays', String(r.break_days || 1));
+        set('tstColor', r.color || 'any');
+        set('tstConfirm', String(r.confirm_days ?? 1));
+        set('tstRr', r.rr === 'none' ? 'none' : String(r.rr));
+        if (window.showNotification) window.showNotification(
+            `Applied: ${r.direction} · touch ${r.tol_pct ? r.tol_pct + '%' : 'exact'} · wick `
+            + `${r.min_wick_pct ? '≥ ' + r.min_wick_pct + '%' : 'any'} · `
+            + `break ≤ ${r.break_days}d, buffer ${r.buffer_pct ?? 0}% · `
+            + `${r.color === 'match' ? 'green/red candle · ' : ''}`
+            + `${r.rr === 'none' ? 'trail (10,4)' : '1:' + r.rr} · Win% ${r.win_rate}%`, 'success');
+    }
+
+    async function runTstOptimise(recalculate) {
+        const panel     = document.getElementById('tripleStOptimisePanel');
+        const recalcBtn = document.getElementById('tstRecalcOptBtn');
+        const optimBtn  = document.getElementById('runOptimiseBtn');
+        const activeBtn = recalculate ? recalcBtn : optimBtn;
+        const origText  = activeBtn ? activeBtn.textContent : '';
+        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (panel) panel.style.display = 'none';
+        const myRun = ++_tstOptRun;
+        const done = () => { if (activeBtn) { activeBtn.textContent = origText; activeBtn.disabled = false; } };
+        _showOptLoader('Finding best params…', 'Starting…');
+        try {
+            const resp = await fetch('/api/backtest/triple-supertrend/optimise', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    symbol:     selectedSymbol === ALL_STOCKS ? '' : (selectedSymbol || '').toUpperCase(),
+                    start_date: document.getElementById('startDate')?.value,
+                    end_date:   document.getElementById('endDate')?.value,
+                    capital:    Math.max(0, parseFloat(document.getElementById('tstCapital')?.value ?? 10000) || 0),
+                    max_open:   Math.max(0, parseInt(document.getElementById('tstMaxOpen')?.value ?? 10) || 0),
+                    compound:   (document.getElementById('tstCompound')?.value || 'true') === 'true',
+                    lots:       Math.max(1, parseInt(document.getElementById('tstLots')?.value || 1)),
+                }),
+            });
+            let data = await resp.json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Optimisation failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _tstOptRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _tstOptRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Finding best params…',
+                    `${p.done || 0} / ${p.total || 0} symbols · 5,760 combos each · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            done();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Optimisation failed');
+            renderTstOptResults(data);
+        } catch (err) {
+            if (myRun !== _tstOptRun) return;
+            _hideOptLoader();
+            done();
+            console.error('3 SuperTrend Touch optimise error:', err);
+            window.showNotification(err.message || 'Optimisation failed', 'error');
+        }
+    }
+    const tstRecalcBtn = document.getElementById('tstRecalcOptBtn');
+    if (tstRecalcBtn) tstRecalcBtn.addEventListener('click', () => runTstOptimise(true));
 
     async function runWcbOptimise(recalculate) {
         const panel     = document.getElementById('weeklyCprBreakoutOptimisePanel');

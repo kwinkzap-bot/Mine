@@ -22,20 +22,21 @@
             <select id="strategyStatusSelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="live">🔴 Live</option>
                 <option value="simpler">🎓 Simple Trader</option>
-                <option value="mine">⛏️ Mine</option>
+                <option value="mine" selected>⛏️ Mine</option>
                 <option value="st_touch_break">🧲 ST Touch Break</option>
                 <option value="success">✅ Success</option>
-                <option value="testing" selected>🧪 Testing</option>
+                <option value="testing">🧪 Testing</option>
                 <option value="failure">❌ Failure</option>
             </select>
             <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
+                <option value="triple_st" selected>🟢 3 SuperTrend Touch (Daily)</option>
                 <option value="second_candle">🕒 Candle Breakout</option>
                 <option value="option_breakout">🎯 30-Sec Option Breakout</option>
                 <option value="expiry_breakout">📅 Monthly Expiry Breakout</option>
                 <option value="thirty_min_fakeout">⏱️ 30-Min Opening Fakeout</option>
                 <option value="swing_momentum">📊 Swing Momentum Portfolio</option>
                 <option value="ema_pullback">📉 EMA Confluence Breakout</option>
-                <option value="hilega_milega" selected>🌀 Hilega Milega (RSI + VWMA)</option>
+                <option value="hilega_milega">🌀 Hilega Milega (RSI + VWMA)</option>
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
@@ -2204,6 +2205,107 @@
                  1-hour candle closes outside it as a BUY/SELL candle short of
                  R3/S3 → enter 10:15, SL at that hour's other extreme, target
                  1:R. See Backtest/weekly_cpr_breakout_engine.py. -->
+            <!-- 3 SuperTrend Touch — the /scanners 🟢 touch traded (Backtest/triple_supertrend_engine.py) -->
+            <div id="tripleStParamsRow" class="form-row" style="display:none">
+                <div class="form-group">
+                    <label for="tstDirection">Direction</label>
+                    <select id="tstDirection" title="Buy only is the default: over 2018-26 the SELL side lost in both 2018-22 and 2023-26 (PF 0.56 / 0.38), and a stock short cannot be held overnight in cash.">
+                        <option value="both">Buy &amp; Sell</option>
+                        <option value="buy" selected>Buy only (green lines)</option>
+                        <option value="sell">Sell only (red lines)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstTol" title="The low (BUY) / high (SELL) may stop this far short of a line and still count as a touch. 0.1% keeps all eight LUPIN samples (2024-09-23 stopped 0.05 short). At most 0.1 % — the candle has to really reach the line (HDFCBANK 7-Nov-2025, 0.44 % above it, is not a touch).">Touch Tolerance % (max 0.1)</label>
+                    <input type="number" id="tstTol" value="0.1" min="0" max="0.1" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label for="tstWick" title="Rejection candle: the wick on the line's side (lower for a BUY, upper for a SELL) is at least this % of the day's High − Low. The eight LUPIN samples run 28–86%. 0 = any candle that touched and closed beyond all three.">Min Rejection Wick %</label>
+                    <input type="number" id="tstWick" value="25" min="0" max="95" step="5">
+                </div>
+                <div class="form-group">
+                    <label for="tstBuffer" title="The break must clear the signal candle's high (BUY) / low (SELL) by this % — the entry fills at that buffered level. 0 = any trade past it. CDSL 15-Sep-2026 cleared 1,360 by 0.1 %, ICICIGI 28-Oct by 0.26 %; 0.5 % skips both.">Breakout Buffer %</label>
+                    <input type="number" id="tstBuffer" value="0.5" min="0" max="5" step="0.05">
+                </div>
+                <div class="form-group">
+                    <label for="tstGap" title="Entry is ONLY at the break of the signal candle: a later day trades above its high (BUY) / below its low (SELL), filled at that level. Skip: a day that OPENS already past the level never traded at it, so no trade. Take at open: fill those at the open.">If It Opens Past The Level</label>
+                    <select id="tstGap">
+                        <option value="skip" selected>Skip — entry only at the level</option>
+                        <option value="open">Take at the open</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstBreakDays" title="Entry = Break: how many sessions after the signal the break may come (1 = the next day only).">Break Within</label>
+                    <select id="tstBreakDays">
+                        <option value="1">Next day</option>
+                        <option value="2" selected>2 days</option>
+                        <option value="3">3 days</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstConfirm" title="The touch arms the setup; the SIGNAL candle is the touch candle if it is strong the trade's way (closes red for a SELL / green for a BUY, or its wick into the line ≥ Min Rejection Wick %), else the next strong candle within this many days that still closes beyond all three lines. The break is of that candle. RELIANCE 9-Mar-2026: a strong green candle touched the red line, so 10-Mar (red) was the signal, entered 11-Mar under its low.">Signal Candle</label>
+                    <select id="tstConfirm">
+                        <option value="0">Touch candle only</option>
+                        <option value="1" selected>Touch or next day</option>
+                        <option value="2">Touch or next 2 days</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstColor" title="Match: the signal candle must close the trade's way — green for a BUY, red for a SELL. Any: colour does not matter (3 of the 8 LUPIN samples would fail Match: 20-Dec-2022 BUY was a red doji, 7-Feb-2025 and 24-Apr-2025 SELLs were green).">Candle Colour</label>
+                    <select id="tstColor">
+                        <option value="any" selected>Any</option>
+                        <option value="match">Green BUY / Red SELL</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstRr" title="None: ride the trend until a daily close beyond the (10,4) line. With a ratio: also exit at entry ± ratio × (entry − the (10,4) line at entry).">Target (R:R)</label>
+                    <select id="tstRr">
+                        <option value="none" selected>None — trail the (10,4) line</option>
+                        <option value="1">1 : 1</option>
+                        <option value="1.5">1 : 1.5</option>
+                        <option value="2">1 : 2</option>
+                        <option value="3">1 : 3</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstCapital" title="At most this much is put into each trade: ⌊amount ÷ entry price⌋ shares, cash delivery, with real delivery charges (STT, exchange, stamp, DP). A stock or index whose one share costs more is not traded. 0 = size by F&amp;O lots instead.">Investment / Trade (₹)</label>
+                    <input type="number" id="tstCapital" value="10000" min="0" step="1000">
+                </div>
+                <div class="form-group">
+                    <label for="tstMaxOpen" title="Stocks held at the same time, across all stocks, at the START. Trades go in date order (same-day ties by stock name); while the slots are full a new entry is skipped. With Positions Grow With Profit on, the account starts at this × Investment / Trade (10 × ₹10,000 = ₹1,00,000) and the slots follow it: +₹10,000 booked → 11, a loss shrinks it. 0 = no cap.">Max Open Positions</label>
+                    <input type="number" id="tstMaxOpen" value="10" min="0" max="500" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="tstCompound" title="Yes: slots = (start + booked net P&amp;L) ÷ Investment / Trade, recounted at every entry — each position stays the same ₹ size, the number of them grows (or shrinks) with the account. No: Max Open Positions stays fixed.">Positions Grow With Profit</label>
+                    <select id="tstCompound">
+                        <option value="true" selected>Yes — 1 more per ₹10,000 booked</option>
+                        <option value="false">No — fixed count</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tstLots" title="Only when Investment / Trade is 0: lots × that stock's (or index's) lot size, ₹300 a trade.">Lots (if ₹ = 0)</label>
+                    <input type="number" id="tstLots" value="1" min="1" step="1">
+                </div>
+                <div class="form-group" style="grid-column: 1 / -1;">
+                    <label>Rule</label>
+                    <small style="display:block;line-height:1.5;color:var(--oip-text-muted, #6b7280);">
+                        Daily candles, SuperTrend (10,3) (10,3.5) (10,4) · <b>Touch</b>: all three red (SELL) — the high
+                        reaches a line and the close is below all three (green BUY: the mirror) · <b>Signal candle</b>: the
+                        touch candle if it is a strong sell candle (red, or upper wick ≥ Min Rejection Wick %), else the next
+                        such candle that still closes below all three · <b>Entry</b>: a later day breaks the signal candle's
+                        low (SELL) / high (BUY) within Break Within days, filled AT that level (a day opening past it is skipped)
+                        · the break must clear the level by Breakout Buffer % · an entry day that closes beyond ANY of the
+                        three lines (one turns colour) exits at that close · one trade per stock at a time, and at most Max Open
+                        Positions stocks held together (a new entry is skipped while that many are open); with Positions
+                        Grow With Profit the count is (start + booked profit) ÷ Investment / Trade
+                        · exit on a daily close beyond the (10,4) line, or the R:R target · one trade per symbol at a time
+                        · F&amp;O stocks + NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY, Fyers daily bars · each trade
+                        buys up to Investment / Trade ₹ of the stock (whole shares, delivery charges); a share dearer than
+                        that is skipped. A SELL held overnight is not possible in cash — it is booked as if shorted.
+                    </small>
+                </div>
+            </div>
+
             <div id="weeklyCprBreakoutParamsRow" class="form-row" style="display:none">
                 <div class="form-group">
                     <label for="wcbSignal" title="Any candle: the first 1-hour candle's colour gives the side — any bearish (red) candle type is a SELL, any bullish (green) one a BUY (a doji is neither); it need not close outside the CPR. 1H close outside CPR: the earlier rule — closes below BC (SELL) / above TC (BUY).">Signal</label>
@@ -2396,6 +2498,19 @@
                 </div>
                 <div class="opt-table-wrap">
                     <div id="tmfOptGrid"></div>
+                </div>
+            </div>
+
+            <div id="tripleStOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 id="tstOptTitle" style="margin:0;">🟢 3 SuperTrend Touch Best Params</h4>
+                        <button id="tstRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                    </div>
+                    <small id="tstOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="tstOptGrid"></div>
                 </div>
             </div>
 

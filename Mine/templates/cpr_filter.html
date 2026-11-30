@@ -71,10 +71,15 @@
             <option value="5">Break in 5 days</option>
         </select>
         <select id="tripleStTol" class="date-picker tf-picker" title="Touch: the low (high) may stop this far short of the line">
-            <option value="0" selected>Touch: exact</option>
-            <option value="0.25">Touch: within 0.25%</option>
-            <option value="0.5">Touch: within 0.5%</option>
-            <option value="1">Touch: within 1%</option>
+            <option value="0">Touch: exact</option>
+            <option value="0.05">Touch: within 0.05%</option>
+            <option value="0.1" selected>Touch: within 0.1%</option>
+        </select>
+        <select id="tripleStWick" class="date-picker tf-picker" title="Touch: a rejection candle — the wick on the line's side (lower for UP, upper for DOWN) is at least this % of the day's range">
+            <option value="0">Wick: any</option>
+            <option value="25" selected>Wick ≥ 25%</option>
+            <option value="40">Wick ≥ 40%</option>
+            <option value="60">Wick ≥ 60%</option>
         </select>
         <input type="date" id="tripleStDateFilter" class="date-picker" title="Daily candle to judge">
         <button id="tripleStRefreshBtn" class="refresh-btn" title="Re-scan from Fyers">

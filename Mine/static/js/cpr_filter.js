@@ -571,6 +571,9 @@ const _SCANNER_COLUMNS = {
             ...(breakGrid ? [] : [{ key: 'touched', label: 'Touched', sortable: true,
               format: v => v || '—',
               title: () => 'SuperTrend lines the day\'s low (UP) / high (DOWN) reached' }]),
+            ...(breakGrid ? [] : [{ key: 'wick_pct', label: 'Wick %', sortable: true, align: 'right',
+              format: v => v == null ? '—' : Number(v).toFixed(0) + '%',
+              title: () => 'Line-side wick (lower for UP, upper for DOWN) as a % of the day\'s range' }]),
             { key: 'gap_pct', label: 'Low/High vs ST', sortable: true, align: 'right',
               format: v => v == null ? '—' : Number(v).toFixed(2) + '%',
               title: () => 'How far the low (UP) / high (DOWN) stayed from the nearest line; negative = went through it' },
@@ -813,7 +816,7 @@ window.addEventListener('load', () => {
             + `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         dateEl.addEventListener('change', () => { if (_tripleStLoaded) loadTripleStData(false); });
     }
-    ['tripleStSide', 'tripleStDays', 'tripleStTol'].forEach((id) => {
+    ['tripleStSide', 'tripleStDays', 'tripleStTol', 'tripleStWick'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('change', () => { if (_tripleStLoaded) loadTripleStData(false); });
     });
@@ -853,7 +856,7 @@ async function loadTripleStData(refresh = false) {
     try {
         const params = new URLSearchParams({
             side: val('tripleStSide', 'both'),
-            days: val('tripleStDays', '3'), tol: val('tripleStTol', '0'),
+            days: val('tripleStDays', '3'), tol: val('tripleStTol', '0.1'), wick: val('tripleStWick', '25'),
         });
         const date = val('tripleStDateFilter', '');
         if (date) params.set('date', date);

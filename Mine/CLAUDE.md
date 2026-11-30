@@ -607,6 +607,117 @@ SuperTrend (10,3) (10,3.5) (10,4) — the app's one `st_bb_rsi_engine.supertrend
 
 Tests: `tests/test_triple_supertrend_scanner.py`.
 
+## 3 SuperTrend Touch backtest (/backtest default since 2026-11-30)
+
+`Backtest/triple_supertrend_engine.py`, routes `/api/backtest/triple-supertrend{,/status/<id>}`, option
+`triple_st` (⛏️ Mine group; the two `selected` options in `templates/backtest.html` are now Mine +
+it, replacing 🧪 Testing → Hilega Milega), params row `#tripleStParamsRow` (`tst*` ids), JS `runTripleSt`,
+results through Weekly CPR Breakout's multi-symbol ₹ view (`isWcb` includes it). Daily bars from WCB's
+Fyers disk store (`fyers__<SYM>`); ALL STOCKS = F&O stocks (NIFTYNXT50 excluded: no Fyers `-EQ`) + NIFTY /
+BANKNIFTY / FINNIFTY / MIDCPNIFTY.
+
+* **Signal = the scanner's touch**, through `triple_supertrend_scanner.touch` / `rejection_wick_pct` (never a
+  copy), so a test holds every signal equal to the scanner's reading that day.
+* **The candle is a rejection**: line-side wick ≥ 25 % of the range (`DEFAULT_WICK`, the scanner's Wick box and
+  the backtest's). From the user's eight LUPIN samples (2019-08-23, 2022-12-20, 2023-12-21, 2024-09-23,
+  2025-02-07, 2025-04-24, 2025-08-14, 2026-04-02): wicks 28-86 %, colour and close position vary. Touch
+  tolerance defaults to 0.1 % because 2024-09-23's low stopped 0.05 short. `tests/fixtures/lupin_daily_fyers.csv`
+  holds those bars; all eight are signals.
+* Entry next open (skipped if it opens beyond the (10,4) line) or signal close; exit on a daily CLOSE beyond the
+  (10,4) line (trails), or the R:R target filled at the level / gap open; one position per symbol.
+* **First run (2018-01-01 → 2026-11-30, 216 symbols, 1 lot, ₹300 a trade, 70 s cold-ish)**: trail exit 3,770
+  trades, 27.7 % win, PF 1.18, +₹1.28 Cr, avg +2.8 % a trade — but 2020 (+14 %) and 2023 (+11.7 %) carry it and
+  five of nine years are negative; BUY avg +7.1 %, SELL −1.8 %. 1:2 target: PF 1.03, +0.37 %.
+
+* **⚡ Find Best Params** (`/api/backtest/triple-supertrend/optimise`, polled on the backtest's status route;
+  `sweep_symbol` / `score_combos`, panel `#tripleStOptimisePanel`, JS `runTstOptimise`): direction × touch tol
+  (0/0.1/0.25/0.5) × min wick (0/25/40/60) × entry × target (trail, 1/1.5/2/3) = 480 combos, ≥ 30 trades,
+  ranked by net ₹. Lines once per symbol, candidates once at the loosest touch, each (signal, entry, target)
+  trade once, then the backtest's own `_walk` per combo — a test holds all 480 equal to `run_symbol` on LUPIN.
+  ~11 s for 215 symbols 2018-26 warm. First board: **Buy only + trail** tops every ranking (best net: wick any,
+  signal close, ₹3.02 Cr, PF 1.78; best net ÷ DD: wick ≥ 40 %, PF 1.88) vs the page default (Buy & Sell)
+  ₹1.28 Cr, PF 1.18 — the SELL side loses. In-sample; not yet checked out of sample.
+* **₹ sizing (default since the evening of 2026-11-30)**: Investment / Trade box (`tstCapital`, `capital`,
+  default 10,000) — ⌊capital ÷ entry⌋ shares, NSE delivery charges (`delivery_charges`, ~₹37 a ₹10k round trip),
+  a share dearer than the capital is not traded (`unaffordable`; 164 of the default's trades 2018-26). 0 = the
+  old F&O-lot sizing at ₹300. Backtest and sweep both go through `size_trade`. A SELL is booked as a short,
+  which cash delivery cannot hold overnight. Page default at ₹10k: 3,606 trades, PF 1.60, +₹9.0 L, DD ₹91 k —
+  summed over every stock, so many ₹10k positions are open at once.
+* **Entry = break of the signal candle (default since the evening of 2026-11-30)**: a later session within
+  `break_days` (1, the next one) trades above the signal high (BUY) / below its low (SELL); filled at that level, or
+  the open on a gap; a close beyond the (10,4) line first = no trade. Why: COCHINSHIP 2026-11-20 (red candle on the
+  green line) was bought at its close and stopped the next day, which never broke its high. All 8 LUPIN samples
+  broke the next session. Next open / signal close stay as choices. **Candle Colour** `match` (green BUY / red SELL,
+  default `any`): 3 of the 8 samples fail it. Sweep is now 2,400 combos (colour × 5 entries), ~30 s. At ₹10k the
+  new default reads 2,285 trades, PF 1.61, +₹6.4 L (old next-open default 3,606, PF 1.60, +₹9.0 L); Buy-only rows
+  still lead, and the board's top net row is a signal-close entry, not a break.
+* **Touch → signal candle → break (the night of 2026-11-30, from the user's RELIANCE charts)**: the touch (any
+  shape) arms it; the signal candle is the touch candle if strong the trade's way (closes red SELL / green BUY, or
+  line-side wick ≥ Min Wick), else the next such candle within `confirm_days` (default 1) still closing beyond all
+  three; the break is of that candle. RELIANCE 2026-03-09 (strong green into the red line) → 03-10 signal → 03-11
+  SELL under 1,400.6; 07-20 → 07-21 under 1,314.9. `overlap` (default on): every signal trades, even inside an open
+  trade (07-20 fell inside a SELL held 06-23 → 11-02) — it stacks positions (RELIANCE: five March SELLs stopped
+  together 05-04). Fixture `tests/fixtures/reliance_daily_fyers.csv`. Sweep 5,760 combos (confirm × overlap added;
+  wick 0 + any colour skips confirm > 0, same trades), ~2.5 min for 215 symbols; the board keeps the best 300 by
+  net + 150 by net ÷ DD. At ₹10k, 2018-26: default (Buy & Sell) 4,785 trades, PF 1.70, +₹15.5 L, DD ₹1.41 L;
+  Buy only 2,632, PF 3.06, +₹21.8 L, DD ₹81 k; one-at-a-time Buy & Sell 2,736, PF 1.59, +₹7.5 L.
+* **Entry only at the break level (later that night)**: the page's one entry is the break, filled AT the signal
+  candle's high/low; a session opening past it is skipped (`gap='skip'`, default) or filled at the open
+  (`gap='open'`, the previous behaviour). Next open / signal close left the form and the sweep (still in the engine).
+  At ₹10k, 2018-26: Buy & Sell 3,801 trades, PF 1.54, +₹9.5 L (at open: 4,785, PF 1.70, +₹15.5 L); Buy only 1,952,
+  PF 2.86, +₹14.6 L, DD ₹55 k (at open: 2,632, PF 3.06, +₹21.8 L) — the gap fills were a quarter of the trades and
+  profitable on balance.
+* **One trade per stock at a time is the rule (later still that night, the user's ask)**: `overlap=False` is the
+  default; the Positions box and the sweep's overlap dimension are gone (sweep 2,880 combos). At ₹10k, 2018-26:
+  Buy & Sell 2,345 trades, PF 1.58, +₹6.3 L, DD ₹65 k; Buy only 1,226, PF 2.79, +₹9.0 L, DD ₹47 k.
+* **Breakout buffer + same-day invalid (later that night)**: the break must clear the signal high/low by
+  `buffer_pct` (default 0.5 %, a box, swept 0/0.25/0.5/1) and fills at that buffered level; an entry day that closes
+  beyond ANY of the three lines (or one turns colour) is closed at that close, `Invalid (same day)` (closed, not
+  dropped — dropping it would use the close before it happened). CDSL 2026-09-15 (cleared 1,360 by 0.1 %, closed
+  1,311, two lines red) was held to 09-28; ICICIGI 10-28 / 11-02 cleared by 0.26 %. Fixture
+  `tests/fixtures/cdsl_daily_fyers.csv`. Gap fills at the open left the sweep (5,760 combos). At ₹10k 2018-26,
+  default: Buy & Sell 2,085 trades, PF 1.60, +₹6.0 L, DD ₹79 k (102 same-day invalids); Buy only 1,130, PF 2.83,
+  +₹8.6 L, DD ₹56 k. Buffer 0 → 0.5 % kept net, raised win rate, cut invalids 173 → 102.
+* **Touch tolerance capped at 0.1 % (`MAX_TOL`, scanner + backtest + sweep)**: the Find Best Params top rows used
+  0.5 %, under which HDFCBANK 2025-11-07 (low 974.75, 4.25 above the 970.5 line) read as a touch and entered 11-10.
+  The route clamps `tol_pct` to 0.1; the sweep tries 0 / 0.05 / 0.1; the scanner's dropdown is exact / 0.05 / 0.1.
+  Fixture `tests/fixtures/hdfcbank_daily_fyers.csv`.
+* **🧩 New Combined on the 3 SuperTrend board (the same night)**: `wireSbrCombined` reads `#tstOptGrid._board`
+  (slot `tripleStOptimisePanel` / `tstOptTitle`; the button follows either panel). The leading rows (`_TST_BOOK_NET`
+  20 by net + `_TST_BOOK_NET_DD` 10 by net ÷ DD) carry `book`: the route re-walks just those keys with
+  `trades_for` from the bars it kept, each entry `[entry, exit, side, None, ep, xp, qty, reason, gross, net, symbol]`
+  (field 10 = the stock; the popup reads it), so the popup's trade list, P&L by stock and ⚡ Optimize work; 💰 capital
+  uses `cost_mult` 1 (shares) and its own panel (`stockCapitalHtml`): positions open at the peak (`peakN`), most open
+  at once, each ≤ the ₹ per trade — the option panel's "1 position open" counted ROWS. Row #1 of the 2018-26 board
+  held 83 stocks at once on 2021-01-21 (₹8.03 L at ≤ ₹10k each). Saved-row USE has a `triple_st` branch. Chip labels:
+  `TST_COMB_LABEL`.
+* **Max Open Positions (`max_open`, default 20, 0 = none; the same night)**: across all stocks, trades in entry order
+  (same-day ties by symbol name) and a new one is skipped while `max_open` are open (an exit holds its slot through
+  that day's close). Per-stock trades are decided first, so a skipped trade does not free its stock early.
+  `cap_mask` / `apply_cap`; `ComboRows` carries exit keys + symbol ids so the sweep scores under the page's cap and
+  books are capped the same way. At ₹10k 2018-26 (peak money in stocks ≈ cap × ₹10k): Buy & Sell cap 20 = 964
+  trades, PF 1.17, +₹0.8 L (uncapped 2,085, PF 1.60, +₹6.0 L, peak ₹7.5 L); Buy only cap 20 = 699, PF 2.46, +₹4.6 L,
+  DD ₹45 k; cap 30 = +₹6.2 L; cap 50 = +₹7.9 L; uncapped +₹8.6 L at ₹7.2 L peak.
+* **Positions grow with profit (default on; Max Open Positions now 10; the night of 2026-11-30)**: `cap_mask(nets=,
+  unit=)` — the account starts at max_open × ₹ per trade (₹1,00,000) and before each entry the slots are ⌊(start +
+  net ₹ of trades already exited) ÷ ₹ per trade⌋; each position stays ₹10k. Box `tstCompound`, route `compound`
+  (`_tst_unit`), sweep / books / backtest all through the same `cap_mask`. Summary: start/end equity, fewest/most/
+  end slots. 2018-26 default: 800 trades, 35.9 % win, PF 2.37, +₹4.55 L, DD ₹47 k; ₹1.00 L → ₹5.55 L, slots 10 → 55
+  (fewest 7) — ~21 %/yr. Fixed 10: 404 trades, +₹3.03 L; fixed 20: 730, +₹5.01 L (but ₹2 L from the start).
+* **Defaults Buy only + break within 2 days (the night of 2026-11-30, "increase win % and net")**: researched on
+  2018-22 and kept only what also held on 2023-26 (Buy, ₹10k, cap 20). Break 2d raised win % and net in both halves;
+  SELL lost in both (PF 0.56 / 0.38). Default now: 730 trades, 35.6 % win, PF 2.58, +₹5.01 L, DD ₹46 k (was Buy & Sell
+  next-day: 964, 28.6 %, +₹0.83 L). Tried and NOT kept: NIFTY-green / 200-DMA / RS / RSI / volume / ATR filters (win %
+  up to ~42 % but net down, fewer trades), tighter trail on (10,3) or (10,3.5) (worse in both halves), ranking the
+  capped slots by strength (helped alone, not combined), confirm 2 / colour match (no gain). 1 % buffer: win % up
+  both halves, net mixed — left as a box. Engine function defaults stay Buy & Sell (tests rely on them); the page
+  and route use `DEFAULT_DIRECTION`.
+* **Sweep memory**: per-combo trades are `ComboRows` (typed `array` buffers) scored by `score_arrays` (numpy, equal to
+  `summarize_trades` — a test holds it), and the route POPS each future from its dict — holding them kept every
+  stock's ~5 MB sweep alive: 1.58 GB peak in-process → 632 MB (app baseline 230 MB). ~100 s for 215 symbols.
+
+Tests: `tests/test_triple_supertrend_engine.py`.
+
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
 The Active Trade tab on /algo reads every intraday algo, not only 2nd Candle: 30-Min Fakeout, CPR Logic,
