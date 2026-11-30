@@ -698,6 +698,29 @@ BANKNIFTY / FINNIFTY / MIDCPNIFTY.
   books are capped the same way. At ₹10k 2018-26 (peak money in stocks ≈ cap × ₹10k): Buy & Sell cap 20 = 964
   trades, PF 1.17, +₹0.8 L (uncapped 2,085, PF 1.60, +₹6.0 L, peak ₹7.5 L); Buy only cap 20 = 699, PF 2.46, +₹4.6 L,
   DD ₹45 k; cap 30 = +₹6.2 L; cap 50 = +₹7.9 L; uncapped +₹8.6 L at ₹7.2 L peak.
+* **Intraday 3 / 5 / 15 min (the night of 2026-11-30; Timeframe box `tstTimeframe`, default 5 min, NIFTY)**:
+  `run_intraday` — the same touch → signal candle → break on the index's 09:15-anchored candles (`_sbr_load_bars`,
+  the 1-minute store), the break filled AT the level at the 1-minute bar that crossed it (`intrabar_entry`), out on a
+  candle close beyond the (10,4) line, the entry candle closing beyond any line, the target (from the next candle),
+  or 15:15; no break from 15:00; one trade at a time; Confirm / Break count CANDLES. Route `_tst_intraday` prices
+  the CE (BUY) / PE (SELL) nearest `_tst_premium` — NIFTY ≈₹250, BANKNIFTY / SENSEX ≈₹500, every other index
+  and F&O stock the ATM strike (premium None; intraday accepts a stock, `_tst_intraday_symbol_ok`) — with
+  `attach_option_legs` (5m 2025-26, 1 lot: NIFTY 452 trades PF 1.35 +₹2.39 L; BANKNIFTY monthly, lot 30, 414 PF 1.01
+  +₹0.06 L; SENSEX lot 20, 458 PF 1.31 +₹1.83 L; median entry premiums 251 / 505 / 502) (ICICI cache first; no session → index points),
+  ₹ = premium pts × lots × lot − `brokerage_for(lots)`. Intraday defaults Buy & Sell + buffer 0.05 % (0.5 % ≈ 130
+  NIFTY points: a whole year had no trade); the form flips them (and hides ₹ per trade / Max Open / grow) by
+  timeframe. **Find Best Params on intraday (same night)**: `sweep_intraday` (5,760 combos: the daily grid with
+  buffers 0 / 0.02 / 0.05 / 0.1 % and break 1-2 candles; `_IntradayPrep` / `_sim_intraday` / `_walk_intraday`,
+  which `run_intraday` also uses, so a test holds sweep = direct run) returns ONE trade table + per-combo id arrays;
+  `_tst_intraday_optimise` prices each unique trade once (5m 2025-26: ~33k; 3m: ~61k) in 3,000-leg calls
+  (`MAX_OPTION_LEGS`), cache first (~17 s per 3,000), then ICICI for the rest outside 09:00-15:45 (in market hours
+  they are left out and the board says so), scores with `score_arrays`, books on the top rows. "Recent" = last year.
+  **The timeframe is swept too**: an intraday Find Best Params runs 3m, 5m and 15m in turn (each its own sweep +
+  pricing, freed before the next), tags every row `timeframe`, merges into one board (best 300 by net + 150 by
+  net ÷ DD), keeps books for the merged leaders; Use sets the Timeframe box (`applyTstTimeframe(false)` keeps the
+  dates) then the row's settings. 2025-01-01 → 2026-11-30, 1 lot: 3m 701 trades 41.9 % PF 1.18
+  +₹1.71 L DD ₹65 k; **5m 452, 46.2 %, PF 1.35, +₹2.39 L, DD ₹39 k**; 15m 159, 49.1 %, PF 1.06, +₹0.19 L. In index
+  points 2024-26 both sides earn (unlike daily stocks).
 * **Positions grow with profit (default on; Max Open Positions now 10; the night of 2026-11-30)**: `cap_mask(nets=,
   unit=)` — the account starts at max_open × ₹ per trade (₹1,00,000) and before each entry the slots are ⌊(start +
   net ₹ of trades already exited) ÷ ₹ per trade⌋; each position stays ₹10k. Box `tstCompound`, route `compound`

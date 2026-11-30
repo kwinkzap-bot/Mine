@@ -931,13 +931,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
         } else if (val === 'triple_st') {
             if (tstParamsRow) tstParamsRow.style.display = 'grid';
-            // Daily bars only, so no Timeframe; ALL STOCKS first, as Weekly CPR Breakout.
+            // The page's own Timeframe box is not used: the row's Timeframe picks 3 / 5 / 15
+            // minutes (an index, NIFTY by default) or Daily (every F&O stock).
             if (intFg) intFg.style.display = 'none';
-            selectedSymbol = ALL_STOCKS;
-            symbolSearch.value = ALL_STOCKS;
-            const tstEnd = document.getElementById('endDate');
-            if (startDateInput) startDateInput.value = '2018-01-01';
-            if (tstEnd) tstEnd.value = localToday();
+            applyTstTimeframe();
         } else if (val === 'weekly_cpr_breakout') {
             if (wcbParamsRow) wcbParamsRow.style.display = 'grid';
             // The shared Symbol box, with ALL STOCKS (every F&O future stock)
@@ -2963,12 +2960,39 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ── 3 SuperTrend Touch — timeframe switch ───────────────────────────
+    // Intraday (3/5/15m): NIFTY, both sides, 0.05 % buffer (0.5 % is ~130 NIFTY points), from
+    // 2025 (each trade is an option leg priced off ICICI). Daily: ALL STOCKS, Buy only, 0.5 %,
+    // from 2018, with the ₹ per trade / Max Open / grow-with-profit boxes.
+    // A declaration, not a const: updateStrategyView() runs on load (line ~1256), before this line.
+    function tstIntraday() { return (document.getElementById('tstTimeframe')?.value || '5minute') !== 'day'; }
+    function applyTstTimeframe(resetDates = true) {
+        const intra = tstIntraday();
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        document.querySelectorAll('#tripleStParamsRow .tst-daily-only')
+            .forEach(el => { el.style.display = intra ? 'none' : ''; });
+        set('tstDirection', intra ? 'both' : 'buy');
+        set('tstBuffer', intra ? '0.05' : '0.5');
+        if (intra) {
+            if (!selectedSymbol || selectedSymbol === ALL_STOCKS) { selectedSymbol = 'NIFTY'; symbolSearch.value = 'NIFTY'; }
+        } else {
+            selectedSymbol = ALL_STOCKS; symbolSearch.value = ALL_STOCKS;
+        }
+        if (!resetDates) return;
+        const startEl = document.getElementById('startDate');
+        if (startEl) startEl.value = intra ? '2025-01-01' : '2018-01-01';
+        const end = document.getElementById('endDate');
+        if (end) end.value = localToday();
+    }
+    document.getElementById('tstTimeframe')?.addEventListener('change', () => applyTstTimeframe(true));
+
     // ── 3 SuperTrend Touch — start + poll ──────────────────────────────
     // Daily bars only, from the Fyers disk store: seconds warm, a few minutes cold.
     let _tstRun = 0;
     async function runTripleSt() {
         const rr = document.getElementById('tstRr')?.value || 'none';
         const payload = {
+            timeframe:    document.getElementById('tstTimeframe')?.value || '5minute',
             symbol:       selectedSymbol === ALL_STOCKS ? '' : (selectedSymbol || '').toUpperCase(),
             start_date:   document.getElementById('startDate')?.value,
             end_date:     document.getElementById('endDate')?.value,
@@ -3011,13 +3035,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (data.status !== 'running') break;
                 const p = data.progress || {};
                 _showOptLoader('Running 3 SuperTrend Touch',
-                    `${p.done || 0} / ${p.total || 0} symbols · ${data.elapsed || 0}s`);
+                    `${p.done || 0} / ${p.total || 0} ${p.unit || 'symbols'}${p.unit ? ' priced (ICICI)' : ''} · ${data.elapsed || 0}s`);
             }
             _hideOptLoader();
             if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
             const s = data.summary || {};
             if (s.symbols_no_data) window.showNotification(
                 `${s.symbols_no_data} symbol${s.symbols_no_data === 1 ? '' : 's'} had no Fyers data for this range`, 'info');
+            if (s.warning) window.showNotification(s.warning, 'info');
             if (s.unaffordable) window.showNotification(
                 `${s.unaffordable} trade${s.unaffordable === 1 ? '' : 's'} skipped — one share cost more than ₹${Math.round(s.capital).toLocaleString('en-IN')}`, 'info');
             displayResults(data);
@@ -3828,7 +3853,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 // The EMA scan's per-entry figure is an average across very
                 // differently priced stocks, so say how many actually traded.
                 if (isEmaAll || isWcb) sub += ` · ${summary.symbols_with_trades || 0}/${summary.symbols_scanned || 0} stocks`;
-                if (isTst) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid same day / ${summary.time_exits || 0} open · avg ${summary.avg_days_held || 0} days, ${summary.avg_pnl_pct || 0}% a trade`
+                if (isTst && summary.timeframe) sub += ` · ${summary.timeframe.replace('minute', 'm')} candles · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid / ${summary.time_exits || 0} square-off 15:15`
+                    + (summary.pnl_basis === 'option' ? ` · ${summary.premium ? '≈₹' + summary.premium : 'ATM'} CE/PE, ${summary.lots} lot${summary.lots > 1 ? 's' : ''}` : ' · index points × lot');
+                else if (isTst) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid same day / ${summary.time_exits || 0} open · avg ${summary.avg_days_held || 0} days, ${summary.avg_pnl_pct || 0}% a trade`
                     + (summary.sizing === 'capital' ? ` · ≤ ₹${Math.round(summary.capital).toLocaleString('en-IN')} a trade` : '')
                     + (!summary.max_open ? ' · no position cap'
                         : summary.compound
@@ -4331,6 +4358,27 @@ document.addEventListener('DOMContentLoaded', function() {
           format: v => (v || 0).toFixed(2), tone: DataGrid.sign },
     ];
 
+    // 3 SuperTrend Touch on 3/5/15-minute candles is booked on the CE (BUY) / PE (SELL) nearest ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX):
+    // Entry / Exit Price stay the INDEX's (the signal and the SuperTrend exit are read there),
+    // these show the contract, the premium it was bought and sold at, and both results.
+    const TST_OPTION_COLS = [
+        { label: 'Option', sortable: true,
+          sortValue: t => `${t.option_type || ''}${t.strike || 0}`,
+          render: (_, t) => DataGrid.badge(`${t.strike || '—'} ${t.option_type || ''}`.trim(),
+                                           t.option_type === 'PE' ? 'neg' : 'pos'),
+          title: (_, t) => t.expiry ? `expiry ${t.expiry}` : '' },
+        { key: 'entry_premium', label: 'Option Entry', sortable: true, strong: true,
+          format: v => (v || 0).toFixed(2),
+          title: (_, t) => `bought at ${formatDate(t.entry_time)}` },
+        { key: 'exit_premium', label: 'Option Exit', sortable: true, strong: true,
+          format: v => (v || 0).toFixed(2),
+          title: (_, t) => `sold at ${formatDate(t.exit_time)}` },
+        { key: 'pnl', label: 'Option P&L (pts)', sortable: true,
+          format: v => (v || 0).toFixed(2), tone: DataGrid.sign },
+        { key: 'index_pnl', label: 'Index P&L (pts)', sortable: true,
+          format: v => (v || 0).toFixed(2), tone: DataGrid.sign },
+    ];
+
     // Candle Breakout run on the option basis. The index Entry/Exit Price
     // columns above still apply — the signal, SL and Target are index levels —
     // so these say which leg was priced against them and what it cost, and keep
@@ -4571,7 +4619,16 @@ document.addEventListener('DOMContentLoaded', function() {
         let columns = multi ? MULTI_SYMBOL_TRADES_COLS : TRADES_COLS;
         // The multi-symbol column set already carries qty/brokerage/₹ P&L, so
         // it only needs the contract pair spliced in ahead of them.
-        if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option') {
+        if (multi && lastData.summary && lastData.summary.timeframe && lastData.summary.pnl_basis === 'option') {
+            // 3 SuperTrend intraday: the index columns renamed, the option leg after them, then
+            // Quantity, Premium Paid, Brokerage, ₹ P&L.
+            const idx = c => (c.key === 'entry_price' ? { ...c, label: 'Index Entry' }
+                : c.key === 'exit_price' ? { ...c, label: 'Index Exit' } : c);
+            columns = [...columns.slice(0, -4).map(idx), ...TST_OPTION_COLS,
+                       columns[columns.length - 4],
+                       { ...columns[columns.length - 3], label: 'Premium Paid (₹)' },
+                       ...columns.slice(-2)];
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option') {
             // Option legs go in ahead of Quantity; "SL Risk" on a bought
             // option is the premium paid, so it is relabelled.
             columns = [...columns.slice(0, -4), ...WCB_OPTION_COLS,
@@ -6196,7 +6253,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const card = (l, v, s, cls = '') => `<div class="bc-card ${cls}"><div class="bc-card-l">${l}</div>`
                 + `<div class="bc-card-v">${v}</div><div class="bc-card-s">${s}</div></div>`;
             // 3 SuperTrend rows are STOCK trades (each ≤ the Investment / Trade box), not option premium.
-            if (list.every(it => it.b.data.cost_mult)) { capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp); return; }
+            if (list.every(it => it.b.data.cost_mult && !it.b.data.options)) { capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp); return; }
             capBox.innerHTML = `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live</h4>
                 <div class="bc-cards">
                     ${card('Total capital needed', inr(total), 'premium peak + drawdown buffer', 'bc-total')}
@@ -7139,12 +7196,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const _tstPct = v => `${Number(v)}%`;
     const TST_OPT_COLS = [
         { label: '#',              key: null,                   fmt: (r, i) => i + 1 },
+        { label: 'Timeframe',      key: 'timeframe',            fmt: r => r.timeframe ? r.timeframe.replace('minute', ' min') : 'Daily' },
         { label: 'Direction',      key: 'direction',            fmt: r => r.direction === 'both' ? 'Buy & Sell' : (r.direction === 'buy' ? 'Buy' : 'Sell') },
         { label: 'Touch Tol.',     key: 'tol_pct',              fmt: r => r.tol_pct ? _tstPct(r.tol_pct) : 'Exact' },
         { label: 'Min Wick',       key: 'min_wick_pct',         fmt: r => r.min_wick_pct ? `≥ ${_tstPct(r.min_wick_pct)}` : 'Any' },
         { label: 'Colour',         key: 'color',                fmt: r => r.color === 'match' ? 'Green / Red' : 'Any' },
         { label: 'Signal',         key: 'confirm_days',         fmt: r => r.confirm_days ? `Touch +${r.confirm_days}d` : 'Touch only' },
-        { label: 'Break',          key: 'break_days',           fmt: r => `≤ ${r.break_days}d` },
+        { label: 'Break',          key: 'break_days',           fmt: r => _tstOptIntraday ? `≤ ${r.break_days} candle${r.break_days > 1 ? 's' : ''}` : `≤ ${r.break_days}d` },
         { label: 'Buffer',         key: 'buffer_pct',           fmt: r => r.buffer_pct ? `${r.buffer_pct}%` : '0' },
         { label: 'Target',         key: 'rr',                   fmt: r => r.rr === 'none' ? 'Trail (10,4)' : `1 : ${r.rr}` },
         { label: 'Trades',         key: 'total_trades',         fmt: r => r.total_trades },
@@ -7155,12 +7213,14 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Prof. Factor',   key: 'profit_factor_rupees', fmt: r => (r.profit_factor_rupees || 0).toFixed(2) },
         { label: 'Max DD (₹)',     key: 'max_drawdown_rupees',  fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_drawdown_rupees || 0)).toLocaleString('en-IN')}</span>` },
         { label: 'Net ÷ DD',       key: 'net_dd',               fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
-        { label: 'Last 3 yrs',     key: 'recent_net_rupees',    fmt: r => r.recent_trades
+        { label: 'Recent',         key: 'recent_net_rupees',    fmt: r => r.recent_trades
               ? `${_rs(r.recent_net_rupees)} <small>(${r.recent_trades} · ${r.recent_win_rate}%)</small>` : '—' },
         { label: '',               key: null,                   fmt: () => '' },   // Use button
     ];
+    let _tstOptIntraday = false;
 
     function renderTstOptResults(data) {
+        _tstOptIntraday = !!data.timeframe;
         const panel     = document.getElementById('tripleStOptimisePanel');
         const metaEl    = document.getElementById('tstOptMeta');
         const recalcBtn = document.getElementById('tstRecalcOptBtn');
@@ -7170,8 +7230,10 @@ document.addEventListener('DOMContentLoaded', function() {
             + (data.capital
                 ? `up to ₹${Math.round(data.capital).toLocaleString('en-IN')} a trade, delivery charges`
                 : `₹ at ${data.lots} lot${data.lots === 1 ? '' : 's'}, ₹300 a trade`)
-            + (data.max_open ? (data.compound ? ` · ${data.max_open} positions to start, growing with profit` : ` · ≤ ${data.max_open} positions open`) : ' · no position cap')
-            + ` · "Last 3 yrs" = from ${data.recent_from}`
+            + (data.timeframe ? ` · ${data.symbol} on ${(data.timeframes || [data.timeframe]).map(t => t.replace('minute', 'm')).join(' / ')} candles, ${data.premium ? '≈₹' + data.premium : 'ATM'} CE/PE`
+                + (data.unpriced ? ` · ${data.unpriced} trade${data.unpriced === 1 ? '' : 's'} had no option candles${data.unpriced_in_market ? ' (market hours: not fetched — re-run after 15:45)' : ''}` : '')
+                : (data.max_open ? (data.compound ? ` · ${data.max_open} positions to start, growing with profit` : ` · ≤ ${data.max_open} positions open`) : ' · no position cap'))
+            + ` · "Recent" = from ${data.recent_from}`
             + ' · in-sample: check a row on dates it was not swept on';
         _mountSingleOptGrid('tstOptGrid', data.results || [], TST_OPT_COLS, 'net_pnl_rupees', applyTstOptResult);
         // 🧩 New Combined reads the board from here: the leading rows carry their trade books
@@ -7179,7 +7241,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const tstGrid = document.getElementById('tstOptGrid');
         if (tstGrid) tstGrid._board = {
             results: (data.results || []).filter(r => Array.isArray(r.book) && r.book.length),
-            strategy: 'triple_st', symbol: 'F&O stocks', cost_mult: 1,
+            strategy: 'triple_st', symbol: data.symbol || 'F&O stocks', cost_mult: 1, options: !!data.timeframe,
             swept: ['direction', 'tol_pct', 'min_wick_pct', 'color', 'confirm_days', 'break_days', 'buffer_pct', 'rr'],
             start_date: data.start_date, end_date: data.end_date,
         };
@@ -7190,6 +7252,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function applyTstOptResult(r) {
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        // The row's timeframe first (its defaults), then the row's own settings over them;
+        // the dates and symbol the board ran on are kept.
+        if (r.timeframe && document.getElementById('tstTimeframe')?.value !== r.timeframe) {
+            set('tstTimeframe', r.timeframe);
+            applyTstTimeframe(false);
+        }
         set('tstDirection', r.direction);
         set('tstTol', String(r.tol_pct));
         set('tstWick', String(r.min_wick_pct));
@@ -7200,7 +7268,7 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstConfirm', String(r.confirm_days ?? 1));
         set('tstRr', r.rr === 'none' ? 'none' : String(r.rr));
         if (window.showNotification) window.showNotification(
-            `Applied: ${r.direction} · touch ${r.tol_pct ? r.tol_pct + '%' : 'exact'} · wick `
+            `Applied: ${r.timeframe ? r.timeframe.replace('minute', ' min') + ' · ' : ''}${r.direction} · touch ${r.tol_pct ? r.tol_pct + '%' : 'exact'} · wick `
             + `${r.min_wick_pct ? '≥ ' + r.min_wick_pct + '%' : 'any'} · `
             + `break ≤ ${r.break_days}d, buffer ${r.buffer_pct ?? 0}% · `
             + `${r.color === 'match' ? 'green/red candle · ' : ''}`
@@ -7223,6 +7291,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    timeframe:  document.getElementById('tstTimeframe')?.value || '5minute',
                     symbol:     selectedSymbol === ALL_STOCKS ? '' : (selectedSymbol || '').toUpperCase(),
                     start_date: document.getElementById('startDate')?.value,
                     end_date:   document.getElementById('endDate')?.value,
@@ -7243,7 +7312,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (data.status !== 'running') break;
                 const p = data.progress || {};
                 _showOptLoader('Finding best params…',
-                    `${p.done || 0} / ${p.total || 0} symbols · 5,760 combos each · ${data.elapsed || 0}s`);
+                    `${p.done || 0} / ${p.total || 0} ${p.unit || 'symbols · 5,760 combos each'} · ${data.elapsed || 0}s`);
             }
             _hideOptLoader();
             done();

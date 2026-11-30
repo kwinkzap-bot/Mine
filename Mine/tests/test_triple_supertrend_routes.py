@@ -147,3 +147,84 @@ def test_slots_grow_with_booked_profit_by_default(client):
     assert s['compound'] and s['max_open'] == 10 and s['start_equity'] == 100000
     assert s['end_equity'] == pytest.approx(100000 + s['total_pnl_rupees'], abs=1)
     assert s['end_slots'] == int(s['end_equity'] // 10000)
+
+
+def test_intraday_run_books_the_option_leg(client, monkeypatch):
+    import trading_app.app.routes.api as api
+    import trading_app.Backtest.st_bb_rsi_engine as sbr
+    from test_triple_supertrend_engine import _synthetic_minutes, _bars
+    mins = _synthetic_minutes()
+    bars = _bars(mins, 3).reset_index().rename(columns={'index': 'date'})
+    monkeypatch.setattr(api, '_sp_instrument_token', lambda *a: 256265)
+    monkeypatch.setattr(api, '_sbr_load_bars', lambda *a, **k: (mins, bars, 0, len(bars)))
+
+    def fake_legs(symbol, trades, premium, bar_minutes, progress, calendar=None, index_minutes=None, **kw):
+        out = [dict(t, entry_premium=250.0, exit_premium=250.0 + t['pnl'] / 2, pnl=round(t['pnl'] / 2, 2),
+                    strike=20000, option_type='CE' if t['type'] == 'Long' else 'PE', expiry='2026-03-26')
+               for t in trades]
+        return out, {'lot': 65, 'unpriced': 0, 'truncated': 0, 'index_trades': len(trades)}
+    monkeypatch.setattr(sbr, 'attach_option_legs', fake_legs)
+    data = _finish(client, '/api/backtest/triple-supertrend',
+                   {'start_date': '2026-01-15', 'end_date': '2026-03-31', 'timeframe': '3minute', 'lots': 2})
+    s, trades = data['summary'], data['trades']
+    assert s['pnl_basis'] == 'option' and s['timeframe'] == '3minute' and s['direction'] == 'both'
+    assert s['buffer_pct'] == 0.05 and trades and {t['symbol'] for t in trades} == {'NIFTY'}
+    for t in trades:
+        assert t['qty'] == 130 and t['pnl_rupees'] == pytest.approx(t['pnl'] * 130 - t['brokerage'], abs=0.01)
+
+
+
+def test_intraday_board_row_equals_the_backtest_of_it(client, monkeypatch):
+    import functools
+    import trading_app.app.routes.api as api
+    import trading_app.Backtest.st_bb_rsi_engine as sbr
+    from trading_app.Backtest import triple_supertrend_engine as eng
+    from test_triple_supertrend_engine import _synthetic_minutes, _bars
+    mins = _synthetic_minutes()
+    bars = _bars(mins, 5).reset_index().rename(columns={'index': 'date'})
+    monkeypatch.setattr(api, '_sp_instrument_token', lambda *a: 256265)
+    monkeypatch.setattr(api, '_sbr_load_bars', lambda *a, **k: (mins, bars, 0, len(bars)))
+    monkeypatch.setattr(eng, 'score_arrays', functools.partial(eng.score_arrays, min_trades=1))
+
+    def fake_legs(symbol, trades, premium, bar_minutes, progress, calendar=None, index_minutes=None, **kw):
+        # A leg's premium P&L is a fixed function of the trade, as a real cache read is.
+        return ([dict(t, entry_premium=250.0, exit_premium=250.0 + t['pnl'] * 0.4, pnl=round(t['pnl'] * 0.4, 2),
+                      strike=20000, option_type='CE', expiry='2026-03-26') for t in trades],
+                {'lot': 65, 'unpriced': 0, 'truncated': 0, 'index_trades': len(trades)})
+    monkeypatch.setattr(sbr, 'attach_option_legs', fake_legs)
+    body = {'start_date': '2026-01-15', 'end_date': '2026-03-31', 'timeframe': '5minute', 'lots': 1}
+    board = _finish(client, '/api/backtest/triple-supertrend/optimise', body)
+    assert board['timeframes'] == ['3minute', '5minute', '15minute'] and board['results']
+    assert {r['timeframe'] for r in board['results']} <= set(board['timeframes'])
+    row = board['results'][0]
+    assert row.get('book') and len(row['book']) == row['total_trades']
+    data = _finish(client, '/api/backtest/triple-supertrend', {
+        **body, 'timeframe': row['timeframe'], 'direction': row['direction'], 'tol_pct': row['tol_pct'], 'min_wick_pct': row['min_wick_pct'],
+        'color': row['color'], 'confirm_days': row['confirm_days'], 'break_days': row['break_days'],
+        'buffer_pct': row['buffer_pct'], 'gap': row['gap'], 'rr': None if row['rr'] == 'none' else row['rr']})
+    assert data['summary']['total_trades'] == row['total_trades']
+    assert data['summary']['total_pnl_rupees'] == pytest.approx(row['net_pnl_rupees'], abs=0.05)
+
+
+@pytest.mark.parametrize('symbol,premium', [('NIFTY', 250.0), ('BANKNIFTY', 500.0), ('SENSEX', 500.0),
+                                             ('FINNIFTY', None)])          # every other symbol: ATM
+def test_intraday_option_premium_by_index(client, monkeypatch, symbol, premium):
+    import trading_app.app.routes.api as api
+    import trading_app.Backtest.st_bb_rsi_engine as sbr
+    from test_triple_supertrend_engine import _synthetic_minutes, _bars
+    mins = _synthetic_minutes(days=30)
+    bars = _bars(mins, 5).reset_index().rename(columns={'index': 'date'})
+    monkeypatch.setattr(api, '_sp_instrument_token', lambda *a: 1)
+    monkeypatch.setattr(api, '_sbr_load_bars', lambda *a, **k: (mins, bars, 0, len(bars)))
+    seen = []
+
+    def fake_legs(sym, trades, prem, bar_minutes, progress, calendar=None, index_minutes=None, **kw):
+        seen.append((sym, prem))
+        return ([dict(t, entry_premium=prem, exit_premium=prem, pnl=0.0, strike=1, option_type='CE',
+                      expiry='x') for t in trades],
+                {'lot': 20, 'unpriced': 0, 'truncated': 0, 'index_trades': len(trades)})
+    monkeypatch.setattr(sbr, 'attach_option_legs', fake_legs)
+    data = _finish(client, '/api/backtest/triple-supertrend',
+                   {'start_date': '2026-01-10', 'end_date': '2026-02-10', 'timeframe': '5minute', 'symbol': symbol})
+    assert data['summary']['premium'] == premium
+    assert seen and all(s == (symbol, premium) for s in seen)

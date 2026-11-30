@@ -681,3 +681,225 @@ def trades_for(df: pd.DataFrame, start: str, end: str, keys) -> Dict[tuple, List
         trades = _walk(p, sigcache[sk], entry, rr, cache, bdays, overlap, gap, buf)
         out[key] = sorted(trades, key=lambda x: (x['entry_time'], x['direction']))
     return out
+
+
+# ── Intraday (3 / 5 / 15-minute candles, the user's ask the night of 2026-11-30) ──
+# The same rule on an index's N-minute candles (09:15-anchored, built from the
+# stored 1-minute bars): touch → signal candle → a later candle of the SAME
+# session breaks it by the buffer, filled at the level at the 1-minute bar the
+# index crossed it (`intrabar_entry`, so the option leg is read at that minute);
+# out on a candle CLOSE beyond the (10, 4) line, the entry candle closing beyond
+# any line (`Invalid (same day)`), the R:R target (from the candle after the
+# entry candle, at the minute it is touched), or 15:15. No break can enter from
+# `entry_end` (15:00) on; one trade at a time. The ₹ is the ≈₹250 CE (BUY) /
+# PE (SELL) — st_bb_rsi_engine.attach_option_legs, as ST Touch Break.
+INTRADAY_INTERVALS = {'3minute': 3, '5minute': 5, '15minute': 15}
+ENTRY_END, SQUARE_OFF = '15:00', '15:15'
+
+
+def _hm(ts) -> str:
+    return ts.strftime('%H:%M')
+
+
+def _first_minute(minutes: pd.DataFrame, start, bar_minutes: int, test) -> Optional[pd.Timestamp]:
+    """The first 1-minute bar inside [start, start + bar_minutes) passing `test`."""
+    if minutes is None:
+        return None
+    w = minutes.loc[start: start + pd.Timedelta(minutes=bar_minutes) - pd.Timedelta(seconds=1)]
+    for ts, row in w.iterrows():
+        if test(row):
+            return ts
+    return None
+
+
+class _IntradayPrep:
+    """One intraday series' arrays, shared by every combo of a sweep."""
+
+    def __init__(self, bars: pd.DataFrame, minutes: Optional[pd.DataFrame], bar_minutes: int):
+        self.bars = bars
+        self.lines, self.dirs, _sh = _lines(bars)
+        self.far = self.lines[2]
+        self.o, self.h, self.l, self.c = (bars[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
+        self.idx = bars.index
+        self.n = len(bars)
+        self.minutes = minutes
+        self.bar_minutes = bar_minutes
+        self.step = pd.Timedelta(minutes=bar_minutes)
+        self.hm = [ts.strftime('%H:%M') for ts in self.idx]
+        self.day = [ts.date() for ts in self.idx]
+
+    def beyond_any(self, k, long):
+        want = 1 if long else -1
+        if (self.dirs[:, k] != want).any():
+            return True
+        c = self.c[k]
+        return bool(c < self.lines[:, k].max()) if long else bool(c > self.lines[:, k].min())
+
+
+def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: float, gap: str,
+                  rr: Optional[float], entry_end: str = ENTRY_END,
+                  square_off: str = SQUARE_OFF) -> Optional[Dict]:
+    """One signal's intraday trade (see run_intraday), or None; `_exit_i` is
+    the candle it closes on."""
+    o, h, l, c, far, idx, n = p.o, p.h, p.l, p.c, p.far, p.idx, p.n
+    i = sig['i']
+    long = sig['side'] == 'up'
+    day = p.day[i]
+    b = buffer_pct / 100.0
+    level = sig['high'] * (1 + b) if long else sig['low'] * (1 - b)
+    k = entry_ts = px = None
+    for j in range(i + 1, min(i + break_days, n - 1) + 1):
+        if p.day[j] != day or p.hm[j] >= entry_end:
+            break
+        crossed = h[j] > level if long else l[j] < level
+        if crossed:
+            gapped = o[j] > level if long else o[j] < level
+            if gapped and gap == 'skip':
+                break
+            k = j
+            px = o[j] if gapped else level
+            entry_ts = idx[j] if gapped else (_first_minute(
+                p.minutes, idx[j], p.bar_minutes,
+                (lambda r: r['high'] > level) if long else (lambda r: r['low'] < level)) or idx[j])
+            break
+        if (long and c[j] < far[j]) or (not long and c[j] > far[j]):
+            break
+    if k is None:
+        return None
+    risk = (px - far[i]) if long else (far[i] - px)
+    target = (px + rr * risk if long else px - rr * risk) if (rr and risk > 0) else None
+    exit_k = exit_px = reason = exit_ts = None
+    intrabar_exit = False
+    if p.beyond_any(k, long):
+        exit_k, exit_px, reason = k, c[k], 'Invalid (same day)'
+    m = k
+    while exit_k is None:
+        end_ts = idx[m] + p.step
+        if target is not None and m > k and ((h[m] >= target) if long else (l[m] <= target)):
+            gapped = o[m] >= target if long else o[m] <= target
+            exit_k, exit_px, reason = m, (o[m] if gapped else target), 'Target'
+            if not gapped:
+                exit_ts = _first_minute(p.minutes, idx[m], p.bar_minutes,
+                                        (lambda r: r['high'] >= target) if long else (lambda r: r['low'] <= target))
+                intrabar_exit = exit_ts is not None
+            else:
+                exit_ts = idx[m]
+                intrabar_exit = True
+            break
+        if (long and c[m] < far[m]) or (not long and c[m] > far[m]):
+            exit_k, exit_px, reason = m, c[m], 'ST stop'
+            break
+        last_of_day = m + 1 >= n or p.day[m + 1] != day
+        if end_ts.strftime('%H:%M') >= square_off or last_of_day:
+            exit_k, exit_px, reason = m, c[m], 'Square-off 15:15'
+            break
+        m += 1
+    if exit_ts is None:
+        exit_ts = idx[exit_k] + p.step
+        if exit_ts.strftime('%H:%M') > square_off:
+            exit_ts = pd.Timestamp(f'{day} {square_off}:00')
+    pnl = (exit_px - px) if long else (px - exit_px)
+    return {
+        'signal_date': idx[i].strftime('%Y-%m-%d %H:%M'),
+        'touch_date': sig['touch_date'],
+        'signal_high': round(sig['high'], 2), 'signal_low': round(sig['low'], 2),
+        'entry_time': entry_ts.strftime('%Y-%m-%d %H:%M:%S'),
+        'exit_time': exit_ts.strftime('%Y-%m-%d %H:%M:%S'),
+        'direction': 'BUY' if long else 'SELL', 'type': 'Long' if long else 'Short',
+        'entry_price': round(px, 2), 'exit_price': round(exit_px, 2), 'level': round(px, 2),
+        'sl_price': round(far[i], 2),
+        'target_price': round(target, 2) if target is not None else None,
+        'pnl': round(pnl, 2), 'pnl_pct': round(pnl / px * 100, 2) if px else 0.0,
+        'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
+        'exit_reason': reason, 'days_held': 0,
+        'intrabar_entry': entry_ts != idx[k], 'intrabar_exit': intrabar_exit,
+        'touched': sig['touched'], 'wick_pct': sig['wick_pct'],
+        'st_3': round(sig['st_3'], 2), 'st_3_5': round(sig['st_3_5'], 2), 'st_4': round(sig['st_4'], 2),
+        '_exit_i': int(exit_k),
+    }
+
+
+def _walk_intraday(p: '_IntradayPrep', sigs: List[Dict], break_days: int, buffer_pct: float, gap: str,
+                   rr: Optional[float], cache: Optional[Dict] = None) -> List[Dict]:
+    """One trade at a time over `sigs` (cached per signal + break + buffer + target)."""
+    trades: List[Dict] = []
+    busy_until = -1
+    for sig in sigs:
+        if sig['i'] <= busy_until:
+            continue
+        key = (sig['i'], sig['side'], break_days, buffer_pct, gap, rr)
+        if cache is not None and key in cache:
+            t = cache[key]
+        else:
+            t = _sim_intraday(p, sig, break_days, buffer_pct, gap, rr)
+            if cache is not None:
+                cache[key] = t
+        if t is None:
+            continue
+        trades.append(t)
+        busy_until = t['_exit_i']
+    return trades
+
+
+def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str, end: str,
+                 bar_minutes: int, direction: str = 'both', tol_pct: float = DEFAULT_TOL,
+                 min_wick_pct: float = DEFAULT_WICK, color: str = DEFAULT_COLOR,
+                 confirm_days: int = DEFAULT_CONFIRM_DAYS, break_days: int = DEFAULT_BREAK_DAYS,
+                 buffer_pct: float = DEFAULT_BUFFER, gap: str = DEFAULT_GAP,
+                 rr: Optional[float] = None, entry_end: str = ENTRY_END,
+                 square_off: str = SQUARE_OFF) -> List[Dict]:
+    """Index-point trades on intraday candles (`bars` indexed by candle start).
+    `confirm_days` / `break_days` count CANDLES here."""
+    if bars is None or len(bars) < 30:
+        return []
+    bars = bars.sort_index()
+    p = _IntradayPrep(bars, minutes, bar_minutes)
+    sigs = signals(bars, start, end, direction, tol_pct, min_wick_pct, color, confirm_days)
+    out = []
+    for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr):
+        t = dict(t)
+        t.pop('_exit_i', None)
+        out.append(t)
+    return out
+
+
+# Find Best Params on intraday candles: the daily grid with buffers sized for
+# minutes (0.5 % is ~130 NIFTY points) and both sides kept (NIFTY earns on both).
+IOPT_BUFFER = (0.0, 0.02, 0.05, 0.1)
+IOPT_ENTRY = (('break', 1, 'skip'), ('break', 2, 'skip'))
+
+
+def sweep_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str, end: str,
+                   bar_minutes: int, progress=None):
+    """(trade table, {key: array of table ids}) for every intraday combo. A trade
+    shared by many combos is one table entry, so it is priced on the option once."""
+    bars = bars.sort_index()
+    p = _IntradayPrep(bars, minutes, bar_minutes)
+    cache: Dict = {}
+    table: List[Dict] = []
+    tid: Dict[int, int] = {}
+    combos: Dict[tuple, array] = {}
+    plan = [(d, tol, w, col, conf) for d in OPT_DIRECTION for tol in OPT_TOL for w in OPT_WICK
+            for col in OPT_COLOR for conf in OPT_CONFIRM if not _redundant(w, col, conf)]
+    touches: Dict = {}
+    for n_done, (direction, tol, wick, color, confirm) in enumerate(plan, 1):
+        if (direction, tol) not in touches:
+            touches[(direction, tol)] = _touches(bars, start, end, direction, tol)
+        sigs = _signals_from(touches[(direction, tol)], bars, wick, color, confirm)
+        for (entry, bdays, gap), buf in itertools.product(IOPT_ENTRY, IOPT_BUFFER):
+            for rr in OPT_RR:
+                ids = array('i')
+                for t in _walk_intraday(p, sigs, bdays, buf, gap, rr, cache):
+                    k = id(t)
+                    if k not in tid:
+                        tid[k] = len(table)
+                        table.append(t)
+                    ids.append(tid[k])
+                combos[(direction, tol, wick, color, confirm, entry, bdays, gap, buf, rr, False)] = ids
+        if progress:
+            progress(n_done, len(plan))
+    return table, combos
+
+
+IOPT_COMBOS = (len(OPT_DIRECTION) * len(OPT_TOL) * len(IOPT_ENTRY) * len(IOPT_BUFFER) * len(OPT_RR)
+               * sum(1 for w in OPT_WICK for c in OPT_COLOR for k in OPT_CONFIRM if not _redundant(w, c, k)))

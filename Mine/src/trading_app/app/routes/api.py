@@ -10397,6 +10397,19 @@ def weekly_cpr_breakout_status(task_id):
 # ('fyers__<SYM>'), so a warm run is local reads. ALL STOCKS = every F&O stock
 # plus NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY, as the scanner scans.
 _TST_INDICES = ('NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY')
+# The option an intraday trade buys: the strike whose premium is nearest this ₹
+# (the user's ask, 2026-11-30): NIFTY ≈250, BANKNIFTY / SENSEX ≈500; every other
+# index and F&O stock the ATM strike (None — attach_option_legs' ATM, as ST Touch Break's stocks).
+_TST_PREMIUM = {'NIFTY': 250.0, 'BANKNIFTY': 500.0, 'SENSEX': 500.0}
+
+
+def _tst_premium(symbol: str) -> Optional[float]:
+    return _TST_PREMIUM.get(symbol)
+
+
+def _tst_intraday_symbol_ok(symbol: str) -> bool:
+    from trading_app.service import cpr_option_service as _cos
+    return bool(_cos.is_index(symbol) or _cos.stock_spec(symbol))
 # Find Best Params rows that carry their trade book (for 🧩 Combined): the best
 # by net ₹ and by net ÷ DD. A book is ~2,000 trades, so not every row.
 _TST_BOOK_NET, _TST_BOOK_NET_DD = 20, 10
@@ -10516,6 +10529,20 @@ def run_triple_supertrend_backtest_api():
     if fyers is None:
         return jsonify({'success': False,
                         'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    timeframe = str(data.get('timeframe', 'day'))
+    from trading_app.Backtest.triple_supertrend_engine import INTRADAY_INTERVALS
+    if timeframe in INTRADAY_INTERVALS:
+        # Intraday NIFTY (or another index): both sides and a 0.05 % buffer unless
+        # the page says otherwise — 0.5 % is ~130 NIFTY points, more than a 3-minute
+        # candle moves (it left a year with no trade at all).
+        if 'direction' not in data:
+            direction = 'both'
+        if 'buffer_pct' not in data:
+            buffer_pct = 0.05
+        return _tst_intraday(fyers, single or 'NIFTY', timeframe, start_date_str, end_date_str,
+                             dict(direction=direction, tol_pct=tol, min_wick_pct=wick, color=color,
+                                  confirm_days=confirm_days, break_days=break_days,
+                                  buffer_pct=buffer_pct, gap=gap, rr=rr), lots)
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:
@@ -10656,6 +10683,250 @@ def run_triple_supertrend_backtest_api():
                     'progress': task['progress']})
 
 
+def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_date_str: str,
+                  params: dict, lots: int):
+    """The 3 SuperTrend Touch rule on an index's 3 / 5 / 15-minute candles
+    (triple_supertrend_engine.run_intraday), booked on the CE (BUY) / PE (SELL)
+    nearest ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX) — `_tst_premium` — through st_bb_rsi_engine.attach_option_legs — ICICI's recorded option
+    candles, as ST Touch Break. Background task on the 3 SuperTrend task table,
+    same payload shape as the daily run (multi-symbol ₹ view)."""
+    if symbol == 'ALL STOCKS':
+        symbol = 'NIFTY'
+    if not _tst_intraday_symbol_ok(symbol):
+        return jsonify({'success': False, 'error': 'Intraday runs on one index (NIFTY, BANKNIFTY, FINNIFTY, '
+                                                   'MIDCPNIFTY, SENSEX) or one F&O stock.'}), 400
+    from trading_app.Backtest.triple_supertrend_engine import INTRADAY_INTERVALS, run_intraday
+    bar_minutes = INTRADAY_INTERVALS[timeframe]
+    token = _sp_instrument_token(fyers, symbol)
+    minutes, candles_df, _junk, _n = _sbr_load_bars(fyers, token, symbol, start_date_str,
+                                                    end_date_str, timeframe, warmup_days=45)
+    if minutes is None:
+        return jsonify({'success': False, 'error': 'No 1-minute candles stored for that range.'}), 404
+    bars = candles_df.set_index('date').sort_index()
+    trades = [t for t in run_intraday(bars, minutes, start_date_str, end_date_str, bar_minutes, **params)
+              if t['entry_time'][:10] >= start_date_str]
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': len(trades), 'unit': 'option legs'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs, brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+
+        def _progress(done, total):
+            task['progress'] = {'done': done, 'total': total, 'unit': 'option legs'}
+        try:
+            warning = None
+            sessions = sorted(set(minutes.index.date))
+            try:
+                priced, info = attach_option_legs(symbol, trades, _tst_premium(symbol), bar_minutes,
+                                                  _progress, calendar=sessions, index_minutes=minutes)
+                lot = int(info.get('lot') or 65)
+                basis = 'option'
+                if info.get('unpriced') or info.get('truncated'):
+                    warning = (f"{info['index_trades']} index trades: {info['unpriced']} had no option "
+                               f"candles and {info['truncated']} older ones were not priced — left out.")
+            except Exception as e:          # no ICICI session: keep the index points
+                logger.warning('[TripleST intraday] option pricing failed: %s', e)
+                priced, lot, basis = trades, 65, 'index'
+                warning = f'Option premiums unavailable ({e}); booked on INDEX points × lot.'
+            qty = lots * lot
+            brok = brokerage_for(lots)
+            for t in priced:
+                t['symbol'] = symbol
+                t['qty'] = qty
+                t['lot_size'] = lot
+                t['capital'] = round(float(t.get('entry_premium') or t['entry_price']) * qty, 2)
+                t['brokerage'] = brok
+                t['sl_risk_rupees'] = t['capital'] if basis == 'option' else round(
+                    abs(t['entry_price'] - t['sl_price']) * qty, 2)
+                t['gross_pnl_rupees'] = round(t['pnl'] * qty, 2)
+                t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+            priced.sort(key=lambda t: t['entry_time'])
+            summary = summarize_trades(priced)
+            rs = summarize_trades([{**t, 'pnl': t['pnl_rupees']} for t in priced])
+            gross = summarize_trades([{**t, 'pnl': t['gross_pnl_rupees']} for t in priced])
+            n = len(priced)
+            summary.update({
+                'total_pnl_rupees': rs['total_pnl'], 'total_gross_pnl_rupees': gross['total_pnl'],
+                'avg_win_rupees': rs['avg_win'], 'avg_loss_rupees': rs['avg_loss'],
+                'profit_factor_rupees': rs['profit_factor'], 'max_drawdown_rupees': rs['max_drawdown'],
+                'capital_per_trade': round(sum(t['capital'] for t in priced) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2),
+                'pnl_basis': basis, 'timeframe': timeframe, 'premium': _tst_premium(symbol), 'lots': lots,
+                'sizing': 'lots', 'max_open': 0, 'compound': False,
+                'targets': sum(1 for t in priced if t['exit_reason'] == 'Target'),
+                'stops': sum(1 for t in priced if t['exit_reason'] == 'ST stop'),
+                'invalid_exits': sum(1 for t in priced if t['exit_reason'] == 'Invalid (same day)'),
+                'time_exits': sum(1 for t in priced if t['exit_reason'].startswith('Square-off')),
+                'avg_days_held': 0.0,
+                'avg_pnl_pct': round(sum(t['pnl_pct'] for t in priced) / n, 2) if n else 0.0,
+                'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0,
+                'symbols_no_data': 0, 'symbols_failed': 0, 'multi_symbol': True,
+                'rr_ratio': params['rr'] if params['rr'] else 'none', **{k: v for k, v in params.items() if k != 'rr'},
+                'cagr_pct': 0.0, 'warning': warning,
+            })
+            task['payload'] = {'trades': priced, 'summary': summary}
+            task['status'] = 'complete'
+            logger.info('[TripleST intraday] %s %s %s..%s: %d trades (%s)', symbol, timeframe,
+                        start_date_str, end_date_str, n, basis)
+        except Exception as e:
+            logger.error(f"[TripleST intraday] run failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'tst-i-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id,
+                    'progress': task['progress']})
+
+
+def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: str,
+                           end_date_str: str, end_dt, lots: int):
+    """Find Best Params on intraday candles, the TIMEFRAME swept too (the user's
+    ask, 2026-11-30): 3, 5 and 15 minutes in turn, each every combo of
+    triple_supertrend_engine.sweep_intraday (5,760), each UNIQUE trade priced on
+    its option once (attach_option_legs, 3,000 legs a call — its cap; the disk
+    cache first, then — outside market hours — ICICI for the rest, as the
+    backtest does), scored on those ₹; the boards merged into one, each row
+    carrying its `timeframe`, the leading rows their book. `timeframe` (the
+    page's) only orders the work. Polled on /backtest/triple-supertrend/status/<id>."""
+    if symbol == 'ALL STOCKS':
+        symbol = 'NIFTY'
+    if not _tst_intraday_symbol_ok(symbol):
+        return jsonify({'success': False, 'error': 'Intraday runs on one index (NIFTY, BANKNIFTY, FINNIFTY, '
+                                                   'MIDCPNIFTY, SENSEX) or one F&O stock.'}), 400
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': 1, 'unit': 'setting groups swept'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest.st_bb_rsi_engine import MAX_OPTION_LEGS, attach_option_legs, brokerage_for
+        from trading_app.Backtest.triple_supertrend_engine import (
+            INTRADAY_INTERVALS, IOPT_COMBOS, OPT_BOARD_NET, OPT_BOARD_NET_DD, OPT_MIN_TRADES, ComboRows,
+            row_key, score_arrays, sweep_intraday, time_key)
+        try:
+            frames = list(INTRADAY_INTERVALS)
+            premium = _tst_premium(symbol)
+            token = _sp_instrument_token(fyers, symbol)
+            recent_from = (end_dt - timedelta(days=365)).strftime('%Y-%m-%d')
+            now = datetime.now()
+            in_market = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (15, 45)
+            all_rows: List[Dict] = []
+            unpriced_total = priced_total = 0
+            for nf, tf in enumerate(frames, 1):
+                tag = f'{tf.replace("minute", "m")} ({nf}/{len(frames)})'
+                bar_minutes = INTRADAY_INTERVALS[tf]
+                minutes, candles_df, _j, _n = _sbr_load_bars(fyers, token, symbol, start_date_str,
+                                                             end_date_str, tf, warmup_days=45)
+                if minutes is None:
+                    raise ValueError('No 1-minute candles stored for that range.')
+                bars = candles_df.set_index('date').sort_index()
+
+                def _sweep_progress(done, total, tag=tag):
+                    task['progress'] = {'done': done, 'total': total, 'unit': f'setting groups swept · {tag}'}
+                table, combos = sweep_intraday(bars, minutes, start_date_str, end_date_str, bar_minutes,
+                                               progress=_sweep_progress)
+                # Only the run's own trades (the run-in's are before the start).
+                work = [dict(t, _tid=n) for n, t in enumerate(table) if t['entry_time'][:10] >= start_date_str]
+                sessions = sorted(set(minutes.index.date))
+                legs: Dict[int, Dict] = {}
+                lot = 65
+
+                def _price(batch, cache_only, label):
+                    nonlocal lot
+                    for a in range(0, len(batch), MAX_OPTION_LEGS):
+                        part = batch[a:a + MAX_OPTION_LEGS]
+                        priced, info = attach_option_legs(symbol, part, premium, bar_minutes, None,
+                                                          calendar=sessions, index_minutes=minutes,
+                                                          cache_only=cache_only)
+                        lot = int(info.get('lot') or lot)
+                        for t in priced:
+                            legs[t['_tid']] = t
+                        task['progress'] = {'done': min(a + len(part), len(batch)), 'total': len(batch),
+                                            'unit': f'{label} · {tag}'}
+                _price(work, True, 'option legs priced (cache)')
+                missing = [t for t in work if t['_tid'] not in legs]
+                if missing and not in_market:
+                    _price(missing, False, 'option legs fetched (ICICI)')
+                unpriced_total += sum(1 for t in work if t['_tid'] not in legs)
+                priced_total += len(legs)
+
+                qty = lots * lot
+                brok = brokerage_for(lots)
+                per_combo: Dict[tuple, Any] = {}
+                for key, ids in combos.items():
+                    ts_, nets, grosses = [], [], []
+                    for i in ids:
+                        leg = legs.get(i)
+                        if leg is None:
+                            continue
+                        g = leg['pnl'] * qty
+                        ts_.append(time_key(leg['entry_time']))
+                        nets.append(g - brok)
+                        grosses.append(g)
+                    per_combo.setdefault(key, ComboRows()).add(ts_, nets, grosses)
+                rows = score_arrays(per_combo, recent_from, min_trades=OPT_MIN_TRADES)
+                per_combo.clear()
+                # Books for this timeframe's own leaders — a superset of the merged board's.
+                book_rows = rows[:_TST_BOOK_NET] + [
+                    r for r in sorted(rows, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]
+                    if r not in rows[:_TST_BOOK_NET]]
+                for r in book_rows:
+                    book = []
+                    for i in combos[row_key(r)]:
+                        leg = legs.get(i)
+                        if leg is None:
+                            continue
+                        g = round(leg['pnl'] * qty, 2)
+                        book.append([leg['entry_time'], leg['exit_time'], leg['direction'], leg.get('strike'),
+                                     leg.get('entry_premium'), leg.get('exit_premium'), qty, leg['exit_reason'],
+                                     g, round(g - brok, 2), symbol])
+                    r['book'] = sorted(book, key=lambda e: e[0])
+                for r in rows:
+                    r['timeframe'] = tf
+                all_rows.extend(rows)
+                del table, combos, legs, work, minutes, bars
+            # One board: the best by net + the best by net ÷ DD across the timeframes.
+            by_net = sorted(all_rows, key=lambda r: r['net_pnl_rupees'], reverse=True)
+            results = by_net[:OPT_BOARD_NET]
+            ids = {id(r) for r in results}
+            for r in sorted(all_rows, key=lambda r: -(r['net_dd'] or -1e9))[:OPT_BOARD_NET_DD]:
+                if id(r) not in ids:
+                    results.append(r)
+            results.sort(key=lambda r: r['net_pnl_rupees'], reverse=True)
+            keep_books = {id(r) for r in results[:_TST_BOOK_NET]} | {
+                id(r) for r in sorted(results, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]}
+            for r in results:
+                if id(r) not in keep_books:
+                    r.pop('book', None)
+                r['net_rs'] = r['net_pnl_rupees']
+            task['payload'] = {
+                'results': results, 'best': results[0] if results else None, 'total': len(results),
+                'total_combos_tested': IOPT_COMBOS * len(frames), 'symbols_used': 1,
+                'min_trades': OPT_MIN_TRADES, 'recent_from': recent_from, 'lots': lots, 'capital': 0,
+                'max_open': 0, 'compound': False, 'timeframe': timeframe, 'timeframes': frames,
+                'symbol': symbol, 'premium': premium, 'unpriced': unpriced_total,
+                'priced_legs': priced_total, 'unpriced_in_market': bool(unpriced_total and in_market),
+                'start_date': start_date_str, 'end_date': end_date_str,
+            }
+            task['status'] = 'complete'
+            logger.info('[TripleST intraday optimise] %s %s..%s: %d legs priced, %d unpriced, %d rows',
+                        symbol, start_date_str, end_date_str, priced_total, unpriced_total, len(results))
+        except Exception as e:
+            logger.error(f"[TripleST intraday optimise] failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'tst-io-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id,
+                    'progress': task['progress']})
+
+
 @api_bp.route('/backtest/triple-supertrend/optimise', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
@@ -10689,6 +10960,11 @@ def triple_supertrend_optimise():
     if fyers is None:
         return jsonify({'success': False,
                         'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    from trading_app.Backtest.triple_supertrend_engine import INTRADAY_INTERVALS
+    timeframe = str(data.get('timeframe', 'day'))
+    if timeframe in INTRADAY_INTERVALS:
+        return _tst_intraday_optimise(fyers, single or 'NIFTY', timeframe, start_date_str,
+                                      end_date_str, end_dt, lots)
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:

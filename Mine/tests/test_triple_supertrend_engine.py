@@ -403,3 +403,61 @@ def test_a_loss_shrinks_the_slots():
     info = {}
     taken, _ = e.apply_cap(tr, 3, unit=10000, info=info)
     assert [t['symbol'] for t in taken] == ['A', 'B'] and info['min_slots'] == 1
+
+
+def _synthetic_minutes(days=60, seed=11):
+    rng = np.random.default_rng(seed)
+    idx, price, rows = [], 20000.0, []
+    for d in pd.bdate_range('2026-01-01', periods=days):
+        drift = rng.normal(0, 0.4)
+        for m in range(375):                                  # 09:15 .. 15:29
+            ts = d + pd.Timedelta(hours=9, minutes=15 + m)
+            o = price
+            price = max(1000.0, price + drift + rng.normal(0, 6))
+            hi, lo = max(o, price) + abs(rng.normal(0, 3)), min(o, price) - abs(rng.normal(0, 3))
+            idx.append(ts)
+            rows.append((o, hi, lo, price))
+    return pd.DataFrame(rows, index=pd.DatetimeIndex(idx), columns=['open', 'high', 'low', 'close'])
+
+
+def _bars(minutes, n):
+    anchor = pd.Timedelta(hours=9, minutes=15)
+    key = (minutes.index - anchor).floor(f'{n}min') + anchor
+    return minutes.groupby(key).agg(open=('open', 'first'), high=('high', 'max'),
+                                    low=('low', 'min'), close=('close', 'last'))
+
+
+@pytest.mark.parametrize('n', [3, 5, 15])
+def test_intraday_trades_respect_the_session(n):
+    mins = _synthetic_minutes()
+    bars = _bars(mins, n)
+    trades = e.run_intraday(bars, mins, '2026-01-15', '2026-03-31', n, direction='both', buffer_pct=0.05)
+    assert trades
+    prev_exit = None
+    for t in trades:
+        ent, ex = pd.Timestamp(t['entry_time']), pd.Timestamp(t['exit_time'])
+        assert ent.date() == ex.date()                              # squared off the same day
+        assert ent.strftime('%H:%M') < '15:00' and ex.strftime('%H:%M') <= '15:15'
+        assert prev_exit is None or ent > prev_exit                 # one trade at a time
+        prev_exit = ex
+        level = t['signal_high'] * 1.0005 if t['direction'] == 'BUY' else t['signal_low'] * 0.9995
+        assert t['entry_price'] == pytest.approx(level, abs=0.01)    # gaps skipped: always at the level
+        if t['intrabar_entry']:                                     # the minute that crossed it
+            row = mins.loc[ent]
+            assert (row['high'] > level) if t['direction'] == 'BUY' else (row['low'] < level)
+        assert t['exit_reason'] in ('ST stop', 'Invalid (same day)', 'Square-off 15:15', 'Target')
+
+
+def test_intraday_sweep_equals_run_intraday_for_its_keys():
+    mins = _synthetic_minutes(days=40)
+    bars = _bars(mins, 5)
+    table, combos = e.sweep_intraday(bars, mins, '2026-01-10', '2026-02-28', 5)
+    assert len(combos) == e.IOPT_COMBOS
+    for n, (key, ids) in enumerate(sorted(combos.items(), key=repr)):
+        if n % 97:
+            continue
+        direction, tol, wick, color, confirm, _entry, bdays, gap, buf, rr, _ov = key
+        direct = e.run_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, direction, tol, wick, color,
+                                confirm, bdays, buf, gap, rr)
+        assert [(t['entry_time'], t['pnl']) for t in direct] == [(table[i]['entry_time'], table[i]['pnl'])
+                                                                  for i in ids], key

@@ -2208,6 +2208,15 @@
             <!-- 3 SuperTrend Touch — the /scanners 🟢 touch traded (Backtest/triple_supertrend_engine.py) -->
             <div id="tripleStParamsRow" class="form-row" style="display:none">
                 <div class="form-group">
+                    <label for="tstTimeframe" title="3 / 5 / 15 minutes: the rule on the index's intraday candles (NIFTY by default), squared off at 15:15, booked on the CE (BUY) / PE (SELL) nearest ≈₹250 for NIFTY, ≈₹500 for BANKNIFTY and SENSEX, from ICICI's option candles. Daily: every F&amp;O stock on daily candles, ₹ per trade in the stock.">Timeframe</label>
+                    <select id="tstTimeframe">
+                        <option value="3minute">3 min (index, options)</option>
+                        <option value="5minute" selected>5 min (index, options)</option>
+                        <option value="15minute">15 min (index, options)</option>
+                        <option value="day">Daily (F&amp;O stocks)</option>
+                    </select>
+                </div>
+                <div class="form-group">
                     <label for="tstDirection">Direction</label>
                     <select id="tstDirection" title="Buy only is the default: over 2018-26 the SELL side lost in both 2018-22 and 2023-26 (PF 0.56 / 0.38), and a stock short cannot be held overnight in cash.">
                         <option value="both">Buy &amp; Sell</option>
@@ -2267,15 +2276,15 @@
                         <option value="3">1 : 3</option>
                     </select>
                 </div>
-                <div class="form-group">
+                <div class="form-group tst-daily-only">
                     <label for="tstCapital" title="At most this much is put into each trade: ⌊amount ÷ entry price⌋ shares, cash delivery, with real delivery charges (STT, exchange, stamp, DP). A stock or index whose one share costs more is not traded. 0 = size by F&amp;O lots instead.">Investment / Trade (₹)</label>
                     <input type="number" id="tstCapital" value="10000" min="0" step="1000">
                 </div>
-                <div class="form-group">
+                <div class="form-group tst-daily-only">
                     <label for="tstMaxOpen" title="Stocks held at the same time, across all stocks, at the START. Trades go in date order (same-day ties by stock name); while the slots are full a new entry is skipped. With Positions Grow With Profit on, the account starts at this × Investment / Trade (10 × ₹10,000 = ₹1,00,000) and the slots follow it: +₹10,000 booked → 11, a loss shrinks it. 0 = no cap.">Max Open Positions</label>
                     <input type="number" id="tstMaxOpen" value="10" min="0" max="500" step="1">
                 </div>
-                <div class="form-group">
+                <div class="form-group tst-daily-only">
                     <label for="tstCompound" title="Yes: slots = (start + booked net P&amp;L) ÷ Investment / Trade, recounted at every entry — each position stays the same ₹ size, the number of them grows (or shrinks) with the account. No: Max Open Positions stays fixed.">Positions Grow With Profit</label>
                     <select id="tstCompound">
                         <option value="true" selected>Yes — 1 more per ₹10,000 booked</option>
