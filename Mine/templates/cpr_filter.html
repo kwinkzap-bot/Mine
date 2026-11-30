@@ -18,11 +18,8 @@
         <!-- <button class="scanner-tab-btn" data-tab="ema" onclick="switchScannerTab('ema')">
             <span class="tab-icon">📊</span> EMA & RSI Touch
         </button> -->
-        <button class="scanner-tab-btn" data-tab="narrow-cpr" onclick="switchScannerTab('narrow-cpr')">
-            <span class="tab-icon">📏</span> Narrow CPR
-        </button>
-        <button class="scanner-tab-btn" data-tab="weekly-open" onclick="switchScannerTab('weekly-open')">
-            <span class="tab-icon">🎯</span> W CPR Open
+        <button class="scanner-tab-btn" data-tab="triple-st" onclick="switchScannerTab('triple-st')">
+            <span class="tab-icon">🟢</span> 3 SuperTrend
         </button>
         <button class="scanner-tab-btn" data-tab="value" onclick="switchScannerTab('value')">
             <span class="tab-icon">💎</span> Value
@@ -58,37 +55,30 @@
         <button id="ema-refresh-btn" class="ema-refresh-btn" title="Refresh now">🔄 Refresh</button>
     </div>
 
-    <!-- Right side: Narrow CPR Controls (visible when that tab is active).
-         Its own date picker — the tab is self-contained, so nothing here
-         re-runs the High IV scan and vice versa. -->
-    <div id="narrow-cpr-header-controls" class="header-controls-container"
+    <!-- Right side: 3 SuperTrend controls. The dropdowns re-filter the cached
+         scan; only the button (or a new date) reads Fyers again. -->
+    <div id="triple-st-header-controls" class="header-controls-container"
         style="display: none; gap: 8px; align-items: center;">
-        <select id="narrowCprTimeframe" class="date-picker tf-picker"
-                title="Which CPR must be narrow. The scan reads both either way — this only picks what the grid shows.">
-            <option value="both" selected>N CPR · W + M</option>
-            <option value="weekly">N CPR · W</option>
-            <option value="monthly">N CPR · M</option>
+        <select id="tripleStSide" class="date-picker tf-picker" title="Up = green lines / break up; Down = red lines / break down">
+            <option value="both" selected>Up + Down</option>
+            <option value="up">Up only</option>
+            <option value="down">Down only</option>
         </select>
-        <select id="narrowCprRatio" class="date-picker tf-picker"
-                title="How far below its own normal the CPR must sit. Smaller is a tighter, shorter list.">
-            <option value="0.8">CPR ≤ 0.8× its normal</option>
-            <option value="0.5">CPR ≤ 0.5× its normal</option>
-            <option value="0.3" selected>CPR ≤ 0.3× its normal</option>
-            <option value="0.2">CPR ≤ 0.2× its normal</option>
+        <select id="tripleStDays" class="date-picker tf-picker" title="Break: all three SuperTrends turned within this many sessions (1 = the selected day)">
+            <option value="1">Break in 1 day</option>
+            <option value="2">Break in 2 days</option>
+            <option value="3" selected>Break in 3 days</option>
+            <option value="5">Break in 5 days</option>
         </select>
-        <input type="date" id="narrowCprDateFilter" class="date-picker" title="Select analysis date">
-        <button id="narrowCprRefreshBtn" class="refresh-btn" title="Refresh Narrow CPR Scanner">
-            <span class="refresh-icon">📏</span> N CPR
-        </button>
-    </div>
-
-    <!-- Right side: Weekly CPR Open controls. The date is the session whose
-         OPEN is judged; the previous close is the trading day before it. -->
-    <div id="weekly-open-header-controls" class="header-controls-container"
-        style="display: none; gap: 8px; align-items: center;">
-        <input type="date" id="weeklyOpenDateFilter" class="date-picker" title="Session date — its open and first 1-hour candle are checked">
-        <button id="weeklyOpenRefreshBtn" class="refresh-btn" title="Re-scan from Fyers">
-            <span class="refresh-icon">🎯</span> W CPR Open
+        <select id="tripleStTol" class="date-picker tf-picker" title="Touch: the low (high) may stop this far short of the line">
+            <option value="0" selected>Touch: exact</option>
+            <option value="0.25">Touch: within 0.25%</option>
+            <option value="0.5">Touch: within 0.5%</option>
+            <option value="1">Touch: within 1%</option>
+        </select>
+        <input type="date" id="tripleStDateFilter" class="date-picker" title="Daily candle to judge">
+        <button id="tripleStRefreshBtn" class="refresh-btn" title="Re-scan from Fyers">
+            <span class="refresh-icon">🟢</span> 3 ST Scan
         </button>
     </div>
 
@@ -242,46 +232,33 @@
     </div>
 </div>
 
-<!-- Narrow CPR Section — the CURRENT weekly / monthly CPR, built from the week
-     or month being traded now (mid-period it is still forming, and says so),
-     classified against that symbol's OWN recent CPR widths. An absolute
-     cut-off cannot work here: CPR width is capped at (H-L)/3C, so a fixed
-     stock-sized threshold reads Narrow on every index period. See
-     filters/narrow_cpr_scanner.py. -->
-<div id="narrow-cpr-scanner-content" style="display: none;">
+<!-- 3 SuperTrend — daily candles against SuperTrend (10,3) (10,3.5) (10,4):
+     a touch of the trend's line that closed beyond all three, or a break of
+     all three in the last N sessions. See filters/triple_supertrend_scanner.py. -->
+<div id="triple-st-scanner-content" style="display: none;">
     <div class="results-row">
-        <div id="narrowCprResults" class="results results-hidden results-block">
+        <div id="tripleStResults" class="results results-hidden results-block">
             <div class="dg-card">
                 <div class="dg-card-hdr">
-                    <span class="dg-card-title" id="narrowCprTitle">📏 Narrow CPR — Weekly + Monthly</span>
-                    <span class="dg-card-meta dg-badge dg-badge--neutral" id="narrowCprCount">(0)</span>
+                    <span class="dg-card-title" id="tripleStTitle">🟢 3 SuperTrend (10,3 · 10,3.5 · 10,4) — Daily</span>
+                    <span class="dg-card-meta dg-badge dg-badge--neutral" id="tripleStCount">(0)</span>
                 </div>
-                <div id="narrowCprGrid"></div>
+                <div id="tripleStGrid"></div>
             </div>
         </div>
     </div>
-    <!-- Coverage note sits OUTSIDE #narrowCprResults, which is hidden when
-         nothing matches — exactly when "0 matches, N skipped" matters. -->
-    <div id="narrowCprFootnote"></div>
-</div>
-<!-- Weekly CPR Open — the selected day opened inside the weekly CPR and its
-     first 1-hour candle closed
-     outside it without reaching within 0.5% of the weekly Camarilla R3/S3.
-     CPR and Camarilla are the ones in force that week, from the previous
-     week's H/L/C. Read from Fyers (ICICI's candles carry stray highs/lows). See filters/weekly_cpr_open_scanner.py. -->
-<div id="weekly-open-scanner-content" style="display: none;">
     <div class="results-row">
-        <div id="weeklyOpenResults" class="results results-hidden results-block">
+        <div id="tripleStBreakResults" class="results results-hidden results-block">
             <div class="dg-card">
                 <div class="dg-card-hdr">
-                    <span class="dg-card-title" id="weeklyOpenTitle">🎯 Open inside Weekly CPR → 1H BUY/SELL breakout</span>
-                    <span class="dg-card-meta dg-badge dg-badge--neutral" id="weeklyOpenCount">(0)</span>
+                    <span class="dg-card-title" id="tripleStBreakTitle">🚀 Broke all 3 SuperTrends</span>
+                    <span class="dg-card-meta dg-badge dg-badge--neutral" id="tripleStBreakCount">(0)</span>
                 </div>
-                <div id="weeklyOpenGrid"></div>
+                <div id="tripleStBreakGrid"></div>
             </div>
         </div>
     </div>
-    <div id="weeklyOpenFootnote"></div>
+    <div id="tripleStFootnote"></div>
 </div>
 <!-- Value — a fundamentals snapshot from Yahoo, scored against its own sector
      and its own P/E history. Not backtestable (Yahoo serves today's figures
@@ -308,7 +285,7 @@
         <b>Graham MoS</b> = (√(22.5 × EPS × book/share) − price) ÷ that value; few Indian stocks clear it.
         Source: Screener.in (Yahoo only for stocks Screener has no page for), fundamentals refreshed weekly, price = last close from the app’s daily stock file; today’s figures only, so this cannot be backtested. It is a list of annual reports to read, not a buy list. <b>Fair value</b> = EPS × the lower of peer and own P/E; <b>Buy below</b> = fair value less the Margin.</div>
 </div>
-{# Candle chart popup, opened by clicking a Narrow CPR scanner row. Same
+{# Candle chart popup, opened by clicking a TPO Singles / 3 SuperTrend scanner row. Same
    component the Watchlist grid opens — see templates/_candle_modal.html. #}
 {% include "_candle_modal.html" %}
 {% endblock %}
@@ -338,8 +315,7 @@
         const sections = {
             'cpr':        { content: 'cpr-scanner-content',        controls: 'cpr-header-controls' },
             'ema':        { content: 'ema-scanner-content',        controls: 'ema-header-controls' },
-            'narrow-cpr': { content: 'narrow-cpr-scanner-content', controls: 'narrow-cpr-header-controls' },
-            'weekly-open': { content: 'weekly-open-scanner-content', controls: 'weekly-open-header-controls' },
+            'triple-st':  { content: 'triple-st-scanner-content',  controls: 'triple-st-header-controls' },
             'value':      { content: 'value-scanner-content',      controls: 'value-header-controls' },
         };
         if (!sections[tab]) tab = 'cpr';
@@ -351,14 +327,8 @@
             if (controls) controls.style.display = (key === tab) ? 'flex'  : 'none';
         });
 
-        // Lazy-load Narrow CPR data on first open — the scan is the expensive
-        // one on this page, and it is no longer on the tab that opens by
-        // default, so it should not run until it is actually looked at.
-        if (tab === 'narrow-cpr' && typeof initNarrowCprOnce === 'function') {
-            initNarrowCprOnce();
-        }
-        if (tab === 'weekly-open' && typeof initWeeklyOpenOnce === 'function') {
-            initWeeklyOpenOnce();
+        if (tab === 'triple-st' && typeof initTripleStOnce === 'function') {
+            initTripleStOnce();
         }
         if (tab === 'value' && typeof initValueScreenOnce === 'function') {
             initValueScreenOnce();
@@ -369,7 +339,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         const urlParams = new URLSearchParams(window.location.search);
         const tabParam = urlParams.get('tab');
-        if (tabParam === 'ema' || tabParam === 'narrow-cpr' || tabParam === 'weekly-open' || tabParam === 'value') {
+        if (tabParam === 'ema' || tabParam === 'triple-st' || tabParam === 'value') {
             switchScannerTab(tabParam);
         } else {
             switchScannerTab('cpr');

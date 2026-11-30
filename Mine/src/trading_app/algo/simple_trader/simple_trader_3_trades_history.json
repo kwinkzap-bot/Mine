@@ -35,5 +35,59 @@
     "charges": 103.0,
     "net": -1997.75,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-11-30",
+    "n": 1,
+    "mode": "live",
+    "side": "Long",
+    "signal_bar": "2026-11-30 12:48:00",
+    "signal": {
+      "rsi": 73.1,
+      "close": 25925.7,
+      "supertrend": 25879.24,
+      "bb_band": 25925.44,
+      "pivot": "R1",
+      "pivot_level": 25822.27
+    },
+    "index_entry": 25926.95,
+    "entry_time": "12:51",
+    "index_exit": 25926.05,
+    "exit_time": "14:24",
+    "result": "SuperTrend Down",
+    "strike": 25750,
+    "option_type": "CE",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 236.4,
+        "exit": 238.75,
+        "pnl": 152.75,
+        "exit_reason": null,
+        "entry_time": "12:51:05",
+        "exit_time": "14:24:05",
+        "charges": 103.0,
+        "net": 49.75
+      },
+      "2": {
+        "name": "Devanai (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 236.15,
+        "exit": 238.35,
+        "pnl": 143.0,
+        "exit_reason": null,
+        "entry_time": "12:51:06",
+        "exit_time": "14:24:07",
+        "charges": 103.0,
+        "net": 40.0
+      }
+    },
+    "pnl": 295.75,
+    "charges": 206.0,
+    "net": 89.75,
+    "unconfirmed": null
   }
 ]

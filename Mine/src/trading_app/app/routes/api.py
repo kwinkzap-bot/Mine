@@ -2563,6 +2563,122 @@ def get_weekly_cpr_open_results() -> EndpointResponse:
                     'progress': job['progress'], 'started_at': job['started_at']})
 
 
+# Triple SuperTrend scans are background jobs keyed by date, like W CPR Open's.
+_triple_st_jobs: dict = {}
+_triple_st_jobs_lock = threading.Lock()
+
+
+def _triple_st_cache_secs(session_date: str) -> int:
+    """Today's daily candle is still forming until the close, so a market-hours
+    scan is good for 5 minutes; a past date, or today after 15:35, till midnight."""
+    now = datetime.now()
+    if session_date == now.strftime('%Y-%m-%d') and (now.hour, now.minute) < (15, 35):
+        return 300
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(60, int((midnight - now).total_seconds()))
+
+
+@api_bp.route('/cpr-filter/triple-supertrend', methods=['GET'])
+@limiter.exempt
+def get_triple_supertrend_results() -> EndpointResponse:
+    """Futures stocks + indices on DAILY candles against SuperTrend (10,3),
+    (10,3.5) and (10,4). `mode`: touch (the day touched a line of the trend
+    and closed beyond all three) | break (all three turned within the last
+    `days` sessions) | both. `side`: up | down | both. `tol`: touch tolerance
+    in %. Read from Fyers in the background — poll until {'status': 'done'};
+    the readings are cached per date, so changing mode / side / days / tol
+    never re-scans. refresh=true does. See filters/triple_supertrend_scanner.py."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+
+    date_str = request.args.get('date')
+    target_date = None
+    if date_str:
+        try:
+            target_date = datetime.strptime(date_str, '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+
+    from trading_app.filters.triple_supertrend_scanner import (
+        DAYS_CHOICES, DEFAULT_DAYS, DEFAULT_TOL, TOL_CHOICES, select_matches)
+    mode = request.args.get('mode', 'touch')
+    side = request.args.get('side', 'both')
+    try:
+        days = int(request.args.get('days', DEFAULT_DAYS))
+    except ValueError:
+        days = DEFAULT_DAYS
+    days = days if days in DAYS_CHOICES else DEFAULT_DAYS
+    try:
+        tol = float(request.args.get('tol', DEFAULT_TOL))
+    except ValueError:
+        tol = DEFAULT_TOL
+    tol = tol if tol in TOL_CHOICES else DEFAULT_TOL
+
+    def _respond(scan: dict):
+        base = scan.get('rows', [])
+        return jsonify({**scan, 'rows': select_matches(base, mode, side, days, tol),
+                        'mode': mode, 'side': side, 'days': days, 'tol': tol,
+                        'all_up': sum(1 for r in base if r.get('all_dir') == 1),
+                        'all_down': sum(1 for r in base if r.get('all_dir') == -1)})
+
+    adapter = get_fyers_adapter()
+    if adapter is None:
+        return jsonify({'success': False,
+                        'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+
+    from trading_app.app.utils.cache import cpr_filter_cache
+    cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
+    cache_key = f"cpr_filter_triple_st_v2:{cache_date}"
+    refresh = request.args.get('refresh', 'false').lower() == 'true'
+
+    with _triple_st_jobs_lock:
+        job = _triple_st_jobs.get(cache_date)
+        if job and job['status'] == 'running':
+            return jsonify({'success': True, 'status': 'running',
+                            'progress': job['progress'], 'started_at': job['started_at']})
+        if job and job['status'] == 'error':
+            _triple_st_jobs.pop(cache_date, None)
+            if not refresh:
+                return jsonify({'success': False, 'status': 'error',
+                                'error': job.get('error', 'Scan failed')}), 500
+        if not refresh:
+            cached = cpr_filter_cache.get(cache_key)
+            if cached is not None:
+                return _respond(cached)
+        job = {'status': 'running', 'progress': {'done': 0, 'total': 0},
+               'started_at': datetime.now().strftime('%H:%M:%S')}
+        _triple_st_jobs[cache_date] = job
+
+    def _run(adapter_ref, job_ref):
+        try:
+            from trading_app.filters.triple_supertrend_scanner import filter_triple_supertrend
+
+            def on_progress(done, total):
+                job_ref['progress'] = {'done': done, 'total': total}
+
+            results = filter_triple_supertrend(_get_cpr_service(adapter_ref),
+                                               root_date=target_date, progress_cb=on_progress)
+            payload = {'success': True, 'status': 'done', 'provider': 'fyers',
+                       'generated_at': datetime.now().strftime('%H:%M:%S'), **results}
+            cpr_filter_cache.set(cache_key, payload,
+                                 timeout=_triple_st_cache_secs(results['date']))
+            job_ref['status'] = 'done'
+        except Exception as e:
+            logger.error(f"Triple-SuperTrend scan error: {type(e).__name__}: {e}", exc_info=True)
+            job_ref['error'] = f'Triple SuperTrend scanner error: {e}'
+            job_ref['status'] = 'error'
+        finally:
+            with _triple_st_jobs_lock:
+                if job_ref['status'] == 'done' and _triple_st_jobs.get(cache_date) is job_ref:
+                    _triple_st_jobs.pop(cache_date, None)
+
+    threading.Thread(target=_run, args=(adapter, job),
+                     name=f"triple-st-{cache_date}", daemon=True).start()
+    return jsonify({'success': True, 'status': 'running',
+                    'progress': job['progress'], 'started_at': job['started_at']})
+
+
 @api_bp.route('/cpr-filter/tpo-singles', methods=['GET'])
 @limiter.exempt
 def get_tpo_single_print_results() -> EndpointResponse:

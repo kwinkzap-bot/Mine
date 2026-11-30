@@ -74,6 +74,9 @@
         // scanner measured its bands on, so the band in the grid is the band
         // on the chart. Per row, because each session sizes its own rows.
         tpoPin: {},
+        // SuperTrend (10,3) (10,3.5) (10,4) on the top pane — the 3 SuperTrend
+        // scanner opens with it on; the ST button toggles it anywhere.
+        stOn: false,
         // One entry per pane: {chart, series, bars, times}. Disposed
         // together — Lightweight Charts holds a canvas and a resize
         // observer each.
@@ -195,6 +198,74 @@
                     levels: dailyCprLevels(data.daily),
                     points: bars.map((c) => ({ t: c.time, o: c.open, h: c.high,
                                                l: c.low, c: c.close, v: c.volume })),
+                };
+                if (state.candles.size >= CACHE_MAX) {
+                    state.candles.delete(state.candles.keys().next().value);
+                }
+                state.candles.set(key, payload);
+                return payload;
+            })
+            .catch((e) => ({ success: false, error: e.message }))
+            .finally(() => state.inflight.delete(key));
+
+        state.inflight.set(key, request);
+        return request;
+    }
+
+    // SuperTrend mode's daily bars come from the BROKER (/api/multichart,
+    // Fyers here), not /api/watchlist's Yahoo series: the 3 SuperTrend
+    // scanner reads Fyers, and Yahoo's daily highs/lows differ enough to move
+    // a path-dependent SuperTrend by tens of points (BAJAJ-AUTO 2026-11-30:
+    // Fyers 10,320.8 / 10,202.6 / 10,084.5, the Fyers chart's own numbers;
+    // Yahoo ~40 lower). The monthly CPR is rebuilt from the same bars.
+    function monthlyCprLevels(points) {
+        const months = [];
+        for (const p of points) {
+            const key = p.t.slice(0, 7);
+            const m = months[months.length - 1];
+            if (!m || m.key !== key) months.push({ key, from: p.t, h: p.h, l: p.l, c: p.c });
+            else { m.h = Math.max(m.h, p.h); m.l = Math.min(m.l, p.l); m.c = p.c; }
+        }
+        const out = [];
+        for (let i = 1; i < months.length; i++) {
+            const prev = months[i - 1];
+            const pp = (prev.h + prev.l + prev.c) / 3;
+            const bc = (prev.h + prev.l) / 2;
+            const tc = 2 * pp - bc;
+            const span = prev.h - prev.l;
+            out.push({
+                from: months[i].from,
+                p: +pp.toFixed(2), bc: +Math.min(bc, tc).toFixed(2), tc: +Math.max(bc, tc).toFixed(2),
+                r3: +(prev.c + span * CAMARILLA_R3).toFixed(2),
+                s3: +(prev.c - span * CAMARILLA_R3).toFixed(2),
+            });
+        }
+        return out;
+    }
+
+    function fetchBrokerDaily(symbol) {
+        const key = `${symbol}|brokerday`;
+        const hit = state.candles.get(key);
+        if (hit) return Promise.resolve(hit);
+        const pending = state.inflight.get(key);
+        if (pending) return pending;
+
+        const request = getJSON(
+            `${TPO_API}?symbol=${encodeURIComponent(symbol)}&interval=day&source=spot`)
+            .then((data) => {
+                const bars = (data && data.candles) || [];
+                if (!data || !data.success || !bars.length) {
+                    return { success: false,
+                             error: (data && data.error) || 'No broker daily bars for this symbol' };
+                }
+                // Daily bars sit on fake-IST midnight, so the UTC date is the session's.
+                const points = bars.map((c) => ({
+                    t: new Date(c.time * 1000).toISOString().slice(0, 10),
+                    o: c.open, h: c.high, l: c.low, c: c.close, v: c.volume,
+                }));
+                const payload = {
+                    success: true, intraday: false, broker: true, cpr_period: 'Monthly',
+                    levels: monthlyCprLevels(points), points,
                 };
                 if (state.candles.size >= CACHE_MAX) {
                     state.candles.delete(state.candles.keys().next().value);
@@ -625,6 +696,7 @@
         }
 
         drawCprOverlay(series, payload, candles);
+        if (state.stOn && containerId === 'cmBodyTop' && !payload.tpo) drawSupertrends(chart, candles);
         const pane = { chart, series, bars: candles.length };
         if (payload.tpo) drawTpoProfile(pane, candles);
         fitWithRightPad(chart, candles.length);
@@ -638,6 +710,83 @@
             // bar of the other pane contains the same moment.
             times: candles.map((c) => ({ time: c.time, at: toDate(c.time), close: c.close })),
         };
+    }
+
+    // ── SuperTrend ───────────────────────────────────────────────────
+    //
+    // A port of Backtest/st_bb_rsi_engine.supertrend, the function the 3
+    // SuperTrend scanner reads: ATR is Wilder's RMA seeded with the SMA of
+    // the first `period` true ranges, and the direction flips when the close
+    // crosses the PREVIOUS bar's band. Kept identical so a touch the grid
+    // reports is a touch on this chart.
+    const SUPERTRENDS = [[10, 3], [10, 3.5], [10, 4]];
+    const ST_UP = '#43a047';
+    const ST_DOWN = '#b0413e';
+
+    function supertrend(candles, period, mult) {
+        const n = candles.length;
+        const tr = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const c = candles[i];
+            tr[i] = i === 0 ? c.high - c.low
+                : Math.max(c.high - c.low, Math.abs(c.high - candles[i - 1].close),
+                           Math.abs(c.low - candles[i - 1].close));
+        }
+        const atr = new Array(n).fill(NaN);
+        if (n >= period) {
+            let sum = 0;
+            for (let i = 0; i < period; i++) sum += tr[i];
+            atr[period - 1] = sum / period;
+            for (let i = period; i < n; i++) atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
+        }
+        const out = [];
+        let up = NaN, dn = NaN, dir = 0;
+        for (let i = 0; i < n; i++) {
+            if (!Number.isFinite(atr[i])) continue;
+            const c = candles[i];
+            const hl2 = (c.high + c.low) / 2;
+            const upB = hl2 - mult * atr[i];
+            const dnB = hl2 + mult * atr[i];
+            if (!Number.isFinite(up)) {
+                up = upB; dn = dnB; dir = 1;
+            } else {
+                const pc = candles[i - 1].close;
+                const nUp = pc > up ? Math.max(upB, up) : upB;
+                const nDn = pc < dn ? Math.min(dnB, dn) : dnB;
+                if (dir === -1 && c.close > dn) dir = 1;
+                else if (dir === 1 && c.close < up) dir = -1;
+                up = nUp; dn = nDn;
+            }
+            out.push({ time: c.time, value: dir === 1 ? up : dn, dir });
+        }
+        return out;
+    }
+
+    // One line series per same-colour RUN, green under price and red over
+    // it, so a flip starts a new line rather than joining the old one — the
+    // way TradingView draws it. (Whitespace points in one series per colour
+    // did not break the line: Lightweight Charts joined across them and drew
+    // diagonals over the whole chart.)
+    function drawSupertrends(chart, candles) {
+        const style = (color) => ({
+            color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+        for (const [period, mult] of SUPERTRENDS) {
+            let run = [];
+            const flush = (dir) => {
+                if (!run.length) return;
+                chart.addSeries(LightweightCharts.LineSeries, style(dir === 1 ? ST_UP : ST_DOWN))
+                    .setData(run);
+                run = [];
+            };
+            let dir = 0;
+            for (const p of supertrend(candles, period, mult)) {
+                if (p.dir !== dir) { flush(dir); dir = p.dir; }
+                run.push({ time: p.time, value: p.value });
+            }
+            flush(dir);
+        }
     }
 
     // ── TPO profile ──────────────────────────────────────────────────
@@ -695,6 +844,7 @@
         $('cmNext').disabled = i < 0 || i >= state.rows.length - 1;
         $('cmInterval').value = state.interval;
         $('cmCpr').classList.toggle('active', state.cprOn);
+        if ($('cmSt')) $('cmSt').classList.toggle('active', state.stOn);
         const tpoBtn = $('cmTpo');
         if (tpoBtn) tpoBtn.classList.toggle('active', state.tpoOn);
         // TPO pins the top pane to 30-minute broker bars, so the timeframe
@@ -707,6 +857,7 @@
         const interval = state.interval;
         const tpo = state.tpoOn;
         const oneChart = tpo || state.single;
+        const brokerDaily = state.stOn && !tpo && interval === '1d';
         $('cmBack').classList.add('cm-loading');
 
         // Both panes in flight together — they are two independent requests
@@ -714,7 +865,11 @@
         let top, weekly;
         try {
             [top, weekly] = await Promise.all([
-                tpo ? fetchTpoCandles(symbol) : fetchCandles(symbol, interval),
+                tpo ? fetchTpoCandles(symbol)
+                    : brokerDaily
+                        ? fetchBrokerDaily(symbol).then((p) => (p && p.success
+                            ? p : fetchCandles(symbol, interval)))
+                        : fetchCandles(symbol, interval),
                 // Not fetched in one-chart mode: that pane is not drawn.
                 oneChart ? Promise.resolve(null) : fetchCandles(symbol, WEEKLY),
             ]);
@@ -724,7 +879,8 @@
         }
         // Stepped away, or switched timeframe or mode, while this was loading.
         if (state.symbol !== symbol || state.interval !== interval
-            || state.tpoOn !== tpo || (state.tpoOn || state.single) !== oneChart) return;
+            || state.tpoOn !== tpo || (state.tpoOn || state.single) !== oneChart
+            || (state.stOn && !tpo && interval === '1d') !== brokerDaily) return;
         // The profile is drawn by drawPane, off the payload it is handed.
         if (top && top.success) top = Object.assign({}, top, { tpo });
         $('cmBack').classList.remove('cm-loading');
@@ -749,7 +905,8 @@
         $('cmPanes').classList.toggle('cm-panes--single', oneChart);
         state.panes = [
             paint('cmBodyTop', 'cmCapTop', top,
-                  tpo ? `${TPO_LABEL} · TPO` : (INTERVAL_LABELS[interval] || interval)),
+                  tpo ? `${TPO_LABEL} · TPO`
+                      : (INTERVAL_LABELS[interval] || interval) + (top && top.broker ? ' · Fyers' : '')),
             oneChart ? null : paint('cmBodyWeekly', 'cmCapBottom', weekly, INTERVAL_LABELS[WEEKLY]),
         ].filter(Boolean);
         linkCrosshairs(state.panes);
@@ -767,6 +924,7 @@
         if (options.interval) state.interval = options.interval;
         if ('tpo' in options) state.tpoOn = !!options.tpo;
         if ('single' in options) state.single = !!options.single;
+        if ('supertrend' in options) state.stOn = !!options.supertrend;
         // Re-read per open: stepping with ‹ › lands on another symbol's row,
         // whose band was measured on its own grid.
         state.tpoPin = options.tpo ? (options.tpoPin || {}) : {};
@@ -837,6 +995,13 @@
             // The payload is already in hand — this is a redraw, not a fetch.
             if (state.symbol) loadCandles(state.symbol);
         });
+        if ($('cmSt')) {
+            $('cmSt').addEventListener('click', () => {
+                state.stOn = !state.stOn;
+                syncNav();
+                if (state.symbol) loadCandles(state.symbol);
+            });
+        }
         if ($('cmTpo')) {
             $('cmTpo').addEventListener('click', () => {
                 state.tpoOn = !state.tpoOn;

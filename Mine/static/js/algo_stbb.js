@@ -126,15 +126,40 @@ function _stbbRender(c, key, d) {
 const _STBB_STATUS = { open: ['In trade', 'info'], closed: ['Closed', 'neutral'], missed: ['Missed', 'neg'], failed: ['Not filled', 'neg'],
                        armed: ['Armed', 'info'], expired: ['Not triggered', 'neutral'], invalidated: ['Stop first', 'neutral'] };
 
+// Round-trip brokerage by lots — the same table as the engine's brokerage_for (and the Backtest
+// page's calcBrokeragePerTrade); used only for a leg written before legs carried their own.
+function _stbbCharges(lots) {
+    const n = Math.max(1, Number(lots) || 1);
+    return ({ 1: 103, 2: 158, 3: 213, 4: 268, 5: 330 })[n] ?? 330 + (n - 5) * 62;
+}
+
+// One row per ACCOUNT: two brokers are two orders, filled at their own second and price and
+// each paying its own brokerage, so they are never folded into one line.
 function _stbbRenderTrades(c, trades) {
-    const rows = trades.map(t => {
+    const rows = [];
+    trades.forEach(t => {
         const legs = Object.values(t.legs || {});
-        const pnl = legs.reduce((a, l) => a + (l.pnl != null ? l.pnl : (l.mtm || 0)), 0);
-        return Object.assign({}, t, {
-            leg: t.option ? `${c.sym} ${t.option.strike} ${t.option.type}` : '—',
-            lots: legs.map(l => `${l.name}: ${l.lots ?? '—'}`).join(', ') || '—',
-            prem: legs.length ? legs.map(l => `${_stbbNum(l.entry)} → ${l.exit != null ? _stbbNum(l.exit) : (l.ltp != null ? _stbbNum(l.ltp) + ' (live)' : '…')}`).join(', ') : '—',
-            pnl_inr: legs.some(l => l.pnl != null || l.mtm != null) ? pnl : null,
+        const base = { leg: t.option ? `${c.sym} ${t.option.strike} ${t.option.type}` : '—' };
+        if (!legs.length) {
+            rows.push(Object.assign({}, t, base, { acct: '—', lots: '—', in_: null, out_: null, charges: null, gross: null, pnl_inr: null }));
+            return;
+        }
+        legs.forEach((l, i) => {
+            const traded = l.entry != null && (l.qty || l.lots) && !(l.error && !l.qty);
+            const gross = l.pnl != null ? l.pnl : (l.mtm != null ? l.mtm : null);
+            const charges = traded ? (l.charges != null ? l.charges : _stbbCharges(l.lots)) : null;
+            rows.push(Object.assign({}, t, base, {
+                n: legs.length > 1 ? `${t.n}${String.fromCharCode(97 + i)}` : t.n,
+                acct: l.name || '—',
+                lots: l.lots ?? '—',
+                in_: traded ? `${_stbbNum(l.entry)} @ ${l.entry_time || t.entry_time || ''}` : (l.error || '—'),
+                out_: l.exit != null ? `${_stbbNum(l.exit)} @ ${l.exit_time || t.exit_time || ''}`
+                    : (l.open && l.ltp != null ? `${_stbbNum(l.ltp)} (live)` : (traded ? '…' : '—')),
+                stop: l.backstop != null && t.stop == null ? l.backstop : t.stop,
+                charges,
+                gross,
+                pnl_inr: gross != null ? gross - (charges || 0) : null,
+            }));
         });
     });
     _stbbEl(c, 'Trades').innerHTML = DataGrid.render({
@@ -150,11 +175,15 @@ function _stbbRenderTrades(c, trades) {
                     : { key: 'signal', label: 'RSI · close', format: v => v ? `${v.rsi ?? '—'} · ${_stbbNum(v.close)}` + (v.pivot ? ` (${v.pivot} ${_stbbNum(v.pivot_level)})` : '') : '—' },
             { key: 'index_entry', label: c.fut ? 'Future in' : 'Index in', format: (v, t) => v == null ? '—' : `${_stbbNum(v)} @ ${t.entry_time || ''}` },
             { key: 'leg', label: 'Option' },
+            { key: 'acct', label: 'Account', strong: true },
             { key: 'lots', label: 'Lots' },
-            { key: 'prem', label: 'Premium' },
+            { key: 'in_', label: 'Bought @', format: v => v || '—' },
+            { key: 'out_', label: 'Sold @', format: v => v || '—' },
             ...(c.simple ? [{ key: 'stop', label: 'Stop', format: (v, t) => v == null ? '—' : _stbbNum(v) }] : []),
             { key: 'result', label: 'Exit', format: (v, t) => v ? `${v} @ ${t.exit_time || ''} (index ${_stbbNum(t.index_exit)})` : (t.error || '—') },
-            { key: 'pnl_inr', label: 'P&L', strong: true, format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
+            { key: 'gross', label: 'Gross', format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
+            { key: 'charges', label: 'Charges', format: _stbbInr },
+            { key: 'pnl_inr', label: 'Net P&L', strong: true, format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
         ],
     });
 }
@@ -176,12 +205,33 @@ function _stbbSetBook(key, book) {
     _stbbRenderHistory(c);
 }
 
+// A history trade split into one row per account (its own times, prices, charges and net).
+// A row written before legs carried charges splits the trade's charges by the same table.
+function _stbbHistLegRows(t) {
+    const legs = Object.values(t.legs || {}).filter(l => l.entry != null);
+    if (legs.length <= 1) {
+        const l = legs[0] || {};
+        return [Object.assign({}, t, { acct: l.name || '—', l_lots: l.lots, l_in: l.entry, l_out: l.exit,
+            l_in_t: l.entry_time || t.entry_time, l_out_t: l.exit_time || t.exit_time })];
+    }
+    return legs.map((l, i) => {
+        const charges = l.charges != null ? l.charges : _stbbCharges(l.lots);
+        const gross = Number(l.pnl || 0);
+        return Object.assign({}, t, {
+            n_leg: i, acct: l.name || '—', l_lots: l.lots, l_in: l.entry, l_out: l.exit,
+            l_in_t: l.entry_time || t.entry_time, l_out_t: l.exit_time || t.exit_time,
+            pnl: gross, charges, net: l.net != null ? l.net : gross - charges,
+        });
+    });
+}
+
 function _stbbRenderHistory(c) {
-    const rows = c.book === 'all' ? c.history : c.history.filter(t => t.mode === c.book);
-    const net = rows.reduce((a, t) => a + (t.net != null ? t.net : (t.pnl || 0)), 0);
-    const wins = rows.filter(t => (t.net != null ? t.net : (t.pnl || 0)) > 0).length;
+    const trades = c.book === 'all' ? c.history : c.history.filter(t => t.mode === c.book);
+    const net = trades.reduce((a, t) => a + (t.net != null ? t.net : (t.pnl || 0)), 0);
+    const wins = trades.filter(t => (t.net != null ? t.net : (t.pnl || 0)) > 0).length;
+    const rows = trades.flatMap(_stbbHistLegRows);
     const sum = _stbbEl(c, 'HistSummary');
-    sum.textContent = rows.length ? `${rows.length} trades · ${Math.round(100 * wins / rows.length)}% won · net ${_stbbInr(net)}` : '';
+    sum.textContent = trades.length ? `${trades.length} trades · ${Math.round(100 * wins / trades.length)}% won · net ${_stbbInr(net)}` : '';
     sum.className = net > 0 ? 'ag-pos' : net < 0 ? 'ag-neg' : '';
     _stbbEl(c, 'HistBody').innerHTML = DataGrid.render({
         rows, empty: 'No completed trades',
@@ -189,13 +239,14 @@ function _stbbRenderHistory(c) {
             { key: 'date', label: 'Date' },
             { key: 'mode', label: 'Book', format: v => (v || '').toUpperCase(), badge: v => v === 'live' ? 'neg' : 'info' },
             { key: 'side', label: 'Side', tone: v => v === 'Short' ? 'neg' : 'pos', strong: true },
-            { key: 'entry_time', label: 'In' },
-            { key: 'exit_time', label: 'Out' },
+            { key: 'acct', label: 'Account', strong: true },
+            { key: 'l_in_t', label: 'In', format: v => v || '—' },
+            { key: 'l_out_t', label: 'Out', format: v => v || '—' },
             { key: 'index_entry', label: c.fut ? 'Future in' : 'Index in', format: _stbbNum },
             { key: 'index_exit', label: c.fut ? 'Future out' : 'Index out', format: _stbbNum },
             { key: 'result', label: 'Exit', badge: v => v === 'Time Exit' ? 'warn' : 'neutral' },
             { key: 'strike', label: 'Option', format: (v, t) => `${v} ${t.option_type}` },
-            { key: 'legs', label: 'Lots · premium', format: v => Object.values(v || {}).map(l => `${l.lots}× ${_stbbNum(l.entry)}→${_stbbNum(l.exit)}`).join(', ') || '—' },
+            { key: 'l_in', label: 'Lots · premium', format: (v, t) => v == null ? '—' : `${t.l_lots ?? '—'}× ${_stbbNum(v)}→${_stbbNum(t.l_out)}` },
             { key: 'pnl', label: 'Gross', format: _stbbInr, tone: DataGrid.sign },
             { key: 'charges', label: 'Charges', format: _stbbInr },
             { key: 'net', label: 'Net P&L', strong: true, format: _stbbInr, tone: DataGrid.sign },

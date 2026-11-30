@@ -263,5 +263,38 @@
     },
     "pnl": -1833.0,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-11-30",
+    "n": 1,
+    "mode": "live",
+    "strategy": "Rejection from PDH/R1 \u00b7 PDL/S1",
+    "side": "SELL",
+    "setup_time": "09:50",
+    "entry": 25807.0,
+    "sl": 25828.0,
+    "target": 25738.0,
+    "index_fill": 25803.75,
+    "fill_time": "09:55",
+    "index_exit": 25828.45,
+    "exit_time": "10:24",
+    "result": "SL",
+    "pts": -24.7,
+    "locked_at": null,
+    "strike": 25950,
+    "option_type": "PE",
+    "legs": {
+      "2": {
+        "name": "Devanai (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 200.95,
+        "exit": 186.0,
+        "pnl": -971.75,
+        "exit_reason": null
+      }
+    },
+    "pnl": -971.75,
+    "unconfirmed": null
   }
 ]

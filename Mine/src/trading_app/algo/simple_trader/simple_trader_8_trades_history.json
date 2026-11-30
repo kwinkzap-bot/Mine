@@ -405,5 +405,87 @@
     "charges": 103.0,
     "net": -2329.25,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-11-30",
+    "n": 2,
+    "mode": "live",
+    "side": "Long",
+    "signal_bar": "2026-11-30 11:45:00",
+    "signal": {
+      "rsi": null,
+      "close": 25847.15,
+      "level": 25849.9,
+      "touch_high": 25849.9,
+      "touch_low": 25836.45,
+      "supertrend": 25839.72
+    },
+    "index_entry": 25859.7,
+    "entry_time": "11:51",
+    "index_exit": 25840.15,
+    "exit_time": "11:56",
+    "result": "SuperTrend stop",
+    "strike": 25650,
+    "option_type": "CE",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 253.35,
+        "exit": 231.35,
+        "pnl": -1430.0,
+        "exit_reason": null,
+        "entry_time": "11:51:04",
+        "exit_time": "11:56:10",
+        "charges": 103.0,
+        "net": -1533.0
+      }
+    },
+    "pnl": -1430.0,
+    "charges": 103.0,
+    "net": -1533.0,
+    "unconfirmed": null
+  },
+  {
+    "date": "2026-11-30",
+    "n": 4,
+    "mode": "live",
+    "side": "Short",
+    "signal_bar": "2026-11-30 14:18:00",
+    "signal": {
+      "rsi": null,
+      "close": 25948.1,
+      "level": 25947.0,
+      "touch_high": 25962.9,
+      "touch_low": 25947.0,
+      "supertrend": 25957.86
+    },
+    "index_entry": 25926.95,
+    "entry_time": "14:24",
+    "index_exit": 25939.5,
+    "exit_time": "14:47",
+    "result": "SuperTrend stop",
+    "strike": 26150,
+    "option_type": "PE",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 229.05,
+        "exit": 212.85,
+        "pnl": -1053.0,
+        "exit_reason": null,
+        "entry_time": "14:24:05",
+        "exit_time": "14:47:01",
+        "charges": 103.0,
+        "net": -1156.0
+      }
+    },
+    "pnl": -1053.0,
+    "charges": 103.0,
+    "net": -1156.0,
+    "unconfirmed": null
   }
 ]

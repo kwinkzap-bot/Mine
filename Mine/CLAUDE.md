@@ -589,6 +589,24 @@ so it cannot be backtested. No broker call — safe in market hours.
 Tests: `tests/test_value_screen.py` (pure scorer, scratch sqlite, fake fetcher, routes on the bare route app),
 `tests/test_screener_in.py` (a synthetic page laid out like Screener's).
 
+## 3 SuperTrend scanner (/scanners 🟢 tab, 2026-11-30)
+
+The Narrow CPR and W CPR Open tabs were removed from /scanners the same day (markup only: their
+routes, scanner modules and the null-guarded JS stay, and the Weekly CPR Breakout backtest shares
+W CPR Open's rule). `filters/triple_supertrend_scanner.py`, route `/api/cpr-filter/triple-supertrend`,
+JS at the end of `static/js/cpr_filter.js`. F&O futures stocks + indices on **daily** candles against
+SuperTrend (10,3) (10,3.5) (10,4) — the app's one `st_bb_rsi_engine.supertrend`, ~300 days of history.
+
+* **Touch**: all three green, the day's low reaches a line (± the Touch tolerance), close above all
+  three; Down mirrors it on red lines. The line is the bar's OWN value, as the chart plots it.
+* **Break** (its own grid under the touches since 2026-11-30 — the page asks the cached scan for both): EACH of the three turned that colour within the last 1/2/3/5 sessions (1 = the selected day) — the oldest turn counts, not the one that completed the set (ENRIN 11-30: 10,3 / 10,3.5 turned 11 / 10 sessions earlier, so not a break)
+  and still are. (`mode=both`, touch AND break, is still on the route but not on the page.)
+* Fyers, a background job per date like W CPR Open's; today's bar is built from 30-minute bars when the
+  daily series lacks it, so a market-hours scan reads the day so far (cached 5 min). Mode / side / days /
+  tolerance re-filter the cached readings without re-reading Fyers.
+
+Tests: `tests/test_triple_supertrend_scanner.py`.
+
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
 The Active Trade tab on /algo reads every intraday algo, not only 2nd Candle: 30-Min Fakeout, CPR Logic,

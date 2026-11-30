@@ -112,6 +112,11 @@ def _hhmm(dt: datetime) -> str:
     return dt.strftime('%H:%M')
 
 
+def _hhmmss(dt: datetime) -> str:
+    """A leg's own clock: each account's order goes out on its own, seconds apart."""
+    return dt.strftime('%H:%M:%S')
+
+
 # ── settings (read where used, never cached) ──────────────────────────────
 
 def _uvar(username, name, default=''):
@@ -620,7 +625,7 @@ class StBbRsiAlgo:
                 if leg.get('open') and leg.get('sl_record'):
                     f = self._fills(leg['sl_record'])
                     if f and f[0] == 'EXECUTED' and f[2] > 0:
-                        leg.update(open=False, exit=f[1], exit_confirmed=True, exit_time=_hhmm(now),
+                        leg.update(open=False, exit=f[1], exit_confirmed=True, exit_time=_hhmmss(now),
                                    exit_reason='backstop SL-M filled at the broker')
                         self._note(f"#{t['n']} {leg['name']}: the backstop SL-M FILLED at the broker "
                                    f"({f[1]}) — the position is flat")
@@ -668,14 +673,24 @@ class StBbRsiAlgo:
             'index_exit': t.get('index_exit'), 'exit_time': t.get('exit_time'),
             'result': t.get('result') or 'Backstop',
             'strike': t['option']['strike'], 'option_type': t['option']['type'],
-            'legs': {k: {x: v.get(x) for x in ('name', 'lots', 'qty', 'entry', 'exit', 'pnl', 'exit_reason')}
-                     for k, v in legs.items()},
+            'legs': {k: self._leg_row(v) for k, v in legs.items()},
             'pnl': round(gross, 2), 'charges': round(charges, 2), 'net': round(gross - charges, 2),
             'unconfirmed': bool(pending) or None,
         }, self.p)
         self._note(f"#{t['n']}: booked ₹{gross - charges:,.0f} net (₹{gross:,.0f} − ₹{charges:,.0f} charges)"
                    + (' (fills not all confirmed)' if pending else ''))
         return True
+
+    @staticmethod
+    def _leg_row(leg) -> Dict[str, Any]:
+        """One account's part of a history row: its own fill times, prices and charges —
+        two accounts are two orders, filled apart and each paying its own brokerage."""
+        row = {x: leg.get(x) for x in ('name', 'lots', 'qty', 'entry', 'exit', 'pnl', 'exit_reason',
+                                       'entry_time', 'exit_time')}
+        if leg.get('entry') is not None:
+            row['charges'] = round(eng.brokerage_for(int(leg.get('lots') or 1)), 2)
+            row['net'] = round(float(leg.get('pnl') or 0) - row['charges'], 2)
+        return row
 
     @staticmethod
     def _all_flat(t) -> bool:
@@ -753,7 +768,8 @@ class StBbRsiAlgo:
     def _enter_paper(self, t, s) -> Dict[str, Any]:
         lots = paper_lots(self.username, self.p)
         px = self._premium(t['option']['strike'], t['option']['type']) or t['option']['quoted']
-        return {'paper': {'name': 'Paper', 'instance': 0, 'lots': lots, 'entry': px, 'open': True}}
+        return {'paper': {'name': 'Paper', 'instance': 0, 'lots': lots, 'entry': px, 'open': True,
+                          'entry_time': _hhmmss(_now())}}
 
     def _enter_live(self, t, s) -> Dict[str, Any]:
         from trading_app.app.routes.api import _dispatch_order_to_brokers, resolve_standard_lot
@@ -809,7 +825,8 @@ class StBbRsiAlgo:
                 'broker_order_ids': summary,
             })
             leg = {'name': a['name'], 'instance': a['instance'], 'lots': qty // lot_size if lot_size else lots,
-                   'qty': qty, 'entry': entry, 'open': qty > 0, 'entry_record': rec['id']}
+                   'qty': qty, 'entry': entry, 'open': qty > 0, 'entry_record': rec['id'],
+                   'entry_time': _hhmmss(_now())}          # this account's order, not the trade's minute
             if qty:
                 # Optional floor in case THIS APP is down when the market runs: an SL-M
                 # at `backstop_pct` % below the fill. Off (0) by default — the strategy
@@ -846,9 +863,9 @@ class StBbRsiAlgo:
             if not leg.get('open'):
                 continue
             if key == 'paper':
-                leg.update(exit=exit_px, open=False, exit_time=t['exit_time'])
+                leg.update(exit=exit_px, open=False, exit_time=_hhmmss(now))
             else:
-                leg.update(self._exit_live(t, leg, exit_px), exit_time=t['exit_time'])
+                leg.update(self._exit_live(t, leg, exit_px), exit_time=_hhmmss(_now()))
             leg['pnl'] = (round((leg['exit'] - leg['entry']) * self._qty(leg), 2)
                           if leg.get('exit') is not None and leg.get('entry') is not None else None)
         pnl = sum(float(l.get('pnl') or 0) for l in legs.values())

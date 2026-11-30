@@ -60,7 +60,7 @@ window.addEventListener('load', function () {
     // Clicking a scanner symbol opens the shared candle popup rather than
     // leaving for TradingView. Delegated, because DataGrid rebuilds every
     // row on each sort and a per-row listener would not survive it.
-    ['narrowCpr', 'tpoSingles', 'weeklyOpen'].forEach((gridType) => {
+    ['narrowCpr', 'tpoSingles', 'weeklyOpen', 'tripleSt', 'tripleStBreak'].forEach((gridType) => {
         const grid = document.getElementById(`${gridType}Grid`);
         if (!grid) return;
         grid.addEventListener('click', (e) => {
@@ -202,7 +202,7 @@ async function loadHighIVData(selectedDate, refresh = false) {
 
 // The rows behind each popup-opening grid, kept so the popup's ‹ › can step
 // through what is on screen. Only the fields CandleModal reads.
-const _gridRows = { narrowCpr: [], tpoSingles: [], weeklyOpen: [] };
+const _gridRows = { narrowCpr: [], tpoSingles: [], weeklyOpen: [], tripleSt: [], tripleStBreak: [] };
 
 function _openCandleModal(symbol, gridType) {
     if (!window.CandleModal) return;
@@ -211,11 +211,16 @@ function _openCandleModal(symbol, gridType) {
     // (weekly CPR on it) rather than the two-pane split. `single` is passed
     // either way: it sticks across opens, and this page has both kinds.
     if (gridType === 'weeklyOpen') {
-        window.CandleModal.open(symbol, { rows, interval: '1h', single: true, tpo: false });
+        window.CandleModal.open(symbol, { rows, interval: '1h', single: true, tpo: false, supertrend: false });
+        return;
+    }
+    // 3 SuperTrend is read on daily candles: one daily chart.
+    if (gridType === 'tripleSt' || gridType === 'tripleStBreak') {
+        window.CandleModal.open(symbol, { rows, interval: '1d', single: true, tpo: false, supertrend: true });
         return;
     }
     if (gridType !== 'tpoSingles') {
-        window.CandleModal.open(symbol, { rows, single: false });
+        window.CandleModal.open(symbol, { rows, single: false, supertrend: false });
         return;
     }
     // A single-print row is only meaningful next to the profile that drew
@@ -225,7 +230,7 @@ function _openCandleModal(symbol, gridType) {
     // Different grids put the same gap at different prices.
     const row = rows.find((r) => r.symbol === symbol) || {};
     window.CandleModal.open(symbol, {
-        rows, interval: '30m', tpo: true, tpoPin: row.tpoPin || {},
+        rows, interval: '30m', tpo: true, tpoPin: row.tpoPin || {}, supertrend: false,
     });
 }
 
@@ -546,6 +551,39 @@ const _upDownClass = (v) => Number(v || 0) > 0 ? 'gap-up' : Number(v || 0) < 0 ?
 
 // ── Per-table column configs ────────────────────────────────────────
 const _SCANNER_COLUMNS = {
+    // 3 SuperTrend — the three lines are listed whatever the setup, so a
+    // touch shows which line it reached and a break how far price is above it.
+    tripleSt: (breakGrid = false) => {
+        const px = v => v == null ? '—' : Number(v).toFixed(2);
+        const stCol = (key, label) => ({
+            key, label: `ST ${label}`, sortable: true, align: 'right', format: px,
+            tone: (_v, row) => row[key + '_dir'] === 1 ? 'pos' : row[key + '_dir'] === -1 ? 'neg' : 'muted',
+            title: (_v, row) => row[key + '_dir'] === 1 ? 'Green (up)' : 'Red (down)',
+        });
+        return [
+            _candleSymbolColumn(),
+            { key: 'signal', label: 'Signal', sortable: true,
+              badge: v => v === 'UP' ? 'pos' : 'neg' },
+            { key: 'close', label: 'Close', sortable: true, align: 'right', strong: true, format: px,
+              title: (_v, row) => `O ${px(row.open)} · H ${px(row.high)} · L ${px(row.low)}` },
+            { key: 'change_pct', label: 'Day Chg %', sortable: true, align: 'right',
+              format: v => Number(v || 0).toFixed(2) + '%', cellClass: _upDownClass },
+            ...(breakGrid ? [] : [{ key: 'touched', label: 'Touched', sortable: true,
+              format: v => v || '—',
+              title: () => 'SuperTrend lines the day\'s low (UP) / high (DOWN) reached' }]),
+            { key: 'gap_pct', label: 'Low/High vs ST', sortable: true, align: 'right',
+              format: v => v == null ? '—' : Number(v).toFixed(2) + '%',
+              title: () => 'How far the low (UP) / high (DOWN) stayed from the nearest line; negative = went through it' },
+            { key: 'streak', label: 'First ST turned', sortable: true, align: 'right',
+              format: (v) => v == null ? '—' : (v === 0 ? 'today' : `${v}d ago`),
+              title: (_v, row) => row.streak == null ? 'No complete set of turns in the history read'
+                  : `Turned: 10,3 ${row.st_3_age}d · 10,3.5 ${row.st_3_5_age}d · 10,4 ${row.st_4_age}d ago`
+                    + ` (first ${row.break_date}, all three by ${row.all3_date})` },
+            stCol('st_3', '10,3'),
+            stCol('st_3_5', '10,3.5'),
+            stCol('st_4', '10,4'),
+        ];
+    },
     highIv: () => [
         _symbolColumn(),
         { key: 'current_price', label: 'Price', sortable: true, align: 'right',
@@ -738,6 +776,8 @@ function displayResults(type, results) {
         : type === 'narrowCpr'  ? _SCANNER_COLUMNS.narrowCpr()
         : type === 'tpoSingles' ? _SCANNER_COLUMNS.tpoSingles()
         : type === 'weeklyOpen' ? _SCANNER_COLUMNS.weeklyOpen()
+        : type === 'tripleSt'   ? _SCANNER_COLUMNS.tripleSt()
+        : type === 'tripleStBreak' ? _SCANNER_COLUMNS.tripleSt(true)
         : null;
     if (!columns) return;
 
@@ -750,3 +790,128 @@ function displayResults(type, results) {
 // Click-to-sort is DataGrid.mountSortable's job now (see displayResults()) —
 // the bespoke column-index/text-scraping sorter that used to live here is gone.
 
+
+
+// ── 3 SuperTrend (daily) ─────────────────────────────────────────────────
+// Loads on first open of its tab. Two grids from ONE scan: the touches and
+// the breaks. The scan is cached per date on the server, so the second
+// request (mode=break) and every dropdown change only re-filter it.
+let _tripleStLoaded = false;
+let _tripleStToken = 0;
+function initTripleStOnce() {
+    if (_tripleStLoaded) return;
+    _tripleStLoaded = true;
+    if (document.readyState === 'complete') loadTripleStData(false);
+    else window.addEventListener('load', () => loadTripleStData(false), { once: true });
+}
+
+window.addEventListener('load', () => {
+    const dateEl = document.getElementById('tripleStDateFilter');
+    if (dateEl) {
+        const d = new Date();
+        dateEl.value = `${d.getFullYear()}-`
+            + `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        dateEl.addEventListener('change', () => { if (_tripleStLoaded) loadTripleStData(false); });
+    }
+    ['tripleStSide', 'tripleStDays', 'tripleStTol'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', () => { if (_tripleStLoaded) loadTripleStData(false); });
+    });
+    const btn = document.getElementById('tripleStRefreshBtn');
+    if (btn) btn.addEventListener('click', () => { _tripleStLoaded = true; loadTripleStData(true); });
+});
+
+// One grid's rows. displayResults hides an empty card, but with two cards
+// side by side an empty one has to say so rather than vanish.
+function _showTripleSt(type, rows) {
+    displayResults(type, rows);
+    if (rows.length) return;
+    const container = document.getElementById(`${type}Results`);
+    const grid = document.getElementById(`${type}Grid`);
+    if (container) container.classList.remove('results-hidden');
+    if (grid) grid.innerHTML = '<div class="dg-empty" style="padding:14px;opacity:.7">No matches.</div>';
+}
+
+async function loadTripleStData(refresh = false) {
+    const ids = ['tripleSt', 'tripleStBreak'];
+    const el = (id) => document.getElementById(id);
+    const footnote = el('tripleStFootnote');
+    if (!el('tripleStGrid') || !el('tripleStBreakGrid')) return;
+    const val = (id, dflt) => { const e = el(id); return e ? e.value : dflt; };
+    const setAll = (fn) => ids.forEach((t) => fn(el(`${t}Grid`), el(`${t}Count`), el(`${t}Results`)));
+
+    const refreshBtn = el('tripleStRefreshBtn');
+    if (refreshBtn) { refreshBtn.classList.add('loading'); refreshBtn.disabled = true; }
+    if (footnote) footnote.textContent = '';
+    setAll((grid, count, box) => {
+        box.classList.remove('results-hidden');
+        if (count) count.textContent = '(...)';
+        grid.innerHTML = _gridLoadingHtml('Reading Fyers daily bars for every F&O stock and index...');
+    });
+
+    const token = ++_tripleStToken;
+    try {
+        const params = new URLSearchParams({
+            side: val('tripleStSide', 'both'),
+            days: val('tripleStDays', '3'), tol: val('tripleStTol', '0'),
+        });
+        const date = val('tripleStDateFilter', '');
+        if (date) params.set('date', date);
+        const url = (mode) => `/api/cpr-filter/triple-supertrend?mode=${mode}&${params.toString()}`;
+
+        let touch = await fetchJson(url('touch') + (refresh ? '&refresh=true' : ''), {}, 1);
+        while (touch && touch.success && touch.status === 'running') {
+            if (token !== _tripleStToken) return;
+            const p = touch.progress || {};
+            const msg = p.total
+                ? `Reading Fyers bars: ${p.done} / ${p.total} symbols (started ${touch.started_at})...`
+                : `Starting the Fyers scan (started ${touch.started_at})...`;
+            setAll((grid) => { grid.innerHTML = _gridLoadingHtml(msg); });
+            await new Promise((r) => setTimeout(r, 3000));
+            touch = await fetchJson(url('touch'), {}, 1);
+        }
+        if (token !== _tripleStToken) return;
+        // Same cached scan, filtered for breaks — no second Fyers read.
+        let brk = (touch && touch.success) ? await fetchJson(url('break'), {}, 1) : touch;
+        // The cache can expire between the two calls (5 min in market hours).
+        while (brk && brk.success && brk.status === 'running') {
+            if (token !== _tripleStToken) return;
+            await new Promise((r) => setTimeout(r, 3000));
+            brk = await fetchJson(url('break'), {}, 1);
+        }
+        if (token !== _tripleStToken) return;
+
+        if (touch && touch.success && brk && brk.success && brk.status !== 'running') {
+            const side = { up: 'Up', down: 'Down', both: 'Up + Down' }[touch.side] || 'Up + Down';
+            const days = brk.days;
+            el('tripleStTitle').textContent =
+                `🟢 3 SuperTrend (10,3 · 10,3.5 · 10,4) — ${touch.date} daily candle touched a line `
+                + `& closed beyond all 3 · ${side}`;
+            el('tripleStBreakTitle').textContent =
+                `🚀 Broke all 3 SuperTrends within ${days} day${days > 1 ? 's' : ''} · ${side}`;
+            _showTripleSt('tripleSt', touch.rows || []);
+            _showTripleSt('tripleStBreak', brk.rows || []);
+            if (footnote) {
+                footnote.textContent = `${(touch.rows || []).length} touches · ${(brk.rows || []).length} breaks · `
+                    + `${touch.all_up || 0} all-green / ${touch.all_down || 0} all-red of ${touch.read || 0} symbols`
+                    + ` (Fyers, ${touch.date}, scanned ${touch.generated_at})`
+                    + (touch.skipped ? ` · ${touch.skipped} skipped (no bar that day / no history)` : '');
+            }
+        } else {
+            const bad = (touch && !touch.success) ? touch : brk;
+            const msg = (bad && bad.error) || 'Failed to load 3 SuperTrend data.';
+            setAll((grid, count) => { grid.innerHTML = _gridErrorHtml(msg); if (count) count.textContent = '(0)'; });
+        }
+    } catch (error) {
+        console.error('Error fetching 3 SuperTrend data:', error);
+        setAll((grid, count) => {
+            grid.innerHTML = _gridErrorHtml('Error: ' + error.message);
+            if (count) count.textContent = '(0)';
+        });
+    } finally {
+        if (refreshBtn && token === _tripleStToken) {
+            refreshBtn.classList.remove('loading');
+            refreshBtn.disabled = false;
+        }
+    }
+}

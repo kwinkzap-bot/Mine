@@ -237,33 +237,72 @@ function _tmfDone(src, t) {
 }
 
 // CPR Logic, Simple Trader and ST Touch Break: a day's trade list, one leg per account.
+// A trade bought at two brokers is two rows: two orders, each with its own fill time, price
+// and brokerage. A leg that never filled (refused, no lots flag) is not a row.
+function _tradedLegs(t) {
+    const all = Object.values((t && t.legs) || {});
+    const traded = all.filter(l => l.entry != null && !(l.error && !l.qty));
+    return traded.length ? traded : all.slice(0, 1);
+}
+
 function _legsOpen(src, data) {
     const st = (data && data.state) || {};
     const trades = (st.day && st.day.trades) || [];
-    return trades.filter(t => t.status === 'open').map(t => {
-        const L = _activeLegs(t);
-        const cpr = src.kind === 'cpr';
-        return {
+    const cpr = src.kind === 'cpr';
+    return trades.filter(t => t.status === 'open').flatMap(t => {
+        const legs = _tradedLegs(t);
+        const base = {
             label: src.label, mode: t.mode || 'paper', direction: _activeDir(cpr ? t.trade : t.type),
             instrument: t.option ? `${t.option.type} ${t.option.strike}` : '—',
             entrySpot: cpr ? t.fill : t.index_entry, liveSpot: st.spot,
             // Hull Suite carries its index stop (cost after breakeven) and target; ST Touch Break its SuperTrend line
             sl: cpr ? t.sl : (t.cur_stop ?? t.stop_line), target: cpr || t.target != null ? t.target : undefined,
-            entryPx: L.entry, ltp: L.ltp ?? undefined, pnl: L.mtm ?? undefined,
-            entryTime: _activeClock(cpr ? t.fill_time : t.entry_time),
         };
+        if (!legs.length) return [Object.assign(base, { account: '—', entryTime: _activeClock(cpr ? t.fill_time : t.entry_time) })];
+        return legs.map(l => {
+            const L = _activeLegs({ legs: [l] });
+            return Object.assign({}, base, {
+                account: l.name || '—',
+                entryPx: L.entry, ltp: l.open === false ? (l.exit ?? undefined) : (L.ltp ?? undefined),
+                pnl: L.mtm ?? undefined,
+                entryTime: _activeClock(l.entry_time || (cpr ? t.fill_time : t.entry_time)),
+            });
+        });
     });
 }
 
 function _legsDone(src, t) {
-    const L = _activeLegs(t);
-    const charges = t.charges != null ? Number(t.charges) : _activeLegCharges(L.legs, L.qty);
-    return _activeDoneRow(src, {
-        mode: t.mode, direction: _activeDir(t.side), instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
-        entryTime: src.kind === 'cpr' ? t.fill_time : t.entry_time, exitTime: t.exit_time,
-        entryPx: L.entry, exitPx: L.exit,
-        pts: L.entry != null && L.exit != null ? +(L.exit - L.entry).toFixed(2) : null,
-        gross: t.pnl != null ? Number(t.pnl) : null, charges, reason: t.result,
+    const legs = _tradedLegs(t);
+    const tradeTime = src.kind === 'cpr' ? t.fill_time : t.entry_time;
+    const base = { mode: t.mode, direction: _activeDir(t.side), instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
+                   reason: t.result };
+    if (legs.length <= 1) {
+        const L = _activeLegs(t);
+        const l = legs[0] || {};
+        const charges = t.charges != null ? Number(t.charges) : _activeLegCharges(L.legs, L.qty);
+        return [_activeDoneRow(src, Object.assign(base, {
+            account: l.name || '—',
+            entryTime: l.entry_time || tradeTime, exitTime: l.exit_time || t.exit_time,
+            entryPx: L.entry, exitPx: L.exit,
+            pts: L.entry != null && L.exit != null ? +(L.exit - L.entry).toFixed(2) : null,
+            gross: t.pnl != null ? Number(t.pnl) : null, charges,
+        }))];
+    }
+    // The row's own charges when it carries them; else the trade's split by each leg's lots
+    // (the per-lot brokerage table), so the account rows still add up to the trade's total.
+    const lots = legs.map(l => Number(l.lots) || 1);
+    const lotSum = lots.reduce((a, b) => a + b, 0);
+    return legs.map((l, i) => {
+        const L = _activeLegs({ legs: [l] });
+        const charges = l.charges != null ? Number(l.charges)
+            : t.charges != null ? Number(t.charges) * lots[i] / lotSum : _activeLegCharges([l], L.qty);
+        return _activeDoneRow(src, Object.assign({}, base, {
+            account: l.name || '—',
+            entryTime: l.entry_time || tradeTime, exitTime: l.exit_time || t.exit_time,
+            entryPx: L.entry, exitPx: L.exit,
+            pts: L.entry != null && L.exit != null ? +(L.exit - L.entry).toFixed(2) : null,
+            gross: l.pnl != null ? Number(l.pnl) : (L.mtm ?? null), charges,
+        }));
     });
 }
 
@@ -360,7 +399,7 @@ function _activeFetchAll(btn) {
             ((hist && hist.trades) || []).forEach(t => {
                 const d = t.date || (t.entry_time ? String(t.entry_time).slice(0, 10) : '');
                 if (d !== today) return;
-                try { todayTrades.push(s.done(s, t)); } catch (e) { console.warn('[active]', s.label, e); }
+                try { todayTrades.push(...[].concat(s.done(s, t))); } catch (e) { console.warn('[active]', s.label, e); }
             });
         });
         // Newest exit first.
@@ -411,6 +450,7 @@ function _activeRender(rows) {
             _activeModeCol,
             _activeDirCol,
             { key: 'instrument', label: 'Instrument' },
+            { key: 'account', label: 'Account', format: v => v || '—' },
             { label: 'Entry Spot', format: (_, r) => px(r.entrySpot) },
             { label: 'Live Spot',  format: (_, r) => r.entrySpot == null ? '—' : ltp(r.liveSpot) },
             { label: 'SL Level', tone: 'warn', format: (_, r) => px(r.sl) },
@@ -490,6 +530,7 @@ function _activeRenderHistory(trades) {
             _activeModeCol,
             _activeDirCol,
             { key: 'instrument', label: 'Instrument' },
+            { key: 'account', label: 'Account', format: v => v || '—' },
             { key: 'entryTime', label: 'Entry Time', format: v => _activeClock(v) },
             { key: 'exitTime',  label: 'Exit Time',  format: v => _activeClock(v) },
             { key: 'entryPx',   label: 'Entry ₹', format: DataGrid.rupees },
