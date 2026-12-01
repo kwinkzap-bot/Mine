@@ -1,21 +1,21 @@
 [
   {
-    "symbol": "INDUSINDBK",
+    "symbol": "MFSL",
     "direction": "BUY",
-    "qty": 521,
-    "entry_price": 958.15,
-    "exit_price": 951.5,
-    "sl_price": 951.5,
-    "target_price": 969.0,
-    "pnl": -3464.65,
+    "qty": 348,
+    "entry_price": 1437.1,
+    "exit_price": 1422.4,
+    "sl_price": 1422.4,
+    "target_price": 1464.2,
+    "pnl": -5115.6,
     "reason": "SL Hit",
-    "entry_time": "2026-11-30T10:50:19.477292",
-    "exit_time": "2026-11-30T11:10:28.440738",
+    "entry_time": "2026-12-01T10:46:21.659277",
+    "exit_time": "2026-12-01T10:52:58.366777",
     "broker_idx": 0,
     "entry_order_id": "PAPER",
     "sl_order_id": null,
     "target_order_id": null,
     "mode": "paper",
-    "date": "2026-11-30"
+    "date": "2026-12-01"
   }
 ]

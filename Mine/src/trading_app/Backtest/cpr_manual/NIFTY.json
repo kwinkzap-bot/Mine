@@ -39800,8 +39800,44 @@
       "reason": "10:55 candle rejected from PDH and R1 (high 25,975, closed 25,950) -> SELL under it; SL over R1 25,974; target CPR 25,808 \u2014 set up at 10:55, in the 10:30-11:30 lull \u2014 no trade",
       "setup_time": null,
       "note": "Analysis added from the chart (Fyers 5-min): CPR 22.6 pts (0.088%), 09:15 candle O 25873.2 H 25880.0 L 25770.4 C 25820.45 | Trade by rule: 10:55 candle rejected from PDH and R1 (high 25,975, closed 25,950) -> SELL under it; SL over R1 25,974; target CPR 25,808 \u2014 set up at 10:55, in the 10:30-11:30 lull \u2014 no trade"
+    },
+    {
+      "date": "2026-11-27",
+      "price_vs_daily": "Below",
+      "price_vs_hourly": "Above",
+      "cpr_type": "Narrow",
+      "cpr_direction": "Asc",
+      "first_candle": "In decision candle(doji) near CPR",
+      "boxes": "Small",
+      "trade": null,
+      "entry": null,
+      "target": null,
+      "sl": null,
+      "result": null,
+      "pnl": null,
+      "reason": "09:15 opened and closed inside the CPR 25,854-25,874 but wicked out of it both ways (25,909-25,814) \u2014 the box decides; 10:55 candle closed under PDL/S1 25,734-25,754 at 25,732 and 11:00 broke its low -> SELL under it; SL over the break candle's high; target 1:2 \u2014 set up at 11:00, in the 10:30-11:30 lull \u2014 no trade",
+      "setup_time": null,
+      "note": "Analysis added from the chart (Fyers 5-min): CPR 20.2 pts (0.078%), 09:15 candle O 25839.25 H 25909.15 L 25814.5 C 25856.75 | Trade by rule: 09:15 opened and closed inside the CPR 25,854-25,874 but wicked out of it both ways (25,909-25,814) \u2014 the box decides; 10:55 candle closed under PDL/S1 25,734-25,754 at 25,732 and 11:00 broke its low -> SELL under it; SL over the break candle's high; target 1:2 \u2014 set up at 11:00, in the 10:30-11:30 lull \u2014 no trade"
+    },
+    {
+      "date": "2026-11-30",
+      "price_vs_daily": "Above",
+      "price_vs_hourly": "Above",
+      "cpr_type": "Wide",
+      "cpr_direction": "Dec",
+      "first_candle": "In decision candle(doji) near R1",
+      "boxes": "Big",
+      "trade": "SELL",
+      "entry": 25807.0,
+      "target": 25738.0,
+      "sl": 25828.0,
+      "result": "SL",
+      "pnl": -21.0,
+      "reason": "09:50 candle rejected from R1 (high 25,833, closed 25,810) -> SELL under it; SL over R1 25,822; target CPR 25,738",
+      "setup_time": "09:50",
+      "note": "Analysis added from the chart (Fyers 5-min): CPR 86.9 pts (0.339%), 09:15 candle O 25785.7 H 25829.5 L 25729.65 C 25803.65 | Trade by rule: 09:50 candle rejected from R1 (high 25,833, closed 25,810) -> SELL under it; SL over R1 25,822; target CPR 25,738; chart replay SL 09:55 -> 10:20"
     }
   ],
-  "extended_at": "2026-11-26 16:44",
+  "extended_at": "2026-12-01 08:46",
   "backfilled_from": "2018-01-01"
 }

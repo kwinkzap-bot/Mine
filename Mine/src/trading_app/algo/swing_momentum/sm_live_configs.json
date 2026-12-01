@@ -677,6 +677,15 @@
           "cash_after": 3213.37,
           "note": "Manual rebalance: sold 4, bought 4",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 0.0,
+          "proceeds": 5799.06,
+          "deployed": 5567.6,
+          "cash_after": 3444.83,
+          "note": "Manual rebalance: sold 1, bought 1",
+          "type": "rebalance"
         }
       ],
       "start_date": "2025-01-01",
@@ -751,18 +760,6 @@
           }
         },
         {
-          "symbol": "REDINGTON",
-          "entry_price": 405.24,
-          "qty": 18,
-          "entry_date": "2026-10-01",
-          "order": {
-            "broker": "Manual",
-            "broker_type": "manual",
-            "order_id": null,
-            "status": "manual"
-          }
-        },
-        {
           "symbol": "STLTECH",
           "entry_price": 824.5,
           "qty": 6,
@@ -809,6 +806,18 @@
             "order_id": null,
             "status": "manual"
           }
+        },
+        {
+          "symbol": "KALYANKJIL",
+          "entry_price": 695.95,
+          "qty": 8,
+          "entry_date": "2026-12-01",
+          "order": {
+            "broker": "Manual",
+            "broker_type": "manual",
+            "order_id": null,
+            "status": "manual"
+          }
         }
       ],
       "broker": {
@@ -816,7 +825,7 @@
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
       },
-      "cash_balance": 3213.37,
+      "cash_balance": 3444.83,
       "exit_history": [
         {
           "symbol": "HSCL",
@@ -913,6 +922,18 @@
           "final_value": 6957.0,
           "pnl": -2103.0,
           "pnl_pct": -23.21
+        },
+        {
+          "symbol": "REDINGTON",
+          "qty": 18,
+          "entry_date": "2026-10-01",
+          "exit_date": "2026-12-01",
+          "entry_price": 405.24,
+          "exit_price": 322.17,
+          "invested": 7294.32,
+          "final_value": 5799.06,
+          "pnl": -1495.26,
+          "pnl_pct": -20.5
         }
       ]
     },
@@ -944,6 +965,15 @@
           "deployed": 13090.0,
           "cash_after": 448.48,
           "note": "Manual rebalance: sold 2, bought 2",
+          "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 0.0,
+          "proceeds": 11587.05,
+          "deployed": 11449.25,
+          "cash_after": 586.28,
+          "note": "Manual rebalance: sold 1, bought 1",
           "type": "rebalance"
         }
       ],
@@ -1007,12 +1037,6 @@
           "entry_date": "2026-09-01"
         },
         {
-          "symbol": "ACMESOLAR",
-          "entry_price": 400.6,
-          "qty": 27,
-          "entry_date": "2026-09-01"
-        },
-        {
           "symbol": "STLTECH",
           "entry_price": 824.5,
           "qty": 8,
@@ -1035,6 +1059,18 @@
             "order_id": null,
             "status": "manual"
           }
+        },
+        {
+          "symbol": "WELSPUNLIV",
+          "entry_price": 279.25,
+          "qty": 41,
+          "entry_date": "2026-12-01",
+          "order": {
+            "broker": "Manual",
+            "broker_type": "manual",
+            "order_id": null,
+            "status": "manual"
+          }
         }
       ],
       "broker": {
@@ -1042,7 +1078,7 @@
         "broker_type": "dhan",
         "broker_name": "Saranya (Dhan)"
       },
-      "cash_balance": 448.48,
+      "cash_balance": 586.28,
       "exit_history": [
         {
           "symbol": "RRKABEL",
@@ -1067,6 +1103,18 @@
           "final_value": 7170.3,
           "pnl": -2419.86,
           "pnl_pct": -25.23
+        },
+        {
+          "symbol": "ACMESOLAR",
+          "qty": 27,
+          "entry_date": "2026-09-01",
+          "exit_date": "2026-12-01",
+          "entry_price": 400.6,
+          "exit_price": 429.15,
+          "invested": 10816.2,
+          "final_value": 11587.05,
+          "pnl": 770.85,
+          "pnl_pct": 7.13
         }
       ]
     },
@@ -1080,7 +1128,17 @@
       "investment": 100000.0,
       "monthly_add": 0.0,
       "monthly_add_type": "static",
-      "monthly_investment_log": [],
+      "monthly_investment_log": [
+        {
+          "date": "2026-12-01",
+          "amount": 0.0,
+          "proceeds": 20462.0,
+          "deployed": 18308.01,
+          "cash_after": 8952.97,
+          "note": "Manual rebalance: sold 3, bought 3",
+          "type": "rebalance"
+        }
+      ],
       "start_date": "2025-01-01",
       "status": "watching",
       "added_at": "2026-10-01 09:20",
@@ -1102,18 +1160,6 @@
           "symbol": "CUPID",
           "entry_price": 310.8,
           "qty": 27,
-          "entry_date": "2026-10-01"
-        },
-        {
-          "symbol": "HFCL",
-          "entry_price": 238.37,
-          "qty": 35,
-          "entry_date": "2026-10-01"
-        },
-        {
-          "symbol": "MTARTECH",
-          "entry_price": 7605.0,
-          "qty": 1,
           "entry_date": "2026-10-01"
         },
         {
@@ -1141,12 +1187,6 @@
           "entry_date": "2026-10-01"
         },
         {
-          "symbol": "TDPOWERSYS",
-          "entry_price": 787.7,
-          "qty": 11,
-          "entry_date": "2026-10-01"
-        },
-        {
           "symbol": "AEGISLOG",
           "entry_price": 1386.0,
           "qty": 7,
@@ -1157,13 +1197,88 @@
           "entry_price": 229.84,
           "qty": 43,
           "entry_date": "2026-10-01"
+        },
+        {
+          "symbol": "ATHERENERG",
+          "entry_price": 1960.5,
+          "qty": 3,
+          "entry_date": "2026-12-01",
+          "order": {
+            "broker": "Manual",
+            "broker_type": "manual",
+            "order_id": null,
+            "status": "manual"
+          }
+        },
+        {
+          "symbol": "ABDL",
+          "entry_price": 850.8,
+          "qty": 8,
+          "entry_date": "2026-12-01",
+          "order": {
+            "broker": "Manual",
+            "broker_type": "manual",
+            "order_id": null,
+            "status": "manual"
+          }
+        },
+        {
+          "symbol": "SAILIFE",
+          "entry_price": 1873.37,
+          "qty": 3,
+          "entry_date": "2026-12-01",
+          "order": {
+            "broker": "Manual",
+            "broker_type": "manual",
+            "order_id": null,
+            "status": "manual"
+          }
         }
       ],
       "broker": {
         "instance": 7,
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
-      }
+      },
+      "exit_history": [
+        {
+          "symbol": "HFCL",
+          "qty": 35,
+          "entry_date": "2026-10-01",
+          "exit_date": "2026-12-01",
+          "entry_price": 238.37,
+          "exit_price": 176.33,
+          "invested": 8342.95,
+          "final_value": 6171.55,
+          "pnl": -2171.4,
+          "pnl_pct": -26.03
+        },
+        {
+          "symbol": "MTARTECH",
+          "qty": 1,
+          "entry_date": "2026-10-01",
+          "exit_date": "2026-12-01",
+          "entry_price": 7605.0,
+          "exit_price": 7047.5,
+          "invested": 7605.0,
+          "final_value": 7047.5,
+          "pnl": -557.5,
+          "pnl_pct": -7.33
+        },
+        {
+          "symbol": "TDPOWERSYS",
+          "qty": 11,
+          "entry_date": "2026-10-01",
+          "exit_date": "2026-12-01",
+          "entry_price": 787.7,
+          "exit_price": 658.45,
+          "invested": 8664.7,
+          "final_value": 7242.95,
+          "pnl": -1421.75,
+          "pnl_pct": -16.41
+        }
+      ],
+      "cash_balance": 8952.97
     }
   ]
 }
