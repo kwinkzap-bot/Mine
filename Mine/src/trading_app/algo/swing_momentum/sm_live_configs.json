@@ -57,6 +57,16 @@
           "cash_after": 4342.16,
           "note": "Manual rebalance: sold 4, bought 4",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 5000.0,
+          "deployed": 9274.84,
+          "from_cash": 0.0,
+          "cash_after": 67.32,
+          "note": "",
+          "type": "sip",
+          "manual": true
         }
       ],
       "start_date": "2025-01-01",
@@ -66,8 +76,8 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 206.29,
-          "qty": 52,
+          "entry_price": 203.01,
+          "qty": 59,
           "entry_date": "2026-07-02",
           "order": {
             "broker": "Kavin (Kite)",
@@ -174,8 +184,8 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 824.5,
-          "qty": 8,
+          "entry_price": 728.6,
+          "qty": 16,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -186,8 +196,8 @@
         },
         {
           "symbol": "CUPID",
-          "entry_price": 324.6,
-          "qty": 22,
+          "entry_price": 329.2,
+          "qty": 23,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -198,8 +208,8 @@
         },
         {
           "symbol": "LAURUSLABS",
-          "entry_price": 2357.5,
-          "qty": 3,
+          "entry_price": 2401.15,
+          "qty": 4,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -226,7 +236,7 @@
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
       },
-      "cash_balance": 4342.16,
+      "cash_balance": 67.32,
       "exit_history": [
         {
           "symbol": "SCHNEIDER",
@@ -365,6 +375,16 @@
           "cash_after": 4652.52,
           "note": "Manual rebalance: sold 3, bought 3",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 5000.0,
+          "deployed": 9629.99,
+          "from_cash": 0.0,
+          "cash_after": 22.53,
+          "note": "",
+          "type": "sip",
+          "manual": true
         }
       ],
       "start_date": "2025-01-01",
@@ -374,8 +394,8 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 209.62,
-          "qty": 48,
+          "entry_price": 202.7,
+          "qty": 62,
           "entry_date": "2026-07-03",
           "order": {
             "broker": "Saranya (Dhan)",
@@ -486,8 +506,8 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 900.0,
-          "qty": 10,
+          "entry_price": 805.46,
+          "qty": 16,
           "entry_date": "2026-10-01",
           "order": {
             "broker": "Manual",
@@ -498,8 +518,8 @@
         },
         {
           "symbol": "CUPID",
-          "entry_price": 325.05,
-          "qty": 22,
+          "entry_price": 337.79,
+          "qty": 25,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -522,8 +542,8 @@
         },
         {
           "symbol": "RUBICON",
-          "entry_price": 1599.9,
-          "qty": 4,
+          "entry_price": 1668.6,
+          "qty": 5,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -538,7 +558,7 @@
         "broker_type": "dhan",
         "broker_name": "Saranya (Dhan)"
       },
-      "cash_balance": 4652.52,
+      "cash_balance": 22.53,
       "exit_history": [
         {
           "symbol": "SCHNEIDER",
@@ -686,6 +706,16 @@
           "cash_after": 3444.83,
           "note": "Manual rebalance: sold 1, bought 1",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 5000.0,
+          "deployed": 8404.3,
+          "from_cash": 0.0,
+          "cash_after": 40.53,
+          "note": "",
+          "type": "sip",
+          "manual": true
         }
       ],
       "start_date": "2025-01-01",
@@ -695,8 +725,8 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 206.74,
-          "qty": 35,
+          "entry_price": 200.56,
+          "qty": 45,
           "entry_date": "2026-08-04"
         },
         {
@@ -749,8 +779,8 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 231.83,
-          "qty": 32,
+          "entry_price": 233.5,
+          "qty": 33,
           "entry_date": "2026-10-01",
           "order": {
             "broker": "Manual",
@@ -761,8 +791,8 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 824.5,
-          "qty": 6,
+          "entry_price": 728.7,
+          "qty": 12,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -773,8 +803,8 @@
         },
         {
           "symbol": "CUPID",
-          "entry_price": 324.7,
-          "qty": 17,
+          "entry_price": 330.49,
+          "qty": 18,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -809,8 +839,8 @@
         },
         {
           "symbol": "KALYANKJIL",
-          "entry_price": 695.95,
-          "qty": 8,
+          "entry_price": 697.2,
+          "qty": 11,
           "entry_date": "2026-12-01",
           "order": {
             "broker": "Manual",
@@ -825,7 +855,7 @@
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
       },
-      "cash_balance": 3444.83,
+      "cash_balance": 40.53,
       "exit_history": [
         {
           "symbol": "HSCL",
@@ -975,6 +1005,16 @@
           "cash_after": 586.28,
           "note": "Manual rebalance: sold 1, bought 1",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 5000.0,
+          "deployed": 5457.03,
+          "from_cash": 0.0,
+          "cash_after": 129.25,
+          "note": "",
+          "type": "sip",
+          "manual": true
         }
       ],
       "start_date": "2025-01-01",
@@ -984,8 +1024,8 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 241.23,
-          "qty": 36,
+          "entry_price": 225.84,
+          "qty": 48,
           "entry_date": "2026-09-01"
         },
         {
@@ -1038,8 +1078,8 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 824.5,
-          "qty": 8,
+          "entry_price": 764.98,
+          "qty": 12,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -1050,8 +1090,8 @@
         },
         {
           "symbol": "CUPID",
-          "entry_price": 324.7,
-          "qty": 20,
+          "entry_price": 329.8,
+          "qty": 21,
           "entry_date": "2026-10-30",
           "order": {
             "broker": "Manual",
@@ -1062,8 +1102,8 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 279.25,
-          "qty": 41,
+          "entry_price": 279.39,
+          "qty": 42,
           "entry_date": "2026-12-01",
           "order": {
             "broker": "Manual",
@@ -1078,7 +1118,7 @@
         "broker_type": "dhan",
         "broker_name": "Saranya (Dhan)"
       },
-      "cash_balance": 586.28,
+      "cash_balance": 129.25,
       "exit_history": [
         {
           "symbol": "RRKABEL",
@@ -1137,6 +1177,16 @@
           "cash_after": 8952.97,
           "note": "Manual rebalance: sold 3, bought 3",
           "type": "rebalance"
+        },
+        {
+          "date": "2026-12-01",
+          "amount": 5000.0,
+          "deployed": 13861.1,
+          "from_cash": 0.0,
+          "cash_after": 91.87,
+          "note": "",
+          "type": "sip",
+          "manual": true
         }
       ],
       "start_date": "2025-01-01",
@@ -1146,8 +1196,8 @@
       "live_entries": [
         {
           "symbol": "STLTECH",
-          "entry_price": 922.0,
-          "qty": 8,
+          "entry_price": 786.67,
+          "qty": 15,
           "entry_date": "2026-10-01"
         },
         {
@@ -1158,14 +1208,14 @@
         },
         {
           "symbol": "CUPID",
-          "entry_price": 310.8,
-          "qty": 27,
+          "entry_price": 318.84,
+          "qty": 29,
           "entry_date": "2026-10-01"
         },
         {
           "symbol": "SYRMA",
-          "entry_price": 1778.7,
-          "qty": 4,
+          "entry_price": 1746.76,
+          "qty": 5,
           "entry_date": "2026-10-01"
         },
         {
@@ -1194,14 +1244,14 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 229.84,
-          "qty": 43,
+          "entry_price": 235.83,
+          "qty": 48,
           "entry_date": "2026-10-01"
         },
         {
           "symbol": "ATHERENERG",
-          "entry_price": 1960.5,
-          "qty": 3,
+          "entry_price": 1957.8,
+          "qty": 4,
           "entry_date": "2026-12-01",
           "order": {
             "broker": "Manual",
@@ -1212,8 +1262,8 @@
         },
         {
           "symbol": "ABDL",
-          "entry_price": 850.8,
-          "qty": 8,
+          "entry_price": 853.4,
+          "qty": 10,
           "entry_date": "2026-12-01",
           "order": {
             "broker": "Manual",
@@ -1224,8 +1274,8 @@
         },
         {
           "symbol": "SAILIFE",
-          "entry_price": 1873.37,
-          "qty": 3,
+          "entry_price": 1867.38,
+          "qty": 4,
           "entry_date": "2026-12-01",
           "order": {
             "broker": "Manual",
@@ -1278,7 +1328,7 @@
           "pnl_pct": -16.41
         }
       ],
-      "cash_balance": 8952.97
+      "cash_balance": 91.87
     }
   ]
 }

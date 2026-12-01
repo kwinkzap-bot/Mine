@@ -166,10 +166,9 @@ _sm_rankings_index_locks_guard = threading.Lock()
 # NIFTY 500 contains MIDSMALLCAP 400 and SMALLCAP 250, so after one index has
 # been read the others are mostly answered from here instead of from Yahoo.
 _sm_close_cache: Dict[str, tuple] = {}
-# One Yahoo download at a time, process-wide. yfinance keeps a download's
-# results in module-level state, so two concurrent yf.download() calls trample
-# each other — that is how three /rankings requests landing together came back
-# with 200-300 of ~500 symbols empty, and each then retried in chunks.
+# One closes fill at a time, process-wide (from Yahoo until 2026-12-01, Fyers
+# since): three /rankings requests landing together share one read instead of
+# each filling the same ~500 stocks side by side.
 _sm_yf_lock = threading.Lock()
 
 
@@ -19532,26 +19531,20 @@ def swing_trade_stocks():
         return jsonify(_SWING_TRADE_CACHE[cache_key])
 
     try:
-        import yfinance as yf
+        from trading_app.service import sm_fyers_data
         from trading_app.service.dynamic_constituents import DynamicConstituentsService
 
         stocks = DynamicConstituentsService.get_constituents(index_name)
-        yf_symbols = [f"{s}.NS" for s in stocks]
+        yf_symbols = [f"{s}.NS" for s in stocks]   # column keys, kept from the Yahoo days
 
         today = datetime.now().date()
         start = today - timedelta(days=310)
 
-        raw = yf.download(yf_symbols, start=str(start), end=str(today + timedelta(days=1)),
-                          interval='1d', auto_adjust=True, progress=False, threads=True)
-
-        if raw is None or raw.empty:
-            return jsonify({'success': False, 'error': 'No data returned from yfinance'}), 502
-
-        if len(yf_symbols) == 1:
-            close_df = raw[['Close']].copy()
-            close_df.columns = yf_symbols
-        else:
-            close_df = raw['Close'].copy()
+        # Fyers only (2026-12-01): history off the Fyers disk store, today from the live quote.
+        close_df = sm_fyers_data.daily_closes(stocks, start, today, live=True)
+        if close_df is None or close_df.empty:
+            return jsonify({'success': False, 'error': 'No data returned from Fyers'}), 502
+        close_df = close_df.rename(columns={s: f"{s}.NS" for s in stocks})
 
         close_df = close_df.dropna(how='all')
         if close_df.empty:
@@ -20163,67 +20156,42 @@ def _sm_config_flows(config: dict, as_of, closing_value: float) -> list:
 
 
 def _sm_download_closes(symbols: List[str]) -> Optional[pd.DataFrame]:
-    """Daily closes for `symbols` over the last 310 days, one column per symbol.
+    """Daily closes for `symbols` (keys 'X.NS') over the last 310 days, one
+    column per symbol, from Fyers (service/sm_fyers_data.py): history off the
+    Fyers disk store, today's session from the live quote.
 
-    Callers hold _sm_yf_lock. raw['Close'] is a frame of ticker columns for one
-    symbol as much as for 500 — the old one-symbol branch renamed the MultiIndex
-    into a ('X.NS', 'X.NS') column, so every single-symbol retry read as a frame
-    and blew up with "truth value of a Series is ambiguous".
+    Callers hold _sm_yf_lock (kept so two rankings requests share one fill).
     """
-    import yfinance as yf
+    from trading_app.service import sm_fyers_data
     today = datetime.today().date()
-    raw = yf.download(symbols, start=str(today - timedelta(days=310)),
-                      end=str(today + timedelta(days=1)),
-                      interval='1d', auto_adjust=True, progress=False, threads=True)
-    if raw is None or raw.empty or 'Close' not in raw:
+    plain = [y[:-3] if y.endswith('.NS') else y for y in symbols]
+    frame = sm_fyers_data.daily_closes(plain, today - timedelta(days=310), today, live=True)
+    if frame is None or frame.empty:
         return None
-    close = raw['Close']
-    if isinstance(close, pd.Series):
-        close = close.to_frame(symbols[0])
-    return close.copy()
+    return frame.rename(columns={p: y for p, y in zip(plain, symbols)})
 
 
 def _sm_closes(yf_symbols: List[str], max_age: float) -> Optional[pd.DataFrame]:
-    """Closes for `yf_symbols`, downloading only what is older than `max_age` seconds.
+    """Closes for `yf_symbols`, fetching only what is older than `max_age` seconds.
 
-    max_age=0 always goes to Yahoo (the order paths); the rankings view passes
-    the rankings TTL. A symbol Yahoo answers empty for is retried in chunks, up
-    to three passes, as before — a big batch can drop dozens at once.
+    max_age=0 always goes to Fyers (the order paths); the rankings view passes
+    the rankings TTL. Fyers is read per stock, so a symbol it has no data for
+    (delisted, renamed) is simply "no data" — there is no batch to retry.
     """
     with _sm_yf_lock:
         now = _time.monotonic()
         stale = [y for y in yf_symbols
                  if not (y in _sm_close_cache and now - _sm_close_cache[y][0] < max_age)]
-
-        def _absorb(df):
-            got = 0
-            if df is None:
-                return got
-            for y in df.columns:
-                col = df[y]
-                if y in stale and col.notna().any():
-                    _sm_close_cache[y] = (now, col)
-                    got += 1
-            return got
-
         if stale:
-            _absorb(_sm_download_closes(stale))
-            for _ in range(3):
-                missing = [y for y in stale
-                           if y not in _sm_close_cache or _sm_close_cache[y][0] != now]
-                if not missing:
-                    break
-                recovered = 0
-                for i in range(0, len(missing), 25):
-                    try:
-                        recovered += _absorb(_sm_download_closes(missing[i:i + 25]))
-                    except Exception as e:
-                        logger.warning('SM rankings retry chunk failed: %s', e)
-                if not recovered:
-                    break
+            df = _sm_download_closes(stale)
+            if df is not None:
+                for y in df.columns:
+                    col = df[y]
+                    if y in stale and col.notna().any():
+                        _sm_close_cache[y] = (now, col)
 
         # Fresh entries only: a symbol whose refresh failed is "no data" for this
-        # run, as it always was, rather than an older close passed off as today's.
+        # run, rather than an older close passed off as today's.
         cols = {y: _sm_close_cache[y][1] for y in yf_symbols
                 if y in _sm_close_cache and (_sm_close_cache[y][0] == now
                                              or now - _sm_close_cache[y][0] < max_age)}
@@ -20644,39 +20612,23 @@ def _sm_place_portfolio_orders(username: str, instance_num: int, broker_type: st
     return {'placed': placed, 'failed': failed, 'broker': broker_name, 'error': err_msg}
 
 
-def _sm_current_prices(symbols: list) -> dict:
-    """Return {symbol: last_price} via Fyers (preferred) or yfinance fallback."""
-    prices = {}
-    try:
-        provider = get_data_provider(context='algo_swing')
-        if provider is not None:
-            quotes = provider.quote([f'NSE:{s}-EQ' for s in symbols])
-            for s in symbols:
-                q = quotes.get(f'NSE:{s}-EQ') or quotes.get(f'NSE:{s}')
-                if q and q.get('last_price', 0) > 0:
-                    prices[s] = round(float(q['last_price']), 2)
-    except Exception:
-        pass
+# Swing Momentum reads its prices from Fyers only (service/sm_fyers_data.py,
+# 2026-12-01 — Yahoo before). Quotes ask for both the EQ and BE series, since NSE
+# moves stocks to BE and Fyers then serves the dead EQ symbol's stale cache
+# (STLTECH: a 13 Nov 711.40 against the live STLTECH-BE 633.5 on 1 Dec).
+def _sm_fyers_quotes(symbols: list) -> dict:
+    """{symbol: {'ltp', 'prev_close', 'trade_date'}} from Fyers, EQ or BE."""
+    from trading_app.service import sm_fyers_data
+    return sm_fyers_data.live_quotes(get_fyers_adapter(), symbols)
 
-    missing = [s for s in symbols if s not in prices]
-    if missing:
-        try:
-            import yfinance as yf
-            px = yf.download([f'{s}.NS' for s in missing], period='5d', interval='1d',
-                             auto_adjust=True, progress=False, threads=False)
-            if px is None:
-                raise RuntimeError('yfinance returned no data')
-            closes = (px['Close'] if len(missing) > 1
-                      else px[['Close']].rename(columns={'Close': f'{missing[0]}.NS'}))  # pyright: ignore[reportCallIssue]
-            for s in missing:
-                col = closes.get(f'{s}.NS')
-                if col is not None:
-                    clean = col.dropna()
-                    if not clean.empty:
-                        prices[s] = round(float(clean.iloc[-1]), 2)
-        except Exception:
-            pass
-    return prices
+
+def _sm_current_prices(symbols: list) -> dict:
+    """Return {symbol: last_price} from Fyers (a symbol it cannot price is left out)."""
+    try:
+        return {s: v['ltp'] for s, v in _sm_fyers_quotes(symbols).items()}
+    except Exception as e:
+        logger.warning('SM Fyers prices failed: %s', e)
+        return {}
 
 
 @api_bp.route('/algo/swing-momentum/configs/<config_id>/sip-swp', methods=['POST'])
@@ -21591,14 +21543,13 @@ def sm_live_reset(config_id):
 
 @api_bp.route('/algo/swing-momentum/signal/<config_id>', methods=['GET'])
 def sm_live_signal(config_id):
-    """Fast path — only downloads 5d prices for held stocks (~12). Returns in <2s."""
+    """Fast path — one Fyers quote call for the held stocks (~15). Returns in <2s."""
     configs = _sm_load_live_configs()
     config  = next((c for c in configs if c['id'] == config_id), None)
     if not config:
         return jsonify({'success': False, 'error': 'Config not found'}), 404
 
     try:
-        import yfinance as yf
         today        = datetime.today().date()
         live_entries = config.get('live_entries')
 
@@ -21618,49 +21569,13 @@ def sm_live_signal(config_id):
             ny = today.year + (1 if today.month == 12 else 0)
             next_reb = str(today.replace(year=ny, month=nm, day=1))
 
-        # Fetch current prices — Fyers if connected (gives ltp + prev_close), else yfinance fallback
+        # Current prices from Fyers only (ltp + prev_close, EQ or BE series).
         # price_map: symbol → {'ltp': float, 'prev_close': float}
         price_map = {}
-        provider  = get_data_provider(context='algo_swing')
-        if provider is not None:
-            fyers_syms = [f"NSE:{e['symbol']}-EQ" for e in live_entries]
-            try:
-                quotes = provider.quote(fyers_syms)
-                for e in live_entries:
-                    fsym = f"NSE:{e['symbol']}-EQ"
-                    q    = quotes.get(fsym) or quotes.get(f"NSE:{e['symbol']}")
-                    if q and q.get('last_price', 0) > 0:
-                        ltp        = round(float(q['last_price']), 2)
-                        prev_close = round(float(q.get('ohlc', {}).get('close') or ltp), 2)
-                        price_map[e['symbol']] = {'ltp': ltp, 'prev_close': prev_close}
-            except Exception:
-                pass
-
-        if not price_map:
-            # yfinance fallback — prev_close = second-to-last close row
-            import yfinance as yf
-            yf_syms = [f"{e['symbol']}.NS" for e in live_entries]
-            try:
-                px     = yf.download(yf_syms, period='5d', interval='1d',
-                                     auto_adjust=True, progress=False, threads=False)
-                if px is None:
-                    raise RuntimeError('yfinance returned no data')
-                closes = (px['Close'] if len(yf_syms) > 1
-                          else px[['Close']].rename(columns={'Close': yf_syms[0]}))  # pyright: ignore[reportCallIssue]
-                for e in live_entries:
-                    col = closes.get(f"{e['symbol']}.NS")
-                    if col is not None:
-                        clean = col.dropna()
-                        if len(clean) >= 2:
-                            price_map[e['symbol']] = {
-                                'ltp':        round(float(clean.iloc[-1]), 2),
-                                'prev_close': round(float(clean.iloc[-2]), 2),
-                            }
-                        elif len(clean) == 1:
-                            ltp = round(float(clean.iloc[-1]), 2)
-                            price_map[e['symbol']] = {'ltp': ltp, 'prev_close': ltp}
-            except Exception:
-                pass
+        try:
+            price_map = _sm_fyers_quotes(list(dict.fromkeys(e['symbol'] for e in live_entries)))
+        except Exception as px_err:
+            logger.warning('SM signal: Fyers prices failed: %s', px_err)
 
         live_holdings   = []
         total_invested  = 0.0

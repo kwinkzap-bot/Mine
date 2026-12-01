@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "GVT&D",
+    "direction": "SELL",
+    "qty": 111,
+    "entry_price": 4469.9,
+    "exit_price": 4425.6,
+    "sl_price": 4518.0,
+    "target_price": 4367.2,
+    "pnl": 4917.3,
+    "reason": "Time Exit",
+    "entry_time": "2026-12-01T10:48:48.293788",
+    "exit_time": "2026-12-01T15:05:03.578567",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-01"
+  },
+  {
     "symbol": "MFSL",
     "direction": "BUY",
     "qty": 348,

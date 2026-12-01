@@ -55,31 +55,26 @@ class SwingMomentumEngine:
     # ── data fetching ─────────────────────────────────────────────────────
 
     def _fetch_data(self):
-        """Download price history and constituent list. Returns (close_df, syms, yf_syms)."""
-        import yfinance as yf
+        """Price history and constituent list. Returns (close_df, syms, yf_syms).
+
+        Daily closes from Fyers (service/sm_fyers_data.py, 2026-12-01 — Yahoo
+        before), off the Fyers daily disk store, so a first run over a long range
+        fills the store (a request per stock per year) and later runs read disk.
+        Columns stay keyed 'X.NS' (yf_syms), as the ranking reads them.
+        """
+        from trading_app.service import sm_fyers_data
         from trading_app.service.dynamic_constituents import DynamicConstituentsService
 
         syms    = DynamicConstituentsService.get_constituents(self.index_name)
         yf_syms = [f'{s}.NS' for s in syms]
 
         padded_start = self.start_date - timedelta(days=310)
-        raw = yf.download(
-            yf_syms,
-            start=str(padded_start),
-            end=str(self.end_date + timedelta(days=1)),
-            interval='1d',
-            auto_adjust=True,
-            progress=False,
-            threads=True,
-        )
-        if raw.empty:
-            raise ValueError('No price data returned from yfinance')
-
-        if len(yf_syms) == 1:
-            close_df = raw[['Close']].copy()
-            close_df.columns = yf_syms
-        else:
-            close_df = raw['Close'].copy()
+        today = datetime.today().date()
+        end = min(self.end_date, today)
+        close_df = sm_fyers_data.daily_closes(syms, padded_start, end, live=(end == today))
+        if close_df is None or close_df.empty:
+            raise ValueError('No price data returned from Fyers')
+        close_df = close_df.rename(columns={s: f'{s}.NS' for s in syms})
         return close_df.dropna(how='all'), syms, yf_syms
 
     # ── ranking (vectorized) ──────────────────────────────────────────────
@@ -377,8 +372,6 @@ class SwingMomentumEngine:
         4. Run today's momentum ranking → derive BUY/SELL candidates for next rebalance.
         5. Estimate next rebalance date.
         """
-        import yfinance as yf
-
         today     = datetime.today().date()
         close_df, syms, yf_syms = self._fetch_data()
         td_sorted = sorted(d.date() for d in close_df.index)
@@ -439,30 +432,17 @@ class SwingMomentumEngine:
 
         last_rebalance = str(past_rdates[-1]) if past_rdates else None
 
-        # ── Fetch current prices for holdings ───────────────────────────────
+        # ── Current prices for holdings: the last Fyers close loaded above ───
+        # (today's live quote when the market has traded today).
         holdings: List[Dict] = []
         if portfolio:
-            yf_syms_held = [h['yf'] for h in portfolio.values()]
-            try:
-                px = yf.download(
-                    yf_syms_held, period='5d', interval='1d',
-                    auto_adjust=True, progress=False, threads=True,
-                )
-                if not px.empty:
-                    closes = px['Close'] if len(yf_syms_held) > 1 else px[['Close']].rename(columns={'Close': yf_syms_held[0]})
-                else:
-                    closes = None
-            except Exception:
-                closes = None
-
             for sym, h in portfolio.items():
                 curr_price = h['buy_price']
-                if closes is not None:
-                    col = closes.get(h['yf'])
-                    if col is not None:
-                        col_clean = col.dropna()
-                        if not col_clean.empty:
-                            curr_price = round(float(col_clean.iloc[-1]), 2)
+                col = close_df.get(h['yf'])
+                if col is not None:
+                    col_clean = col.dropna()
+                    if not col_clean.empty:
+                        curr_price = round(float(col_clean.iloc[-1]), 2)
 
                 buy_val  = round(h['buy_price'] * h['qty'], 2)
                 curr_val = round(curr_price * h['qty'], 2)

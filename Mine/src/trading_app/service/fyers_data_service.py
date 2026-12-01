@@ -699,7 +699,10 @@ class FyersDataServiceAdapter:
         f_to_k = {}
         for s in missing_symbols:
             fsym = KITE_TO_FYERS_MAP.get(s, s)
-            if fsym.startswith('NSE:') and not any(fsym.endswith(x) for x in ['-EQ', '-INDEX', 'CE', 'PE', 'FUT']):
+            # '-BE' / '-BZ' / '-SM' / '-ST' are NSE series like '-EQ' — already a full
+            # Fyers symbol (Swing Momentum asks for STLTECH-BE; it used to go out as
+            # 'NSE:STLTECH-BE-EQ').
+            if fsym.startswith('NSE:') and not any(fsym.endswith(x) for x in ['-EQ', '-BE', '-BZ', '-SM', '-ST', '-INDEX', 'CE', 'PE', 'FUT']):
                 fsym = f"{fsym}-EQ"
             elif fsym.startswith('BSE:') and not any(fsym.endswith(x) for x in ['-EQ', '-INDEX', 'CE', 'PE', 'FUT']):
                 fsym = f"{fsym}-EQ"
@@ -823,7 +826,12 @@ class FyersDataServiceAdapter:
                     'volume': v.get('volume', 0) or 0,
                     'oi': op_oi or v.get('oi', 0),
                     'change_in_oi': op_oich,
-                    'timestamp': datetime.now()
+                    'timestamp': datetime.now(),
+                    # Fyers' 'tt' is the session's date (00:00 UTC, epoch seconds):
+                    # Swing Momentum stamps a live price on that day, not on the
+                    # calendar date, so a weekend/holiday read adds no fake session.
+                    'trade_date': (datetime.utcfromtimestamp(int(v['tt'])).date().isoformat()
+                                   if str(v.get('tt') or '').isdigit() else None),
                 }
                 batch_quotes[sym] = q
                 kite_quotes[sym] = q
