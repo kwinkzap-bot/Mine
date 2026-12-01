@@ -967,11 +967,20 @@ class SecondCandleAlgo:
         chain_deltas: Optional[Dict] = None,
         target: float = _PREM_TARGET,
         band_high: Optional[float] = _PREM_BAND_HIGH,
+        level: Optional[float] = None,
     ) -> Tuple[float, Optional[Dict]]:
         """Return the strike priced nearest `target`. When `band_high` is set,
         prefer strikes inside the [target, band_high] band (nearest target);
         fall back to the overall nearest-target strike otherwise. band_high=None
         means pure nearest-target (the 'premium250' mode).
+
+        `level`: the breakout level the trade is booked at. Each strike's LTP is
+        then moved by its delta × (level − spot) — the premium it had with NIFTY
+        at the level, which is what the backtest picks on (the option read where
+        the index crossed). 2026-12-01: the candle breakout through 25,972.6 was
+        seen at 09:16:32 with NIFTY back at 25,955.95; at that spot 25700 CE
+        (273.5) was nearest ₹250 and live bought it, while at the level 25750 CE
+        was (250.65) and the backtest bought that.
         """
         atm = round(spot / _STRIKE_STEP) * _STRIKE_STEP
 
@@ -994,11 +1003,14 @@ class SecondCandleAlgo:
             ltp = entry.get('ltp')
             if ltp is None or ltp <= 0 or not entry.get('symbol'):
                 continue
-            cand = (abs(ltp - target), float(strike),
+            at = ltp
+            if level is not None and entry.get('delta') is not None:
+                at = ltp + float(entry['delta']) * (float(level) - float(spot))
+            cand = (abs(at - target), float(strike),
                     entry.get('delta'), entry.get('symbol', ''), ltp)
             if overall is None or cand[0] < overall[0]:
                 overall = cand
-            if band_high is not None and target <= ltp <= band_high and \
+            if band_high is not None and target <= at <= band_high and \
                     (in_band is None or cand[0] < in_band[0]):
                 in_band = cand
 
@@ -1039,15 +1051,17 @@ class SecondCandleAlgo:
         spot: float,
         provider: Any,
         chain_deltas: Optional[Dict] = None,
+        level: Optional[float] = None,
     ) -> Tuple[float, Optional[Dict]]:
-        """Dispatch strike selection according to the user's strike-mode setting."""
+        """Dispatch strike selection according to the user's strike-mode setting.
+        `level` (premium modes): price each strike as at the breakout level."""
         mode = self._strike_mode()
         if mode == 'delta':
             return self._select_delta_strike(opt_type, spot, provider, chain_deltas)
         if mode == 'premium':
-            return self._select_premium_strike(opt_type, spot, provider, chain_deltas)
+            return self._select_premium_strike(opt_type, spot, provider, chain_deltas, level=level)
         return self._select_premium_strike(opt_type, spot, provider, chain_deltas,
-                                           target=_PREM250_TARGET, band_high=None)
+                                           target=_PREM250_TARGET, band_high=None, level=level)
 
     # ── Delta-strike query (used by the UI "Δ Strikes" button) ───────────────
 
@@ -1111,7 +1125,10 @@ class SecondCandleAlgo:
         t = _time_to_expiry_years(self._expiry) if self._expiry else 0.01
         chain_deltas = self._fetch_fyers_chain_deltas(provider, ref_spot, t)
         strike_mode  = self._strike_mode()
-        strike, inst = self._select_strike(opt_type, ref_spot, provider, chain_deltas)
+        # …but the strike is the one nearest the premium AT the breakout level, as the backtest
+        # picks it (_select_premium_strike's `level`).
+        strike, inst = self._select_strike(opt_type, ref_spot, provider, chain_deltas,
+                                           level=entry_ref if ref_spot != entry_ref else None)
 
         if inst is None:
             logger.error(

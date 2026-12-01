@@ -760,10 +760,15 @@ class StBbRsiAlgo:
         from trading_app.service import cpr_live_engine as cpr_eng
         step = self._chain_step()
         atm = int(round(t['index_entry'] / step) * step)
-        ladder = self._kite_premiums([atm + i * step for i in range(-13, 14)], opt_type)
+        # Wide enough to reach the target premium: BANKNIFTY's ≈500 on a month-out contract sits
+        # ~20 strikes (100 apart) from the money. Until 2026-12-01 the ladder was ±13 for every
+        # index, so live bought BANKNIFTY at 65700 CE ₹702 (ATM + 13) where the ≈500 strike was
+        # further out — and a different strike again from the backtest's.
+        width = cpr_eng.ladder_width(t['index_entry'], step)
+        ladder = self._kite_premiums([atm + i * step for i in range(-width, width + 1)], opt_type)
         self._last_ladder = ladder              # the Simple Trader override settles a near-tie off it
         return cpr_eng.pick_strike(lambda k: ladder.get(k) if ladder else self._premium(k, opt_type),
-                                   t['index_entry'], step, opt_type, s['premium'])
+                                   t['index_entry'], step, opt_type, s['premium'], max_steps=width)
 
     def _enter_paper(self, t, s) -> Dict[str, Any]:
         lots = paper_lots(self.username, self.p)

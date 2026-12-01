@@ -54,7 +54,7 @@ def algo(tmp_path, monkeypatch):
         if key.startswith('BROKER_') else default)
     a._strike_mode = lambda: 'premium250'
     a._fetch_fyers_chain_deltas = lambda provider, spot, t: {}
-    a._select_strike = lambda opt_type, spot, provider, deltas: (
+    a._select_strike = lambda opt_type, spot, provider, deltas, **_kw: (
         23500.0, {'instrument_token': FYERS_SYM, 'tradingsymbol': 'NIFTY25SEP23500CE'})
     return a
 
@@ -122,3 +122,16 @@ def test_exit_of_a_pre_paper_trade_still_prices_off_its_broker_leg(algo):
     rec = json.load(open(mod._HISTORY_FILE))[0]
     assert rec['opt_exit_price'] == 190.0
     assert algo._load_state()['active_trade'] is None
+
+
+def test_premium_strike_is_picked_as_at_the_breakout_level(algo):
+    """2026-12-01: the breakout through 25,972.6 was seen with NIFTY at 25,955.95. At that spot
+    25700 CE is nearest ₹250; moved by delta to the level, 25750 CE is — the backtest's pick."""
+    chain = {
+        (25700, 'CE'): {'ltp': 273.5, 'delta': 0.89, 'symbol': 'NSE:X25700CE'},
+        (25750, 'CE'): {'ltp': 224.0, 'delta': 0.82, 'symbol': 'NSE:X25750CE'},
+        (25800, 'CE'): {'ltp': 180.0, 'delta': 0.74, 'symbol': 'NSE:X25800CE'},
+    }
+    kw = dict(chain_deltas=chain, target=250.0, band_high=None)
+    assert SecondCandleAlgo._select_premium_strike(algo, 'CE', 25955.95, None, **kw)[0] == 25700
+    assert SecondCandleAlgo._select_premium_strike(algo, 'CE', 25955.95, None, level=25972.6, **kw)[0] == 25750

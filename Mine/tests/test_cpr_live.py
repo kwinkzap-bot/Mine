@@ -330,3 +330,14 @@ def test_the_backstop_sits_1_5_risks_under_the_fill(monkeypatch, tmp_path):
     assert cpr.BACKSTOP_X == 1.5
     # 13 Oct: 197.40 fill, 64-pt index risk -> 100.9, well under the 148 that sold it at 0.75x.
     assert round(197.40 - cpr.BACKSTOP_X * (22527.35 - 22463.0), 1) == 100.9
+
+
+def test_live_ladder_reaches_banknifty_far_strikes():
+    """±13 strikes stopped BANKNIFTY's ≈500 pick at ATM + 13 (65700 CE ₹702 on 2026-12-01)."""
+    from trading_app.service.cpr_live_engine import ladder_width, pick_strike
+    assert ladder_width(26000, 50) == 21 and ladder_width(64400, 100) == 26 and ladder_width(20000, 50) == 16
+    # a monotone CE chain: ₹1,000 at the money, ₹22 cheaper per 100 out → ≈500 is ~23 strikes out
+    quote = lambda k: max(1.0, 1000 - (k - 64400) / 100 * 22)
+    w = ladder_width(64400, 100)
+    got = pick_strike(quote, 64400, 100, 'CE', 500, max_steps=w)
+    assert abs(got['premium'] - 500) <= 11 and got['strike'] == 66700

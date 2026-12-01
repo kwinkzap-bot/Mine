@@ -279,7 +279,9 @@ def pick_strike(symbol: str, con: Dict[str, Any], day: date, entry_time: str, pr
     # SENSEX's ladder is 100 apart on an index ~3x NIFTY's, so a given premium sits
     # about twice as many strikes from the ATM: on 2024-06-03 (a gap day) the ≈500 CE
     # was 12 strikes out and a 10-strike walk settled on a 1,274 premium.
-    max_strikes = PICK_MAX_STRIKES * (2 if (symbol or '').upper() == 'SENSEX' else 1)
+    # BANKNIFTY trades the MONTHLY contract on the same 100 ladder, so with weeks to expiry its
+    # ≈500 sits ~20 strikes out: on 2026-12-01 a 16-strike walk stopped at 66000 CE ₹600.
+    max_strikes = PICK_MAX_STRIKES * {'SENSEX': 2, 'BANKNIFTY': 3}.get((symbol or '').upper(), 1)
 
     def price(strike: int) -> Optional[float]:
         if strike not in seen:

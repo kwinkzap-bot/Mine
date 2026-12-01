@@ -36,6 +36,7 @@ Exits are the sheet's (``cpr_backtest_service.simulate_trade``):
 * still open at 15:15 — out at the price then.
 """
 
+import math
 from typing import Any, Callable, Dict, List, Optional
 
 from trading_app.service import cpr_backtest_service as svc
@@ -249,6 +250,18 @@ def _decide(day, chart, bars) -> List[Dict[str, Any]]:
 def option_side(t: Dict[str, Any]) -> str:
     """A BUY on the index is a CE bought; a SELL is a PE bought."""
     return 'CE' if _is_buy(t) else 'PE'
+
+
+LADDER_SPAN_PCT = 4.0      # the live quote ladder reaches this % of the index either side of the money
+
+
+def ladder_width(spot: float, step: int, floor: int = 13) -> int:
+    """Strikes either side of the ATM a live pick may quote: at least `floor` (NIFTY's old ±13),
+    else LADDER_SPAN_PCT of the index — ~26 for BANKNIFTY / SENSEX at 100-point steps."""
+    try:
+        return max(floor, int(math.ceil(float(spot) * LADDER_SPAN_PCT / 100 / float(step))))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return floor
 
 
 def pick_strike(quote: Callable[[int], Optional[float]], spot: float, step: int,
