@@ -39,6 +39,12 @@ MATCH_TOLERANCE_MIN = 15
 INDEX_TOL = 3.0          # index points
 PREMIUM_TOL = 2.0        # option premium points
 TIME_TOL_MIN = 1         # minutes
+# An index gap at the SAME minute (entry or exit time within TIME_TOL_MIN) up to this share of the
+# index is execution: the backtest books the level / the candle's close, live the LTP a few seconds
+# on. 2 Dec 2026: Simple Trader 2 bought at 09:18:10 with NIFTY 6.2 under the 09:18 open the
+# backtest books; Touch Break 4-6 (BANKNIFTY) sold 8 pts through the line at 11:53:06 where the
+# backtest books that wick minute's close — read as "logic differs" against a flat 3 points.
+INDEX_FILL_PCT = 0.03
 
 
 def _hhmm(v: Any) -> Optional[str]:
@@ -279,7 +285,14 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
         elif kind in ('index', 'premium'):
             gap = float(a) - float(b)
             if abs(gap) > ((px_tol or INDEX_TOL) if kind == 'index' else PREMIUM_TOL):
-                out.append({'field': label, 'live': a, 'backtest': b, 'gap': round(gap, 2)})
+                d = {'field': label, 'live': a, 'backtest': b, 'gap': round(gap, 2)}
+                if kind == 'index' and not px_tol:
+                    t_key = 'entry_time' if key == 'index_entry' else 'exit_time'
+                    ta, tb = _mins(_hhmm(lv.get(t_key)) or lv.get(t_key)), _mins(_hhmm(bt.get(t_key)) or bt.get(t_key))
+                    if (ta is not None and tb is not None and abs(ta - tb) <= TIME_TOL_MIN
+                            and abs(gap) <= abs(float(b)) * INDEX_FILL_PCT / 100):
+                        d['fill'] = True
+                out.append(d)
         elif kind == 'reason':
             if _norm_reason(a) != _norm_reason(b):
                 out.append({'field': label, 'live': a, 'backtest': b})
@@ -319,7 +332,7 @@ def match(live: List[Dict[str, Any]], bt: List[Dict[str, Any]],
         # Same side, minutes and index levels with only the option's price apart is the same
         # decision filled differently (a market order seconds after the candle the backtest
         # books, in a fast premium) — execution, not logic.
-        fill_only = d and all(x['field'] in _FILL_FIELDS for x in d)
+        fill_only = d and all(x['field'] in _FILL_FIELDS or x.get('fill') for x in d)
         rows.append({'live': lv, 'backtest': b, 'diffs': d,
                      'status': 'fill' if fill_only else 'differs' if d else 'match'})
     for j, b in enumerate(bt):

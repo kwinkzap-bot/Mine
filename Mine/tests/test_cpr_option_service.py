@@ -192,6 +192,24 @@ def test_an_intrabar_entry_picks_its_strike_on_the_minutes_mid_it_is_priced_at()
     assert on_close['strike'] == 23850 and on_mid['strike'] == 23900
 
 
+def test_a_wick_entry_picks_its_strike_where_the_index_crossed():
+    """2 Dec 2026, ST Touch Break 2 (≈250 PE, 14:05): NIFTY 25,596.85 → 25,597.3 → dip to 25,590.8 →
+    25,594.55 against a 25,590.85 level, so the PE was bought at its high. On the mids 25750 (262.3)
+    edges 25700 (234.25); on the path the leg is priced at, 25700 (236.2) beats 25750 (264.8) — the
+    strike live bought."""
+    bars = {25650: (206.9, 209.65, 205.7, 208.05), 25700: (234.0, 236.2, 232.15, 234.5),
+            25750: (261.55, 264.85, 260.3, 263.05), 25800: (292.45, 295.0, 290.85, 293.0)}
+
+    def fetch(con, day):
+        o, h, l, c = bars[con['strike']]
+        return [{'time': '14:05', 'open': o, 'high': h, 'low': l, 'close': c}]
+    path = {'seg': 1, 'frac': (25590.85 - 25597.3) / (25590.8 - 25597.3), 'first': 'high'}
+    con = {'strike': 25650, 'option_type': 'PE', 'expiry': '2026-12-08'}
+    on_mid, _, _ = svc.pick_strike('NIFTY', con, date(2026, 12, 2), '14:05', 250, fetch, mid=True)
+    on_path, _, _ = svc.pick_strike('NIFTY', con, date(2026, 12, 2), '14:05', 250, fetch, mid=True, path=path)
+    assert on_mid['strike'] == 25750 and on_path['strike'] == 25700
+
+
 def test_pick_strike_keeps_the_atm_when_nothing_priced():
     fetch, _ = _ladder({})
     con = {'strike': 23200, 'option_type': 'CE', 'expiry': '2026-09-22'}

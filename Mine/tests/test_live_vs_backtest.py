@@ -36,6 +36,21 @@ def test_a_premium_only_gap_is_a_fill_difference_not_a_logic_one():
     assert row['status'] == 'differs'                  # a different minute is logic, whatever the premium
 
 
+def test_a_small_index_gap_at_the_same_minute_is_a_fill():
+    """2 Dec 2026, Touch Break 4 (BANKNIFTY): live sold at 11:53:06 with the index 8 pts through the
+    line; the backtest books that wick minute's close, stamped 11:54. Same decision, executed apart."""
+    lv = _lv(exit_time='11:53', index_exit=63342.65, exit_premium=497.5, reason='SuperTrend stop')
+    (row,) = lvb.match([lv], [dict(lv, exit_time='11:54', index_exit=63350.65, exit_premium=492.0)])
+    assert row['status'] == 'fill'
+    assert {d['field'] for d in row['diffs']} == {'Index exit', 'Option exit'}
+    # the same gap two minutes apart is a different exit
+    (row,) = lvb.match([lv], [dict(lv, exit_time='11:55', index_exit=63350.65)])
+    assert row['status'] == 'differs'
+    # and a gap past 0.03 % of the index at the same minute is a different level
+    (row,) = lvb.match([lv], [dict(lv, index_exit=63342.65 + 25)])
+    assert row['status'] == 'differs'
+
+
 def test_unpaired_trades_on_either_side_are_reported():
     live = [_lv(), _lv(side='SELL', entry_time='14:10')]
     bt = [_lv(entry_time='11:58'), _lv(side='BUY', entry_time='13:30')]

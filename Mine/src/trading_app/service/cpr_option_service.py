@@ -260,13 +260,19 @@ def replay(tm: Dict[str, Any], spot: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def pick_strike(symbol: str, con: Dict[str, Any], day: date, entry_time: str, premium: float,
                 fetch_option: Callable[[Dict[str, Any], date], List[Dict[str, Any]]],
-                mid: bool = False) -> tuple:
+                mid: bool = False, frac: Optional[float] = None,
+                path: Optional[Dict[str, Any]] = None) -> tuple:
     """The strike of `con`'s side whose premium at `entry_time` was nearest
     `premium`, and its bars. `mid`: the premium is the minute's open/close
     average — what an intrabar entry is priced at (legs_at), so the strike is
     chosen on the same number it is bought at. On 3 Nov 2026 (Mine #15, ≈250
     PE, 12:19 break) the closes picked 23850 (226.55) over 23900 (274.8) while
-    the mids, 221.2 and 269.5, are 23900's — the strike live bought. Walks the ladder from the ATM contract: a first
+    the mids, 221.2 and 269.5, are 23900's — the strike live bought.
+    With `path` (or `frac`) the intrabar read is legs_at's own — where the index
+    crossed on the minute's path — not the mid: on 2 Dec 2026 (ST Touch Break 2,
+    14:05, a 0.05-pt wick to the 25,590.85 level) the mids picked 25750 PE (262.3
+    vs 25700's 234.25) and then priced it at 264.82 on the path, where 25700 read
+    236.2 and was the nearer — the strike live bought. Walks the ladder from the ATM contract: a first
     jump sized by PICK_DELTA_GUESS, then one strike at a time towards the
     target until two neighbours bracket it. Strikes already read are kept,
     so the walk costs one fetch per strike it looks at.
@@ -294,9 +300,7 @@ def pick_strike(symbol: str, con: Dict[str, Any], day: date, entry_time: str, pr
                 logger.warning(f"[CPR options] {day} {strike}{con['option_type']}: {e}")
                 bars = []
             b = bar_at(bars, entry_time)
-            px = None
-            if b:
-                px = (b['open'] + b['close']) / 2 if mid and b.get('open') is not None else b['close']
+            px = _intrabar_px(b, mid, frac, path, con['option_type']) if b else None
             seen[strike] = (c, bars, px)
         return seen[strike][2]
 
@@ -339,6 +343,21 @@ def pick_strike(symbol: str, con: Dict[str, Any], day: date, entry_time: str, pr
     best = min((k for k in seen if seen[k][2] is not None), key=lambda k: abs(seen[k][2] - premium))
     c, bars, _ = seen[best]
     return c, bars, len(seen)
+
+
+def _intrabar_px(b: Dict[str, Any], mid: bool, frac: Optional[float] = None,
+                 path: Optional[Dict[str, Any]] = None, option_type: str = 'CE') -> float:
+    """An option bar's price at a fill: its close, or — `mid`, the trade filled inside this
+    minute — on the index minute's `path` (wick fills included), else `frac` of the way
+    from open to close, else the open/close average. legs_at prices with it and
+    pick_strike chooses with it, so a strike is chosen on the number it is bought at."""
+    if not mid or b.get('open') is None:
+        return b['close']
+    if path and b.get('high') is not None and b.get('low') is not None:
+        return _path_read(b, path, option_type)
+    if frac is not None:
+        return b['open'] + float(frac) * (b['close'] - b['open'])
+    return (b['open'] + b['close']) / 2
 
 
 def option_leg(tm: Dict[str, Any], con: Dict[str, Any], spot: List[Dict[str, Any]],
@@ -1008,23 +1027,15 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             leg.update(entry_time=t_in, exit_time=t_out)
             if premium:
                 con, bars, _ = pick_strike(symbol, con, day, t_in, premium, fetch_option,
-                                          mid=bool(t.get('entry_mid')))
+                                          mid=bool(t.get('entry_mid')), frac=t.get('entry_frac'),
+                                          path=t.get('entry_path'))
             else:
                 bars = fetch_option(con, day)
             leg.update(strike=con['strike'], option_type=con['option_type'], expiry=con['expiry'])
             b_in = bar_at(bars, t_in)
             b_out = bar_at(bars, t_out)
             def _px(b, mid, frac=None, path=None):
-                # `mid`: the trade filled somewhere inside this minute — its open/close average, or,
-                # with `frac` (where the index stood at the fill on its own open→close path), that
-                # share of the way from the option's open to its close
-                if not mid or b.get('open') is None:
-                    return b['close']
-                if path and b.get('high') is not None and b.get('low') is not None:
-                    return _path_read(b, path, con['option_type'])
-                if frac is not None:
-                    return b['open'] + float(frac) * (b['close'] - b['open'])
-                return (b['open'] + b['close']) / 2
+                return _intrabar_px(b, mid, frac, path, con['option_type'])
             if b_in:
                 leg['entry'] = round(_px(b_in, t.get('entry_mid'), t.get('entry_frac'),
                                          t.get('entry_path')), 2)
