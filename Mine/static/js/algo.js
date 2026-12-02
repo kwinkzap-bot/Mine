@@ -2336,6 +2336,7 @@ function _smRenderLiveMode(id, panel, d) {
         <button class="ag-btn ag-btn-exit sm-ab-btn" onclick="_smOpenFlowModal('${id}', 'swp')">－ SWP</button>
         <button class="sm-history-btn sm-ab-btn" onclick="_smOpenExitHistory('${id}')">📕 Order History</button>
         ${sipLog.length ? `<button class="sm-history-btn sm-ab-btn" onclick="_smShowSipHistory('${id}')">SIP/SWP Log (${sipLog.length})</button>` : ''}
+        ${sipLog.some(e => e.type === 'rebalance') ? `<button class="sm-history-btn sm-ab-btn" onclick="_smShowRebalHistory('${id}')">⚖ Rebalance History (${sipLog.filter(e => e.type === 'rebalance').length})</button>` : ''}
     </div>
 </div>
 
@@ -2449,7 +2450,8 @@ function _smShowSipHistory(id) {
         ? [...log].reverse().map((e, i) => {
             const amt   = e.amount || 0;
             const isSwp = amt < 0 || e.type === 'swp';
-            const tag   = isSwp ? '<span class="sm-mtag sm-mtag-swp">SWP</span>'
+            const tag   = e.type === 'rebalance' ? '<span class="sm-mtag">REBAL</span>'
+                        : isSwp ? '<span class="sm-mtag sm-mtag-swp">SWP</span>'
                                 : '<span class="sm-mtag sm-mtag-sip">SIP</span>';
             // The amount is cash in/out; whole-share rounding means only part of
             // it reaches the market, so spell out the split when they differ.
@@ -3809,7 +3811,14 @@ function _smOpenRebalance(id) {
             const body = document.getElementById('rbBody');
             if (!d.success) { body.innerHTML = `<div class="ag-empty">⚠ ${d.error || 'Failed'}</div>`; return; }
             const sells = d.sells || [];
-            if (!sells.length) { body.innerHTML = '<div class="ag-empty">No holdings past exit rank — nothing to rebalance.</div>'; return; }
+            if (!sells.length) {
+                body.innerHTML = `<div class="ag-empty">No holdings past exit rank — nothing to rebalance.</div>
+                    <div class="sm-rb-hint" style="text-align:center">Record that this month was checked, with today's ranking, so the history shows it.</div>
+                    <div style="text-align:center;margin-top:8px">
+                        <button class="ag-btn ag-btn-preview" id="rbCheckBtn" onclick="_smRecordRebalCheck('${id}')">✓ Record check — no change</button>
+                    </div>`;
+                return;
+            }
             _smRbPlan = { id, sells, buys: d.buys || [], broker: d.broker };
             document.getElementById('rbModes').style.display = 'flex';
             _smRbSetMode('auto');
@@ -3952,7 +3961,11 @@ function _smSubmitRebalance(id) {
 }
 
 function _smSubmitRebalanceManual(id) {
-    const strip = r => ({ symbol: r.symbol, qty: r.qty, price: r.price });
+    // The rank each row had in the preview goes along, so the exit is recorded
+    // with why it was sold (rank past the exit rank) and the buy with its rank.
+    const rankOf = {};
+    (_smRbPlan?.sells || []).concat(_smRbPlan?.buys || []).forEach(r => { rankOf[r.symbol] = r.current_rank; });
+    const strip = r => ({ symbol: r.symbol, qty: r.qty, price: r.price, rank: rankOf[r.symbol] ?? null });
     const sells = _smRbReadRows('rbSellBody').filter(r => r.qty > 0 && r.price > 0).map(strip);
     const buys  = _smRbReadRows('rbBuyBody').filter(r => r.qty > 0 && r.price > 0).map(strip);
     if (!sells.length && !buys.length) {
@@ -3982,6 +3995,210 @@ function _smSubmitRebalanceManual(id) {
     });
 }
 
+function _smRecordRebalCheck(id) {
+    const btn = document.getElementById('rbCheckBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Recording…'; }
+    fetch(`/api/algo/swing-momentum/configs/${id}/rebalance/manual`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ no_change: true }),
+    }).then(r => r.json()).then(d => {
+        if (!d.success) {
+            if (btn) { btn.disabled = false; btn.textContent = '✓ Record check — no change'; }
+            window.showNotification && window.showNotification(d.error || 'Failed', 'error');
+            return;
+        }
+        window.showNotification && window.showNotification('Rebalance check recorded', 'success');
+        document.getElementById('smRebalModal')?.remove();
+        _smLiveLoadSignal(id);
+    }).catch(() => {
+        if (btn) { btn.disabled = false; btn.textContent = '✓ Record check — no change'; }
+        window.showNotification && window.showNotification('Request failed', 'error');
+    });
+}
+
+// ── Rebalance history: every reshuffle with the ranking it was made on ───────
+// A summary strip, then one card per rebalance: what was sold (rank at exit,
+// realized P&L) beside what replaced it (entry price, how it is doing now).
+// Log lines from before ranks were saved carry no sold/bought lists, so those
+// are rebuilt from the exit history (exit_date = the rebalance date) and from
+// holdings / exits whose entry_date is that date.
+function _smShowRebalHistory(id) {
+    document.getElementById('smRebalHistModal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'smRebalHistModal';
+    modal.className = 'sm-gl-overlay';
+    modal.innerHTML = `
+<div class="sm-gl-box sm-gl-xwide">
+    <div class="sm-gl-hdr">
+        <span class="sm-gl-title">⚖ Rebalance History</span>
+        <button class="sm-gl-close" onclick="document.getElementById('smRebalHistModal').remove()">✕</button>
+    </div>
+    <div id="rbhStats"></div>
+    <div class="sm-gl-body sm-eh-body" id="rbhBody">
+        <div class="sm-signal-loading" style="padding:16px 0">Loading…</div>
+    </div>
+</div>`;
+    modal.addEventListener('click', ev => { if (ev.target === modal) modal.remove(); });
+    document.body.appendChild(modal);
+
+    const esc     = DataGrid.escape;
+    const inr0    = v => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const signed0 = v => (Number(v || 0) >= 0 ? '+₹' : '-₹') +
+                         Math.abs(Number(v || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const pct1    = v => (Number(v || 0) >= 0 ? '+' : '') + Number(v || 0).toFixed(1) + '%';
+    const tone    = v => Number(v || 0) >= 0 ? 'sm-rbh-pos' : 'sm-rbh-neg';
+    const MONTHS  = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const longDate = v => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '');
+        return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : (v || '—');
+    };
+
+    fetch(`/api/algo/swing-momentum/configs/${id}/exit-history`).then(r => r.json()).then(d => {
+        const exits    = (d && d.success && d.exits) || [];
+        const holdings = (_smHoldingsData[id] && _smHoldingsData[id].holdings) || [];
+        const rebs     = (_smSipLogs[id] || []).filter(e => e.type === 'rebalance' && !(
+            !e.check && !e.proceeds && !e.deployed && /sold 0, bought 0/.test(e.note || '')))
+            // Two lines on one date (an auto run that sold, then a manual record
+            // finishing it) are one rebalance: their exits are the same rows.
+            .reduce((out, e) => {
+                const prev = out.find(o => o.date === e.date && !o.check && !e.check);
+                if (!prev) { out.push({ ...e }); return out; }
+                prev.proceeds   = (prev.proceeds || 0) + (e.proceeds || 0);
+                prev.deployed   = (prev.deployed || 0) + (e.deployed || 0);
+                prev.cash_after = e.cash_after;
+                prev.note       = (prev.note || '') + ' · ' + (e.note || '');
+                prev.sold       = (prev.sold || []).concat(e.sold || []);
+                prev.bought     = (prev.bought || []).concat(e.bought || []);
+                prev.ranking    = prev.ranking || e.ranking;
+                return out;
+            }, []);
+
+        const cards = rebs.map(e => {
+            const rank = (list, sym) => (list || []).find(r => r.symbol === sym)?.rank ?? null;
+            const sold = exits.filter(x => x.exit_date === e.date).map(x => ({
+                symbol: x.symbol, qty: x.qty, price: x.exit_price, pnl: x.pnl, pnl_pct: x.pnl_pct,
+                rank: x.rank ?? rank(e.sold, x.symbol), reason: x.reason }));
+            const bought = holdings.filter(h => h.entry_date === e.date).map(h => ({
+                    symbol: h.symbol, qty: h.qty, price: h.entry_price, now_pct: h.pnl_pct,
+                    held: true, rank: rank(e.bought, h.symbol) }))
+                .concat(exits.filter(x => x.entry_date === e.date).map(x => ({
+                    symbol: x.symbol, qty: x.qty, price: x.entry_price, now_pct: x.pnl_pct,
+                    held: false, exited: x.exit_date, rank: rank(e.bought, x.symbol) })));
+            return { e, sold, bought };
+        }).reverse();
+
+        // ── summary strip ──
+        const allSold  = cards.flatMap(c => c.sold);
+        const realized = allSold.reduce((t, x) => t + (x.pnl || 0), 0);
+        const proceeds = cards.reduce((t, c) => t + (c.e.proceeds || 0), 0);
+        const stillUp  = cards.flatMap(c => c.bought).filter(b => b.held);
+        const upNow    = stillUp.filter(b => (b.now_pct || 0) > 0).length;
+        const stat = (lbl, val, cls = '', sub = '') => `
+            <div class="sm-mstat"><span class="sm-mstat-lbl">${lbl}</span>
+            <span class="sm-mstat-val ${cls}">${val}${sub ? ` <span class="sm-eh-sub">${sub}</span>` : ''}</span></div>`;
+        const div = '<div class="sm-mstat-div"></div>';
+        document.getElementById('rbhStats').innerHTML = `<div class="sm-modal-stats">
+            ${stat('Rebalances', cards.length, '', `${cards.filter(c => c.e.check).length} no-change`)}${div}
+            ${stat('Stocks rotated', allSold.length)}${div}
+            ${stat('Sale proceeds', esc(inr0(proceeds)))}${div}
+            ${stat('Realized on sells', esc(signed0(realized)), realized >= 0 ? 'sm-mstat-green' : 'sm-mstat-red')}${div}
+            ${stat('Replacements up now', stillUp.length ? `${upNow} / ${stillUp.length}` : '—')}
+        </div>`;
+
+        const body = document.getElementById('rbhBody');
+        if (!cards.length) { body.innerHTML = '<div class="ag-empty">No rebalances recorded yet.</div>'; return; }
+
+        const rankPill = (r, kind) => r == null ? ''
+            : `<span class="sm-rank-pill sm-rank-pill-${kind}" title="Momentum rank at the rebalance">#${esc(r)}</span>`;
+        const soldRow = x => `<div class="sm-rbh-row">
+                <span class="sm-rbh-sym">${esc(x.symbol)}</span>${rankPill(x.rank, 'sell')}
+                <span class="sm-rbh-detail">${esc(x.qty)} @ ₹${Number(x.price).toFixed(2)}</span>
+                <span class="sm-rbh-val ${tone(x.pnl)}">${esc(signed0(x.pnl))} <span class="sm-cell-pct">(${esc(pct1(x.pnl_pct))})</span></span>
+            </div>`;
+        const boughtRow = b => `<div class="sm-rbh-row">
+                <span class="sm-rbh-sym">${esc(b.symbol)}</span>${rankPill(b.rank, 'buy')}
+                <span class="sm-rbh-detail">${esc(b.qty)} @ ₹${Number(b.price).toFixed(2)}</span>
+                <span class="sm-rbh-val ${tone(b.now_pct)}" title="${b.held ? 'Held — return so far' : 'Exited ' + esc(b.exited) + ' — realized'}">
+                    ${b.held ? 'now' : 'exited'} ${esc(pct1(b.now_pct))}</span>
+            </div>`;
+        const none = t => `<div class="sm-rbh-none">${t}</div>`;
+
+        const snapHtml = (snap, i) => {
+            if (!snap) return `<div class="sm-rbh-foot">Ranking snapshot not saved — this rebalance was recorded before snapshots (2 Dec 2026) or back-dated.</div>`;
+            return `<details class="sm-rbh-snap">
+                <summary>Ranking on ${esc(longDate(snap.as_of))} — exit rank ${esc(snap.exit_rank)}, top ${esc(snap.top_n ?? '—')}, ${esc(snap.universe)} stocks ranked</summary>
+                <div class="sm-rbh-snap-grids"><div id="rbhHeld-${i}"></div><div id="rbhTop-${i}"></div></div>
+            </details>`;
+        };
+
+        body.innerHTML = cards.map((c, i) => {
+            const e = c.e;
+            const kind = e.check ? '<span class="sm-rbh-badge sm-rbh-badge-check">No change</span>'
+                       : (/(^|· )Manual/.test(e.note || '') ? '<span class="sm-rbh-badge">Manual</span>' : '')
+                         + (/(^|· )Rebalance:/.test(e.note || '') ? '<span class="sm-rbh-badge sm-rbh-badge-auto">Auto</span>' : '');
+            const money = e.check ? '' : `<div class="sm-rbh-money">
+                    <span>Proceeds <strong>${esc(inr0(e.proceeds))}</strong></span>
+                    <span>→ Deployed <strong>${esc(inr0(e.deployed))}</strong></span>
+                    <span>Cash after <strong>${esc(inr0(e.cash_after))}</strong></span></div>`;
+            const cols = e.check ? `<div class="sm-rbh-none" style="padding:10px 14px">Nothing had fallen past the exit rank — every holding kept.</div>` : `
+                <div class="sm-rbh-cols">
+                    <div class="sm-rbh-col sm-rbh-col-sell">
+                        <div class="sm-rbh-col-hdr">↓ Sold <span>${c.sold.length}</span></div>
+                        ${c.sold.length ? c.sold.map(soldRow).join('') : none('No exit found for this date')}
+                    </div>
+                    <div class="sm-rbh-col sm-rbh-col-buy">
+                        <div class="sm-rbh-col-hdr">↑ Bought <span>${c.bought.length}</span></div>
+                        ${c.bought.length ? c.bought.map(boughtRow).join('') : none('No entry found for this date')}
+                    </div>
+                </div>`;
+            return `<div class="sm-rbh-card">
+                <div class="sm-rbh-hdr">
+                    <span class="sm-rbh-date">${esc(longDate(e.date))}</span>${kind}${money}
+                </div>
+                ${cols}
+                ${snapHtml(e.ranking, i)}
+            </div>`;
+        }).join('');
+
+        // Snapshot tables are mounted lazily, the first time a card is opened.
+        cards.forEach((c, i) => {
+            const snap = c.e.ranking;
+            const det  = body.querySelectorAll('.sm-rbh-card')[i]?.querySelector('details');
+            if (!snap || !det) return;
+            det.addEventListener('toggle', () => {
+                if (!det.open || det.dataset.mounted) return;
+                det.dataset.mounted = '1';
+                const heldSet = new Set(snap.held.map(h => h.symbol));
+                const scoreCol = { key: 'score', label: 'Score', align: 'right', sortable: true,
+                    cellClass: v => v == null ? '' : (v >= 0 ? 'dg-pos' : 'dg-neg'),
+                    format: v => v == null ? 'no data' : pct1(v) };
+                DataGrid.mountSortable(document.getElementById(`rbhHeld-${i}`), {
+                    rows: snap.held, empty: 'No holdings',
+                    defaultSort: { key: 'rank', dir: 'asc' },
+                    columns: [
+                        { key: 'symbol', label: `Held before (${snap.held.length})`, strong: true, sortable: true },
+                        { key: 'rank', label: 'Rank', align: 'center', sortable: true,
+                          render: v => v == null ? '<span class="sm-rank-pill sm-rank-pill-nodata">n/a</span>'
+                              : `<span class="sm-rank-pill ${v > snap.exit_rank ? 'sm-rank-pill-sell' : ''}">${esc(v)}</span>` },
+                        scoreCol,
+                    ],
+                });
+                DataGrid.mountSortable(document.getElementById(`rbhTop-${i}`), {
+                    rows: snap.top, empty: 'No ranking',
+                    defaultSort: { key: 'rank', dir: 'asc' },
+                    rowClass: r => heldSet.has(r.symbol) ? 'sm-rbh-held' : '',
+                    columns: [
+                        { key: 'rank', label: 'Rank', align: 'center', sortable: true },
+                        { key: 'symbol', label: `Top ${snap.top.length} of the index`, strong: true, sortable: true,
+                          render: v => esc(v) + (heldSet.has(v) ? ' <span class="sm-rbh-heldtag">held</span>' : '') },
+                        scoreCol,
+                    ],
+                });
+            });
+        });
+    }).catch(() => { document.getElementById('rbhBody').innerHTML = '<div class="ag-empty">Request failed</div>'; });
+}
+
 function _smRbShowResult(id, btn, text, errs, toast) {
     const res = document.getElementById('rbResult');
     res.className = 'sm-gl-summary ' + (errs.length ? 'sm-gl-summary-err' : 'sm-gl-summary-ok');
@@ -4002,52 +4219,105 @@ function _smOpenExitHistory(id) {
     modal.id = 'smExitModal';
     modal.className = 'sm-gl-overlay';
     modal.innerHTML = `
-<div class="sm-gl-box sm-gl-wide">
+<div class="sm-gl-box sm-gl-xwide">
     <div class="sm-gl-hdr">
         <span class="sm-gl-title">📕 Order History — Exited Stocks</span>
         <button class="sm-gl-close" onclick="document.getElementById('smExitModal').remove()">✕</button>
     </div>
-    <div class="sm-gl-body">
+    <div id="ehStats"></div>
+    <div class="sm-gl-body sm-eh-body">
         <div id="ehBody" class="sm-signal-loading" style="padding:16px 0">Loading…</div>
     </div>
 </div>`;
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
     document.body.appendChild(modal);
 
-    const fmt = v => '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const esc     = DataGrid.escape;
+    const inr0    = v => '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const signed0 = v => (Number(v || 0) >= 0 ? '+₹' : '-₹') +
+                         Math.abs(Number(v || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const pct1    = v => (Number(v || 0) >= 0 ? '+' : '') + Number(v || 0).toFixed(1) + '%';
+    const MONTHS  = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    // "2026-08-31" → "31 Aug 26": the full ISO date is what the column sorts on.
+    const shortDate = v => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '');
+        return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1].slice(2)}` : (v || '—');
+    };
+    const daysBetween = (a, b) => {
+        const t0 = Date.parse(a), t1 = Date.parse(b);
+        return isNaN(t0) || isNaN(t1) ? null : Math.round((t1 - t0) / 86400000);
+    };
+    const NO_RANK = 'Exited before ranks were saved with each sale (2 Dec 2026).';
+
     fetch(`/api/algo/swing-momentum/configs/${id}/exit-history`).then(r => r.json()).then(d => {
         const body = document.getElementById('ehBody');
-        if (!d.success) { body.innerHTML = `<div class="ag-empty">⚠ ${d.error || 'Failed'}</div>`; return; }
-        const exits = d.exits || [];
+        if (!d.success) { body.innerHTML = `<div class="ag-empty">⚠ ${esc(d.error || 'Failed')}</div>`; return; }
+        const exits = (d.exits || []).map(x => ({ ...x, held_days: daysBetween(x.entry_date, x.exit_date) }));
         if (!exits.length) { body.innerHTML = '<div class="ag-empty">No exited stocks yet.</div>'; return; }
-        const rows = [...exits].reverse().map(x => {
-            const cls  = x.pnl >= 0 ? 'sm-pos' : 'sm-neg';
-            const sign = x.pnl >= 0 ? '+₹' : '-₹';
-            const pct  = (x.pnl_pct >= 0 ? '+' : '') + Number(x.pnl_pct).toFixed(1) + '%';
-            return `<tr>
-                <td class="sm-col-sym"><strong>${x.symbol}</strong></td>
-                <td>${x.qty}</td>
-                <td>${x.entry_date || '—'}</td>
-                <td>${x.exit_date || '—'}</td>
-                <td>₹${Number(x.entry_price).toFixed(2)}</td>
-                <td>₹${Number(x.exit_price).toFixed(2)}</td>
-                <td>${fmt(x.invested)}</td>
-                <td>${fmt(x.final_value)}</td>
-                <td class="${cls}">${sign}${Math.abs(x.pnl).toLocaleString('en-IN', { maximumFractionDigits: 0 })} <span class="sm-cell-pct">(${pct})</span></td>
-            </tr>`;
-        }).join('');
-        const rcls = d.realized_pnl >= 0 ? 'sm-pos' : 'sm-neg';
-        body.innerHTML = `
-            <div class="sm-flow-summary" style="margin-bottom:8px">
-                ${exits.length} exit(s) · Realized P&amp;L:
-                <strong class="${rcls}">${d.realized_pnl >= 0 ? '+₹' : '-₹'}${Math.abs(d.realized_pnl).toLocaleString('en-IN')}</strong>
-            </div>
-            <div class="sm-flow-table-wrap" style="max-height:340px">
-                <table class="sm-flow-table"><thead><tr>
-                    <th>Symbol</th><th>Qty</th><th>Entry Date</th><th>Exit Date</th>
-                    <th>Entry ₹</th><th>Exit ₹</th><th>Invested</th><th>Final</th><th>P&amp;L</th>
-                </tr></thead><tbody>${rows}</tbody></table>
-            </div>`;
+
+        // ── summary strip ──
+        const wins     = exits.filter(x => x.pnl > 0).length;
+        const realized = d.realized_pnl || 0;
+        const invested = exits.reduce((t, x) => t + (x.invested || 0), 0);
+        const holds    = exits.map(x => x.held_days).filter(v => v != null);
+        const avgHold  = holds.length ? Math.round(holds.reduce((t, v) => t + v, 0) / holds.length) : null;
+        const best     = exits.reduce((a, x) => (x.pnl_pct > a.pnl_pct ? x : a));
+        const worst    = exits.reduce((a, x) => (x.pnl_pct < a.pnl_pct ? x : a));
+        const tone     = v => v >= 0 ? 'sm-mstat-green' : 'sm-mstat-red';
+        const stat = (lbl, val, cls = '', sub = '') => `
+            <div class="sm-mstat"><span class="sm-mstat-lbl">${lbl}</span>
+            <span class="sm-mstat-val ${cls}">${val}${sub ? ` <span class="sm-eh-sub">${sub}</span>` : ''}</span></div>`;
+        const div = '<div class="sm-mstat-div"></div>';
+        document.getElementById('ehStats').innerHTML = `<div class="sm-modal-stats">
+            ${stat('Exits', exits.length)}${div}
+            ${stat('Realized P&amp;L', esc(signed0(realized)), tone(realized),
+                   invested ? esc(pct1(realized / invested * 100)) : '')}${div}
+            ${stat('Win rate', Math.round(wins / exits.length * 100) + '%', '', `${wins}W · ${exits.length - wins}L`)}${div}
+            ${stat('Avg hold', avgHold != null ? avgHold + ' d' : '—')}${div}
+            ${stat('Best', esc(best.symbol), tone(best.pnl_pct), esc(pct1(best.pnl_pct)))}${div}
+            ${stat('Worst', esc(worst.symbol), tone(worst.pnl_pct), esc(pct1(worst.pnl_pct)))}
+        </div>`;
+
+        // ── grid ──
+        body.className = ''; body.style.padding = '0';   // drop the "Loading…" spacing
+        body.innerHTML = '<div id="ehGrid" class="sm-eh-grid"></div>';
+        DataGrid.mountSortable(document.getElementById('ehGrid'), {
+            rows: exits,
+            empty: 'No exited stocks yet',
+            defaultSort: { key: 'exit_date', dir: 'desc' },
+            columns: [
+                { key: 'symbol', label: 'Symbol', strong: true, sortable: true },
+                { key: 'qty', label: 'Qty', align: 'right', sortable: true },
+                { key: 'entry_date', label: 'Entry', sortable: true, format: shortDate,
+                  cellClass: 'sm-eh-nowrap' },
+                { key: 'exit_date', label: 'Exit', sortable: true, format: shortDate,
+                  cellClass: 'sm-eh-nowrap' },
+                { key: 'held_days', label: 'Held', align: 'right', sortable: true,
+                  format: v => v == null ? '—' : v + ' d' },
+                { key: 'entry_price', label: 'Entry ₹', align: 'right', sortable: true, format: DataGrid.rupees },
+                { key: 'exit_price', label: 'Exit ₹', align: 'right', sortable: true, format: DataGrid.rupees },
+                { key: 'invested', label: 'Invested', align: 'right', sortable: true, format: inr0 },
+                { key: 'final_value', label: 'Final', align: 'right', sortable: true, format: inr0 },
+                { key: 'pnl', label: 'P&L', align: 'right', sortable: true,
+                  cellClass: v => 'sm-eh-nowrap ' + (v >= 0 ? 'dg-pos' : 'dg-neg'),
+                  render: (v, x) => `${esc(signed0(v))} <span class="sm-cell-pct">(${esc(pct1(x.pnl_pct))})</span>` },
+                { key: 'rank', label: 'Rank at exit', align: 'center', sortable: true,
+                  title: v => v == null ? NO_RANK : '',
+                  render: v => v == null ? '<span class="sm-mdash">—</span>'
+                                         : `<span class="sm-rank-pill sm-rank-pill-sell">${esc(v)}</span>` },
+                { key: 'reason', label: 'Reason', sortable: true,
+                  title: v => v == null ? NO_RANK : '',
+                  render: v => v ? esc(v) : '<span class="sm-mdash">—</span>' },
+            ],
+            foot: [
+                { label: `<strong>${exits.length} exits</strong>`, colspan: 7 },
+                { label: esc(inr0(invested)), align: 'right' },
+                { label: esc(inr0(exits.reduce((t, x) => t + (x.final_value || 0), 0))), align: 'right' },
+                { label: `<strong>${esc(signed0(realized))}</strong>`, align: 'right',
+                  tone: realized >= 0 ? 'pos' : 'neg' },
+                { label: '', colspan: 2 },
+            ],
+        });
     }).catch(() => { document.getElementById('ehBody').innerHTML = '<div class="ag-empty">Request failed</div>'; });
 }
 

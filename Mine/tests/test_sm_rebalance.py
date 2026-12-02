@@ -329,3 +329,78 @@ def test_a_rebalance_does_not_change_total_investment(store, client, quotes):
     c['monthly_investment_log'] = [{'date': '2026-08-25', 'amount': 0.0, 'type': 'rebalance'}]
     d = client.get('/api/algo/swing-momentum/signal/g1').get_json()
     assert d['total_investment'] == 100000.0
+
+
+# ── what a reshuffle leaves behind: ranks, reasons, the ranking itself ────
+
+RANKED = [{'symbol': s, 'rank': i + 1, 'score': 50.0 - i, 'price': 100.0}
+          for i, s in enumerate(['JINDALSAW', 'GLAND', 'LLOYDSME', 'A4', 'A5'])] + \
+         [{'symbol': 'SCHNEIDER', 'rank': 40, 'score': -3.0, 'price': 1183.0}]
+
+
+@pytest.fixture
+def ranking(monkeypatch):
+    """Today's cached ranking for the group's index. Nothing is downloaded."""
+    import datetime as _dt
+    monkeypatch.setitem(api._sm_rankings_cache, 'NIFTY500',
+                        (0.0, RANKED, set(), _dt.date.today()))
+    monkeypatch.setattr(api, '_sm_rankings_cached',
+                        lambda *a, **k: pytest.fail('must not download a ranking'))
+
+
+def test_auto_rebalance_keeps_the_rank_reason_and_ranking(store, client, broker, monkeypatch, ranking):
+    plan(monkeypatch, SELL_ONE, BUY_ONE)
+    broker['fills']['o1'] = ('EXECUTED', 1190.0, 7)
+    client.post('/api/algo/swing-momentum/configs/g1/rebalance', json={})
+    c = store['configs'][0]
+    x = c['exit_history'][-1]
+    assert x['rank'] == 40 and x['reason'] == 'Rank 40 > exit 30'
+    log = c['monthly_investment_log'][-1]
+    assert log['sold'] == [{'symbol': 'SCHNEIDER', 'rank': 40}]
+    assert log['bought'] == [{'symbol': 'JINDALSAW', 'rank': 9}]
+    snap = log['ranking']
+    assert snap['exit_rank'] == 30 and snap['universe'] == len(RANKED)
+    assert [h['symbol'] for h in snap['held']] == ['LLOYDSME', 'SCHNEIDER']   # by rank, before the sell
+    assert snap['top'][0] == {'symbol': 'JINDALSAW', 'rank': 1, 'score': 50.0}
+
+
+def test_manual_rank_comes_from_the_row_else_the_cached_ranking(store, client, ranking):
+    import datetime as _dt
+    r = post_manual(client,
+                    sells=[{'symbol': 'SCHNEIDER', 'qty': 7, 'price': 1190.0}],
+                    buys=[{'symbol': 'GLAND', 'qty': 4, 'price': 1700.0, 'rank': 2}],
+                    date=_dt.date.today().strftime('%Y-%m-%d'))
+    assert r['success']
+    c = store['configs'][0]
+    assert c['exit_history'][-1]['rank'] == 40
+    assert c['exit_history'][-1]['reason'] == 'Rank 40 > exit 30'
+    log = c['monthly_investment_log'][-1]
+    assert log['bought'] == [{'symbol': 'GLAND', 'rank': 2}]
+    assert log['ranking']['held'][0]['symbol'] == 'LLOYDSME'
+
+
+def test_a_back_dated_manual_record_keeps_no_ranking(store, client, ranking):
+    """Today's ranking is not the one a trade from last month was made on."""
+    post_manual(client, sells=[{'symbol': 'SCHNEIDER', 'qty': 7, 'price': 1190.0, 'rank': 41}],
+                date='2026-08-31')
+    c = store['configs'][0]
+    assert c['monthly_investment_log'][-1]['ranking'] is None
+    assert c['exit_history'][-1]['rank'] == 41          # the page's rank is still kept
+
+
+def test_a_hand_sale_inside_the_exit_rank_says_so(store, client, ranking):
+    import datetime as _dt
+    post_manual(client, sells=[{'symbol': 'LLOYDSME', 'qty': 4, 'price': 1800.0}],
+                date=_dt.date.today().strftime('%Y-%m-%d'))
+    assert store['configs'][0]['exit_history'][-1]['reason'] == 'Manual (rank 3, inside exit 30)'
+
+
+def test_a_month_with_nothing_to_sell_can_be_recorded_as_checked(store, client, ranking):
+    r = post_manual(client, no_change=True)
+    assert r['success'] and r['check']
+    c = store['configs'][0]
+    log = c['monthly_investment_log'][-1]
+    assert log['check'] and log['type'] == 'rebalance' and log['amount'] == 0.0
+    assert log['ranking']['held']
+    assert {e['symbol'] for e in c['live_entries']} == {'SCHNEIDER', 'LLOYDSME'}   # nothing moved
+    assert 'exit_history' not in c

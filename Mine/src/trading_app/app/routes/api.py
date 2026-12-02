@@ -20540,12 +20540,18 @@ def _sm_wait_for_fills(broker_type: str, svc, order_ids, timeout_s: float = 90.0
 
 
 def _sm_record_exit(config: dict, symbol: str, qty: int, entry_price: float,
-                    entry_date: str, exit_price: float, exit_date: Optional[str] = None):
-    """Append a realized-exit record to the config's exit_history (per group)."""
+                    entry_date: str, exit_price: float, exit_date: Optional[str] = None,
+                    rank: Optional[int] = None, reason: Optional[str] = None):
+    """Append a realized-exit record to the config's exit_history (per group).
+
+    `rank` is the momentum rank the stock had when it was sold and `reason` why
+    it went (e.g. "Rank 62 > exit 50"), so a past reshuffle can be explained."""
     qty      = int(qty)
     invested = round(entry_price * qty, 2)
     final    = round(exit_price * qty, 2)
     config.setdefault('exit_history', []).append({
+        'rank':        int(rank) if rank is not None else None,
+        'reason':      reason,
         'symbol':      symbol,
         'qty':         qty,
         'entry_date':  entry_date or '',
@@ -20930,6 +20936,63 @@ def sm_live_place_orders(config_id):
                     'attempted': len(pending)})
 
 
+def _sm_today_ranking(index_name: str, fetch: bool = True) -> Tuple[Any, set]:
+    """Today's ranking for an index: the cached one if it was computed today (any
+    age — a manual rebalance is usually recorded a while after its preview),
+    else a fresh computation when `fetch`. (None, set()) when there is none."""
+    entry = _sm_rankings_cache.get(index_name)
+    if entry and entry[3] == datetime.today().date() and entry[1]:
+        return entry[1], set(entry[2] or ())
+    if not fetch:
+        return None, set()
+    try:
+        return _sm_rankings_cached(index_name, with_no_data=True)
+    except Exception as e:      # a snapshot must never block recording a trade
+        logger.warning('SM ranking snapshot %s: unavailable (%s)', index_name, e)
+        return None, set()
+
+
+def _sm_ranking_snapshot(config: dict, ranked: Any, no_data: Any,
+                         held_syms: Any) -> Optional[dict]:
+    """What the ranking looked like at a rebalance, kept on its log line.
+
+    `held` is every holding before the reshuffle with its rank (None = no data,
+    never sold for that); `top` is the ranking down to the exit rank (at least
+    top_n + 10), so it shows what was bought and what was next in line."""
+    if not ranked:
+        return None
+    by_sym = {s['symbol']: s for s in ranked}
+    exit_rank = int(config.get('exit_rank') or 0)
+    depth = max(exit_rank, int(config.get('top_n') or 0) + 10)
+
+    def row(s):
+        return {'symbol': s['symbol'], 'rank': s['rank'],
+                'score': round(float(s['score']), 2)}
+
+    held = []
+    for sym in sorted(held_syms):
+        s = by_sym.get(sym)
+        held.append(row(s) if s else {'symbol': sym, 'rank': None, 'score': None})
+    held.sort(key=lambda r: (r['rank'] is None, r['rank'] or 0))
+    return {
+        'as_of':     datetime.today().strftime('%Y-%m-%d'),
+        'exit_rank': exit_rank,
+        'top_n':     config.get('top_n'),
+        'universe':  len(ranked),
+        'held':      held,
+        'top':       [row(s) for s in ranked[:depth]],
+        'no_data':   sorted(set(no_data or ()) & set(held_syms)),
+    }
+
+
+def _sm_exit_reason(rank: Optional[int], exit_rank: int) -> str:
+    if rank is None:
+        return 'Manual (no rank today)'
+    if rank > exit_rank:
+        return f'Rank {rank} > exit {exit_rank}'
+    return f'Manual (rank {rank}, inside exit {exit_rank})'
+
+
 def _sm_compute_rebalance(config: dict) -> Tuple[Any, Any, Optional[str]]:
     """Work out the rebalance plan for a live config from today's rankings.
 
@@ -21083,7 +21146,9 @@ def sm_live_rebalance(config_id):
         orig = by_sym.get(s['symbol'], {})
         _sm_record_exit(config, s['symbol'], s['qty'],
                         float(orig.get('entry_price', px)),
-                        orig.get('entry_date', ''), px)
+                        orig.get('entry_date', ''), px,
+                        rank=s.get('current_rank'),
+                        reason=_sm_exit_reason(s.get('current_rank'), int(config['exit_rank'])))
 
     # 2) BUY the replacements — one per slot the sales actually freed, funded by
     #    the real proceeds (plus any banked cash, which absorbs the slippage
@@ -21123,7 +21188,10 @@ def sm_live_rebalance(config_id):
                 entry['order']['avg_price'] = round(avg, 2)
                 entry['order']['status']    = 'filled'
 
-    # 3) Rewrite holdings: drop the sold, add the new
+    # 3) Rewrite holdings: drop the sold, add the new. The ranking this plan was
+    #    computed from is kept on the log line (cache only — it was just read).
+    ranked, no_data = _sm_today_ranking(config['index'], fetch=False)
+    snapshot = _sm_ranking_snapshot(config, ranked, no_data, set(by_sym))
     config['live_entries'] = [e for e in entries if e['symbol'] not in sold_syms] + new_entries
     # Replacements are sized by flooring the proceeds, so a rebalance leaves a
     # residual behind. Bank it instead of losing track of it.
@@ -21137,6 +21205,13 @@ def sm_live_rebalance(config_id):
         'cash_after': new_cash,
         'note':       f"Rebalance: sold {summary['sold']}, bought {summary['bought']}",
         'type':       'rebalance',
+        'sold':       [{'symbol': s, 'rank': next((x.get('current_rank') for x in sells
+                                                    if x['symbol'] == s), None)}
+                       for s in sold_syms],
+        'bought':     [{'symbol': e['symbol'], 'rank': next((b.get('current_rank') for b in buys
+                                                            if b['symbol'] == e['symbol']), None)}
+                       for e in new_entries],
+        'ranking':    snapshot,
     })
     _sm_save_live_configs(configs)
 
@@ -21159,6 +21234,14 @@ def sm_live_rebalance_manual(config_id):
     A sell qty below the held qty trims the position instead of closing it, and
     a buy in a symbol still held averages into that holding rather than writing
     a second row for it.
+
+    A row may carry `rank` (the page sends the preview's); without one the
+    rank is read from today's cached ranking. When the trade date is today the
+    ranking itself is kept on the log line (`ranking`); a back-dated record gets
+    none, since today's ranking is not the one that trade was made on.
+
+    `{no_change: true}` with no rows records that the month was checked and
+    nothing had fallen past the exit rank — a log line with the snapshot.
     """
     body    = request.get_json() or {}
     configs = _sm_load_live_configs()
@@ -21182,7 +21265,11 @@ def sm_live_rebalance_manual(config_id):
                 return None, f'{sym}: qty and price must be numbers'
             if qty <= 0 or px <= 0:
                 return None, f'{sym}: qty and price must both be above zero'
-            out.append((sym, qty, px))
+            try:
+                rank = int(r['rank']) if r.get('rank') not in (None, '') else None
+            except (TypeError, ValueError):
+                rank = None
+            out.append((sym, qty, px, rank))
         return out, None
 
     sell_rows, err = _rows('sells')
@@ -21191,13 +21278,32 @@ def sm_live_rebalance_manual(config_id):
     buy_rows, err = _rows('buys')
     if err:
         return jsonify({'success': False, 'error': err}), 400
+    today_str = datetime.today().strftime('%Y-%m-%d')
+    exit_rank = int(config.get('exit_rank') or 0)
+    ranked, no_data = _sm_today_ranking(config['index'], fetch=False) \
+        if when == today_str else (None, set())
+    rank_of = {x['symbol']: x['rank'] for x in (ranked or [])}
+    snapshot = _sm_ranking_snapshot(config, ranked, no_data, set(by_sym))
+
     if not sell_rows and not buy_rows:
-        return jsonify({'success': False,
-                        'error': 'Nothing to record — enter a qty and price for at least one row'}), 400
+        if not body.get('no_change'):
+            return jsonify({'success': False,
+                            'error': 'Nothing to record — enter a qty and price for at least one row'}), 400
+        config.setdefault('monthly_investment_log', []).append({
+            'date': when, 'amount': 0.0, 'proceeds': 0.0, 'deployed': 0.0,
+            'cash_after': _sm_cash_balance(config),
+            'note': f'Rebalance check: nothing past exit rank {exit_rank}',
+            'type': 'rebalance', 'check': True, 'sold': [], 'bought': [],
+            'ranking': snapshot,
+        })
+        _sm_save_live_configs(configs)
+        return jsonify({'success': True, 'summary': {'sold': 0, 'bought': 0, 'failed': 0, 'errors': []},
+                        'manual': True, 'check': True, 'proceeds': 0.0, 'deployed': 0.0,
+                        'cash': _sm_cash_balance(config), 'holdings': len(entries)})
 
     # Validate every sell against what is actually held *before* touching
     # anything: a bad row must not leave the group half-rewritten.
-    for sym, qty, _px in sell_rows:
+    for sym, qty, _px, _rk in sell_rows:
         e = by_sym.get(sym)
         if not e:
             return jsonify({'success': False, 'error': f'{sym}: not a holding of this group'}), 400
@@ -21207,16 +21313,21 @@ def sm_live_rebalance_manual(config_id):
 
     summary  = {'sold': 0, 'bought': 0, 'failed': 0, 'errors': []}
     proceeds = 0.0
-    for sym, qty, px in sell_rows:
+    sold_log, bought_log = [], []
+    for sym, qty, px, rk in sell_rows:
         e = by_sym[sym]
+        rk = rk if rk is not None else rank_of.get(sym)
         _sm_record_exit(config, sym, qty, float(e['entry_price']),
-                        e.get('entry_date', ''), px, when)
+                        e.get('entry_date', ''), px, when,
+                        rank=rk, reason=_sm_exit_reason(rk, exit_rank))
+        sold_log.append({'symbol': sym, 'rank': rk})
         e['qty']  = int(e['qty']) - qty
         proceeds += qty * px
         summary['sold'] += 1
 
     spent = 0.0
-    for sym, qty, px in buy_rows:
+    for sym, qty, px, rk in buy_rows:
+        bought_log.append({'symbol': sym, 'rank': rk if rk is not None else rank_of.get(sym)})
         held = by_sym.get(sym)
         if held:
             old_q = int(held.get('qty', 0) or 0)
@@ -21240,6 +21351,9 @@ def sm_live_rebalance_manual(config_id):
         'cash_after': new_cash,
         'note':       f"Manual rebalance: sold {summary['sold']}, bought {summary['bought']}",
         'type':       'rebalance',
+        'sold':       sold_log,
+        'bought':     bought_log,
+        'ranking':    snapshot,
     })
     _sm_save_live_configs(configs)
     logger.info('SM manual rebalance %s: sold %s, bought %s, proceeds %.2f, deployed %.2f',

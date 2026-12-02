@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "TVSMOTOR",
+    "direction": "SELL",
+    "qty": 112,
+    "entry_price": 4430.0,
+    "exit_price": 4401.3,
+    "sl_price": 4454.0,
+    "target_price": 4333.7,
+    "pnl": 3214.4,
+    "reason": "Time Exit",
+    "entry_time": "2026-12-02T10:46:48.038330",
+    "exit_time": "2026-12-02T15:05:02.006613",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-02"
+  },
+  {
     "symbol": "GVT&D",
     "direction": "SELL",
     "qty": 111,
