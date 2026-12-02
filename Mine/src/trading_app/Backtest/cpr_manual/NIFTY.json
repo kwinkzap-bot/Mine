@@ -39836,8 +39836,44 @@
       "reason": "09:50 candle rejected from R1 (high 25,833, closed 25,810) -> SELL under it; SL over R1 25,822; target CPR 25,738",
       "setup_time": "09:50",
       "note": "Analysis added from the chart (Fyers 5-min): CPR 86.9 pts (0.339%), 09:15 candle O 25785.7 H 25829.5 L 25729.65 C 25803.65 | Trade by rule: 09:50 candle rejected from R1 (high 25,833, closed 25,810) -> SELL under it; SL over R1 25,822; target CPR 25,738; chart replay SL 09:55 -> 10:20"
+    },
+    {
+      "date": "2026-12-01",
+      "price_vs_daily": "Below",
+      "price_vs_hourly": "Above",
+      "cpr_type": "Wide",
+      "cpr_direction": "Asc",
+      "first_candle": "Candle red near CPR",
+      "boxes": "Big",
+      "trade": null,
+      "entry": null,
+      "target": null,
+      "sl": null,
+      "result": null,
+      "pnl": null,
+      "reason": "09:15 closed inside the CPR 25,940-26,080; 10:25 candle came out of it, but 13 candles had already closed inside the daily CPR \u2014 chop, not a break \u2014 no trade",
+      "setup_time": null,
+      "note": "Analysis added from the chart (Fyers 5-min): CPR 140.3 pts (0.537%), 09:15 candle O 26032.95 H 26037.3 L 25933.2 C 25983.2 | Trade by rule: 09:15 closed inside the CPR 25,940-26,080; 10:25 candle came out of it, but 13 candles had already closed inside the daily CPR \u2014 chop, not a break \u2014 no trade"
+    },
+    {
+      "date": "2026-12-02",
+      "price_vs_daily": "Below",
+      "price_vs_hourly": "Above",
+      "cpr_type": "Narrow",
+      "cpr_direction": "Dec",
+      "first_candle": "Strong candle red near S2",
+      "boxes": "Medium",
+      "trade": null,
+      "entry": null,
+      "target": null,
+      "sl": null,
+      "result": null,
+      "pnl": null,
+      "reason": "Price above the weekly CPR (25,628-25,668) but below the daily CPR (25,919-25,971): BUY only on a close above the daily CPR \u2014 never closed above it by 11:00 \u2014 no trade",
+      "setup_time": null,
+      "note": "Analysis added from the chart (Fyers 5-min): CPR 51.7 pts (0.2%), 09:15 candle O 25800.7 H 25813.85 L 25687.5 C 25700.4 | Trade by rule: price above the weekly CPR (25,628-25,668) but below the daily CPR (25,919-25,971): BUY only on a close above the daily CPR \u2014 never closed above it by 11:00 \u2014 no trade"
     }
   ],
-  "extended_at": "2026-12-01 08:46",
+  "extended_at": "2026-12-02 18:07",
   "backfilled_from": "2018-01-01"
 }

@@ -28,7 +28,7 @@
     const state = {};
     DEFS.forEach(d => { state[d.id] = { status: 'idle', raw: [], trades: [] }; });
     const selected = new Set(DEFS.map(d => d.id));
-    let basis = 'net', bookFilter = 'all';
+    let basis = 'net', bookFilter = 'all', acctFilter = 'all';
     let equityChart = null, page = 0;
     const PAGE = 25;
 
@@ -40,7 +40,33 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const cls = (v) => v > 0 ? 'bc-pos' : (v < 0 ? 'bc-neg' : '');
 
-    // ── One booked history row → the book's row ──────────────────────────────────────────────
+    // ── One booked history row → one row per ACCOUNT ────────────────────────────────────────
+    // Two brokers are two orders, each with its own fill, qty and charges (the tab's Trade History
+    // shows them as two rows), so a trade with named legs is split per leg; the legs' P&L add up to
+    // the trade's. A row whose legs carry no P&L of their own (adapted algos) stays one row.
+    function perAccount(t) {
+        const legs = Object.values(t.legs || {}).filter(l => l && l.entry != null);
+        const acct = (l) => (l && l.name) || ((t.mode || 'paper') === 'paper' ? 'Paper' : '—');
+        if (legs.length <= 1 || legs.some(l => l.pnl == null)) {
+            return [Object.assign({}, t, { account: acct(legs[0]) })];
+        }
+        return legs.map(l => {
+            const gross = Number(l.pnl), charges = l.charges != null ? Number(l.charges) : 0;
+            return Object.assign({}, t, {
+                account: acct(l), legs: { a: l }, pnl: gross, charges,
+                net: l.net != null ? Number(l.net) : gross - charges,
+                exit_at: l.exit_time && !t.exit_at ? `${t.date} ${l.exit_time}` : t.exit_at,
+            });
+        });
+    }
+
+    function accounts() {
+        const set = new Set();
+        DEFS.forEach(d => state[d.id].raw.forEach(t => perAccount(t).forEach(r => set.add(r.account))));
+        return [...set].sort((a, b) => (a === 'Paper') - (b === 'Paper') || a.localeCompare(b));
+    }
+
+    // ── One booked (per-account) row → the book's row ───────────────────────────────────────
     function norm(def, t) {
         const legs = Object.values(t.legs || {});
         const lots = legs.reduce((a, l) => a + (Number(l.lots) || 0), 0) || 1;
@@ -54,7 +80,7 @@
             sid: def.id, sname: def.name, color: def.color, symbol: t.symbol || def.symbol, side: t.option_type || def.side,
             strike: t.strike, entry: t.entry_at || `${t.date} ${t.entry_time || '00:00'}`,
             exit: t.exit_at || `${t.date} ${t.exit_time || ''}`,
-            ep: avg('entry'), xp: avg('exit'), lots, mode: t.mode || 'paper',
+            ep: avg('entry'), xp: avg('exit'), lots, mode: t.mode || 'paper', account: t.account || '—',
             gross, brok: charges, nb: net, net: basis === 'gross' ? gross : net, reason: t.result || '',
         };
     }
@@ -65,6 +91,8 @@
             state[d.id].trades = state[d.id].raw
                 .filter(t => (bookFilter === 'all' || (t.mode || 'paper') === bookFilter)
                     && (!from || t.date >= from) && (!to || t.date <= to))
+                .flatMap(perAccount)
+                .filter(t => acctFilter === 'all' || t.account === acctFilter)
                 .map(t => norm(d, t));
         });
     }
@@ -76,7 +104,7 @@
     function book() {
         const rows = [];
         DEFS.forEach(d => { if (selected.has(d.id)) state[d.id].trades.forEach(r => rows.push(r)); });
-        rows.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid));
+        rows.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid) || a.account.localeCompare(b.account));
         return rows;
     }
 
@@ -119,7 +147,7 @@
                 st.status = 'done';
             } catch (e) { st.status = 'error'; st.msg = e.message || String(e); }
         }));
-        rebuild(); applyBasis();
+        paintAccounts(); rebuild(); applyBasis();
         $('bcRun').disabled = false; $('bcRun').textContent = 'Refresh';
         page = 0; paintStatus(); paintResults();
     }
@@ -140,6 +168,7 @@
                 <label>From <input type="date" id="bcFrom"></label>
                 <label>To <input type="date" id="bcTo"></label>
                 <label>Book <select id="bcBook"><option value="all">Paper + Live</option><option value="paper">Paper only</option><option value="live">Live only</option></select></label>
+                <label>Account <select id="bcAcct"><option value="all">All accounts</option></select></label>
                 <label>P&amp;L <select id="bcBasis"><option value="net">Net of charges</option><option value="gross">Gross</option></select></label>
                 <button type="button" id="bcRun" class="bc-run">Refresh</button>
               </div>
@@ -156,6 +185,7 @@
         const refilter = () => { rebuild(); applyBasis(); page = 0; paintStatus(); paintResults(); };
         $('bcBasis').addEventListener('change', (e) => { basis = e.target.value; refilter(); });
         $('bcBook').addEventListener('change', (e) => { bookFilter = e.target.value; refilter(); });
+        $('bcAcct').addEventListener('change', (e) => { acctFilter = e.target.value; refilter(); });
         $('bcFrom').addEventListener('change', refilter);
         $('bcTo').addEventListener('change', refilter);
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
@@ -207,6 +237,17 @@
     function close() {
         modal.style.display = 'none';
         document.body.style.overflow = '';
+    }
+
+    // The Account dropdown lists every account any loaded algo has booked under (Paper last).
+    function paintAccounts() {
+        const sel = $('bcAcct');
+        if (!sel) return;
+        const list = accounts();
+        if (acctFilter !== 'all' && !list.includes(acctFilter)) acctFilter = 'all';
+        sel.innerHTML = '<option value="all">All accounts</option>' +
+            list.map(a => `<option value="${esc(a)}"${a === acctFilter ? ' selected' : ''}>${esc(a)}</option>`).join('');
+        sel.value = acctFilter;
     }
 
     function paintStatus() {
@@ -293,6 +334,7 @@
     const HIST_COLS = [
         { k: 'no', label: '#', get: r => r.no, html: r => r.no },
         { k: 'strat', label: 'Strategy', get: r => r.sname, html: r => `<i class="bc-dot" style="background:${r.color}"></i>${esc(r.sname)}` },
+        { k: 'acct', label: 'Account', get: r => r.account, html: r => esc(r.account) },
         { k: 'inst', label: 'Instrument', get: r => r.symbol + r.side, html: r => esc(r.symbol) + ' ' + esc(r.side) },
         { k: 'entry', label: 'Entry', get: r => r.entry, html: r => esc(r.entry.slice(0, 16)) },
         { k: 'exit', label: 'Exit', get: r => r.exit, html: r => esc(r.exit.slice(0, 16)) },
@@ -349,6 +391,7 @@
         const bySide = [...groupBy(rows, r => r.side === 'PE' ? 'Put Option Long' : r.side === 'CE' ? 'Call Option Long' : (r.side || 'Other'))].map(([k, v]) => ({ label: k, s: stats(v) }));
         const byStrat = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length)
             .map(d => ({ label: `<i class="bc-dot" style="background:${d.color}"></i>${esc(d.name)}`, plain: d.name, s: stats(state[d.id].trades) }));
+        const byAcct = [...groupBy(rows, r => r.account)].map(([k, v]) => ({ label: esc(k), plain: k, s: stats(v) }));
         const byWhy = [...groupBy(rows, r => r.reason || 'unknown')].map(([k, v]) => ({ label: esc(k), s: stats(v) }));
 
         const pages = Math.ceil(rows.length / PAGE);
@@ -358,7 +401,7 @@
         const hist = sortRows('hist', HIST_COLS, rows, HIST_DEFAULT).slice(page * PAGE, page * PAGE + PAGE);
 
         box.innerHTML = `
-          <div class="bc-meta">${esc(first)} → ${esc(last)} · ${selected.size} of ${DEFS.length} strategies</div>
+          <div class="bc-meta">${esc(first)} → ${esc(last)} · ${selected.size} of ${DEFS.length} strategies · ${acctFilter === 'all' ? 'all accounts' : esc(acctFilter)} · one row per account a trade was placed at</div>
           <div class="bc-cards">
             ${card(basis === 'gross' ? 'Gross P&amp;L' : 'Net P&amp;L', inr(s.net, true), basis === 'gross' ? 'before charges' : 'after charges', cls(s.net))}
             ${card(basis === 'gross' ? 'Net P&amp;L' : 'Gross P&amp;L', inr(basis === 'gross' ? s.gross - s.brok : s.gross, true), basis === 'gross' ? 'after charges' : 'before charges')}
@@ -380,6 +423,7 @@
           <div class="bc-sec">P&amp;L breakdown</div>
           <div class="bc-grid3">
             <section class="bc-panel"><h4>By strategy</h4>${breakdown('g-strat', byStrat, 'Strategy')}</section>
+            <section class="bc-panel"><h4>By account</h4>${breakdown('g-acct', byAcct, 'Account')}</section>
             <section class="bc-panel"><h4>By year</h4>${breakdown('g-year', byYear, 'Year')}</section>
             <section class="bc-panel"><h4>By day of week (entry)</h4>${breakdown('g-dow', dowEntries, 'Day')}</section>
             <section class="bc-panel"><h4>By instrument</h4>${breakdown('g-sym', bySym, 'Instrument')}</section>
@@ -465,9 +509,9 @@
 
     function downloadCsv() {
         const rows = book();
-        const head = ['Strategy', 'Instrument', 'Type', 'Strike', 'Entry', 'Exit', 'Entry premium', 'Exit premium', 'Lots', 'Exit reason', 'Gross', 'Charges', 'Net'];
+        const head = ['Strategy', 'Account', 'Book', 'Instrument', 'Type', 'Strike', 'Entry', 'Exit', 'Entry premium', 'Exit premium', 'Lots', 'Exit reason', 'Gross', 'Charges', 'Net'];
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-        const csv = [head.map(q).join(',')].concat(rows.map(r => [r.sname, r.symbol, r.side, r.strike, r.entry, r.exit, r.ep, r.xp, r.lots,
+        const csv = [head.map(q).join(',')].concat(rows.map(r => [r.sname, r.account, r.mode, r.symbol, r.side, r.strike, r.entry, r.exit, r.ep, r.xp, r.lots,
             r.reason, r.gross.toFixed(2), r.brok.toFixed(2), r.nb.toFixed(2)].map(q).join(','))).join('\n');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
