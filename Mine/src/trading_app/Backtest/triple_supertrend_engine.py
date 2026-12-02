@@ -451,6 +451,73 @@ OPT_COMBOS = (len(OPT_DIRECTION) * len(OPT_TOL) * len(OPT_ENTRY) * len(OPT_BUFFE
 OPT_MIN_TRADES = 30
 # The board keeps the best of each ranking, not all OPT_COMBOS rows.
 OPT_BOARD_NET, OPT_BOARD_NET_DD = 300, 150
+# …and the best by `bal_score` (low DD AND high net, the user's ask 2026-12-02),
+# plus every ★ `frontier` row.
+OPT_BOARD_BAL = 150
+
+
+def rank_balance(rows: List[Dict]) -> List[Dict]:
+    """Mark each row, in place, for "very low DD and max profit":
+
+    * `bal_score` 0-100 — the LOWER of its net percentile (100 = most net ₹) and
+      its drawdown percentile (100 = smallest max DD), among the rows that made
+      money. 80 means top 20 % on BOTH; a big-net, big-DD row (or a tiny-DD,
+      tiny-net one) scores low. A losing row is 0.
+    * `frontier` — no other row has at least its net with at most its DD
+      (one of the two strictly better): the best net you can get for that DD.
+
+    Percentiles are within `rows`, so call it on the whole set the board is cut from."""
+    win = [r for r in rows if (r.get('net_pnl_rupees') or 0) > 0]
+    for r in rows:
+        r['bal_score'], r['frontier'] = 0.0, False
+    n = len(win)
+    if not n:
+        return rows
+
+    def pct(vals, better_high):
+        # Percentile of each value (ties share the best rank of their group).
+        order = sorted(range(n), key=lambda i: vals[i], reverse=better_high)
+        out, k = [0.0] * n, 0
+        while k < n:
+            j = k
+            while j + 1 < n and vals[order[j + 1]] == vals[order[k]]:
+                j += 1
+            p = 100.0 if n == 1 else (1 - k / (n - 1)) * 100
+            for m in range(k, j + 1):
+                out[order[m]] = p
+            k = j + 1
+        return out
+
+    pn = pct([r['net_pnl_rupees'] for r in win], True)
+    pd_ = pct([r.get('max_drawdown_rupees') or 0.0 for r in win], False)
+    for r, a, b in zip(win, pn, pd_):
+        r['bal_score'] = round(min(a, b), 1)
+    best = float('-inf')
+    for r in sorted(win, key=lambda r: (r.get('max_drawdown_rupees') or 0.0, -r['net_pnl_rupees'])):
+        if r['net_pnl_rupees'] > best:
+            r['frontier'] = True
+            best = r['net_pnl_rupees']
+    return rows
+
+
+def board(rows: List[Dict]) -> List[Dict]:
+    """The board cut: best OPT_BOARD_NET by net, OPT_BOARD_NET_DD by net ÷ DD,
+    OPT_BOARD_BAL by bal_score and every frontier row, listed by net ₹.
+    `rows` must already carry rank_balance's marks."""
+    keep, ids = [], set()
+
+    def take(rs):
+        for r in rs:
+            if id(r) not in ids:
+                ids.add(id(r))
+                keep.append(r)
+
+    take(sorted(rows, key=lambda r: r['net_pnl_rupees'], reverse=True)[:OPT_BOARD_NET])
+    take(sorted(rows, key=lambda r: -(r['net_dd'] or -1e9))[:OPT_BOARD_NET_DD])
+    take(sorted(rows, key=lambda r: (-r['bal_score'], -r['net_pnl_rupees']))[:OPT_BOARD_BAL])
+    take(r for r in rows if r['frontier'])
+    keep.sort(key=lambda r: r['net_pnl_rupees'], reverse=True)
+    return keep
 
 
 def sweep_symbol(df: pd.DataFrame, start: str, end: str) -> Dict[tuple, List[tuple]]:
@@ -622,23 +689,20 @@ def _score_one(key, t, net, gross, recent_key: int, min_trades: int) -> Optional
 
 def score_arrays(per_combo: Dict[tuple, 'ComboRows'], recent_from: str,
                  min_trades: int = OPT_MIN_TRADES, max_open: int = 0,
-                 unit: Optional[float] = None) -> List[Dict]:
-    """Rank every combo; keep the best OPT_BOARD_NET by net ₹ plus the best
-    OPT_BOARD_NET_DD by net ÷ DD, listed by net ₹."""
+                 unit: Optional[float] = None, trim: bool = True) -> List[Dict]:
+    """Rank every combo; keep the board's cut (`board`), listed by net ₹.
+    `trim=False` returns every scored combo, marked and by net, for a caller
+    that merges several sweeps and cuts the board itself."""
     recent_key = int(recent_from.replace('-', '')) * 10000
     results = []
     for key, rows in per_combo.items():
         r = _score_one(key, *rows.arrays(max_open, unit), recent_key, min_trades)
         if r is not None:
             results.append(r)
-    by_net = sorted(results, key=lambda r: r['net_pnl_rupees'], reverse=True)
-    keep = by_net[:OPT_BOARD_NET]
-    ids = {id(r) for r in keep}
-    for r in sorted(results, key=lambda r: -(r['net_dd'] or -1e9))[:OPT_BOARD_NET_DD]:
-        if id(r) not in ids:
-            keep.append(r)
-    keep.sort(key=lambda r: r['net_pnl_rupees'], reverse=True)
-    return keep
+    rank_balance(results)
+    if not trim:
+        return sorted(results, key=lambda r: r['net_pnl_rupees'], reverse=True)
+    return board(results)
 
 
 def score_combos(per_combo: Dict[tuple, List[tuple]], recent_from: str,

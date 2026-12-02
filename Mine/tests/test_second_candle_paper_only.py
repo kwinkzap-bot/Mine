@@ -1,9 +1,10 @@
-"""The 2nd 30-Sec Candle algo is PAPER ONLY (since 2026-09-15).
+"""The 2nd 30-Sec Candle algo in PAPER mode (the default).
 
-It used to place real option orders at every broker with BROKER_N_SC_ACTIVE.
-That path is gone, not flagged off: this pins that the module carries no
-order-placement code and that an entry/exit never so much as reads a
-BROKER_* variable, so no env edit can bring live orders back by accident.
+It was paper only from 2026-09-15 to 2026-12-02; SC_MODE=live now sends
+orders, through sc_live.py alone (tests/test_second_candle_live.py). This pins
+that the algo module itself carries no order-placement code and that a paper
+entry/exit never so much as reads a BROKER_* variable or imports sc_live, so
+no env edit except SC_MODE=live can make it place a real order.
 
 Hermetic: the algo is built with __new__ (no thread, no provider, no files);
 the state/history paths are redirected into tmp_path.
@@ -53,6 +54,10 @@ def algo(tmp_path, monkeypatch):
         pytest.fail(f'paper algo read a broker variable: {key}')
         if key.startswith('BROKER_') else default)
     a._strike_mode = lambda: 'premium250'
+    a._mode = lambda: 'paper'
+    import trading_app.algo.second_candle.sc_live as live
+    for fn in ('enter', 'exit_leg', 'settle', 'alert', 'accounts'):
+        monkeypatch.setattr(live, fn, lambda *a, _fn=fn, **k: pytest.fail(f'paper trade reached sc_live.{_fn}'))
     a._fetch_fyers_chain_deltas = lambda provider, spot, t: {}
     a._select_strike = lambda opt_type, spot, provider, deltas, **_kw: (
         23500.0, {'instrument_token': FYERS_SYM, 'tradingsymbol': 'NIFTY25SEP23500CE'})
@@ -60,8 +65,9 @@ def algo(tmp_path, monkeypatch):
 
 
 def test_module_carries_no_order_placement_code():
+    """Orders live in sc_live.py only; the algo module decides and books."""
     for name in ('_place_order', '_init_broker_svc', '_get_active_brokers'):
-        assert not hasattr(SecondCandleAlgo, name), f'{name} is back — the algo can place orders again'
+        assert not hasattr(SecondCandleAlgo, name), f'{name} is back in the algo module'
     # Everything after the module docstring (which may mention the old flags
     # to say they are dead) must be free of broker-order vocabulary.
     body = inspect.getsource(mod).split('"""', 2)[2]

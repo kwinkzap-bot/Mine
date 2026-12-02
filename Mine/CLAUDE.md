@@ -1,7 +1,8 @@
 # Mine — working notes
 
 Live-money intraday trading app. Flask + APScheduler, three live algo threads
-(2nd 30s Candle — **paper only since 2026-09-15**, it has no order path —
+(2nd 30s Candle — **paper by default; live under `SC_MODE=live` since
+2026-12-02**, see below —
 30-Min Fakeout — live by default, **paper under `TMF_MODE=paper`**, the
 Live/Paper toggle on its Algo tab, re-read at every entry so no restart, a
 paper leg has `broker_idx=0` and never reaches a broker while a leg already
@@ -279,6 +280,46 @@ until every flat slot is booked (`TgCallStore.get_unbooked`). The 📒 Auto P&L
 button on /orderplacement reads `GET /api/order-placement/tg-calls/history`.
 Tests: `tests/test_tg_call_engine.py`, `test_tg_calls_listener.py`,
 `test_tg_call_store.py`.
+
+## 2nd 30s Candle live mode (2026-12-02)
+
+Paper only from 2026-09-15 until 2026-12-02; now the Live/Paper toggle on its /algo tab
+(`SC_MODE`, saved by `POST /api/algo/sc/settings {"mode": …}` — no new route) is read at each ENTRY.
+**Paper by default; the live order path has never been exercised.**
+
+```
+SC_MODE=paper               # live = real orders
+SC_ALGO_ACTIVE=true         # kill-switch: new entries only, never an exit
+SC_BACKSTOP_X=1.5           # backstop SL-M at fill − X × index risk (0 = none)
+BROKER_N_SC_ACTIVE=true     # per account, with BROKER_N_ACTIVE; zerodha/fyers ONLY
+BROKER_N_SC_LOTS=1          # per account; unset is refused, never guessed
+```
+
+`env/Mine.env` still carried `BROKER_1_SC_ACTIVE=true` / `BROKER_1_SC_LOTS=5` from before 2026-09-15 —
+dead then, **live again the moment `SC_MODE=live`**.
+
+* **Only `algo/second_candle/sc_live.py` reaches a broker.** A paper entry never imports it or reads a
+  `BROKER_*` variable (`tests/test_second_candle_paper_only.py`). Orders go through
+  `_dispatch_order_to_brokers(strategy='sc')` (own flag, no automatic `entry − 20` stop, refuses to size
+  itself) as MARKET buys, stored `strategy='op'` / `source='sc'` / `signal_id='sc-<date>'` so the
+  /orderplacement strip, ✕ and Exit see them. Kite orders go out NRML (the dispatcher's default), Fyers
+  INTRADAY — an unsold Kite leg carries overnight.
+* **The contract is checked first**: the dispatcher resolves Kite's nearest expiry of the strike itself, so
+  `order_contract_matches` refuses the entry unless that is the expiry the algo priced.
+* **The day is marked traded BEFORE any order goes out** (state saved, then `_enter_live`), so a crash
+  mid-dispatch cannot send a second entry.
+* **The leg decides, not the flag.** The exit (index SL / target / cut-off / EOD / Force Exit) sells every
+  open leg via `exit_selected_records` capped at the leg's qty, whatever `SC_MODE` says by then.
+* **An exit, once decided, is finished.** A refused leg keeps the trade open with `exit_pending`; the loop
+  retries every 5 s on the FIRST decision's reason and level, until 15:40 (then a critical alert). One
+  `_exit_lock` (RLock) serialises the monitor thread and the Force Exit route.
+* **The books are the broker's.** History rows of a live trade carry `mode: 'live'`, per-account `legs`,
+  qty-weighted real fills (`settle` reads the order book for up to 12 s), `lot_size` = total qty and
+  `opt_pnl_inr` in real ₹; `quoted_entry` / `quoted_exit` are what paper would have booked. A backstop
+  filled at the broker (read every 15 s) closes that leg at its fill; all legs flat → booked `BACKSTOP`.
+* Alerts: `sc_fill`, `sc_exit`, `sc_order_failed` (bell + Telegram).
+
+Tests: `tests/test_second_candle_live.py` (fakes every broker call), `test_second_candle_paper_only.py`.
 
 ## CPR Logic live algo
 

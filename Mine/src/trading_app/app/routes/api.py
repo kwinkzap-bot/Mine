@@ -10412,6 +10412,21 @@ def _tst_intraday_symbol_ok(symbol: str) -> bool:
 # Find Best Params rows that carry their trade book (for 🧩 Combined): the best
 # by net ₹ and by net ÷ DD. A book is ~2,000 trades, so not every row.
 _TST_BOOK_NET, _TST_BOOK_NET_DD = 20, 10
+_TST_BOOK_BAL = 10
+
+
+def _tst_book_rows(rows, bal=_TST_BOOK_BAL):
+    """The 3 SuperTrend board rows that carry trade books to 🧩 Combined: the
+    leaders by net, by net ÷ DD and by low-DD-and-net (`bal_score`)."""
+    out, ids = [], set()
+    for rs in (sorted(rows, key=lambda r: r['net_pnl_rupees'], reverse=True)[:_TST_BOOK_NET],
+               sorted(rows, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD],
+               sorted(rows, key=lambda r: (-r.get('bal_score', 0), -r['net_pnl_rupees']))[:bal]):
+        for r in rs:
+            if id(r) not in ids:
+                ids.add(id(r))
+                out.append(r)
+    return out
 
 
 def _tst_unit(data: dict, capital: float) -> Optional[float]:
@@ -10807,7 +10822,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
         from trading_app.Backtest.st_bb_rsi_engine import MAX_OPTION_LEGS, attach_option_legs, brokerage_for
         from trading_app.Backtest.triple_supertrend_engine import (
             INTRADAY_INTERVALS, IOPT_COMBOS, OPT_BOARD_NET, OPT_BOARD_NET_DD, OPT_MIN_TRADES, ComboRows,
-            row_key, score_arrays, sweep_intraday, time_key)
+            row_key, score_arrays, sweep_intraday, time_key, rank_balance, board as tst_board)
         try:
             frames = list(INTRADAY_INTERVALS)
             premium = _tst_premium(symbol)
@@ -10869,12 +10884,13 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                         nets.append(g - brok)
                         grosses.append(g)
                     per_combo.setdefault(key, ComboRows()).add(ts_, nets, grosses)
-                rows = score_arrays(per_combo, recent_from, min_trades=OPT_MIN_TRADES)
+                # Every combo (not this timeframe's cut): the board, and its low-DD
+                # percentiles, are taken across all the timeframes below.
+                rows = score_arrays(per_combo, recent_from, min_trades=OPT_MIN_TRADES, trim=False)
                 per_combo.clear()
-                # Books for this timeframe's own leaders — a superset of the merged board's.
-                book_rows = rows[:_TST_BOOK_NET] + [
-                    r for r in sorted(rows, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]
-                    if r not in rows[:_TST_BOOK_NET]]
+                # Books for this timeframe's own leaders — a superset of the merged board's
+                # (bal_score here is within the timeframe, so take more of those).
+                book_rows = _tst_book_rows(rows, bal=3 * _TST_BOOK_BAL)
                 for r in book_rows:
                     book = []
                     for i in combos[row_key(r)]:
@@ -10890,16 +10906,11 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                     r['timeframe'] = tf
                 all_rows.extend(rows)
                 del table, combos, legs, work, minutes, bars
-            # One board: the best by net + the best by net ÷ DD across the timeframes.
-            by_net = sorted(all_rows, key=lambda r: r['net_pnl_rupees'], reverse=True)
-            results = by_net[:OPT_BOARD_NET]
-            ids = {id(r) for r in results}
-            for r in sorted(all_rows, key=lambda r: -(r['net_dd'] or -1e9))[:OPT_BOARD_NET_DD]:
-                if id(r) not in ids:
-                    results.append(r)
-            results.sort(key=lambda r: r['net_pnl_rupees'], reverse=True)
-            keep_books = {id(r) for r in results[:_TST_BOOK_NET]} | {
-                id(r) for r in sorted(results, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]}
+            # One board across the timeframes: best by net, by net ÷ DD, by low DD
+            # and net (bal_score) and every ★ frontier row — scored on all of them.
+            rank_balance(all_rows)
+            results = tst_board(all_rows)
+            keep_books = {id(r) for r in _tst_book_rows(results)}
             for r in results:
                 if id(r) not in keep_books:
                     r.pop('book', None)
@@ -11046,9 +11057,7 @@ def triple_supertrend_optimise():
             per_combo.clear()
             # 🧩 Combined: the leading rows carry their trades. Re-walked from the
             # bars in hand for just those keys — the same _walk the sweep scored.
-            book_rows = results[:_TST_BOOK_NET] + [
-                r for r in sorted(results, key=lambda r: -(r['net_dd'] or -1e9))[:_TST_BOOK_NET_DD]
-                if r not in results[:_TST_BOOK_NET]]
+            book_rows = _tst_book_rows(results)
             keys = {row_key(r): r for r in book_rows}
             books: Dict[tuple, list] = {k: [] for k in keys}
             for sym, daily in frames.items():
@@ -13868,6 +13877,8 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
     # backstop SL-M it places itself — an extra flat stop here would be a
     # second order on the sell side.
     _auto_sl = strategy not in ('intrinsic', 'oix', 'op', 'cpr')
+    # 'sc' (2nd 30-Sec Candle, live since 2026-12-02) places its own backstop the same way.
+    _auto_sl = _auto_sl and strategy != 'sc'
     # The Simple Trader algos exit on their own rule and place their own stop — a flat
     # stop here would be a second order on the sell side.
     _auto_sl = _auto_sl and strategy not in _STBB_FLAGS
@@ -13912,11 +13923,13 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
                 logger.info(f"[order-dispatch] Skipping broker {i} ({b_type}): OP_ACTIVE not enabled")
                 continue
 
-        # The CPR Logic algo, under its own flag: BROKER_N_CPR_ACTIVE.
-        if strategy == 'cpr':
-            raw_active = UserEnvManager.get_user_var(username, f'BROKER_{i}_CPR_ACTIVE', 'false').strip().lower()
+        # The CPR Logic algo, under its own flag: BROKER_N_CPR_ACTIVE; the
+        # 2nd 30-Sec Candle algo under BROKER_N_SC_ACTIVE.
+        if strategy in ('cpr', 'sc'):
+            _pfx = strategy.upper()
+            raw_active = UserEnvManager.get_user_var(username, f'BROKER_{i}_{_pfx}_ACTIVE', 'false').strip().lower()
             if raw_active not in ('true', '1', 'yes'):
-                logger.info(f"[order-dispatch] Skipping broker {i} ({b_type}): CPR_ACTIVE not enabled")
+                logger.info(f"[order-dispatch] Skipping broker {i} ({b_type}): {_pfx}_ACTIVE not enabled")
                 continue
 
         # The ST + BB + RSI algos, each under its own flag: BROKER_N_STBB_ACTIVE (NIFTY),
@@ -13954,6 +13967,8 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
             return {'success': False, 'error': 'No broker is enabled for the Order Placement page. Set BROKER_N_OP_ACTIVE=true in .env'}
         elif strategy == 'cpr':
             return {'success': False, 'error': 'No broker is enabled for CPR Logic. Set BROKER_N_CPR_ACTIVE=true in .env'}
+        elif strategy == 'sc':
+            return {'success': False, 'error': 'No broker is enabled for 2nd 30-Sec Candle. Set BROKER_N_SC_ACTIVE=true in .env'}
         elif strategy in _STBB_FLAGS:
             return {'success': False, 'error': f'No broker is enabled for ST + BB + RSI ({strategy}). Set BROKER_N_{_STBB_FLAGS[strategy]}_ACTIVE=true in .env'}
         else:
@@ -13996,6 +14011,14 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
                 # Its size is always the caller's, per account; a CPR order
                 # must never fall through to a default lot count below.
                 return {'success': False, 'error': 'CPR Logic orders are sized by the caller'}, 400
+
+        if strategy == 'sc':
+            sc_active = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_SC_ACTIVE', 'false').lower().strip() in ('true', '1', 'yes')
+            if not sc_active:
+                return {'success': False, 'error': f'2nd 30-Sec Candle orders for {broker} are DISABLED in config'}, 403
+            if lots_for is None:
+                # Sized by the caller, per account (BROKER_N_SC_LOTS); never a default lot count.
+                return {'success': False, 'error': '2nd 30-Sec Candle orders are sized by the caller'}, 400
 
         if strategy in _STBB_FLAGS:
             stbb_active = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_{_STBB_FLAGS[strategy]}_ACTIVE', 'false').lower().strip() in ('true', '1', 'yes')
@@ -15735,7 +15758,7 @@ def algo_ema_confluence_stop() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-# ── 2nd 30-Sec Candle live algo (paper trade only) ───────────────────────────
+# ── 2nd 30-Sec Candle live algo (paper by default; SC_MODE=live) ───────────────────────────
 
 @api_bp.route('/algo/sc/status', methods=['GET'])
 @csrf.exempt
@@ -15751,8 +15774,10 @@ def algo_sc_status() -> EndpointResponse:
             state = {'active_trade': None, 'traded_today': False}
 
         trade = state.get('active_trade')
+        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+        mode_info = _sc_mode_info(username)
         if not trade:
-            return jsonify({'success': True, 'active': False, 'state': state, 'live': None})
+            return jsonify({'success': True, 'active': False, 'state': state, 'live': None, **mode_info})
 
         live = None
         try:
@@ -15776,7 +15801,7 @@ def algo_sc_status() -> EndpointResponse:
         except Exception as _e:
             logger.warning(f'[sc/status] live fetch failed: {_e}')
 
-        return jsonify({'success': True, 'active': True, 'state': state, 'live': live})
+        return jsonify({'success': True, 'active': True, 'state': state, 'live': live, **mode_info})
     except Exception as e:
         logger.error(f'[sc/status] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -15843,7 +15868,8 @@ def algo_sc_history_delete() -> EndpointResponse:
 @limiter.exempt
 @require_user_auth
 def algo_sc_force_exit() -> EndpointResponse:
-    """Manually close the active 2nd-candle PAPER trade (books the exit in state; no broker order)."""
+    """Manually close the active 2nd-candle trade. Paper: booked in state only. Live: every
+    leg is sold at market at its broker first (a refused leg keeps the trade open, retried)."""
     try:
         try:
             with open(_SC_STATE_PATH, 'r') as _f:
@@ -15870,7 +15896,10 @@ def algo_sc_force_exit() -> EndpointResponse:
             except Exception:
                 pass
 
-        algo._exit_trade('MANUAL', spot)
+        closed = algo._exit_trade('MANUAL', spot)
+        if closed is False:
+            return jsonify({'success': False, 'error': 'A broker refused the exit — it is being '
+                            'retried; check the position at the broker'}), 502
         return jsonify({'success': True, 'exit_spot': spot})
     except Exception as e:
         logger.error(f'[sc/exit] {e}', exc_info=True)
@@ -15959,6 +15988,23 @@ def algo_sc_start() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+def _sc_mode_info(username: str) -> dict:
+    """SC_MODE and the accounts a live entry would reach right now."""
+    from trading_app.algo.second_candle import sc_live
+    try:
+        accts = [{'name': a['name'], 'type': a['type'], 'lots': a['lots'],
+                  'ok': bool(a['stoppable'] and a['lots']),
+                  'why': None if a['stoppable'] and a['lots']
+                         else ('not zerodha/fyers' if not a['stoppable'] else 'BROKER_N_SC_LOTS unset')}
+                 for a in sc_live.accounts(username)]
+    except Exception as e:
+        logger.warning(f'[sc/mode] accounts: {e}')
+        accts = []
+    mode = sc_live.mode(username)
+    return {'mode': mode, 'accounts': accts,
+            'live_armed': mode == 'live' and any(a['ok'] for a in accts)}
+
+
 @api_bp.route('/algo/sc/settings', methods=['GET', 'POST'])
 @csrf.exempt
 @limiter.exempt
@@ -15976,10 +16022,23 @@ def algo_sc_settings() -> EndpointResponse:
         except Exception:
             state = {}
 
+        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
         if request.method == 'GET':
-            return jsonify({'success': True, 'params': normalise_params(state.get('params'))})
+            return jsonify({'success': True, 'params': normalise_params(state.get('params')),
+                            **_sc_mode_info(username)})
 
         data = request.get_json(silent=True) or {}
+        if 'mode' in data:
+            # Live/Paper (SC_MODE), read by the thread at each ENTRY — no restart.
+            # A trade already at a broker is exited there whatever this says.
+            mode = str(data.get('mode') or '').strip().lower()
+            if mode not in ('live', 'paper'):
+                return jsonify({'success': False, 'error': "mode must be 'live' or 'paper'"}), 400
+            from trading_app.app.utils.user_env import UserEnvManager
+            if not UserEnvManager.save_user_var(username, 'SC_MODE', mode):
+                return jsonify({'success': False, 'error': 'Failed to save setting'}), 500
+            logger.warning(f'[sc/settings] {username} switched 2nd 30-Sec Candle to {mode.upper()}')
+            return jsonify({'success': True, **_sc_mode_info(username)})
         params = normalise_params({**(state.get('params') or {}), **data})
         state['params'] = params
         state.setdefault('active_trade', None)

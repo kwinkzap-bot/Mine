@@ -461,3 +461,33 @@ def test_intraday_sweep_equals_run_intraday_for_its_keys():
                                 confirm, bdays, buf, gap, rr)
         assert [(t['entry_time'], t['pnl']) for t in direct] == [(table[i]['entry_time'], table[i]['pnl'])
                                                                   for i in ids], key
+
+
+def _brow(net, dd):
+    return {'net_pnl_rupees': net, 'max_drawdown_rupees': dd, 'net_dd': (net / dd) if dd else None}
+
+
+def test_balance_score_needs_both_low_dd_and_high_net():
+    big_net_big_dd = _brow(300_000, 90_000)
+    tiny_both = _brow(5_000, 1_000)
+    balanced = _brow(250_000, 20_000)
+    middling = _brow(150_000, 40_000)
+    loser = _brow(-10_000, 15_000)
+    rows = [big_net_big_dd, tiny_both, balanced, middling, loser]
+    e.rank_balance(rows)
+    assert max(rows, key=lambda r: r['bal_score']) is balanced
+    assert loser['bal_score'] == 0 and not loser['frontier']
+    # Frontier: best net for its DD. `middling` has less net AND more DD than `balanced`.
+    assert [r['frontier'] for r in (big_net_big_dd, tiny_both, balanced, middling)] == [True, True, True, False]
+
+
+def test_board_keeps_low_dd_rows_the_net_cut_drops(monkeypatch):
+    monkeypatch.setattr(e, 'OPT_BOARD_NET', 2)
+    monkeypatch.setattr(e, 'OPT_BOARD_NET_DD', 0)
+    monkeypatch.setattr(e, 'OPT_BOARD_BAL', 1)
+    rows = [_brow(300_000, 90_000), _brow(290_000, 95_000), _brow(250_000, 20_000), _brow(100_000, 60_000)]
+    e.rank_balance(rows)
+    kept = e.board(rows)
+    nets = [r['net_pnl_rupees'] for r in kept]
+    # Top 2 by net, plus the low-DD row (best bal_score and on the frontier), listed by net.
+    assert nets == [300_000, 290_000, 250_000]

@@ -7213,13 +7213,17 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Prof. Factor',   key: 'profit_factor_rupees', fmt: r => (r.profit_factor_rupees || 0).toFixed(2) },
         { label: 'Max DD (₹)',     key: 'max_drawdown_rupees',  fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_drawdown_rupees || 0)).toLocaleString('en-IN')}</span>` },
         { label: 'Net ÷ DD',       key: 'net_dd',               fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
+        // Low DD AND high net: the lower of the row's net and low-DD percentiles (100 = best
+        // on both); ★ = no row has more net for the same or less DD.
+        { label: 'Low DD + Net',   key: 'bal_score',            fmt: r => r.bal_score == null ? '—'
+              : `${r.frontier ? '<span title="Best net for this drawdown: no row earns more with the same or less DD" style="color:#d4a017;">★</span> ' : ''}${Number(r.bal_score).toFixed(0)}` },
         { label: 'Recent',         key: 'recent_net_rupees',    fmt: r => r.recent_trades
               ? `${_rs(r.recent_net_rupees)} <small>(${r.recent_trades} · ${r.recent_win_rate}%)</small>` : '—' },
         { label: '',               key: null,                   fmt: () => '' },   // Use button
     ];
     let _tstOptIntraday = false;
 
-    function renderTstOptResults(data) {
+    function renderTstOptResults(data, rerank) {
         _tstOptIntraday = !!data.timeframe;
         const panel     = document.getElementById('tripleStOptimisePanel');
         const metaEl    = document.getElementById('tstOptMeta');
@@ -7235,7 +7239,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 : (data.max_open ? (data.compound ? ` · ${data.max_open} positions to start, growing with profit` : ` · ≤ ${data.max_open} positions open`) : ' · no position cap'))
             + ` · "Recent" = from ${data.recent_from}`
             + ' · in-sample: check a row on dates it was not swept on';
-        _mountSingleOptGrid('tstOptGrid', data.results || [], TST_OPT_COLS, 'net_pnl_rupees', applyTstOptResult);
+        const tstRank = document.getElementById('tstOptRank');
+        const rankKey = tstRank ? tstRank.value : 'net';
+        const frontierOnly = rankKey === 'frontier';
+        const rows = frontierOnly ? (data.results || []).filter(r => r.frontier) : (data.results || []);
+        _mountSingleOptGrid('tstOptGrid', rows, TST_OPT_COLS, 'net_pnl_rupees', applyTstOptResult);
+        _applyTstRank(rankKey);
+        _tstLastData = data;
         // 🧩 New Combined reads the board from here: the leading rows carry their trade books
         // (one row per stock trade, its own symbol in the book's 11th field).
         const tstGrid = document.getElementById('tstOptGrid');
@@ -7247,7 +7257,29 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         if (panel)     panel.style.display     = '';
         if (recalcBtn) recalcBtn.style.display = '';
-        if (data.best) applyTstOptResult(data.best);
+        if (data.best && !rerank) applyTstOptResult(data.best);
+    }
+
+    // Rank by: the board's sort presets ('Max profit' is the grid's own default).
+    let _tstLastData = null;
+    const _TST_RANKS = {
+        net:      { key: 'net_pnl_rupees',      dir: 'desc' },
+        balance:  { key: 'bal_score',           dir: 'desc' },
+        frontier: { key: 'max_drawdown_rupees', dir: 'asc'  },
+        low_dd:   { key: 'max_drawdown_rupees', dir: 'asc'  },
+        net_dd:   { key: 'net_dd',              dir: 'desc' },
+    };
+    function _applyTstRank(rankKey) {
+        const r = _TST_RANKS[rankKey] || _TST_RANKS.net;
+        if (window.DataGrid && DataGrid.setSort) DataGrid.setSort('tstOptGrid', r.key, r.dir);
+    }
+    const tstRankSel = document.getElementById('tstOptRank');
+    if (tstRankSel) {
+        try { const v = localStorage.getItem('tst_opt_rank'); if (v && _TST_RANKS[v]) tstRankSel.value = v; } catch (_) {}
+        tstRankSel.addEventListener('change', () => {
+            try { localStorage.setItem('tst_opt_rank', tstRankSel.value); } catch (_) {}
+            if (_tstLastData) renderTstOptResults(_tstLastData, true);
+        });
     }
 
     function applyTstOptResult(r) {

@@ -471,6 +471,16 @@
     // format/tone/badge callback that reads outside state (a "Live" badge
     // keyed off data that arrived after the last render, say) picks up the
     // change. A no-op if the container was never mounted.
+    // Sets a mountSortable container's sort (as if its header were clicked) and re-renders.
+    function setSort(target, key, dir) {
+        const el = typeof target === 'string'
+            ? document.getElementById(target) : target;
+        const opts = el && _lastOpts.get(el);
+        if (!opts) return el;
+        _sortState.set(el, { key, dir: dir || 'asc' });
+        return mountSortable(el, opts);
+    }
+
     function refresh(target) {
         const el = typeof target === 'string'
             ? document.getElementById(target) : target;
@@ -583,7 +593,7 @@
     }
 
     global.DataGrid = {
-        render, card, mount, mountSortable, refresh,
+        render, card, mount, mountSortable, refresh, setSort,
         escape, badge: badgeHtml,
         // formatters
         rupees, inr, points, number,

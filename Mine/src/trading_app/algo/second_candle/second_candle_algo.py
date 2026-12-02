@@ -1,10 +1,12 @@
 """
-2nd 30-Sec Candle Live Algo — PAPER TRADE ONLY.
+2nd 30-Sec Candle Live Algo — paper by default, live under SC_MODE=live.
 
 Background thread that detects the signal on live NIFTY 30-second candles and
-books a simulated delta-~0.90 option trade in state/history JSON. It never
-talks to a broker: there is no order-placement path in this module at all, so
-no BROKER_N_* flag can make it place a real order. The signal is the 2nd
+books the option trade in state/history JSON. Paper (the default, and the only
+mode from 2026-09-15 to 2026-12-02) simulates the fill at the option's LTP and
+never talks to a broker. SC_MODE=live — the tab's Live/Paper toggle, read at
+each ENTRY — buys the strike at every account with BROKER_N_SC_ACTIVE through
+sc_live.py, the only module here that reaches a broker. The signal is the 2nd
 30-Sec Candle breakout strategy (see Backtest/second_candle_engine.py).
 
 Logic (NIFTY 30-second candles, ONE trade per day):
@@ -17,9 +19,12 @@ Logic (NIFTY 30-second candles, ONE trade per day):
 Params are editable from the UI and stored in sc_state.json['params'].
 
 Env vars read from Mine.env:
-  SC_ALGO_ACTIVE=true             (kill-switch: gates signal detection)
+  SC_ALGO_ACTIVE=true             (kill-switch: gates new entries, never an exit)
   SC_STRIKE_MODE                  (strike selection, see _strike_mode)
-BROKER_N_SC_ACTIVE / BROKER_N_SC_LOTS are no longer read.
+  SC_MODE=paper|live              (read at each entry; a live trade is exited
+                                   at its brokers whatever it says later)
+  SC_BACKSTOP_X=1.5, and per account BROKER_N_SC_ACTIVE / BROKER_N_SC_LOTS —
+  read by sc_live.py, only on a live entry or a live trade's exit.
 """
 import json
 import logging
@@ -83,6 +88,13 @@ _FALLBACK_IV    = 0.15  # assumed annual IV when ATM IV cannot be computed (NIFT
 _BREAKOUT_SCAN_SECS = 15  # cadence of the authoritative completed-candle first-breakout scan
 _MAX_QUOTE_AGE_SECS = 30  # a spot quote older than this is stale — never enter or exit on it
 _UNVERIFIED_RETRY_SECS = 3  # wait before re-fetching bars when they cannot vouch for a late live trigger
+_EXIT_RETRY_SECS  = 5    # a live exit the broker refused is retried this often until flat
+_BACKSTOP_SYNC_SECS = 15  # how often a live trade's backstop SL-M is read back from the order book
+_EXIT_GIVE_UP_MIN = 15 * 60 + 40  # past 15:40 a still-refused live exit stops retrying (and says so)
+
+# One exit at a time: the monitor thread and the Force Exit route both call
+# _exit_trade, and a live leg sold twice is a fresh short.
+_exit_lock = threading.RLock()
 
 # Live defaults: 2nd 30-Sec candle range, SL:Target 1:3, cut-off 3:25 PM, Buy-only.
 DEFAULT_PARAMS: Dict[str, Any] = {
@@ -298,7 +310,23 @@ class SecondCandleAlgo:
             opt_entry_price = trade.get('opt_entry_price')
             opt_pnl_pts: Optional[float] = None
             opt_pnl_inr: Optional[float] = None
-            if opt_entry_price is not None and opt_exit_price is not None:
+            lot_size = trade.get('lot_size', 75)
+            live = trade.get('mode') == 'live'
+            legs = trade.get('legs') or {}
+            held = [l for l in legs.values() if l.get('qty')]
+            if live:
+                # The books are the broker's: each account's real fills at its
+                # own qty. lot_size carries the total qty so the page's
+                # pts × lot_size and its charges are on what was really traded.
+                opt_entry_price = opt_exit_price = None
+                if held and all(l.get('entry') is not None and l.get('exit') is not None for l in held):
+                    q = sum(int(l['qty']) for l in held)
+                    opt_entry_price = round(sum(l['entry'] * l['qty'] for l in held) / q, 2)
+                    opt_exit_price = round(sum(l['exit'] * l['qty'] for l in held) / q, 2)
+                    opt_pnl_inr = round(sum((l['exit'] - l['entry']) * l['qty'] for l in held), 2)
+                    opt_pnl_pts = round(opt_exit_price - opt_entry_price, 2)
+                    lot_size = q
+            elif opt_entry_price is not None and opt_exit_price is not None:
                 opt_pnl_pts = round(opt_exit_price - opt_entry_price, 2)
                 opt_pnl_inr = round(opt_pnl_pts * _SINGLE_LOT_QTY, 2)
 
@@ -314,7 +342,7 @@ class SecondCandleAlgo:
                 'exit_time':        datetime.now().isoformat(),
                 'strike':           trade.get('strike'),
                 'option_type':      trade.get('option_type', ''),
-                'lot_size':         trade.get('lot_size', 75),
+                'lot_size':         lot_size,
                 'sl_level':         trade.get('sl_level'),
                 'target_level':     trade.get('target_level'),
                 'opt_entry_price':  opt_entry_price,
@@ -322,8 +350,20 @@ class SecondCandleAlgo:
                 'opt_pnl_pts':      opt_pnl_pts,
                 'opt_pnl_inr':      opt_pnl_inr,
                 'broker_entries':   [],
-                'paper':            True,
+                'paper':            not live,
+                'mode':             'live' if live else 'paper',
             }
+            if live:
+                record['legs'] = {k: {x: v.get(x) for x in
+                                      ('name', 'lots', 'qty', 'entry', 'exit', 'exit_reason', 'error',
+                                       'entry_confirmed', 'exit_confirmed')}
+                                  for k, v in legs.items()}
+                record['unconfirmed'] = any(not (l.get('entry_confirmed') and l.get('exit_confirmed'))
+                                            for l in held) or None
+                record['live_error'] = trade.get('live_error')
+                # What paper would have booked, for the record beside the real fills.
+                record['quoted_entry'] = trade.get('opt_entry_price')
+                record['quoted_exit'] = trade.get('quoted_exit')
             history.insert(0, record)  # latest-first
 
             _atomic_write_json(_HISTORY_FILE, history)
@@ -1149,8 +1189,10 @@ class SecondCandleAlgo:
         except Exception as _e:
             logger.warning(f"[SC] Could not fetch option entry LTP: {_e}")
 
+        trade_mode = self._mode()               # the toggle as it stands at this entry
         state = self._load_state()
         state['active_trade'] = {
+            'mode':            trade_mode,
             'direction':       direction,
             'entry_spot':      entry_ref,
             # Where NIFTY actually was at the fill. entry_spot stays on the
@@ -1173,16 +1215,57 @@ class SecondCandleAlgo:
             'total_quantity':  int(self._lot_size),
             'opt_entry_price': opt_entry_price,
             'strike_mode':     strike_mode,
-            'paper':           True,
+            'paper':           trade_mode == 'paper',
         }
         state['traded_today'] = True            # one trade per day
         state['trade_date']   = date.today().isoformat()
+        # Saved BEFORE any order goes out: a crash mid-dispatch must leave the
+        # day marked traded, never free to send the entry a second time.
         self._save_state(state)
+        if trade_mode == 'live':
+            self._enter_live(state)
         logger.info(
             f"[SC] ENTERED {direction}: entry={entry_ref} {int(strike)}{opt_type}"
             f" opt_ltp={opt_entry_price} mode={strike_mode}"
-            f" sl={sl_level} tgt={target_level} expiry={self._expiry} (paper)"
+            f" sl={sl_level} tgt={target_level} expiry={self._expiry} ({trade_mode})"
         )
+
+    def _mode(self) -> str:
+        """SC_MODE, read at each entry: 'live' sends orders, anything else is paper."""
+        return 'live' if self._uvar('SC_MODE', 'paper').lower() == 'live' else 'paper'
+
+    def _enter_live(self, state: Dict[str, Any]) -> None:
+        """Buy the trade's option at every SC account (sc_live.enter) and keep
+        the legs on the trade. The index trade is followed either way; with no
+        leg filled it books nothing in ₹."""
+        from trading_app.algo.second_candle import sc_live
+        trade = state['active_trade']
+        try:
+            legs = sc_live.enter(self.username, trade)
+        except Exception as e:
+            logger.error(f"[SC] live entry failed: {e}", exc_info=True)
+            trade['live_error'] = str(e)
+            legs = {}
+        trade['legs'] = legs
+        held = [l for l in legs.values() if l.get('qty')]
+        if held:
+            q = sum(int(l['qty']) for l in held)
+            trade['total_quantity'] = q
+            trade['live_entry'] = round(sum((l.get('entry') or 0) * l['qty'] for l in held) / q, 2)
+        self._save_state(state)
+        what = (', '.join(f"{l['name']} {l['qty']} @ {l.get('entry')}" for l in held)
+                or 'NOTHING FILLED')
+        errs = '; '.join(f"{l['name']}: {l['error']}" for l in legs.values() if l.get('error'))
+        logger.warning(f"[SC] LIVE entry NIFTY {trade['strike']} {trade['option_type']}: {what}"
+                       + (f" — refused: {errs}" if errs else '')
+                       + (f" — {trade['live_error']}" if trade.get('live_error') else ''))
+        sc_live.alert(
+            self.username, 'sc_fill' if held else 'sc_order_failed',
+            f"2nd Candle {'entry' if held else 'entry FAILED'} — NIFTY {trade['strike']} {trade['option_type']}",
+            f"{trade['direction']} · index {trade['entry_spot']} · SL {trade['sl_level']} · "
+            f"target {trade['target_level']} · {what}"
+            + (f" · {trade['live_error']}" if trade.get('live_error') else '')
+            + (f" · {errs}" if errs else ''), trade)
 
     def _exit_reference_spot(self, provider: Any, trade: Dict[str, Any]) -> float:
         """Spot to book a forced (cut-off / EOD) exit at.
@@ -1217,12 +1300,26 @@ class SecondCandleAlgo:
         """Record the tick that crossed the level, since the trade books at the level."""
         logger.info(f"[SC] Live-spot {reason}: spot={spot} → booking at level {level}")
 
-    def _exit_trade(self, reason: str, spot: float) -> None:
-        """Book the paper exit and clear the active trade in state — no broker order."""
+    def _exit_trade(self, reason: str, spot: float) -> bool:
+        """Close the active trade: sell every live leg at its broker (if it has
+        any), then book it and clear it. True when the trade is closed.
+
+        A live leg the broker refused to sell keeps the trade open with
+        ``exit_pending`` set — the monitor loop retries it every
+        _EXIT_RETRY_SECS, whatever the spot does meanwhile, and books only
+        once every leg is flat (an exit, once decided, is finished)."""
+        with _exit_lock:
+            return self._exit_trade_locked(reason, spot)
+
+    def _exit_trade_locked(self, reason: str, spot: float) -> bool:
         state = self._load_state()
         trade = state.get('active_trade')
         if not trade:
-            return
+            return True
+        pending = trade.get('exit_pending')
+        if pending:
+            # The decision already made stands: its reason and level, not this call's.
+            reason, spot = pending['reason'], pending['spot']
 
         # Option LTP at the exit signal stands in for the paper fill price
         opt_exit_price: Optional[float] = None
@@ -1242,6 +1339,49 @@ class SecondCandleAlgo:
         except Exception as _e:
             logger.warning(f"[SC] Could not fetch option exit LTP: {_e}")
 
+        legs = trade.get('legs') or {}
+        if any(l.get('open') for l in legs.values()):
+            # The leg decides, not the flag: a position at a broker is sold
+            # there even if the tab has gone back to Paper since the entry.
+            from trading_app.algo.second_candle import sc_live
+            first_try = not pending
+            for leg in legs.values():
+                if leg.get('open'):
+                    leg.update(sc_live.exit_leg(self.username, trade, leg, opt_exit_price))
+                    if not leg.get('open'):
+                        leg['exit_time'] = datetime.now().isoformat()
+            still = [l for l in legs.values() if l.get('open')]
+            if still:
+                trade['exit_pending'] = {'reason': reason, 'spot': spot,
+                                         'since': pending['since'] if pending else datetime.now().isoformat()}
+                state['active_trade'] = trade
+                self._save_state(state)
+                errs = '; '.join(f"{l['name']}: {l.get('exit_error')}" for l in still)
+                logger.error(f"[SC] LIVE EXIT ({reason}) REFUSED — retrying every "
+                             f"{_EXIT_RETRY_SECS}s until flat: {errs}")
+                if first_try:
+                    sc_live.alert(self.username, 'sc_order_failed',
+                                  f"2nd Candle — EXIT REFUSED ({reason})",
+                                  f"{errs} — retrying until flat; square it off by hand if it persists", trade)
+                return False
+            trade.pop('exit_pending', None)
+            trade['quoted_exit'] = opt_exit_price
+            sc_live.settle(self.username, legs)
+            held = [l for l in legs.values() if l.get('qty')]
+            pnl = sum(((l.get('exit') or 0) - (l.get('entry') or 0)) * l['qty'] for l in held
+                      if l.get('exit') is not None and l.get('entry') is not None)
+            sc_live.alert(self.username, 'sc_exit',
+                          f"2nd Candle exit — {reason} NIFTY {trade['strike']} {trade['option_type']}",
+                          f"index {spot} · " + ', '.join(f"{l['name']} {l.get('entry')} → {l.get('exit')}"
+                                                         for l in held) + f" · ₹{pnl:,.0f}", trade)
+        elif trade.get('mode') == 'live':
+            trade['quoted_exit'] = opt_exit_price
+            trade.pop('exit_pending', None)
+            if any(l.get('qty') for l in legs.values()):
+                # Every leg already closed at the broker (the backstop): read the fills.
+                from trading_app.algo.second_candle import sc_live
+                sc_live.settle(self.username, legs)
+
         state['active_trade'] = None
         state['last_exit'] = {
             'reason': reason,
@@ -1251,7 +1391,39 @@ class SecondCandleAlgo:
         self._append_history(trade, spot, reason, opt_exit_price=opt_exit_price)
         self._save_state(state)
         self._spot_fail_count = 0
-        logger.info(f"[SC] EXITED ({reason}): spot={spot} opt_exit_ltp={opt_exit_price}")
+        logger.info(f"[SC] EXITED ({reason}): spot={spot} opt_exit_ltp={opt_exit_price}"
+                    + (' (live)' if trade.get('mode') == 'live' else ''))
+        return True
+
+    def _sync_backstops(self) -> None:
+        """Notice a live leg whose backstop SL-M filled at the broker: that
+        account is flat at its fill. When every held leg is flat the trade is
+        booked (reason BACKSTOP) — the index trade has nothing left to exit."""
+        with _exit_lock:
+            self._sync_backstops_locked()
+
+    def _sync_backstops_locked(self) -> None:
+        state = self._load_state()
+        trade = state.get('active_trade')
+        legs = (trade or {}).get('legs') or {}
+        if not any(l.get('open') and l.get('sl_record') for l in legs.values()):
+            return
+        from trading_app.algo.second_candle import sc_live
+        changed = False
+        for leg in legs.values():
+            px = sc_live.backstop_filled(self.username, leg)
+            if px is not None:
+                leg.update(open=False, exit=px, exit_confirmed=True, exit_time=datetime.now().isoformat(),
+                           exit_reason='backstop SL-M filled at the broker')
+                changed = True
+                logger.warning(f"[SC] backstop SL-M at {leg.get('backstop')} FILLED at {leg['name']} ({px})")
+                sc_live.alert(self.username, 'sc_exit', f"2nd Candle — backstop filled at {leg['name']}",
+                              f"sold at {px}", trade)
+        if not changed:
+            return
+        self._save_state(state)
+        if not any(l.get('open') for l in legs.values()):
+            self._exit_trade('BACKSTOP', self._exit_reference_spot(self._provider, trade))
 
     # ── Main loop ─────────────────────────────────────────────────────────────
 
@@ -1285,6 +1457,12 @@ class SecondCandleAlgo:
         _stale = state.get('active_trade')
         if _stale and not str(_stale.get('entry_time', '')).startswith(_today_str):
             logger.warning("[SC] Stale active trade from previous day — clearing")
+            if any(l.get('open') for l in (_stale.get('legs') or {}).values()):
+                from trading_app.algo.second_candle import sc_live
+                logger.critical("[SC] yesterday's LIVE trade was never exited here — check the broker")
+                sc_live.alert(self.username, 'sc_order_failed', '2nd Candle — yesterday\'s live trade still open?',
+                              f"NIFTY {_stale.get('strike')} {_stale.get('option_type')} was not sold by the app "
+                              "— check the position at the broker and square it off by hand", _stale)
             state['active_trade'] = None
 
         # Reset the one-trade-a-day flag at the start of a new trading day
@@ -1294,7 +1472,7 @@ class SecondCandleAlgo:
             logger.info("[SC] New trading day — traded_today reset")
         self._save_state(state)
 
-        logger.info("[SC] Paper mode — signals are booked in state only, no broker orders")
+        logger.info(f"[SC] Mode {self._mode().upper()} — read again at each entry (SC_MODE)")
 
         # ── Wait for NFO instruments (may need a live market session) ─────────
         logger.info("[SC] Fetching NFO instruments...")
@@ -1317,6 +1495,8 @@ class SecondCandleAlgo:
 
         last_signal_minute:      Optional[int] = None
         last_exit_candle_minute: int = -1
+        last_exit_retry:   float = 0.0
+        last_backstop_sync: float = 0.0
 
         while not self._stop_event.is_set():
             try:
@@ -1332,10 +1512,22 @@ class SecondCandleAlgo:
                 if (h > 15) or (h == 15 and m >= 28):
                     state = self._load_state()
                     if state.get('active_trade'):
-                        self._exit_trade(
+                        closed = self._exit_trade(
                             'EOD',
                             self._exit_reference_spot(provider, state['active_trade']),
                         )
+                        if not closed:
+                            # A live leg the broker refused: keep trying until
+                            # 15:40, then stop and say so — never walk away silently.
+                            if h * 60 + m < _EXIT_GIVE_UP_MIN:
+                                time.sleep(_EXIT_RETRY_SECS)
+                                continue
+                            from trading_app.algo.second_candle import sc_live
+                            logger.critical("[SC] live exit still refused at 15:40 — LEFT OPEN at the broker")
+                            sc_live.alert(self.username, 'sc_order_failed',
+                                          '2nd Candle — LIVE POSITION LEFT OPEN',
+                                          'the exit was refused until 15:40 — square it off by hand now',
+                                          state['active_trade'])
                     logger.info("[SC] EOD cutoff reached — monitor loop ending")
                     break
 
@@ -1346,6 +1538,20 @@ class SecondCandleAlgo:
 
                 # ── In trade → check SL / Target every second (kill-switch never blocks exits)
                 if state.get('active_trade'):
+                    _at0 = state['active_trade']
+                    # A live exit the broker refused: finish it before anything else.
+                    if _at0.get('exit_pending'):
+                        if time.monotonic() - last_exit_retry >= _EXIT_RETRY_SECS:
+                            last_exit_retry = time.monotonic()
+                            self._exit_trade(_at0['exit_pending']['reason'], _at0['exit_pending']['spot'])
+                        time.sleep(1)
+                        continue
+                    if _at0.get('legs') and time.monotonic() - last_backstop_sync >= _BACKSTOP_SYNC_SECS:
+                        last_backstop_sync = time.monotonic()
+                        self._sync_backstops()
+                        if not self._load_state().get('active_trade'):
+                            time.sleep(1)
+                            continue
                     # Cut-off square-off (backtest's "Time Exit"). Without this the
                     # position ran on to the 15:28 EOD sweep — three minutes the
                     # backtest never holds.

@@ -2515,6 +2515,15 @@
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 id="tstOptTitle" style="margin:0;">🟢 3 SuperTrend Touch Best Params</h4>
                         <button id="tstRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <label style="font-size:12px;display:flex;align-items:center;gap:4px;" title="Low DD + max profit = the lower of a row's net and low-drawdown percentiles: high only when it is near the top on BOTH. ★ = no other row earns more with the same or less drawdown.">Rank by
+                            <select id="tstOptRank" style="font-size:12px;padding:2px 4px;">
+                                <option value="net">Max profit (Net ₹)</option>
+                                <option value="balance">Low DD + max profit</option>
+                                <option value="frontier">★ Best net for each DD only</option>
+                                <option value="low_dd">Lowest DD</option>
+                                <option value="net_dd">Net ÷ DD</option>
+                            </select>
+                        </label>
                     </div>
                     <small id="tstOptMeta"></small>
                 </div>

@@ -21,7 +21,7 @@
     <!-- ── Tab bar ────────────────────────────────────────────── -->
     <div class="ag-tab-bar">
         <button class="ag-tab active" id="algo-tab-active"           onclick="algoSwitch('active')">Active Trade</button>
-        <button class="ag-tab"        id="algo-tab-sc"              onclick="algoSwitch('sc')">2nd 30s Candle (Paper)</button>
+        <button class="ag-tab"        id="algo-tab-sc"              onclick="algoSwitch('sc')">2nd 30s Candle <span id="scTabMode">(Paper)</span></button>
         <button class="ag-tab"        id="algo-tab-tmf"             onclick="algoSwitch('tmf')">30-Min Fakeout</button>
         <button class="ag-tab"        id="algo-tab-cpr"             onclick="algoSwitch('cpr')">CPR Logic</button>
         <button class="ag-tab"        id="algo-tab-straddle"        onclick="algoSwitch('straddle')">ATM Straddle</button>
@@ -100,7 +100,7 @@
 
     <!-- ── Header ──────────────────────────────────────────────── -->
     <div class="ag-header">
-        <span class="ag-title">Candle Breakout — Paper Trade</span>
+        <span class="ag-title">Candle Breakout — <span id="scTitleMode">Paper Trade</span></span>
         <button class="ag-info-btn" id="scLogicBtn" onclick="scShowLogic()"
                 title="View strategy logic, entry &amp; exit rules" aria-label="Strategy logic">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -115,6 +115,14 @@
             <span class="ag-badge-dot"></span>
             <span id="scBadgeText">No Trade · Paper</span>
         </span>
+        <!-- Live/Paper — SC_MODE. Read by the thread at each entry, no restart. -->
+        <div class="rtp-period-tabs" id="scModeToggle" style="margin-left:0"
+             title="Live: a real MARKET buy at every account with BROKER_N_SC_ACTIVE (BROKER_N_SC_LOTS each) plus a backstop SL-M. Paper: simulated at the option LTP, nothing sent. Applies from the next entry; a trade already at a broker is exited there.">
+            <button class="rtp-period-tab" data-mode="live"  onclick="scSetMode('live')">Live</button>
+            <button class="rtp-period-tab" data-mode="paper" onclick="scSetMode('paper')">Paper</button>
+        </div>
+        <span id="scModeBadge" class="dg-badge dg-badge--info" title="">PAPER</span>
+        <span id="scAccounts" class="sc-accounts" style="font-size:12px;color:#455a64"></span>
         <span class="ag-last-upd" id="scLastUpd" style="margin-left:auto"></span>
     </div>
 

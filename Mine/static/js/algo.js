@@ -184,7 +184,7 @@ function _scOpen(src, data) {
     if (!trade) return [];
     const live = data.live || null;
     return [{
-        label: src.label, mode: src.mode, direction: trade.direction,
+        label: src.label, mode: trade.mode || 'paper', direction: trade.direction,
         instrument: `${trade.option_type ?? ''} ${trade.strike ?? '—'}`.trim(),
         entrySpot: trade.entry_spot, liveSpot: live ? live.spot : undefined,
         sl: trade.sl_level, target: trade.target_level,
@@ -199,6 +199,7 @@ function _scDone(src, t) {
     const pts = t.opt_pnl_pts ?? (t.opt_exit_price != null && t.opt_entry_price != null
         ? +(t.opt_exit_price - t.opt_entry_price).toFixed(2) : null);
     return _activeDoneRow(src, {
+        mode: t.mode || 'paper',
         direction: t.direction, instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
         entryTime: t.entry_time, exitTime: t.exit_time,
         entryPx: t.opt_entry_price, exitPx: t.opt_exit_price, pts,
@@ -308,7 +309,7 @@ function _legsDone(src, t) {
 
 const _ACTIVE_SOURCES = [
     { label: '2nd 30s Candle', url: '/api/algo/sc/status', histUrl: '/api/algo/sc/history',
-      mode: 'paper', open: _scOpen, done: _scDone },
+      open: _scOpen, done: _scDone },
     { label: '30-Min Fakeout', url: '/api/algo/thirty-min-fakeout/status',
       histUrl: '/api/algo/thirty-min-fakeout/history', open: _tmfOpen, done: _tmfDone },
     { label: 'CPR Logic', kind: 'cpr', url: '/api/algo/cpr-logic/status', histUrl: '/api/algo/cpr-logic/history',
@@ -1029,6 +1030,66 @@ function scSaveSettings(btn) {
         .catch(e => { _unbusy(btn, 'Save'); alert('Request failed: ' + e); });
 }
 
+// ── SC Live / Paper (SC_MODE) ───────────────────────────────────────────────
+// Persisted, re-read by the thread at every entry — no restart. A trade already
+// at a broker is exited there whatever the toggle says later.
+let _scMode = 'paper';
+
+function _scRenderMode(data) {
+    if (!data || !data.mode) return;
+    _scMode = data.mode === 'live' ? 'live' : 'paper';
+    document.querySelectorAll('#scModeToggle .rtp-period-tab').forEach(b =>
+        b.classList.toggle('active', b.dataset.mode === _scMode));
+    const accts = data.accounts || [];
+    const ok = accts.filter(a => a.ok);
+    const b = document.getElementById('scModeBadge');
+    if (b) {
+        if (_scMode === 'paper') {
+            b.className = 'dg-badge dg-badge--info'; b.textContent = 'PAPER';
+            b.title = 'Simulated at the option LTP and recorded — no order reaches any broker';
+        } else if (data.live_armed) {
+            b.className = 'dg-badge dg-badge--neg'; b.textContent = 'LIVE ORDERS';
+            b.title = 'Real orders at: ' + ok.map(a => `${a.name} × ${a.lots} lot(s)`).join(', ');
+        } else {
+            b.className = 'dg-badge dg-badge--warn'; b.textContent = 'LIVE · NO ACCOUNT';
+            b.title = 'Live mode, but no zerodha/fyers account has BROKER_N_SC_ACTIVE=true and BROKER_N_SC_LOTS set — an entry would send nothing';
+        }
+    }
+    const live = _scMode === 'live';
+    // The accounts a live entry reaches, by name — always shown, so it is clear
+    // where the next order goes (Paper: where it WOULD go once switched to Live).
+    const box = document.getElementById('scAccounts');
+    if (box) {
+        const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        box.innerHTML = !accts.length
+            ? '<span style="color:#c62828">No broker has BROKER_N_SC_ACTIVE=true</span>'
+            : (live ? 'Broker: ' : 'Broker (when Live): ') + accts.map(a => a.ok
+                ? `<b style="color:${live ? '#c62828' : '#455a64'}">${esc(a.name)}</b> × ${a.lots} lot${a.lots > 1 ? 's' : ''}`
+                : `<span style="color:#b26a00;text-decoration:line-through" title="${esc(a.why)}">${esc(a.name)}</span> <span style="color:#b26a00">(${esc(a.why)})</span>`
+              ).join(' · ');
+    }
+    const t1 = document.getElementById('scTitleMode'); if (t1) t1.textContent = live ? 'Live Trade' : 'Paper Trade';
+    const t2 = document.getElementById('scTabMode'); if (t2) t2.textContent = live ? '(Live)' : '(Paper)';
+}
+
+function scSetMode(mode) {
+    if (mode === _scMode) return;
+    if (mode === 'live' &&
+        !confirm('Switch 2nd 30s Candle to LIVE? From the next entry, a real MARKET buy goes to every account with BROKER_N_SC_ACTIVE=true, at BROKER_N_SC_LOTS lots each, with a backstop SL-M.')) return;
+    if (mode === 'paper' &&
+        !confirm('Switch 2nd 30s Candle to PAPER? New entries are simulated only. A trade already at a broker is still exited there.')) return;
+    fetch('/api/algo/sc/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
+    })
+        .then(r => r.json())
+        .then(d => {
+            if (!d.success) { alert('Mode change failed: ' + (d.error || 'Unknown error')); return; }
+            _scRenderMode(d);
+            _scFetchStatus();
+        })
+        .catch(e => alert('Request failed: ' + e));
+}
+
 // ── SC status ───────────────────────────────────────────────────────────────
 
 function _scFetchStatus() {
@@ -1056,15 +1117,20 @@ function _scFetchStatus() {
         });
 }
 
+let _scLastTrade = null;
 function _scRenderStatus(data) {
     const trade  = data.state && data.state.active_trade;
+    _scLastTrade = trade || null;
     const live   = data.live || null;
     const active = !!data.active;
 
+    _scRenderMode(data);
+    const tradeMode = active && trade.mode === 'live' ? 'Live' : (active ? 'Paper' : (_scMode === 'live' ? 'Live' : 'Paper'));
     const badge = document.getElementById('scBadge');
     badge.className = 'ag-badge ' + (active ? 'active' : 'inactive');
     document.getElementById('scBadgeText').textContent =
-        active ? (trade.direction + ' ' + trade.option_type + ' · Paper') : 'No Trade · Paper';
+        active ? (trade.direction + ' ' + trade.option_type + ' · ' + tradeMode
+                  + (trade.exit_pending ? ' · EXIT RETRYING' : '')) : 'No Trade · ' + tradeMode;
 
     document.getElementById('scLastUpd').textContent =
         new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1090,6 +1156,14 @@ function _scRenderStatus(data) {
         ..._algoOptTiles(trade, live),
         { label: 'Entry Time',   value: trade.entry_time ? _fmtTime(trade.entry_time) : '—' },
     ];
+    if (trade.mode === 'live') {
+        const legs = Object.values(trade.legs || {});
+        tiles.push({ label: 'Live legs', cls: legs.some(l => l.qty) ? '' : 'ag-neg',
+            value: legs.length ? legs.map(l => l.qty
+                ? `${l.name} ${l.qty} @ ${l.entry ?? '—'}${l.open === false ? ' (flat)' : ''}${l.backstop ? ` · SL-M ${l.backstop}` : ''}`
+                : `${l.name}: ${l.error || 'not filled'}`).join('<br>')
+                : (trade.live_error || 'no order sent') });
+    }
 
     grid.innerHTML = tiles.map(t =>
         `<div class="ag-stat">
@@ -1441,7 +1515,10 @@ function scShowLogic() {
 
 
 function scExitNow(btn) {
-    if (!confirm('Force-close the active Candle Breakout paper trade? It is booked out at the current option LTP — no broker order is sent.')) return;
+    const _live = _scLastTrade && _scLastTrade.mode === 'live';
+    if (!confirm(_live
+        ? 'Force-close the active Candle Breakout LIVE trade? Every account\'s position is SOLD AT MARKET now and its backstop cancelled.'
+        : 'Force-close the active Candle Breakout paper trade? It is booked out at the current option LTP — no broker order is sent.')) return;
     _setBusy(btn, 'Exiting…');
     fetch('/api/algo/sc/exit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         .then(r => r.json())
