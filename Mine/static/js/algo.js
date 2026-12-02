@@ -2600,6 +2600,7 @@ function _smOpenBrokerHoldings(gid, label) {
         </button>
     </div>
     <div class="sm-modal-stats" id="sm-bh-stats" style="display:none"></div>
+    <div class="sm-bh-filter" id="sm-bh-filter" style="display:none"></div>
     <div class="sm-modal-table-wrap sm-bh-grid-wrap">
         <div class="sm-signal-loading">Fetching live prices…</div>
     </div>
@@ -2614,11 +2615,44 @@ function _smOpenBrokerHoldings(gid, label) {
         .then(results => {
             if (!document.getElementById('sm-broker-holdings-modal')) return;   // closed meanwhile
             const failed = results.filter(r => !r.d || !r.d.success).map(r => _smConfigMeta[r.id]?.index || r.id);
-            const rows = _smMergeHoldings(results
+            const perConfig = results
                 .filter(r => r.d && r.d.success)
-                .map(r => ({ label: _smConfigMeta[r.id]?.index || r.id, holdings: r.d.live_holdings || [] })));
-            _smRenderBrokerHoldings(rows, failed);
+                .map(r => ({ id: r.id, label: _smConfigMeta[r.id]?.index || r.id, holdings: r.d.live_holdings || [] }));
+            _smRenderBrokerHoldingsFilter(perConfig, failed);
         });
+}
+
+// Group checkboxes: one per config, all ticked on open. Unticking a group drops
+// its holdings from the merge, so every row, chip and total re-sums over the
+// ticked groups only. Page-side only; nothing is saved.
+function _smRenderBrokerHoldingsFilter(perConfig, failed) {
+    const bar = document.getElementById('sm-bh-filter');
+    const esc = DataGrid.escape;
+    const selected = new Set(perConfig.map(c => c.id));
+    const rerender = () => _smRenderBrokerHoldings(
+        _smMergeHoldings(perConfig.filter(c => selected.has(c.id))), failed);
+
+    if (bar && perConfig.length > 1) {
+        bar.style.display = '';
+        bar.innerHTML = `<span class="sm-bh-filter-lbl">Groups</span>` +
+            perConfig.map(c => `
+            <label class="sm-bh-filter-opt" title="${esc((c.holdings || []).length)} stocks">
+                <input type="checkbox" data-id="${esc(c.id)}" checked>
+                <span>${esc(c.label)}</span>
+            </label>`).join('') +
+            `<button type="button" class="sm-bh-filter-all">All</button>`;
+        bar.addEventListener('change', e => {
+            const cb = e.target.closest('input[type=checkbox]');
+            if (!cb) return;
+            cb.checked ? selected.add(cb.dataset.id) : selected.delete(cb.dataset.id);
+            rerender();
+        });
+        bar.querySelector('.sm-bh-filter-all').addEventListener('click', () => {
+            bar.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = true; selected.add(cb.dataset.id); });
+            rerender();
+        });
+    }
+    rerender();
 }
 
 function _smRenderBrokerHoldings(rows, failed) {

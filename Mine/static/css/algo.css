@@ -1726,6 +1726,28 @@ body.ocean-theme .sm-gl-overlay {
 .sm-modal-box.sm-broker-holdings-modal { width: 96vw; max-width: 1280px; }
 .sm-bh-grid-wrap { padding: 12px 16px 16px; }
 .sm-bh-grid-wrap .sm-signal-loading { padding: 24px 0; text-align: center; }
+/* group checkboxes above the grid: unticked groups drop out of rows + totals */
+.sm-bh-filter {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    padding: 10px 16px 0;
+}
+.sm-bh-filter-lbl {
+    font-size: 0.68rem; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--ag-text-2);
+}
+.sm-bh-filter-opt {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; font-size: 0.74rem; cursor: pointer;
+    border: 1px solid var(--ag-border); border-radius: 12px;
+    color: var(--ag-text);
+}
+.sm-bh-filter-opt:has(input:not(:checked)) { opacity: .55; }
+.sm-bh-filter-opt input { margin: 0; cursor: pointer; }
+.sm-bh-filter-all {
+    font-size: 0.7rem; padding: 3px 9px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--ag-border); background: transparent; color: var(--ag-text-2);
+}
+.sm-bh-filter-all:hover { border-color: var(--ag-accent); color: var(--ag-accent); }
 /* one chip per config holding the stock: "NIFTY 500 ×12" */
 .sm-bh-grp {
     display: inline-block;

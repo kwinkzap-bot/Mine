@@ -45,6 +45,9 @@
             <span id="activeBadgeText">No active trades</span>
         </span>
         <div class="ag-card-hdr-actions" style="margin-left:auto">
+            <button class="ag-btn ag-btn-strikes" id="activeCombinedBtn" style="margin-right:6px"
+                    onclick="allAlgosCombinedOpen()"
+                    title="Every live algo's booked trades merged into one book: pick the algos, see cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
             <button class="ag-btn ag-btn-strikes" id="activeRefreshBtn"
                     onclick="_activeFetchAll(this)">↻ Refresh</button>
             <span class="ag-last-upd" id="activeLastUpd"></span>

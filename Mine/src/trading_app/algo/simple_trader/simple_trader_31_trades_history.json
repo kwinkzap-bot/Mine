@@ -1,0 +1,84 @@
+[
+  {
+    "date": "2026-12-02",
+    "n": 1,
+    "mode": "paper",
+    "side": "Short",
+    "signal_bar": "2026-12-02 11:18:00",
+    "signal": {
+      "rsi": null,
+      "close": 83421.33,
+      "level": 83394.79,
+      "touch_high": 83443.33,
+      "touch_low": 83394.79,
+      "supertrend": 83439.21
+    },
+    "index_entry": 83392.82,
+    "entry_time": "11:22",
+    "index_exit": 83440.97,
+    "exit_time": "11:24",
+    "result": "SuperTrend stop",
+    "strike": 83600,
+    "option_type": "PE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 510.0,
+        "exit": 480.0,
+        "pnl": -600.0,
+        "exit_reason": null,
+        "entry_time": "11:22:21",
+        "exit_time": "11:24:41",
+        "charges": 103.0,
+        "net": -703.0
+      }
+    },
+    "pnl": -600.0,
+    "charges": 103.0,
+    "net": -703.0,
+    "unconfirmed": null
+  },
+  {
+    "date": "2026-12-02",
+    "n": 2,
+    "mode": "paper",
+    "side": "Short",
+    "signal_bar": "2026-12-02 11:24:00",
+    "signal": {
+      "rsi": null,
+      "close": 83430.54,
+      "level": 83405.67,
+      "touch_high": 83461.47,
+      "touch_low": 83405.67,
+      "supertrend": 83439.21
+    },
+    "index_entry": 83406.35,
+    "entry_time": "11:28",
+    "index_exit": 83479.47,
+    "exit_time": "11:30",
+    "result": "SuperTrend Up",
+    "strike": 83600,
+    "option_type": "PE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 502.6,
+        "exit": 454.8,
+        "pnl": -956.0,
+        "exit_reason": null,
+        "entry_time": "11:28:24",
+        "exit_time": "11:30:01",
+        "charges": 103.0,
+        "net": -1059.0
+      }
+    },
+    "pnl": -956.0,
+    "charges": 103.0,
+    "net": -1059.0,
+    "unconfirmed": null
+  }
+]

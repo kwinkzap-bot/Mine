@@ -109,5 +109,46 @@
     "charges": 103.0,
     "net": -1627.25,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-12-02",
+    "n": 1,
+    "mode": "live",
+    "side": "Short",
+    "signal_bar": "2026-12-02 11:40:00",
+    "signal": {
+      "rsi": null,
+      "close": 25606.15,
+      "level": 25597.05,
+      "touch_high": 25623.6,
+      "touch_low": 25597.05,
+      "supertrend": 25622.12
+    },
+    "index_entry": 25576.45,
+    "entry_time": "11:50",
+    "index_exit": 25583.0,
+    "exit_time": "12:37",
+    "result": "SuperTrend stop",
+    "strike": 25700,
+    "option_type": "PE",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 258.35,
+        "exit": 247.15,
+        "pnl": -728.0,
+        "exit_reason": null,
+        "entry_time": "11:50:05",
+        "exit_time": "12:37:02",
+        "charges": 103.0,
+        "net": -831.0
+      }
+    },
+    "pnl": -728.0,
+    "charges": 103.0,
+    "net": -831.0,
+    "unconfirmed": null
   }
 ]

@@ -76,7 +76,7 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 203.01,
+          "entry_price": 213.16,
           "qty": 59,
           "entry_date": "2026-07-02",
           "order": {
@@ -184,7 +184,7 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 728.6,
+          "entry_price": 749.71,
           "qty": 16,
           "entry_date": "2026-10-30",
           "order": {
@@ -236,7 +236,7 @@
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
       },
-      "cash_balance": 67.32,
+      "cash_balance": 0.0,
       "exit_history": [
         {
           "symbol": "SCHNEIDER",
@@ -506,7 +506,7 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 805.46,
+          "entry_price": 805.4,
           "qty": 16,
           "entry_date": "2026-10-01",
           "order": {
@@ -542,7 +542,7 @@
         },
         {
           "symbol": "RUBICON",
-          "entry_price": 1668.6,
+          "entry_price": 1657.15,
           "qty": 5,
           "entry_date": "2026-10-30",
           "order": {
@@ -558,7 +558,7 @@
         "broker_type": "dhan",
         "broker_name": "Saranya (Dhan)"
       },
-      "cash_balance": 22.53,
+      "cash_balance": 80.74,
       "exit_history": [
         {
           "symbol": "SCHNEIDER",
@@ -725,7 +725,7 @@
       "live_entries": [
         {
           "symbol": "HFCL",
-          "entry_price": 200.56,
+          "entry_price": 213.16,
           "qty": 45,
           "entry_date": "2026-08-04"
         },
@@ -779,7 +779,7 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 233.5,
+          "entry_price": 235.52,
           "qty": 33,
           "entry_date": "2026-10-01",
           "order": {
@@ -791,7 +791,7 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 728.7,
+          "entry_price": 749.71,
           "qty": 12,
           "entry_date": "2026-10-30",
           "order": {
@@ -839,7 +839,7 @@
         },
         {
           "symbol": "KALYANKJIL",
-          "entry_price": 697.2,
+          "entry_price": 697.91,
           "qty": 11,
           "entry_date": "2026-12-01",
           "order": {
@@ -855,7 +855,7 @@
         "broker_type": "zerodha",
         "broker_name": "Kavin (Kite)"
       },
-      "cash_balance": 40.53,
+      "cash_balance": 0.0,
       "exit_history": [
         {
           "symbol": "HSCL",
@@ -1078,7 +1078,7 @@
         },
         {
           "symbol": "STLTECH",
-          "entry_price": 764.98,
+          "entry_price": 764.82,
           "qty": 12,
           "entry_date": "2026-10-30",
           "order": {
@@ -1102,7 +1102,7 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 279.39,
+          "entry_price": 285.15,
           "qty": 42,
           "entry_date": "2026-12-01",
           "order": {
@@ -1118,7 +1118,7 @@
         "broker_type": "dhan",
         "broker_name": "Saranya (Dhan)"
       },
-      "cash_balance": 129.25,
+      "cash_balance": 0.0,
       "exit_history": [
         {
           "symbol": "RRKABEL",
@@ -1196,7 +1196,7 @@
       "live_entries": [
         {
           "symbol": "STLTECH",
-          "entry_price": 786.67,
+          "entry_price": 749.71,
           "qty": 15,
           "entry_date": "2026-10-01"
         },
@@ -1244,7 +1244,7 @@
         },
         {
           "symbol": "WELSPUNLIV",
-          "entry_price": 235.83,
+          "entry_price": 235.52,
           "qty": 48,
           "entry_date": "2026-10-01"
         },
@@ -1262,7 +1262,7 @@
         },
         {
           "symbol": "ABDL",
-          "entry_price": 853.4,
+          "entry_price": 854.7,
           "qty": 10,
           "entry_date": "2026-12-01",
           "order": {
@@ -1328,7 +1328,120 @@
           "pnl_pct": -16.41
         }
       ],
-      "cash_balance": 91.87
+      "cash_balance": 648.15
+    },
+    {
+      "id": "c6d484a6",
+      "label": "Nifty 500 \u00b7 Monthly \u00b7 Top 15 \u00b7 Exit >75",
+      "index": "NIFTY 500",
+      "top_n": 15,
+      "exit_rank": 75,
+      "rebalance_freq": "monthly",
+      "investment": 100000.0,
+      "monthly_add": 0.0,
+      "monthly_add_type": "static",
+      "monthly_investment_log": [],
+      "start_date": "2025-01-01",
+      "status": "watching",
+      "added_at": "2026-12-02 09:39",
+      "live_since": "2026-12-02",
+      "live_entries": [
+        {
+          "symbol": "CUPID",
+          "entry_price": 436.25,
+          "qty": 15,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "STLTECH",
+          "entry_price": 663.8,
+          "qty": 10,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "WELSPUNLIV",
+          "entry_price": 289.65,
+          "qty": 23,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "ATHERENERG",
+          "entry_price": 1951.9,
+          "qty": 3,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "WELCORP",
+          "entry_price": 2405.0,
+          "qty": 2,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "LAURUSLABS",
+          "entry_price": 2525.9,
+          "qty": 2,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "SANSERA",
+          "entry_price": 4934.8,
+          "qty": 1,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "RUBICON",
+          "entry_price": 1923.0,
+          "qty": 3,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "CPPLUS",
+          "entry_price": 4317.9,
+          "qty": 1,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "KALYANKJIL",
+          "entry_price": 702.4,
+          "qty": 11,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "ABDL",
+          "entry_price": 856.85,
+          "qty": 9,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "GLAND",
+          "entry_price": 3506.5,
+          "qty": 2,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "AEGISLOG",
+          "entry_price": 1349.7,
+          "qty": 6,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "PVRINOX",
+          "entry_price": 1670.68,
+          "qty": 5,
+          "entry_date": "2026-12-02"
+        },
+        {
+          "symbol": "AETHER",
+          "entry_price": 1879.76,
+          "qty": 5,
+          "entry_date": "2026-12-02"
+        }
+      ],
+      "broker": {
+        "instance": 6,
+        "broker_type": "dhan",
+        "broker_name": "Saranya (Dhan)"
+      }
     }
   ]
 }

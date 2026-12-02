@@ -17,9 +17,11 @@
     function makeCombined(cfg) {
     let modal = null;
     const $ = (id) => modal && modal.querySelector('#' + id);
+    // A def may bring its own `api` and `adapt` (history row → the Simple Trader row shape norm()
+    // reads), and a `group` heading for the chip list — the all-algos popup on Active Trade does.
     const DEFS = cfg.defs.map((d, i) => ({
-        id: 's' + d.n, n: d.n, name: d.name, color: COLORS[i % COLORS.length], symbol: d.symbol,
-        side: d.side, api: '/api/algo/simple-trader-' + d.n + '/history',
+        id: d.id || 's' + d.n, n: d.n, name: d.name, color: COLORS[i % COLORS.length], symbol: d.symbol,
+        side: d.side, api: d.api || '/api/algo/simple-trader-' + d.n + '/history', adapt: d.adapt, group: d.group,
     }));
 
     // id → {status:'idle'|'loading'|'done'|'error', raw:[history rows], trades:[book rows], msg}
@@ -49,8 +51,9 @@
         const gross = Number(t.pnl || 0), charges = Number(t.charges || 0);
         const net = t.net != null ? Number(t.net) : gross - charges;
         return {
-            sid: def.id, sname: def.name, color: def.color, symbol: def.symbol, side: t.option_type || def.side,
-            strike: t.strike, entry: `${t.date} ${t.entry_time || '00:00'}`, exit: `${t.date} ${t.exit_time || ''}`,
+            sid: def.id, sname: def.name, color: def.color, symbol: t.symbol || def.symbol, side: t.option_type || def.side,
+            strike: t.strike, entry: t.entry_at || `${t.date} ${t.entry_time || '00:00'}`,
+            exit: t.exit_at || `${t.date} ${t.exit_time || ''}`,
             ep: avg('entry'), xp: avg('exit'), lots, mode: t.mode || 'paper',
             gross, brok: charges, nb: net, net: basis === 'gross' ? gross : net, reason: t.result || '',
         };
@@ -112,7 +115,7 @@
             try {
                 const data = await (await fetch(d.api)).json();
                 if (!data.success) throw new Error(data.error || 'failed');
-                st.raw = (data.trades || []).filter(t => t.pnl != null);
+                st.raw = (data.trades || []).map(t => d.adapt ? d.adapt(t) : t).filter(t => t && t.pnl != null);
                 st.status = 'done';
             } catch (e) { st.status = 'error'; st.msg = e.message || String(e); }
         }));
@@ -159,10 +162,23 @@
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display !== 'none') close(); });
         $('bcRun').addEventListener('click', loadAll);
         $('bcStrats').addEventListener('change', (e) => {
-            const id = e.target.dataset && e.target.dataset.sid;
-            if (!id) return;
-            e.target.checked ? selected.add(id) : selected.delete(id);
-            page = 0; paintResults();
+            const ds = e.target.dataset || {};
+            if (ds.group != null) {           // a group heading ticks / unticks its whole group
+                DEFS.filter(d => (d.group || '') === ds.group).forEach(d =>
+                    e.target.checked ? selected.add(d.id) : selected.delete(d.id));
+                page = 0; paintStatus(); paintResults();
+                return;
+            }
+            if (!ds.sid) return;
+            e.target.checked ? selected.add(ds.sid) : selected.delete(ds.sid);
+            page = 0; paintStatus(); paintResults();
+        });
+        $('bcStrats').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-pick]');
+            if (!b) return;
+            selected.clear();
+            if (b.dataset.pick === 'all') DEFS.forEach(d => selected.add(d.id));
+            page = 0; paintStatus(); paintResults();
         });
         $('bcResults').addEventListener('click', (e) => {
             const pg = e.target.closest('[data-page]');
@@ -195,13 +211,26 @@
 
     function paintStatus() {
         if (!modal) return;
-        $('bcStrats').innerHTML = DEFS.map(d => {
+        const chip = d => {
             const s = state[d.id];
             const tag = s.status === 'loading' ? 'loading…' : s.status === 'error' ? 'failed' : s.status === 'done' ? s.trades.length + ' trades' : 'waiting';
             return `<label class="bc-chip ${s.status}" title="${esc(s.msg || d.symbol + ' ' + d.side)}">
                 <input type="checkbox" data-sid="${d.id}" ${selected.has(d.id) ? 'checked' : ''}>
                 <i style="background:${d.color}"></i><b>${esc(d.name)}</b><span>${esc(tag)}</span></label>`;
-        }).join('');
+        };
+        const picks = `<div class="bc-picks"><b>${selected.size} of ${DEFS.length} selected</b>
+            <button type="button" data-pick="all">Select all</button><button type="button" data-pick="none">Clear</button></div>`;
+        const groups = [...new Set(DEFS.map(d => d.group || ''))];
+        $('bcStrats').innerHTML = picks + (groups.length > 1 || groups[0]
+            ? groups.map(g => {
+                const ds = DEFS.filter(d => (d.group || '') === g);
+                const on = ds.filter(d => selected.has(d.id)).length;
+                return `<div class="bc-group"><label class="bc-group-hd"><input type="checkbox" data-group="${esc(g)}"
+                    ${on === ds.length ? 'checked' : ''} ${on && on < ds.length ? 'data-mixed="1"' : ''}>${esc(g || 'Other')}
+                    <span>${on}/${ds.length}</span></label><div class="bc-group-chips">${ds.map(chip).join('')}</div></div>`;
+            }).join('')
+            : DEFS.map(chip).join(''));
+        $('bcStrats').querySelectorAll('[data-mixed]').forEach(el => { el.indeterminate = true; });
         const notes = DEFS.filter(d => state[d.id].status === 'error').map(d => `<b>${esc(d.name)}</b>: ${esc(state[d.id].msg)}`);
         notes.push('A trade appears here once it is booked (closed and its fills settled); an open position is not counted until then.');
         $('bcNote').innerHTML = notes.join('<br>');
@@ -317,7 +346,7 @@
         const dowEntries = dows.map((n, i) => byDow.has(i) ? { label: n, s: stats(byDow.get(i)) } : null).filter(Boolean);
         const byYear = [...groupBy(rows, r => r.entry.slice(0, 4))].sort().map(([k, v]) => ({ label: k, s: stats(v) }));
         const bySym = [...groupBy(rows, r => r.symbol)].map(([k, v]) => ({ label: k, s: stats(v) }));
-        const bySide = [...groupBy(rows, r => r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
+        const bySide = [...groupBy(rows, r => r.side === 'PE' ? 'Put Option Long' : r.side === 'CE' ? 'Call Option Long' : (r.side || 'Other'))].map(([k, v]) => ({ label: k, s: stats(v) }));
         const byStrat = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length)
             .map(d => ({ label: `<i class="bc-dot" style="background:${d.color}"></i>${esc(d.name)}`, plain: d.name, s: stats(state[d.id].trades) }));
         const byWhy = [...groupBy(rows, r => r.reason || 'unknown')].map(([k, v]) => ({ label: esc(k), s: stats(v) }));
@@ -494,5 +523,95 @@
             });
         }
         hullOpen();
+    };
+
+    // ── Every live algo in one book (the Active Trade tab's 🧩 Combined) ──────────────────────
+    // Each algo keeps its history in its own shape; `adapt` turns a row into the Simple Trader
+    // row norm() reads ({date, entry_time | entry_at, exit_at, mode, pnl = gross, charges, net,
+    // legs: {entry, exit, lots}, option_type, strike, symbol, result}). Charges are the algo's own
+    // when it books them, else Zerodha's (algo_charges.js) on the booked fills.
+    const hms = v => (v ? String(v).replace('T', ' ').slice(11, 19) : '');
+    const at = v => (v ? String(v).replace('T', ' ').slice(0, 19) : '');
+    const chg = (segment, entry, exit, qty, short) => {
+        if (entry == null || exit == null || !qty || typeof ZerodhaCharges === 'undefined') return 0;
+        const p = ZerodhaCharges.breakdownForTrade({ segment, entry: Number(entry), exit: Number(exit), qty: Number(qty), short: !!short });
+        return p ? p.total : 0;
+    };
+    const isShort = d => /^(sell|short)$/i.test(String(d || ''));
+
+    const ADAPT = {
+        // 2nd 30s Candle books one lot on the option (opt_pnl_inr); paper since 2026-09-15.
+        sc: t => ({
+            date: t.date, entry_at: at(t.entry_time), exit_at: at(t.exit_time),
+            mode: t.mode || (t.paper ? 'paper' : 'live'), symbol: 'NIFTY', option_type: t.option_type, strike: t.strike,
+            pnl: t.opt_pnl_inr, charges: chg('option', t.opt_entry_price, t.opt_exit_price, t.lot_size || 65),
+            legs: { a: { entry: t.opt_entry_price, exit: t.opt_exit_price, lots: 1 } }, result: t.reason,
+        }),
+        // 30-Min Fakeout: cash stocks, MIS; `lots` is the share count.
+        tmf: t => ({
+            date: t.date || at(t.entry_time).slice(0, 10), entry_at: at(t.entry_time), exit_at: at(t.exit_time),
+            mode: t.mode || 'live', symbol: t.symbol, option_type: isShort(t.direction) ? 'Stock Short' : 'Stock Long',
+            pnl: t.pnl, charges: chg('equity_intraday', t.entry_price, t.exit_price, t.qty, isShort(t.direction)),
+            legs: { a: { entry: t.entry_price, exit: t.exit_price, lots: t.qty } }, result: t.reason,
+        }),
+        // CPR Logic: Simple Trader's shape, entry at the fill, no charges of its own.
+        cpr: t => Object.assign({}, t, {
+            entry_time: t.fill_time || t.entry_time, symbol: 'NIFTY',
+            charges: t.charges != null ? t.charges : Object.values(t.legs || {}).reduce((a, l) =>
+                a + chg('option', l.entry, l.exit, l.qty || (Number(l.lots) || 1) * 65), 0),
+        }),
+        // ATM Straddle: a short straddle held overnight; ₹ per account, summed.
+        str: t => {
+            const acc = Object.values(t.accounts || {});
+            const gross = acc.reduce((a, x) => a + Number(x.gross || 0), 0);
+            const brok = acc.reduce((a, x) => a + Number(x.brokerage || 0), 0);
+            return {
+                date: t.date, entry_at: at(t.entry_time), exit_at: at(t.exit_time), mode: t.mode || 'paper',
+                symbol: 'NIFTY', option_type: 'Short Straddle', strike: t.strike,
+                pnl: acc.length ? gross : t.pnl, charges: acc.length ? brok : 0, net: t.pnl,
+                legs: { a: { entry: t.premium, exit: t.premium != null && t.points != null ? t.premium - t.points : null,
+                             lots: acc.reduce((a, x) => a + (Number(x.lots) || 0), 0) || 1 } },
+                result: t.reason,
+            };
+        },
+        // EMA Confluence: futures swing, carried overnight; `lots` = qty ÷ lot size.
+        ema: t => ({
+            date: at(t.entry_time).slice(0, 10) || t.date, entry_at: at(t.entry_time), exit_at: at(t.exit_time),
+            mode: t.mode || 'live', symbol: t.symbol, option_type: isShort(t.direction) ? 'Future Short' : 'Future Long',
+            pnl: t.pnl, charges: chg('future', t.entry_price, t.exit_price, t.qty, isShort(t.direction)),
+            legs: { a: { entry: t.entry_price, exit: t.exit_price, lots: t.lot_size ? Math.round(t.qty / t.lot_size) : 1 } },
+            result: t.reason,
+        }),
+    };
+
+    let allOpen = null;
+    window.allAlgosCombinedOpen = function () {
+        if (!allOpen) {
+            const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [];
+            const defs = [
+                { id: 'sc', name: '2nd 30s Candle', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
+                  api: '/api/algo/sc/history', adapt: ADAPT.sc },
+                { id: 'tmf', name: '30-Min Fakeout', symbol: 'Stocks', side: 'Stock Long', group: 'Intraday',
+                  api: '/api/algo/thirty-min-fakeout/history', adapt: ADAPT.tmf },
+                { id: 'cpr', name: 'CPR Logic', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
+                  api: '/api/algo/cpr-logic/history', adapt: ADAPT.cpr },
+                { id: 'str', name: 'ATM Straddle', symbol: 'NIFTY', side: 'Short Straddle', group: 'Positional',
+                  api: '/api/algo/straddle/history', adapt: ADAPT.str },
+                { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',
+                  api: '/api/algo/ema-confluence/history', adapt: ADAPT.ema },
+                ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ n, name: 'ST ' + n + '. ' + NAMES[n], symbol: n > 5 ? 'SENSEX' : 'NIFTY',
+                    side: n === 2 ? 'PE' : 'CE', group: 'Simple Trader' })),
+                ...mine.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
+                    side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: 'ST Touch Break · ' + (t.symbol || 'NIFTY') })),
+                ...hull.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'Hull Suite' })),
+            ];
+            allOpen = makeCombined({
+                title: 'Combined — All Live Algos',
+                subtitle: `Every booked trade of the ${defs.length} algos on this page merged into one book; untick an algo (or a whole group) to leave it out.`,
+                csvName: 'combined_all_live_algos.csv',
+                defs,
+            });
+        }
+        allOpen();
     };
 })();

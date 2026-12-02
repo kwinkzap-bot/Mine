@@ -13,6 +13,15 @@
 .bc-chip.running { border-color: #d97706; }
 .bc-chip.error { border-color: #dc2626; }
 .bc-chip.done span { color: #16a34a; }
+/* Live-algo Combined: Select all / Clear, and one row per algo group with a tick-the-group box */
+.bc-picks { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--oip-text); }
+.bc-picks button { padding: 3px 10px; border: 1px solid var(--oip-border); border-radius: 6px; background: var(--oip-bg); color: var(--oip-text); font-size: 12px; cursor: pointer; }
+.bc-picks button:hover { border-color: #2563eb; color: #2563eb; }
+.bc-group { flex-basis: 100%; display: flex; gap: 8px; align-items: flex-start; padding-top: 6px; border-top: 1px dashed var(--oip-border); }
+.bc-group-hd { flex: 0 0 190px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--oip-text); cursor: pointer; padding-top: 5px; }
+.bc-group-hd span { font-weight: 400; color: var(--oip-text-muted, #6b7280); font-size: 11px; }
+.bc-group-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 700px) { .bc-group { flex-direction: column; } .bc-group-hd { flex-basis: auto; } }
 .bc-run-alt { background: #0f766e; }
 .bc-run-alt.on { box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); }
 .bc-cap { border: 1px solid var(--oip-border); border-radius: 10px; background: var(--oip-card-bg, #fff); padding: 12px 14px; margin-bottom: 12px; }
