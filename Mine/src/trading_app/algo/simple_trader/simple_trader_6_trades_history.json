@@ -226,5 +226,60 @@
     "charges": 103.0,
     "net": 5688.0,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-12-03",
+    "n": 1,
+    "mode": "live",
+    "side": "Long",
+    "signal_bar": "2026-12-03 09:15:00",
+    "signal": {
+      "rsi": 79.0,
+      "close": 84061.87,
+      "supertrend": 83885.36,
+      "bb_band": 83864.31,
+      "pivot": "R1",
+      "pivot_level": 83876.4,
+      "cpr_width": 0.294
+    },
+    "index_entry": 84070.74,
+    "entry_time": "09:20",
+    "index_exit": 83981.72,
+    "exit_time": "09:21",
+    "result": "Stop Loss",
+    "strike": 83700,
+    "option_type": "CE",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 20,
+        "entry": 501.55,
+        "exit": 409.1,
+        "pnl": -1849.0,
+        "exit_reason": "backstop SL-M filled at the broker",
+        "entry_time": "09:20:55",
+        "exit_time": "09:21:32",
+        "charges": 103.0,
+        "net": -1952.0
+      },
+      "2": {
+        "name": "Devanai (Kite)",
+        "lots": 0,
+        "qty": 0,
+        "entry": 499.55,
+        "exit": null,
+        "pnl": null,
+        "exit_reason": null,
+        "entry_time": "09:20:56",
+        "exit_time": null,
+        "charges": 103.0,
+        "net": -103.0
+      }
+    },
+    "pnl": -1849.0,
+    "charges": 206.0,
+    "net": -2055.0,
+    "unconfirmed": null
   }
 ]

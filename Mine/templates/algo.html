@@ -19,18 +19,24 @@
 <div class="algo-inner">
 
     <!-- ── Tab bar ────────────────────────────────────────────── -->
+    <!-- Option / Stock: each algo tab below belongs to one group (data-grp); Active Trade is in
+         both and reads only its group's algos. algo.js: algoSetGroup / _ALGO_STOCK_TABS. -->
+    <div class="ag-grp-bar">
+        <button class="ag-grp active" id="algo-grp-option" onclick="algoSetGroup('option')">Option</button>
+        <button class="ag-grp"        id="algo-grp-stock"  onclick="algoSetGroup('stock')">Stock</button>
+    </div>
     <div class="ag-tab-bar">
         <button class="ag-tab active" id="algo-tab-active"           onclick="algoSwitch('active')">Active Trade</button>
-        <button class="ag-tab"        id="algo-tab-sc"              onclick="algoSwitch('sc')">2nd 30s Candle <span id="scTabMode">(Paper)</span></button>
-        <button class="ag-tab"        id="algo-tab-tmf"             onclick="algoSwitch('tmf')">30-Min Fakeout</button>
-        <button class="ag-tab"        id="algo-tab-cpr"             onclick="algoSwitch('cpr')">CPR Logic</button>
-        <button class="ag-tab"        id="algo-tab-straddle"        onclick="algoSwitch('straddle')">ATM Straddle</button>
-        <button class="ag-tab"        id="algo-tab-simple"          onclick="algoSwitch('simple-1')">Simple Trader</button>
-        <button class="ag-tab"        id="algo-tab-mine"            onclick="algoSwitch('mine-nifty')">ST Touch Break</button>
-        {% if hull_tabs %}<button class="ag-tab"        id="algo-tab-hull"            onclick="algoSwitch('{{ hull_tabs[0].key }}')">Hull Suite</button>{% endif %}
-        {% if tst_tabs %}<button class="ag-tab"        id="algo-tab-tst"             onclick="algoSwitch('{{ tst_tabs[0].key }}')">3 SuperTrend</button>{% endif %}
-        <button class="ag-tab"        id="algo-tab-ema-confluence"  onclick="algoSwitch('ema-confluence')">EMA Confluence</button>
-        <button class="ag-tab"        id="algo-tab-swing-momentum"   onclick="algoSwitch('swing-momentum')">Swing Momentum</button>
+        <button class="ag-tab"        id="algo-tab-sc" data-grp="option"              onclick="algoSwitch('sc')">2nd 30s Candle <span id="scTabMode">(Paper)</span></button>
+        <button class="ag-tab"        id="algo-tab-tmf" data-grp="stock"             onclick="algoSwitch('tmf')">30-Min Fakeout</button>
+        <button class="ag-tab"        id="algo-tab-cpr" data-grp="option"             onclick="algoSwitch('cpr')">CPR Logic</button>
+        <button class="ag-tab"        id="algo-tab-straddle" data-grp="option"        onclick="algoSwitch('straddle')">ATM Straddle</button>
+        <button class="ag-tab"        id="algo-tab-simple" data-grp="option"          onclick="algoSwitch('simple-1')">Simple Trader</button>
+        <button class="ag-tab"        id="algo-tab-mine" data-grp="option"            onclick="algoSwitch('mine-nifty')">ST Touch Break</button>
+        {% if hull_tabs %}<button class="ag-tab"        id="algo-tab-hull" data-grp="option"            onclick="algoSwitch('{{ hull_tabs[0].key }}')">Hull Suite</button>{% endif %}
+        {% if tst_tabs %}<button class="ag-tab"        id="algo-tab-tst" data-grp="option"             onclick="algoSwitch('{{ tst_tabs[0].key }}')">3 SuperTrend</button>{% endif %}
+        <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock"  onclick="algoSwitch('ema-confluence')">EMA Confluence</button>
+        <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')">Swing Momentum</button>
     </div>
 
     <!-- ════════════════════════════════════════════════════════ -->
@@ -40,7 +46,7 @@
 
     <!-- ── Header ──────────────────────────────────────────────── -->
     <div class="ag-header">
-        <span class="ag-title">Active Trades — All Live Algos</span>
+        <span class="ag-title" id="activeTitle">Active Trades — Option Algos</span>
         <span id="activeBadge" class="ag-badge inactive">
             <span class="ag-badge-dot"></span>
             <span id="activeBadgeText">No active trades</span>

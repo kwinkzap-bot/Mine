@@ -659,6 +659,32 @@ body.ocean-theme .sm-gl-overlay {
 }
 
 /* ── Tab bar (modern segmented track — shared design with /dashboard) ── */
+/* ── Option / Stock group bar (above the algo tabs) ──────────── */
+.ag-grp-bar {
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px 0;
+    background: var(--ag-bg);
+}
+.ag-grp {
+    padding: 6px 18px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ag-text-2);
+    background: transparent;
+    border: 1px solid var(--ag-border);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    cursor: pointer;
+}
+.ag-grp:hover  { color: var(--ag-text); }
+.ag-grp.active {
+    color: #fff;
+    background: var(--ag-accent);
+    border-color: var(--ag-accent);
+}
+.ag-tab.ag-grp-hidden { display: none; }
+
 .ag-tab-bar {
     display: flex;
     align-items: center;

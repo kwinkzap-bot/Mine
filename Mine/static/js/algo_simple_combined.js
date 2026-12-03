@@ -643,9 +643,13 @@
         }),
     };
 
-    let allOpen = null;
+    // One book per Option / Stock group (algo.js `_algoGroup`): the Stock tab's Active Trade merges
+    // 30-Min Fakeout + EMA Confluence, the Option tab's every other algo.
+    const STOCK_IDS = ['tmf', 'ema'];
+    const allOpen = {};
     window.allAlgosCombinedOpen = function () {
-        if (!allOpen) {
+        const grp = (typeof _algoGroup !== 'undefined' && _algoGroup === 'stock') ? 'stock' : 'option';
+        if (!allOpen[grp]) {
             const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [];
             const defs = [
                 { id: 'sc', name: '2nd 30s Candle', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
@@ -666,13 +670,15 @@
                 ...tst.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend' })),
             ];
-            allOpen = makeCombined({
-                title: 'Combined — All Live Algos',
-                subtitle: `Every booked trade of the ${defs.length} algos on this page merged into one book; untick an algo (or a whole group) to leave it out.`,
-                csvName: 'combined_all_live_algos.csv',
-                defs,
+            const mineDefs = defs.filter(d => STOCK_IDS.includes(d.id) === (grp === 'stock'));
+            const word = grp === 'stock' ? 'Stock' : 'Option';
+            allOpen[grp] = makeCombined({
+                title: `Combined — ${word} Live Algos`,
+                subtitle: `Every booked trade of the ${mineDefs.length} ${word.toLowerCase()} algos on this page merged into one book; untick an algo (or a whole group) to leave it out.`,
+                csvName: `combined_${grp}_live_algos.csv`,
+                defs: mineDefs,
             });
         }
-        allOpen();
+        allOpen[grp]();
     };
 })();

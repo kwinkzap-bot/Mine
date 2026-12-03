@@ -12,6 +12,15 @@ const _ALGO_TABS = ['active', 'sc', 'tmf', 'cpr', 'straddle',
     ...(window.TST_TABS || []).map(m => m.key),
     'ema-confluence', 'swing-momentum'];
 
+// ── Option / Stock groups ──
+// Every algo tab belongs to one group; Active Trade sits in both and reads only
+// the current group's algos (its sources, ⚖ Compare and 🧩 Combined).
+const _ALGO_STOCK_TABS = ['tmf', 'ema-confluence', 'swing-momentum'];
+const algoGroupOf = tab => _ALGO_STOCK_TABS.includes(tab) ? 'stock' : 'option';
+let _algoGroup = (() => {
+    try { return localStorage.getItem('algo_group') === 'stock' ? 'stock' : 'option'; } catch { return 'option'; }
+})();
+
 // Round-trip charges are computed per trade from its own premium turnover
 // (ZerodhaCharges, static/js/algo_charges.js) — a ₹250 option and a ₹40 one do
 // not cost the same, which the old flat ₹135-a-lot figure could not express.
@@ -308,11 +317,49 @@ function _legsDone(src, t) {
     });
 }
 
+// EMA Confluence: stock futures, carried overnight — an open position's entry is
+// usually days old, so its time carries the date. P&L is the state's own
+// unrealized_pnl (future LTP vs fill × qty); SL / target are spot levels.
+function _emacOpen(src, data) {
+    const stocks = (data && data.stocks) || {};
+    const when = v => {
+        if (!v) return '—';
+        const d = new Date(v);
+        return isNaN(d) ? String(v) : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    };
+    return Object.entries(stocks).filter(([, s]) => s.phase === 'in_position').map(([sym, s]) => ({
+        label: src.label, mode: s.mode || (data && data.mode) || 'paper', direction: _activeDir(s.direction),
+        instrument: `${sym} ${s.future_month || ''} FUT × ${s.qty ?? '—'}`.replace(/\s+/g, ' '),
+        entrySpot: s.spot_entry_price, liveSpot: s.spot_ltp ?? null,
+        sl: s.sl_level, target: s.target_level,
+        entryPx: s.entry_price, ltp: s.ltp ?? null,
+        pnl: s.unrealized_pnl != null ? Number(s.unrealized_pnl) : undefined,
+        entryTime: when(s.entry_time),
+    }));
+}
+
+function _emacDone(src, t) {
+    const short = _activeDir(t.direction) === 'SELL';
+    const parts = t.entry_price != null && t.exit_price != null && t.qty
+        ? ZerodhaCharges.breakdownForTrade({ segment: 'future', entry: t.entry_price,
+                                              exit: t.exit_price, qty: t.qty, short }) : null;
+    return _activeDoneRow(src, {
+        mode: t.mode || 'paper', direction: _activeDir(t.direction), instrument: `${t.symbol} FUT × ${t.qty ?? '—'}`,
+        entryTime: t.entry_time, exitTime: t.exit_time, entryPx: t.entry_price, exitPx: t.exit_price,
+        pts: t.entry_price != null && t.exit_price != null
+            ? +((t.exit_price - t.entry_price) * (short ? -1 : 1)).toFixed(2) : null,
+        gross: t.pnl != null ? Number(t.pnl) : null, charges: parts ? parts.total : 0, reason: t.reason,
+    });
+}
+
+// `group` is the Option / Stock group whose Active Trade tab reads the source (default option).
 const _ACTIVE_SOURCES = [
     { label: '2nd 30s Candle', url: '/api/algo/sc/status', histUrl: '/api/algo/sc/history',
       open: _scOpen, done: _scDone },
-    { label: '30-Min Fakeout', url: '/api/algo/thirty-min-fakeout/status',
+    { label: '30-Min Fakeout', group: 'stock', url: '/api/algo/thirty-min-fakeout/status',
       histUrl: '/api/algo/thirty-min-fakeout/history', open: _tmfOpen, done: _tmfDone },
+    { label: 'EMA Confluence', group: 'stock', url: '/api/algo/ema-confluence/status',
+      histUrl: '/api/algo/ema-confluence/history', open: _emacOpen, done: _emacDone },
     { label: 'CPR Logic', kind: 'cpr', url: '/api/algo/cpr-logic/status', histUrl: '/api/algo/cpr-logic/history',
       open: _legsOpen, done: _legsDone },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
@@ -390,9 +437,11 @@ function _activeFetchAll(btn) {
     _activeEnsureFilter();
     if (btn) { btn.disabled = true; btn.classList.add('busy'); }
     const getJson = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
-    const reqs = _ACTIVE_SOURCES.map(s =>
+    const group = _algoGroup;
+    const reqs = _ACTIVE_SOURCES.filter(s => (s.group || 'option') === group).map(s =>
         Promise.all([getJson(s.url), getJson(s.histUrl)]).then(([data, hist]) => ({ src: s, data, hist })));
     Promise.all(reqs).then(results => {
+        if (group !== _algoGroup) return;   // the group was switched while this was in flight
         const today = _activeTodayStr();
         const rows = [], todayTrades = [];
         results.forEach(({ src, data, hist }) => {
@@ -557,7 +606,8 @@ function _activeRenderHistory(trades) {
 // GET /api/algo/compare-today/<key> per algo (service/live_vs_backtest.py): the algo's own
 // backtest engine, built with the live settings, run on today's candles, paired with what live
 // did. 30-Min Fakeout is per stock (basis 'equity': ₹ = points × the leg's own qty).
-const _CMP_KEYS = () => [
+const _CMP_KEYS = () => _CMP_ALL_KEYS().filter(k => (k.key === 'tmf' ? 'stock' : 'option') === _algoGroup);
+const _CMP_ALL_KEYS = () => [
     { key: 'sc', label: '2nd 30s Candle' },
     { key: 'tmf', label: '30-Min Fakeout' },
     { key: 'cpr', label: 'CPR Logic' },
@@ -824,7 +874,11 @@ function _algoHistoryGrid(trades, { onDelete } = {}) {
 
 function algoLoad() {
     const hash = location.hash.replace('#', '');
-    algoSwitch(_ALGO_TABS.includes(hash) ? hash : 'active');
+    if (hash === 'stock' || hash === 'option') { algoSetGroup(hash); }
+    else {
+        if (hash === 'active') _algoGroup = 'option';
+        algoSwitch(_ALGO_TABS.includes(hash) ? hash : 'active');
+    }
     _algoLoadStrikeModes();
 }
 
@@ -873,7 +927,38 @@ function _algoSetStrikeMode(algo, sel) {
 
 // ── Tab switching ─────────────────────────────────────────────────────────────
 
+// Show the group's tabs, light its button, title the Active Trade panel.
+function _algoSyncGroupUi() {
+    ['option', 'stock'].forEach(g => {
+        const b = document.getElementById('algo-grp-' + g);
+        if (b) b.classList.toggle('active', g === _algoGroup);
+    });
+    document.querySelectorAll('.ag-tab-bar .ag-tab[data-grp]').forEach(b =>
+        b.classList.toggle('ag-grp-hidden', b.dataset.grp !== _algoGroup));
+    const title = document.getElementById('activeTitle');
+    if (title) title.textContent = `Active Trades — ${_algoGroup === 'stock' ? 'Stock' : 'Option'} Algos`;
+}
+
+function algoSetGroup(g) {
+    g = g === 'stock' ? 'stock' : 'option';
+    if (g !== _algoGroup) {
+        _activeLast = { rows: [], trades: [] };   // the other group's rows must not linger
+        const card = document.getElementById('activeCompareCard');
+        if (card) card.style.display = 'none';
+    }
+    _algoGroup = g;
+    try { localStorage.setItem('algo_group', g); } catch { /* per-browser only */ }
+    algoSwitch('active');
+    _activeRenderFiltered();   // clear the grids at once; the fetch fills them
+}
+
 function algoSwitch(tab) {
+    if (tab !== 'active' && algoGroupOf(tab) !== _algoGroup) {
+        _algoGroup = algoGroupOf(tab);
+        _activeLast = { rows: [], trades: [] };
+        try { localStorage.setItem('algo_group', _algoGroup); } catch { /* per-browser only */ }
+    }
+    _algoSyncGroupUi();
     _ALGO_TABS.forEach(t => {
         document.getElementById('algo-' + t + '-panel').classList.toggle('active', t === tab);
         // the seven Simple Trader strategies share one top tab ('simple'), with sub-tabs inside
@@ -884,7 +969,8 @@ function algoSwitch(tab) {
         const on = grp ? tab.startsWith(grp) : t === tab;
         if (btn) btn.classList.toggle('active', on);
     });
-    history.replaceState(null, '', '#' + tab);
+    // Active Trade's address names its group: #active (Option) / #stock (Stock).
+    history.replaceState(null, '', '#' + (tab === 'active' && _algoGroup === 'stock' ? 'stock' : tab));
     clearTimeout(_scStatusTimer);
     clearTimeout(_scHistoryTimer);
     clearTimeout(_activeTimer);
