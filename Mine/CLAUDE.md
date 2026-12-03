@@ -530,7 +530,7 @@ Three rows are 15-minute (20, 23, 25) — the first 15m Touch Break rows live.
 BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13 #16), ≈500, lot 30, monthly contract (nearest listed), `_banknifty()`.
 Page order NIFTY → BANKNIFTY → SENSEX. Both #2 / #4 are Both direction + Bounce AND Through, so **a touch now arms both
 sides** when a row allows both (`st_touch_break_live_engine.on_bar`); at the close `_confirm` leaves at most one, intrabar
-the first crossed enters and the other expires. Before, live armed the bounce side alone. The api blueprint is at 450 rules.
+the first crossed enters and the other expires. Before, live armed the bounce side alone. The api blueprint is at 450 rules (489 since the 3 SuperTrend live algo's 35 on 2026-12-02).
 
 **The 🧲 ST Touch Break group on /backtest (2026-11-05)** lists those eight rows (`MINE_LIVE_TABS` from
 `pages._mine_live_tabs`, so a new `MINE_TABS` row appears by itself). Every option's value is `st_touch_break`, told apart
@@ -577,6 +577,43 @@ one sub-tab each, like ST Touch Break. **Paper by default; the live order path h
 * In ⚖ Compare (`live_vs_backtest.backtest_simple`'s `hs` branch: the live engine's construction + the 1-minute walk).
 
 Tests: `tests/test_hull_suite_live.py` (live = backtest on synthetic minutes, each decision, the paper thread end to end).
+
+## 3 SuperTrend live algo (/algo 3 SuperTrend tab, 2026-12-02)
+
+The seven rows ticked on the /backtest 3 SuperTrend Touch Find Best Params 🧩 Combined popup (SENSEX, 2020-01-01 →
+2026-12-02, intraday, 1 lot) run live on SENSEX options — the **3 SuperTrend** top tab on /algo, one sub-tab each, and the
+/backtest **🟢 3 SuperTrend ★** group (`TST_ROWS` in `backtest.js`, options value `triple_st` told apart by `data-tst-row`;
+picking one sets 5 min, SENSEX, 2020-01-01, the row's boxes). **Paper by default; the live order path has never been
+exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple_trader_live_engine._triple_st`, kind
+`'tst'`, `TST_TABS`; flags `ST54-60_*`; routes `/api/algo/simple-trader-{54…60}/*`; files `simple_trader_5{4…9}_*.json`,
+`_60_`). `env/Mine.env` carries `BROKER_1_ST54-60_ACTIVE=true` / `_LOTS=1` (backup `scratch/Mine.env.bak-20261202-tst`), so
+**a tab switched to Live orders at Broker 1 (zerodha) at once**.
+
+```
+       board row  dir   tol  wick colour conf break buffer target       (all 5-minute — every row re-run equal to the
+54 #2   641 tr    both  0.1  0    match  1    1     0.02   none          board's trades and ₹; on 3 / 15 minutes they
+55 #21  130       both  0    0    match  0    2     0.05   3 R           are nothing like it)
+56 #24  156       both  0    40   any    0    2     0.05   3 R
+57 #31   87       sell  0    0    match  0    2     0      none
+58 #34   79       sell  0    0    match  0    1     0      none
+59 #37   70       sell  0    0    match  0    2     0.05   3 R
+60 #40   80       sell  0    0    match  0    1     0      3 R          ≈500 premium, entries < 15:00, square-off 15:15
+```
+
+* **The rule is the backtest's** (`service/triple_supertrend_live_engine.py`): `triple_supertrend_engine.signals()` and
+  `_lines()` on the closed candles; a signal candle that has just closed ARMS its high × (1 + buffer) (low × (1 − b));
+  entered the moment the index trades STRICTLY through it within `break_days` candles (poll 1-5 s, each closed minute,
+  the candle as the net); a break candle opening past the level is a gap and skipped, one closing beyond the (10,4) line
+  ends the wait. Exits: the entry candle closing beyond ANY line (`Invalid (same day)`), the target from the next candle
+  (rr × (fill − the signal candle's (10,4) line), sold at market), a later close beyond the (10,4) line (`ST stop`),
+  15:15. One at a time (`busy_until` = the exit candle). Nothing rests at the broker (SL % 0).
+* **Replayed on real SENSEX minutes** (Fyers store, 14-day window as live reads) the trades are the backtest's; where they
+  can part is a day two setups wait at once (backtest: signal order; live: the first to break) and a poll inside a break
+  candle's first minute that the backtest would call a gap.
+* In ⚖ Compare (`live_vs_backtest.backtest_simple`'s `tst` branch: `run_intraday` with the live settings).
+
+Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
+paper thread end to end).
 
 ## Value screener (/scanners Value tab, 2026-11-19)
 

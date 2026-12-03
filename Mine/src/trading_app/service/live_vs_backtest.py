@@ -159,9 +159,23 @@ def backtest_simple(spec, s: Dict[str, Any], minutes, candles_df, date_str: str,
         from trading_app.service import hull_suite_live_engine as hsl
         eng = hsl.engine_for(candles_df, m, spec.bar)
         eng.minutes = eng._frame(minutes)
+    elif spec.kind == 'tst':
+        eng = None
     else:
         eng = spec.cls(candles_df, **sim.engine_kwargs(spec, m))
-    trades, _ = eng.run()
+    if spec.kind == 'tst':
+        # 3 SuperTrend Touch: the /backtest intraday run (triple_supertrend_engine.run_intraday) with the live settings
+        from trading_app.Backtest.triple_supertrend_engine import run_intraday
+        rr = float(m.get('rr') or 0)
+        trades = run_intraday(
+            candles_df.set_index('date') if 'date' in candles_df.columns else candles_df, minutes, date_str, date_str,
+            spec.bar, direction={'long': 'buy', 'short': 'sell'}.get(str(m.get('direction')), 'both'),
+            tol_pct=float(m.get('tol_pct', 0)), min_wick_pct=float(m.get('min_wick_pct', 0)), color=str(m.get('color', 'any')),
+            confirm_days=int(m.get('confirm_days', 0)), break_days=int(m.get('break_days', 1)),
+            buffer_pct=float(m.get('buffer_pct', 0)), rr=rr if rr > 0 else None, entry_end=m['entry_end'],
+            square_off=m['exit_cutoff'])
+    else:
+        trades, _ = eng.run()
     trades = [t for t in trades if str(t['entry_time'])[:10] == date_str]
     out = {'trades': trades, 'priced': False, 'warning': None}
     if not (price and trades):
@@ -175,7 +189,7 @@ def backtest_simple(spec, s: Dict[str, Any], minutes, candles_df, date_str: str,
         return attach_option_legs(symbol or spec.symbol, batch, premium, spec.bar, prog, calendar=sessions,
                                   sl_pct=sl, tsl_x=tx, tsl_y=ty, index_minutes=minutes)
     try:
-        if hasattr(eng, 'trade_after'):
+        if eng is not None and hasattr(eng, 'trade_after'):
             from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
             priced, info = price_with_reentries(eng, trades, price_fn)
         else:

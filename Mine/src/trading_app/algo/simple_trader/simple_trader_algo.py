@@ -41,12 +41,16 @@ from trading_app.app.utils.logger import logger
 from trading_app.service import simple_trader_live_engine as sim
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
+from trading_app.service import triple_supertrend_live_engine as tsl
 
 _DIR = os.path.dirname(__file__)
 _NEAR_PCT = 0.1                    # ST Touch Break: within this % of the touch-stop line the index is polled every second
 _MINUTE_TRIES = 10                # ST Touch Break: polls spent waiting for a closed minute the feed has not served yet
 _OPTION_MINUTES_SECS = 20        # how often an open trade re-reads its option's 1-minute candles
 _BACKSTOP_TRIES = 3               # moves of the resting SL-M onto the backtest's stop before it alerts and leaves it
+# The intrabar kinds that arm a level and read every closed minute while it waits / a trade is open:
+# Hull Suite (16-18) and 3 SuperTrend Touch (54-60). Same hooks, each its own engine module.
+_INTRA = {'hs': hsl, 'tst': tsl}
 
 
 def _minute_before(hhmm) -> Optional[str]:
@@ -63,6 +67,9 @@ def _label(spec: sim.Spec) -> str:
     if spec.kind == 'hs':
         serial = [n for n, _key, _p in sim.HULL_TABS].index(spec.n) + 1
         return f'Hull Suite · {serial}. {spec.tab}'
+    if spec.kind == 'tst':
+        serial = [n for n, _key, _p in sim.TST_TABS].index(spec.n) + 1
+        return f'3 SuperTrend · {serial}. {spec.tab}'
     if spec.kind != 'tb':
         return f'Simple Trader {spec.n}'
     return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'
@@ -91,7 +98,7 @@ PROFILES: Dict[int, SimpleProfile] = {n: SimpleProfile(sp) for n, sp in sim.SPEC
 def _direction(username, p: SimpleProfile) -> str:
     """Seven strategies are one-sided by their rule. ST Touch Break (8) is the Mine group's and takes
     the tab's choice — long (BUY), short or both (the default) — read at each setup."""
-    if p.spec.kind not in ('tb', 'hs'):
+    if p.spec.kind not in ('tb', 'hs', 'tst'):
         return p.spec.side
     dflt = p.spec.fixed.get('direction', p.spec.side)
     v = _uvar(username, f'{p.pfx}_DIRECTION', dflt).lower()
@@ -124,6 +131,11 @@ def settings(username, p: SimpleProfile) -> Dict[str, Any]:
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '14:30'),
                  exit_cutoff=sp.fixed.get('exit_cutoff', '15:15'), slow_slope=sp.fixed.get('slow_slope', True),
                  stop_mode=sp.fixed.get('stop_mode', 'signal'), tab=sp.tab)
+    if sp.kind == 'tst':                       # 3 SuperTrend: the row's candles and window; colour is ST<n>_COLOR
+        v = _uvar(username, f'{p.pfx}_COLOR', sp.fixed.get('color', 'any')).lower()
+        s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '15:00'),
+                 exit_cutoff=sp.fixed.get('exit_cutoff', '15:15'), tab=sp.tab,
+                 color=v if v in ('any', 'match') else sp.fixed.get('color', 'any'))
     for k, v in sp.params.items():
         n = _num(username, f'{p.pfx}_{k.upper()}', v)
         s[k] = int(n) if isinstance(v, int) and not isinstance(v, bool) else n
@@ -187,7 +199,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         super().tick(now)
 
     def _decide(self, day, bars, s):
-        if self.spec.kind == 'hs' and len(bars):
+        if self.spec.kind in _INTRA and len(bars):
             # the candle's last minute is read first, as the backtest walks it before the next signal: a level,
             # stop or target in that minute is decided on the minute, not on the whole candle
             end = bars.index[-1] + pd.Timedelta(minutes=self.spec.bar)
@@ -202,15 +214,16 @@ class SimpleTraderAlgo(StBbRsiAlgo):
     def _price_events(self, day, now, s):
         """ST Touch Break (8) is entered INTRABAR: the index price is read only while a setup's break
         candle is running (or a 'touch' stop is armed), and never for the other seven strategies."""
-        if self.spec.kind == 'hs':
-            if not hsl.watching(day, _hhmm(now), s, self.spec.bar):
+        if self.spec.kind in _INTRA:
+            mod = _INTRA[self.spec.kind]
+            if not mod.watching(day, _hhmm(now), s, self.spec.bar):
                 return []
             events = self._minute_events(day, now, s)
             spot = self._spot()
             if spot is None:
                 return events
             self.state['spot'] = spot
-            return events + hsl.on_price(day, spot, _hhmm(now), s, self.spec.bar)
+            return events + mod.on_price(day, spot, _hhmm(now), s, self.spec.bar)
         if self.spec.kind != 'tb' or not tb.watching(day, _hhmm(now), s, self.spec.bar):
             return []
         events = self._minute_events(day, now, s)
@@ -226,10 +239,10 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         """With an open trade under a 'touch' stop, each 1-minute index bar is read once it has closed
         (tried each poll for _MINUTE_TRIES polls while the feed is late) and its low/high checked against
         the line — the dip the 1 s poll is too coarse to see. See tb.on_minute."""
-        hull = self.spec.kind == 'hs'
-        mod = hsl if hull else tb
+        hull = self.spec.kind in _INTRA          # Hull Suite / 3 SuperTrend: every minute while armed or open
+        mod = _INTRA.get(self.spec.kind, tb)
         if hull:
-            if not hsl.watching(day, _hhmm(now), s, self.spec.bar):
+            if not mod.watching(day, _hhmm(now), s, self.spec.bar):
                 return []
         elif not s.get('stop_touch') or not any(t['status'] == 'open' and t.get('stop_line') for t in day['trades']):
             return []
@@ -283,13 +296,14 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         Short, line 23,247.81) the index went above it only by 2 pts, late in the 13:57 minute, and the
         exit's 239 fill came at 13:57:56 — a premium that fell 249 → 239.25 inside that minute."""
         wait = super()._poll_wait(now)
-        if self.spec.kind not in ('tb', 'hs') or not self.state:
+        if self.spec.kind not in ('tb', 'hs', 'tst') or not self.state:
             return wait
         spot = self.state.get('spot')
         if not spot:
             return wait
-        if self.spec.kind == 'hs':
-            near = any(abs(float(spot) - float(v)) <= _NEAR_PCT / 100.0 * float(spot) for v in hsl.levels(self.state['day']))
+        if self.spec.kind in _INTRA:
+            levels = _INTRA[self.spec.kind].levels(self.state['day'])
+            near = any(abs(float(spot) - float(v)) <= _NEAR_PCT / 100.0 * float(spot) for v in levels)
             return min(wait, 1.0) if near else wait
         for t in self.state['day']['trades']:
             lvl = t.get('stop_line') if t['status'] == 'open' else (
@@ -300,6 +314,26 @@ class SimpleTraderAlgo(StBbRsiAlgo):
 
     def _act(self, ev, now, s) -> None:
         t, kind = ev['trade'], ev['event']
+        if self.spec.kind == 'tst':
+            up = t['type'] == 'Long'
+            if kind == 'armed':
+                sg = t.get('signal') or {}
+                self._note(f"#{t['n']} {t['type']}: signal candle {t['signal_bar'][11:16]} (touched {sg.get('touched')}, "
+                           f"wick {sg.get('wick_pct')} %); waiting for the index to trade {'above' if up else 'below'} "
+                           f"{t['level']:,.1f} until {t['break_end'] // 60:02d}:{t['break_end'] % 60:02d} "
+                           f"(the (10,4) line {t['stop_line']:,.1f})")
+                return
+            if kind in ('expired', 'missed'):
+                self._note(f"#{t['n']} {t['type']}: {t.get('error') or 'setup dropped'}")
+                return
+            if kind == 'entry' and ev.get('stale'):
+                t.update(status='missed', legs={}, error='the level was crossed while the algo was not watching — not chased')
+                self._note(f"#{t['n']} {t['type']}: {t['error']}")
+                return
+            if kind == 'exit' and ev.get('level') is not None:
+                self._note(f"#{t['n']} {t['type']}: {ev['reason']} — index {ev['index_close']:,.1f} vs {ev['level']:,.1f}")
+            super()._act(ev, now, s)
+            return
         if self.spec.kind == 'hs':
             up = t['type'] == 'Long'
             if kind == 'armed':
@@ -344,6 +378,9 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         super()._act(ev, now, s)
 
     def _signal_text(self, t) -> str:
+        if self.spec.kind == 'tst':
+            return f"signal {t['signal_bar'][11:16]}, level {t['level']:,.1f}, (10,4) line {t['stop_line']:,.1f}" + (
+                f", target {t['target']:,.1f}" if t.get('target') else '')
         if self.spec.kind == 'hs':
             return f"signal {t['signal_bar'][11:16]}, level {t['level']:,.1f}, stop {t['stop']:,.1f}" + (
                 f", target {t['target']:,.1f}" if t.get('target') else '')
@@ -526,7 +563,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         the target are settled on those same minute closes. An intrabar entry (ST Touch Break with
         no close confirmation) is priced on the forming minute and keeps the live pick."""
         pick = super()._pick_strike(t, opt_type, s)
-        if not pick or self.spec.kind == 'hs' or (self.spec.kind == 'tb' and not t.get('confirm')):
+        if not pick or self.spec.kind in _INTRA or (self.spec.kind == 'tb' and not t.get('confirm')):
             return pick
         step = self._chain_step()
         cheaper = step if opt_type == 'CE' else -step

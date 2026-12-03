@@ -553,6 +553,44 @@ document.addEventListener('DOMContentLoaded', function() {
         if (tf) tf.value = t.timeframe;
     }
 
+    // The 🟢 3 SuperTrend ★ group: seven rows the user ticked on the 3 SuperTrend Touch Find Best Params 🧩 Combined popup
+    // (2026-12-02, SENSEX 2020-01-01 → 2026-12-02, intraday, option P&L net of brokerage, 1 lot). All seven are the board's
+    // 5-minute rows (each re-run equal to the board's trades and ₹). Each is the triple_st strategy, told apart by
+    // data-tst-row; picking one fills the ordinary form (still editable). They run live on /algo → 3 SuperTrend (specs 54-60).
+    const TST_ROWS = [
+        { n: 2,  tab: 'SENSEX - Both - 5m - #2',  direction: 'both', tol_pct: 0.1, min_wick_pct: 0,  color: 'match', confirm_days: 1, break_days: 1, buffer_pct: 0.02, rr: 'none' },
+        { n: 21, tab: 'SENSEX - Both - 5m - #21', direction: 'both', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.05, rr: 3 },
+        { n: 24, tab: 'SENSEX - Both - 5m - #24', direction: 'both', tol_pct: 0,   min_wick_pct: 40, color: 'any',   confirm_days: 0, break_days: 2, buffer_pct: 0.05, rr: 3 },
+        { n: 31, tab: 'SENSEX - Sell - 5m - #31', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0,    rr: 'none' },
+        { n: 34, tab: 'SENSEX - Sell - 5m - #34', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 1, buffer_pct: 0,    rr: 'none' },
+        { n: 37, tab: 'SENSEX - Sell - 5m - #37', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.05, rr: 3 },
+        { n: 40, tab: 'SENSEX - Sell - 5m - #40', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 1, buffer_pct: 0,    rr: 3 },
+    ];
+    function tstSelectedRow() {
+        const n = strategySelect?.selectedOptions[0]?.dataset.tstRow;
+        return n ? TST_ROWS.find(t => String(t.n) === n) || null : null;
+    }
+    function tstApplyRow(t) {
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        set('tstTimeframe', '5minute');
+        applyTstTimeframe(false);
+        selectedSymbol = 'SENSEX';
+        symbolSearch.value = 'SENSEX';
+        set('tstDirection', t.direction);
+        set('tstTol', String(t.tol_pct));
+        set('tstWick', String(t.min_wick_pct));
+        set('tstGap', 'skip');
+        set('tstBuffer', String(t.buffer_pct));
+        set('tstBreakDays', String(t.break_days));
+        set('tstColor', t.color);
+        set('tstConfirm', String(t.confirm_days));
+        set('tstRr', String(t.rr));
+        set('tstLots', '1');
+        set('startDate', '2020-01-01');           // the board's range
+        const end = document.getElementById('endDate');
+        if (end) end.value = localToday();
+    }
+
     function updateStrategyView() {
         if (!strategySelect) return;
 
@@ -935,6 +973,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // minutes (an index, NIFTY by default) or Daily (every F&O stock).
             if (intFg) intFg.style.display = 'none';
             applyTstTimeframe();
+            const tstRow = tstSelectedRow();
+            if (tstRow) tstApplyRow(tstRow);
         } else if (val === 'weekly_cpr_breakout') {
             if (wcbParamsRow) wcbParamsRow.style.display = 'grid';
             // The shared Symbol box, with ALL STOCKS (every F&O future stock)
@@ -1038,11 +1078,13 @@ document.addEventListener('DOMContentLoaded', function() {
     // strategy, told apart by data-stb-row. It has no plain entry (removed from Mine 2026-11-06).
     const STB_GROUP = 'st_touch_break';
     const HS_GROUP = 'hull_suite_rows';                   // 🌀 Hull Suite ★: HS_ROWS, data-hs-row
-    const ROW_GROUP_KEY = { [STB_GROUP]: 'stbRow', [HS_GROUP]: 'hsRow' };
-    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow));
+    const TST_GROUP = 'triple_st_rows';                   // 🟢 3 SuperTrend ★: TST_ROWS, data-tst-row
+    const ROW_GROUP_KEY = { [STB_GROUP]: 'stbRow', [HS_GROUP]: 'hsRow', [TST_GROUP]: 'tstRow' };
+    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow));
     const STRATEGY_STATUS = {
         [STB_GROUP]: ['st_touch_break'],
         [HS_GROUP]: ['hull_suite'],
+        [TST_GROUP]: ['triple_st'],
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
         mine:    ['triple_st', 'hull_suite', 'st_all_indicators'],
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
@@ -1064,11 +1106,21 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.dataset.hsRow = t.n;
             strategySelect.appendChild(opt);
         });
+        TST_ROWS.forEach((t, i) => {
+            const opt = new Option(`🟢 ${i + 1}. ${t.tab}`, 'triple_st');
+            opt.dataset.tstRow = t.n;
+            strategySelect.appendChild(opt);
+        });
     }
     // The group itself, after 🧲 ST Touch Break in the status box (added here so the template needs no change).
     if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === HS_GROUP)) {
         const after = [...strategyStatusSelect.options].find(o => o.value === STB_GROUP);
         const g = new Option('🌀 Hull Suite ★', HS_GROUP);
+        if (after) after.after(g); else strategyStatusSelect.appendChild(g);
+    }
+    if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === TST_GROUP)) {
+        const after = [...strategyStatusSelect.options].find(o => o.value === HS_GROUP);
+        const g = new Option('🟢 3 SuperTrend ★', TST_GROUP);
         if (after) after.after(g); else strategyStatusSelect.appendChild(g);
     }
     // Every backtest that also runs as an algo on /algo carries a marker on its label, and its tooltip names the
@@ -1092,6 +1144,9 @@ document.addEventListener('DOMContentLoaded', function() {
             } else if (opt.dataset.hsRow) {
                 const i = HS_ROWS.findIndex(t => String(t.n) === opt.dataset.hsRow);
                 tab = `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
+            } else if (opt.dataset.tstRow) {
+                const i = TST_ROWS.findIndex(t => String(t.n) === opt.dataset.tstRow);
+                tab = `3 SuperTrend · ${i + 1}. ${TST_ROWS[i].tab}`;
             } else tab = ON_ALGO[opt.value] || null;
             if (!tab || opt.dataset.liveAlgo) return;
             opt.dataset.liveAlgo = tab;
@@ -1101,7 +1156,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     if (strategyStatusSelect) {             // the two groups whose every entry is a live algo
         [...strategyStatusSelect.options].forEach(o => {
-            if ((o.value === STB_GROUP || o.value === HS_GROUP) && !o.text.includes('⚡')) {
+            if ((o.value === STB_GROUP || o.value === HS_GROUP || o.value === TST_GROUP) && !o.text.includes('⚡')) {
                 o.text += '  ⚡';
                 o.title = 'Every entry in this group runs live on /algo';
             }

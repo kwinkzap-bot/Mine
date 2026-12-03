@@ -15559,7 +15559,7 @@ def algo_compare_today(key) -> EndpointResponse:
             rows = lvb.match(live, lvb.bt_rows_simple(got['trades']))
             return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
                             'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
-                            'warning': got['warning'], 'source': f'{spec.cls.__name__} on {source} {spec.bar}-min candles'})
+                            'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"})
         if key == 'sc':
             return jsonify(_compare_sc(lvb, username, date_str, price))
         if key == 'tmf':

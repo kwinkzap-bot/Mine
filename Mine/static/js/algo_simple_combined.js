@@ -569,6 +569,21 @@
         hullOpen();
     };
 
+    // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
+    let tstOpen = null;
+    window.tstCombinedOpen = function (tabs) {
+        if (!tstOpen) {
+            tstOpen = makeCombined({
+                title: 'Combined — 3 SuperTrend (Live Algos)',
+                subtitle: `Every booked trade of the ${tabs.length} 3 SuperTrend sub-tabs merged into one book.`,
+                csvName: 'combined_tst_live.csv',
+                defs: tabs.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
+                                            side: / - Sell - /.test(t.tab) ? 'PE' : 'CE' })),
+            });
+        }
+        tstOpen();
+    };
+
     // ── Every live algo in one book (the Active Trade tab's 🧩 Combined) ──────────────────────
     // Each algo keeps its history in its own shape; `adapt` turns a row into the Simple Trader
     // row norm() reads ({date, entry_time | entry_at, exit_at, mode, pnl = gross, charges, net,
@@ -631,7 +646,7 @@
     let allOpen = null;
     window.allAlgosCombinedOpen = function () {
         if (!allOpen) {
-            const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [];
+            const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [];
             const defs = [
                 { id: 'sc', name: '2nd 30s Candle', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
                   api: '/api/algo/sc/history', adapt: ADAPT.sc },
@@ -648,6 +663,8 @@
                 ...mine.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: 'ST Touch Break · ' + (t.symbol || 'NIFTY') })),
                 ...hull.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'Hull Suite' })),
+                ...tst.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
+                    side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend' })),
             ];
             allOpen = makeCombined({
                 title: 'Combined — All Live Algos',

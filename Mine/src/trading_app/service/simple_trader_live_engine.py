@@ -33,6 +33,7 @@ from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
 from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
+from trading_app.service import triple_supertrend_live_engine as tsl
 
 
 class Spec:
@@ -205,6 +206,7 @@ for _sp in (
 HULL_TABS = [(n, f'hull-{n}', f'hl{n}') for n, sp in SPECS.items() if sp.kind == 'hs']
 
 
+
 # The ST Touch Break SENSEX sub-tab (2026-11-29): the 13 rows the user ticked on the /backtest 🧩 Combined — Best
 # Params popup of a SENSEX ST Touch Break sweep priced at ≈500 (Both #1 #2 #3 #5 #7 #8 #9 #10 #12 #18, BUY #1,
 # SELL #1 #2). Specs 19-31 had never been used (no ST19-31 flags, no simple_trader_19-31 files), so they start
@@ -283,6 +285,49 @@ def mine_serial(n: int) -> int:
     return [m for m, _k, _p in MINE_TABS if SPECS[m].symbol == sym].index(n) + 1
 
 
+def _triple_st(n, tab, bar, direction, tol_pct, min_wick, color, confirm, break_days, buffer_pct, rr,
+               symbol='SENSEX', premium=500):
+    """A 3 SuperTrend Touch row run live (kind 'tst', service/triple_supertrend_live_engine): the numbers of one
+    intraday Find Best Params row the user ticked on the Backtest page's 🧩 Combined popup (2026-12-02, SENSEX
+    2020-01-01 → 2026-12-02, 5-minute, ≈500, 1 lot, option P&L net of brokerage) — the /backtest 🟢 3 SuperTrend ★
+    group's rows. Entries from candles starting before 15:00, square-off 15:15, gap = skip, no premium SL / trail,
+    as the board priced them; paper first."""
+    dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
+    tgt = f'target {rr:g} R off the (10,4) line' if rr else 'no target'
+    return Spec(n, '3 SuperTrend Touch', None, 'tst', symbol, 'spot', bar,
+                'short' if direction == 'short' else 'long', premium, '09:15', 0, 0, 0, 10,
+                dict(tol_pct=float(tol_pct), min_wick_pct=float(min_wick), confirm_days=int(confirm),
+                     break_days=int(break_days), buffer_pct=float(buffer_pct), rr=float(rr or 0)),
+                fixed=dict(direction=direction, color=color, entry_end='15:00', exit_cutoff='15:15'),
+                rule=f'{symbol} {bar}-min, SuperTrend (10,3) (10,3.5) (10,4): a candle whose low (high) reaches a green'
+                     f' (red) line' + (f' within {tol_pct:g} %' if tol_pct else '') + ', closing beyond all three, arms'
+                     f' the signal candle — it or the next {confirm} that closes ' + (
+                         'the trade\'s way' if color == 'match' else
+                         f'the trade\'s way or rejects the line with a wick ≥ {min_wick:g} % of its range')
+                     + ', still beyond all three; ≈' + f'{premium} CE (PE; {dirs}) bought the moment the index trades through'
+                     f' its high (low)' + (f' by {buffer_pct:g} %' if buffer_pct else '') + f' within {break_days} candle(s)'
+                     ' (a break candle closing beyond the (10,4) line, or opening past the level, ends it; none from 15:00).'
+                     f' Out at the entry candle\'s close if it closes beyond any line, {tgt}, a close beyond the (10,4)'
+                     ' line, or 15:15; one at a time',
+                tab=tab)
+
+
+# The 3 SuperTrend group (2026-12-02): the seven rows ticked on the /backtest 3 SuperTrend Touch Best Params 🧩 Combined
+# popup (SENSEX, 5-minute — each checked equal to the board's trades and ₹: #2 641 / ₹2,93,598 … #40 80 / ₹1,28,060).
+#   n   tab                          bar dir      tol  wick colour   conf brk buffer rr
+for _sp in (
+    _triple_st(54, 'SENSEX - Both - 5m - #2',   5, 'both',  0.1, 0,  'match', 1, 1, 0.02, None),
+    _triple_st(55, 'SENSEX - Both - 5m - #21',  5, 'both',  0,   0,  'match', 0, 2, 0.05, 3),
+    _triple_st(56, 'SENSEX - Both - 5m - #24',  5, 'both',  0,   40, 'any',   0, 2, 0.05, 3),
+    _triple_st(57, 'SENSEX - Sell - 5m - #31',  5, 'short', 0,   0,  'match', 0, 2, 0,    None),
+    _triple_st(58, 'SENSEX - Sell - 5m - #34',  5, 'short', 0,   0,  'match', 0, 1, 0,    None),
+    _triple_st(59, 'SENSEX - Sell - 5m - #37',  5, 'short', 0,   0,  'match', 0, 2, 0.05, 3),
+    _triple_st(60, 'SENSEX - Sell - 5m - #40',  5, 'short', 0,   0,  'match', 0, 1, 0,    3),
+):
+    SPECS[_sp.n] = _sp
+
+# The 3 SuperTrend top tab's sub-tabs: (spec number, page key, DOM prefix).
+TST_TABS = [(n, f'tst-{n}', f'ts{n}') for n, sp in SPECS.items() if sp.kind == 'tst']
 
 
 def new_day(date_str: str) -> Dict[str, Any]:
@@ -391,6 +436,8 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
         return tb.on_bar(day, bars, dict(spec.fixed, **s), spec.bar)
     if spec.kind == 'hs':
         return hsl.on_bar(day, bars, dict(spec.fixed, **s), spec.bar)
+    if spec.kind == 'tst':
+        return tsl.on_bar(day, bars, dict(spec.fixed, **s), spec.bar)
     rd = _Read(spec, bars, s)
     if rd.ts[:10] != day['date'] or rd.ts == day.get('last_bar'):
         return []
@@ -432,5 +479,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
            'engine_kwargs', 'brokerage_for']
