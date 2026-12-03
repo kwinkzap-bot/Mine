@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "AUBANK",
+    "direction": "SELL",
+    "mode": "paper",
+    "qty": 500,
+    "lot_size": 500,
+    "entry_price": 975.0,
+    "exit_price": 955.1,
+    "spot_entry_price": 970.2,
+    "spot_exit_price": 950.6,
+    "sl_price": 1006.9,
+    "target_price": 950.8,
+    "pnl": 9950.0,
+    "reason": "TARGET",
+    "signal_date": "2026-12-01",
+    "entry_time": "2026-12-02T09:15:27.776449",
+    "exit_time": "2026-12-03T11:21:32.694865",
+    "date": "2026-12-03"
+  },
+  {
     "symbol": "LODHA",
     "direction": "BUY",
     "mode": "paper",
