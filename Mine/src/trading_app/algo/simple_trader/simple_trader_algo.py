@@ -68,8 +68,7 @@ def _label(spec: sim.Spec) -> str:
         serial = [n for n, _key, _p in sim.HULL_TABS].index(spec.n) + 1
         return f'Hull Suite · {serial}. {spec.tab}'
     if spec.kind == 'tst':
-        serial = [n for n, _key, _p in sim.TST_TABS].index(spec.n) + 1
-        return f'3 SuperTrend · {serial}. {spec.tab}'
+        return f'3 SuperTrend · {sim.tst_serial(spec.n)}. {spec.tab}'
     if spec.kind != 'tb':
         return f'Simple Trader {spec.n}'
     return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'
@@ -135,7 +134,11 @@ def settings(username, p: SimpleProfile) -> Dict[str, Any]:
         v = _uvar(username, f'{p.pfx}_COLOR', sp.fixed.get('color', 'any')).lower()
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '15:00'),
                  exit_cutoff=sp.fixed.get('exit_cutoff', '15:15'), tab=sp.tab,
-                 color=v if v in ('any', 'match') else sp.fixed.get('color', 'any'))
+                 color=v if v in ('any', 'match') else sp.fixed.get('color', 'any'),
+                 # the row's trend filters (ST<n>_VWAP_SIDE true/false, ST<n>_MIN_ADX; 0 = off)
+                 vwap_side=_uvar(username, f'{p.pfx}_VWAP_SIDE', str(sp.fixed.get('vwap_side', False))).lower()
+                 in ('1', 'true', 'yes'),
+                 min_adx=max(0.0, _num(username, f'{p.pfx}_MIN_ADX', sp.fixed.get('min_adx', 0))))
     for k, v in sp.params.items():
         n = _num(username, f'{p.pfx}_{k.upper()}', v)
         s[k] = int(n) if isinstance(v, int) and not isinstance(v, bool) else n

@@ -56,7 +56,7 @@ def test_unpaired_trades_on_either_side_are_reported():
     bt = [_lv(entry_time='11:58'), _lv(side='BUY', entry_time='13:30')]
     rows = lvb.match(live, bt)
     assert [r['status'] for r in rows] == ['match', 'backtest_only', 'live_only']
-    assert lvb.summary(rows) == {'match': 1, 'fill': 0, 'differs': 0, 'live_only': 1, 'backtest_only': 1}
+    assert lvb.summary(rows) == {'match': 1, 'fill': 0, 'differs': 0, 'live_only': 1, 'backtest_only': 1, 'not_running': 0}
 
 
 def test_a_side_never_pairs_with_the_other_side():
@@ -322,3 +322,17 @@ def test_the_live_feed_failing_leaves_the_stored_minutes(monkeypatch):
     app.secret_key = 'x'
     with app.test_request_context('/'):
         assert api._compare_live_feed_today('algo_st8', 'NIFTY', '2026-12-03') is None
+
+
+def test_an_algo_that_did_not_run_today_is_not_a_mismatch():
+    """2026-12-03: 3 SuperTrend NIFTY (spec 61) went in that evening; its 11:07 backtest SELL
+    read 'Backtest only' though no live thread existed to take it."""
+    from trading_app.service import live_vs_backtest as lvb
+    bt = [{'side': 'SELL', 'entry_time': '11:07', 'exit_time': '13:09', 'symbol': 'NIFTY'}]
+    assert not lvb.ran_today({}, '2026-12-03')
+    assert not lvb.ran_today({'day': {'date': '2026-12-02'}}, '2026-12-03')
+    assert lvb.ran_today({'day': {'date': '2026-12-03'}}, '2026-12-03')
+    rows = lvb.not_running(lvb.match([], bt))
+    assert [r['status'] for r in rows] == ['not_running']
+    s = lvb.summary(rows)
+    assert s['not_running'] == 1 and s['backtest_only'] == 0

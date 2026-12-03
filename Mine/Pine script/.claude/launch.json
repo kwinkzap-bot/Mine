@@ -37,20 +37,6 @@
         "/private/tmp/claude-501/-Users-kavinkumar--claude-spares-spare-ReinGU/0e344a3f-4f2e-487e-b852-574809302e6d/scratchpad/hsh"
       ],
       "port": 5059
-    },
-    {
-      "name": "combined-harness",
-      "runtimeExecutable": "/usr/bin/python3",
-      "runtimeArgs": [
-        "-m",
-        "http.server",
-        "5061",
-        "--bind",
-        "127.0.0.1",
-        "--directory",
-        "/private/tmp/claude-501/-Users-kavinkumar--claude-spares-spare-01ixtf/d448ab5a-83b3-4487-9545-4af5804bf0ea/scratchpad/harness"
-      ],
-      "port": 5061
     }
   ]
 }

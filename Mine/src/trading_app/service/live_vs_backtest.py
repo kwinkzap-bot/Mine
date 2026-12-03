@@ -173,7 +173,7 @@ def backtest_simple(spec, s: Dict[str, Any], minutes, candles_df, date_str: str,
             tol_pct=float(m.get('tol_pct', 0)), min_wick_pct=float(m.get('min_wick_pct', 0)), color=str(m.get('color', 'any')),
             confirm_days=int(m.get('confirm_days', 0)), break_days=int(m.get('break_days', 1)),
             buffer_pct=float(m.get('buffer_pct', 0)), rr=rr if rr > 0 else None, entry_end=m['entry_end'],
-            square_off=m['exit_cutoff'])
+            square_off=m['exit_cutoff'], vwap_side=bool(m.get('vwap_side')), min_adx=float(m.get('min_adx') or 0))
     else:
         trades, _ = eng.run()
     trades = [t for t in trades if str(t['entry_time'])[:10] == date_str]
@@ -370,8 +370,24 @@ def match(live: List[Dict[str, Any]], bt: List[Dict[str, Any]],
     return rows
 
 
+def not_running(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """An algo whose thread never ran today (no state for the day: added after the session, or
+    off) could not have taken the backtest's trades — those rows are `not_running`, not a
+    mismatch. 2026-12-03: 3 SuperTrend NIFTY (spec 61) went in that evening and read
+    'Backtest only' for an 11:07 SELL it never had the chance to take."""
+    for r in rows:
+        if r['status'] == 'backtest_only':
+            r['status'] = 'not_running'
+    return rows
+
+
+def ran_today(state: Dict[str, Any], date_str: str) -> bool:
+    """Did the algo's thread run on `date_str`? Its state carries the day it last ran."""
+    return str(((state or {}).get('day') or {}).get('date') or '') == date_str
+
+
 def summary(rows: List[Dict[str, Any]]) -> Dict[str, int]:
-    out = {'match': 0, 'fill': 0, 'differs': 0, 'live_only': 0, 'backtest_only': 0}
+    out = {'match': 0, 'fill': 0, 'differs': 0, 'live_only': 0, 'backtest_only': 0, 'not_running': 0}
     for r in rows:
         out[r['status']] += 1
     return out

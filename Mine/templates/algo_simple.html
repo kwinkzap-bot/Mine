@@ -11,6 +11,11 @@
         {% for sym in mine_tabs|map(attribute='symbol')|unique %}{% set first = mine_tabs|selectattr('symbol', 'equalto', sym)|first %}<button class="ag-subtab{% if sym == symbol %} active{% endif %}" onclick="algoSwitch('{{ first.key }}')" title="ST Touch Break on {{ sym }} options">{{ sym }}</button>
         {% endfor %}
     </div>
+    {% elif group == 'tst' %}{% set idx_tabs = tst_tabs|selectattr('symbol', 'equalto', symbol)|list %}
+    <div class="ag-subtabs ag-index-tabs">
+        {% for sym in tst_tabs|map(attribute='symbol')|unique %}{% set first = tst_tabs|selectattr('symbol', 'equalto', sym)|first %}<button class="ag-subtab{% if sym == symbol %} active{% endif %}" onclick="algoSwitch('{{ first.key }}')" title="3 SuperTrend on {{ sym }} options">{{ sym }}</button>
+        {% endfor %}
+    </div>
     {% endif %}
     <div class="ag-subtabs">
         {% if group == 'mine' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ST Touch Break · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
@@ -19,9 +24,9 @@
         {% elif group == 'hull' %}{% for m in hull_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="Hull Suite · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
         {% endfor %}
         <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='hullCombinedOpen({{ hull_tabs|tojson }})' title="All the live Hull Suite algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% elif group == 'tst' %}{% for m in tst_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="3 SuperTrend · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
+        {% elif group == 'tst' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="3 SuperTrend · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
         {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='tstCombinedOpen({{ tst_tabs|tojson }})' title="All the live 3 SuperTrend algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='tstCombinedOpen({{ idx_tabs|tojson }})' title="All the live 3 SuperTrend {{ symbol }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
         {% else %}{% for n in range(1, 8) %}<button class="ag-subtab{% if key == 'simple-' ~ n %} active{% endif %}" onclick="algoSwitch('simple-{{ n }}')" title="{{ names[n] }}">{{ n }}</button>
         {% endfor %}
         <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick="simpleCombinedOpen()" title="All seven live Simple Trader algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>{% endif %}

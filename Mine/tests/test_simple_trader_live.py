@@ -280,9 +280,9 @@ def test_one_trade_a_day_for_strategy_1_and_five_for_the_rest():
 def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
-    nums = list(range(1, 61))          # 8-15 = Touch Break NIFTY, 16-18 = Hull Suite, 19-31 SENSEX, 32-53 BANKNIFTY, 54-60 3 SuperTrend
+    nums = list(range(1, 62))          # 8-15 = Touch Break NIFTY, 16-18 = Hull Suite, 19-31 SENSEX, 32-53 BANKNIFTY, 54-61 3 SuperTrend
     assert [p.pfx for p in pr.values()] == [f'ST{n}' for n in nums]
-    assert len({p.state_file() for p in pr.values()}) == 60 and len({p.history_file() for p in pr.values()}) == 60
+    assert len({p.state_file() for p in pr.values()}) == 61 and len({p.history_file() for p in pr.values()}) == 61
     assert pr[32].symbol == 'BANKNIFTY' and pr[32].instrument == 'NFO' and pr[53].premium == 500
     assert pr[19].symbol == 'SENSEX' and pr[19].instrument == 'BFO' and pr[31].premium == 500
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'
@@ -501,3 +501,32 @@ def test_a_backstop_filled_at_the_broker_books_the_future_on_a_future_strategy(m
     t = _live_trade(a, leg)
     a._book_if_settled(t)
     assert t['status'] == 'closed' and t['index_exit'] == 23050.0 and t['spot_exit'] == 23000.0   # _FakeAlgo's future, spot
+
+
+def test_an_account_the_broker_refused_is_not_booked_or_charged(monkeypatch):
+    """2026-12-03 ST4 / ST6: Devanai's entry was refused on margin (qty 0, the quote kept as
+    `entry`). Its history leg showed as a trade with no exit and cost ₹103 of brokerage."""
+    rows = []
+    monkeypatch.setattr(algo.base, '_append_history', lambda row, *x, **k: rows.append(row))
+    a = _FakeAlgo('u', algo.PROFILES[4], None)
+    leg = dict(_live_leg(), open=False, exit=235.25, pnl=-2275.0, entry_confirmed=True, exit_confirmed=True)
+    refused = {'name': 'Z2', 'instance': 2, 'lots': 0, 'qty': 0, 'entry': 270.1, 'open': False,
+               'entry_record': 'e2', 'error': 'Insufficient funds'}
+    t = _live_trade(a, leg)
+    t['legs']['2'] = refused
+    a._book_if_settled(t)
+    (row,) = rows
+    assert list(row['legs']) == ['1']
+    assert row['charges'] == row['legs']['1']['charges']
+    assert row['net'] == round(row['pnl'] - row['charges'], 2)
+
+
+def test_a_trade_every_account_refused_books_nothing(monkeypatch):
+    rows = []
+    monkeypatch.setattr(algo.base, '_append_history', lambda row, *x, **k: rows.append(row))
+    a = _FakeAlgo('u', algo.PROFILES[4], None)
+    t = _live_trade(a, {'name': 'Z2', 'instance': 2, 'lots': 0, 'qty': 0, 'entry': 270.1,
+                        'open': False, 'entry_record': 'e2'})
+    t['status'] = 'closed'
+    a._book_if_settled(t)
+    assert rows == [] and t['booked']

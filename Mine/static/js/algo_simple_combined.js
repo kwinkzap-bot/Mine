@@ -570,18 +570,20 @@
     };
 
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
-    let tstOpen = null;
+    // One popup per index (SENSEX / NIFTY), as ST Touch Break's.
+    const tstOpen = {};
     window.tstCombinedOpen = function (tabs) {
-        if (!tstOpen) {
-            tstOpen = makeCombined({
-                title: 'Combined — 3 SuperTrend (Live Algos)',
-                subtitle: `Every booked trade of the ${tabs.length} 3 SuperTrend sub-tabs merged into one book.`,
-                csvName: 'combined_tst_live.csv',
-                defs: tabs.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
+        const sym = (tabs[0] && tabs[0].symbol) || 'SENSEX';
+        if (!tstOpen[sym]) {
+            tstOpen[sym] = makeCombined({
+                title: `Combined — 3 SuperTrend ${sym} (Live Algos)`,
+                subtitle: `Every booked trade of the ${tabs.length} 3 SuperTrend ${sym} sub-tabs merged into one book.`,
+                csvName: `combined_tst_live_${sym.toLowerCase()}.csv`,
+                defs: tabs.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                                             side: / - Sell - /.test(t.tab) ? 'PE' : 'CE' })),
             });
         }
-        tstOpen();
+        tstOpen[sym]();
     };
 
     // ── Every live algo in one book (the Active Trade tab's 🧩 Combined) ──────────────────────
@@ -667,8 +669,8 @@
                 ...mine.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: 'ST Touch Break · ' + (t.symbol || 'NIFTY') })),
                 ...hull.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'Hull Suite' })),
-                ...tst.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
-                    side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend' })),
+                ...tst.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
+                    side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend · ' + (t.symbol || 'SENSEX') })),
             ];
             const mineDefs = defs.filter(d => STOCK_IDS.includes(d.id) === (grp === 'stock'));
             const word = grp === 'stock' ? 'Stock' : 'Option';

@@ -444,7 +444,7 @@ window.BtCombinedReport = function (o) {
         const net = t.pnl_rupees != null ? Number(t.pnl_rupees) : gross;
         return {
             sid: def.id, sname: def.name, color: def.color, symbol: def.symbol,
-            side: t.option_type || def.side,
+            side: t.option_type || def.side || (t.side === 'SELL' || t.direction === 'SELL' ? 'PE' : 'CE'),
             strike: t.strike, entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
             ep: t.entry_premium, xp: t.exit_premium, lots: t.lots || lots(), prem: t.entry_premium, lotSize: def.lot,
             gross, brok: gross - net, nb: net, net: basis === 'gross' ? gross : net, reason: t.exit_reason || '',
@@ -476,7 +476,7 @@ window.BtCombinedReport = function (o) {
             if (data.success && data.task_id) {
                 while (!cancelled) {
                     await new Promise(r => setTimeout(r, 2000));
-                    const p = await (await fetch('/api/backtest/st-bb-rsi/status/' + data.task_id)).json();
+                    const p = await (await fetch('/api/backtest/' + (def.statusEp || 'st-bb-rsi/status') + '/' + data.task_id)).json();
                     if (p.status === 'running') {
                         st.progress = p.progress || null; paintStatus();
                         continue;
@@ -631,7 +631,7 @@ window.BtCombinedReport = function (o) {
         });
         // ICICI Breeze serves no SENSEX (BFO) option candles before this date, at any interval, so those
         // signals cannot be priced and are left out of the totals rather than guessed.
-        const sx = DEFS.filter(d => d.symbol === 'SENSEX' && selected.has(d.id) && state[d.id].status === 'done');
+        const sx = DEFS.filter(d => d.symbol === 'SENSEX' && d.minStart && selected.has(d.id) && state[d.id].status === 'done');
         if (sx.length) {
             notes.unshift(`<span class="bc-warn">SENSEX trades before ${SENSEX_OPTIONS_FROM} are excluded: no option data exists for them `
                 + `(the broker feed serves SENSEX option candles only from ${SENSEX_OPTIONS_FROM}). `
@@ -654,14 +654,66 @@ window.BtCombinedReport = function (o) {
         csvName: 'combined_st_touch_break.csv',
     }) : null;
 
-    // ── Header button: the Simple Trader group, the ST Touch Break group, and Candle Breakout (its Best Params rows) ──
+    // 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★: their rows (window.BT_HS_ROWS / BT_TST_ROWS) are set by backtest.js on
+    // DOMContentLoaded, after this file runs, so each popup is built on its first click. The payload is what picking the
+    // row (hsApplyRow / tstApplyRow) + BACKTEST send; only OPT P&L and Lots are the page's.
+    const hsDefs = () => (window.BT_HS_ROWS || []).map((t, i) => ({
+        id: 'hs_' + t.n, name: `${i + 1}. Hull #${t.n} · ${t.tab}`, ep: 'hull-suite', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
+        side: t.direction === 'long' ? 'CE' : t.direction === 'short' ? 'PE' : null,
+        build: () => ({
+            premium: 250, price_options: chk('hsPriceOptions', true), direction: t.direction,
+            slow_len: t.slow_len, medium_len: t.medium_len, fast_len: t.fast_len, slope_bars: t.slope_bars,
+            slow_slope: t.slow_slope, pullback_bars: t.pullback_bars, pullback_pct: t.pullback_pct, max_wait: t.max_wait,
+            stop_mode: t.stop_mode, stop_buffer: t.stop_buffer, max_risk: t.max_risk, rr: t.rr, breakeven_rr: t.breakeven_rr,
+            entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
+            max_trades_per_day: t.max_trades_per_day,
+            lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 25000,
+        }),
+    }));
+    // 3 SuperTrend's route takes `timeframe` and polls on its own status route. A row's index, timeframe and trend
+    // filters default to SENSEX 5m, filters off (tstApplyRow's defaults); each index numbers its own rows. Lots from its box.
+    const tstDefs = () => {
+        const rows = window.BT_TST_ROWS || [];
+        const sym = t => t.symbol || 'SENSEX';
+        return rows.map(t => ({
+        id: 'tst_' + t.n, name: `${sym(t)} ${rows.filter(r => sym(r) === sym(t)).indexOf(t) + 1}. ${t.tab}`,
+        ep: 'triple-supertrend', statusEp: 'triple-supertrend/status',
+        symbol: sym(t), interval: t.timeframe || '5minute', lot: ({ SENSEX: 20, BANKNIFTY: 30 })[sym(t)] || 65,
+        side: t.direction === 'sell' ? 'PE' : t.direction === 'buy' ? 'CE' : null,
+        build: () => ({
+            timeframe: t.timeframe || '5minute', direction: t.direction, tol_pct: t.tol_pct, min_wick_pct: t.min_wick_pct,
+            entry: 'break', gap: 'skip', buffer_pct: t.buffer_pct, break_days: t.break_days, color: t.color,
+            confirm_days: t.confirm_days, rr: t.rr === 'none' ? null : t.rr,
+            vwap_side: !!t.vwap_side, min_adx: t.min_adx || 0,
+            capital: 10000, max_open: 0, compound: false,
+            lots: Math.max(1, parseInt(val('tstLots', 1), 10) || 1),
+        }),
+        }));
+    };
+    let hs = null, tst = null;
+    const hsGroup = () => hs || (hs = groupCombined({
+        prefix: 'bch', defs: hsDefs(), title: 'Combined — Hull Suite', basis: 'net', from: '2020-01-01',
+        subtitle: 'Every ticked 🌀 Hull Suite ★ row merged into one book, each BACKTESTed with its own timeframe and numbers (NIFTY, premium ≈250, no premium stop). ₹ = premium points × lots × lot size.',
+        csvName: 'combined_hull_suite.csv',
+    }));
+    const tstGroup = () => tst || (tst = groupCombined({
+        prefix: 'bct', defs: tstDefs(), title: 'Combined — 3 SuperTrend', basis: 'net', from: '2020-01-01',
+        subtitle: 'Every ticked 🟢 3 SuperTrend ★ row merged into one book, each BACKTESTed with its own index, timeframe, numbers and trend filters (premium ≈500 SENSEX / ≈250 NIFTY). ₹ = premium points × lots × lot size.',
+        csvName: 'combined_3_supertrend.csv',
+    }));
+
+    // ── Header button: Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★, and Candle Breakout (its Best Params rows) ──
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
     const isSc = () => !!strat && strat.value === 'second_candle';
     const isStb = () => !!stb && !!group && group.value === 'st_touch_break';
+    const isHs = () => !!group && group.value === 'hull_suite_rows';
+    const isTst = () => !!group && group.value === 'triple_st_rows';
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isSc() ? '' : 'none';
+        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || isSc() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
                   : isStb() ? 'Run every ST Touch Break row and see them merged into one book'
+                  : isHs() ? 'Run every Hull Suite ★ row and see them merged into one book'
+                  : isTst() ? 'Run every 3 SuperTrend ★ row and see them merged into one book'
                            : 'Run every Simple Trader strategy and see them merged into one book';
     }
     // The group change re-fills the strategy list in its own handler, so read it a tick later.
@@ -669,7 +721,7 @@ window.BtCombinedReport = function (o) {
     if (strat) strat.addEventListener('change', () => setTimeout(syncVisibility, 0));
     syncVisibility();
     btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
-        : isStb() ? stb.open() : simple.open()));
+        : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
 })();
 
 /* ⚡ Optimize for a Combined popup — the same search as the ⚡ Optimize of "Combined — Best Params"

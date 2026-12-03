@@ -351,3 +351,27 @@ def test_a_leg_that_refused_the_cancel_is_reported(client, store, broker, monkey
     assert body['success'] is False
     assert 'order not found' in body['error']
     assert body['cancelled_orders'] == 1
+
+
+# ── one account is one book, whatever each record calls its broker ─────────
+
+def test_entry_and_its_filled_stop_net_to_nothing_across_broker_names(store, broker):
+    """2026-12-03 09:22:39: ST1's entry leg was stored as 'zerodha_1', its SL-M as
+    'zerodha'. Keyed apart they were +65 and −65; the +65 book was sold again against
+    the 65 ANOTHER algo still held on that strike, leaving the account short 65."""
+    store.append(record('op', 'BUY', 25700, 'CE', 'EXECUTED', [leg(65, broker='zerodha_1')]))
+    store.append(record('op', 'SELL', 25700, 'CE', 'EXECUTED',
+                        [{'broker': 'zerodha', 'instance': 1, 'quantity': 65,
+                          'order_type': 'SL-M', 'success': True, 'order_id': 'SL'}],
+                        id='sl', order_type='SL-M'))
+    broker['positions'] = [kite_position('NIFTY26D0825700CE', 65)]   # someone else's 65
+
+    res = api.exit_selected_records('u', {}, lambda: list(store))
+    assert broker['exits'] == []
+    assert res['exited_positions'] == 0
+
+
+def test_account_broker_names():
+    assert api._account_broker('zerodha_1') == api._account_broker('zerodha') == 'zerodha'
+    assert api._account_broker('kotak_neo') == api._account_broker('kotak') == 'kotak'
+    assert api._account_broker('fyers') == 'fyers'

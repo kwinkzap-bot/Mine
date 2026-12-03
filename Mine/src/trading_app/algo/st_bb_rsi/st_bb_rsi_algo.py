@@ -654,7 +654,7 @@ class StBbRsiAlgo:
         legs = t.get('legs') or {}
         if any(l.get('open') for l in legs.values()):
             return False
-        if not any(l.get('entry') is not None for l in legs.values()):
+        if not any(self._bought(l) for l in legs.values()):
             t['booked'] = True              # nothing was ever bought (refused / no quote): no P&L row
             return False
         flat_at = t.get('flat_at') or _time.time()
@@ -665,7 +665,7 @@ class StBbRsiAlgo:
             return False
         t['booked'] = True
         gross = sum(float(l.get('pnl') or 0) for l in legs.values())
-        charges = sum(eng.brokerage_for(int(l.get('lots') or 1)) for l in legs.values() if l.get('entry') is not None)
+        charges = sum(eng.brokerage_for(int(l.get('lots') or 1)) for l in legs.values() if self._bought(l))
         _append_history({
             'date': self.state['day']['date'], 'n': t['n'], 'mode': t.get('mode'),
             'side': t['type'], 'signal_bar': t['signal_bar'], 'signal': t.get('signal'),
@@ -673,7 +673,8 @@ class StBbRsiAlgo:
             'index_exit': t.get('index_exit'), 'exit_time': t.get('exit_time'),
             'result': t.get('result') or 'Backstop',
             'strike': t['option']['strike'], 'option_type': t['option']['type'],
-            'legs': {k: self._leg_row(v) for k, v in legs.items()},
+            # A refused account bought nothing: no row, no brokerage (2026-12-03 Devanai, margin).
+            'legs': {k: self._leg_row(v) for k, v in legs.items() if self._bought(v)},
             'pnl': round(gross, 2), 'charges': round(charges, 2), 'net': round(gross - charges, 2),
             'unconfirmed': bool(pending) or None,
         }, self.p)
@@ -682,12 +683,20 @@ class StBbRsiAlgo:
         return True
 
     @staticmethod
+    def _bought(leg) -> bool:
+        """Did this leg hold anything? A live leg the broker refused keeps the quote as its
+        `entry` beside qty 0 (and an entry_record marked REJECTED); a paper leg has no qty."""
+        if leg.get('entry') is None:
+            return False
+        return bool(leg.get('qty')) or not leg.get('entry_record')
+
+    @staticmethod
     def _leg_row(leg) -> Dict[str, Any]:
         """One account's part of a history row: its own fill times, prices and charges —
         two accounts are two orders, filled apart and each paying its own brokerage."""
         row = {x: leg.get(x) for x in ('name', 'lots', 'qty', 'entry', 'exit', 'pnl', 'exit_reason',
                                        'entry_time', 'exit_time')}
-        if leg.get('entry') is not None:
+        if StBbRsiAlgo._bought(leg):
             row['charges'] = round(eng.brokerage_for(int(leg.get('lots') or 1)), 2)
             row['net'] = round(float(leg.get('pnl') or 0) - row['charges'], 2)
         return row

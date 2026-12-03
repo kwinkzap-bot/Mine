@@ -252,7 +252,8 @@ function _tmfDone(src, t) {
 // and brokerage. A leg that never filled (refused, no lots flag) is not a row.
 function _tradedLegs(t) {
     const all = Object.values((t && t.legs) || {});
-    const traded = all.filter(l => l.entry != null && !(l.error && !l.qty));
+    // History rows drop `error`, so a refused leg is known there by qty 0 (a paper leg has no qty).
+    const traded = all.filter(l => l.entry != null && !(l.error && !l.qty) && !(l.qty === 0 || l.qty === '0'));
     return traded.length ? traded : all.slice(0, 1);
 }
 
@@ -372,7 +373,7 @@ const _ACTIVE_SOURCES = [
     ...(window.HULL_TABS || []).map((m, i) => ({
         label: `Hull Suite · ${i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
         histUrl: `/api/algo/simple-trader-${m.n}/history`, open: _legsOpen, done: _legsDone })),    ...(window.TST_TABS || []).map((m, i) => ({
-        label: `3 SuperTrend · ${i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
+        label: `3 SuperTrend · ${m.serial || i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
         histUrl: `/api/algo/simple-trader-${m.n}/history`, open: _legsOpen, done: _legsDone })),
 ];
 
@@ -614,10 +615,11 @@ const _CMP_ALL_KEYS = () => [
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ key: 'st' + n, label: `Simple Trader ${n}` })),
     ...(window.MINE_TABS || [{ n: 8, tab: 'NIFTY - Both - 3m' }]).map((m, i) =>
         ({ key: 'st' + m.n, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
-    ...(window.HULL_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `Hull Suite · ${i + 1}. ${m.tab || ''}`.trim() })),    ...(window.TST_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `3 SuperTrend · ${i + 1}. ${m.tab || ''}`.trim() })),
+    ...(window.HULL_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `Hull Suite · ${i + 1}. ${m.tab || ''}`.trim() })),    ...(window.TST_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `3 SuperTrend · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
 ];
 const _CMP_STATUS = { match: ['Match', 'pos'], fill: ['Fill differs', 'info'], differs: ['Logic differs', 'warn'],
-                      live_only: ['Live only', 'neg'], backtest_only: ['Backtest only', 'neg'] };
+                      live_only: ['Live only', 'neg'], backtest_only: ['Backtest only', 'neg'],
+                      not_running: ['Not running', 'neutral'] };
 
 function _cmpEnsureUi() {
     const anchor = document.getElementById('activeRefreshBtn');
@@ -664,7 +666,8 @@ async function activeCompare(btn) {
         keys.forEach((k, i) => {
             const r = results[i];
             if (!r || !r.success || !(r.rows || []).length) return;
-            const p = _cmpPnl(k, r);
+            // An algo that never ran today has nothing live to compare against: kept out of the totals.
+            const p = _cmpPnl(k, Object.assign({}, r, { rows: r.rows.filter(x => x.status !== 'not_running') }));
             const into = p.unit === 'inr' ? tot : (pts = pts || { unit: 'pts', live: { v: 0, open: 0 }, bt: { v: 0, open: 0 } });
             into.live.v += p.live.v; into.live.open += p.live.open; into.bt.v += p.bt.v;
         });
@@ -739,7 +742,7 @@ function _cmpPnlHtml(p, big) {
 }
 
 function _cmpRender(keys, results) {
-    const tally = { match: 0, fill: 0, differs: 0, live_only: 0, backtest_only: 0 };
+    const tally = { match: 0, fill: 0, differs: 0, live_only: 0, backtest_only: 0, not_running: 0 };
     const quiet = [], errors = [], blocks = [];
     keys.forEach((k, i) => {
         const r = results[i];
@@ -750,7 +753,8 @@ function _cmpRender(keys, results) {
         blocks.push(_cmpBlock(k, r));
     });
     const chip = (n, s) => `<span class="dg-badge dg-badge--${_CMP_STATUS[s][1]}" style="margin-right:6px">${_CMP_STATUS[s][0]}: ${n}</span>`;
-    return `<div style="margin:4px 0 10px">${Object.entries(tally).map(([s, n]) => chip(n, s)).join('')}</div>`
+    // "Not running" only when it happened: it is not a mismatch, just a day the algo was off.
+    return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
         + (quiet.length ? `<div class="ag-empty" style="text-align:left;padding:6px 0">No trades live or in the backtest today: ${quiet.join(' · ')}</div>` : '')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
@@ -771,7 +775,8 @@ function _cmpBlock(k, r) {
         ? x.diffs.map(d => `${d.field}: ${d.live} vs ${d.backtest}${d.gap != null ? ` (${d.gap})` : ''}`).join('; ')
         : x.status === 'match' ? '—'
         : x.status === 'live_only' ? 'Backtest took no trade near this entry'
-        : x.status === 'backtest_only' ? 'Live took no trade here' : '';
+        : x.status === 'backtest_only' ? 'Live took no trade here'
+        : x.status === 'not_running' ? 'The live algo did not run today (added later, or off)' : '';
     const eq = r.basis === 'equity';
     const head = [
         { key: 'status', label: 'Status', format: v => _CMP_STATUS[v][0], badge: v => _CMP_STATUS[v][1] },

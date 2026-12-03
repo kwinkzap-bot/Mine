@@ -21,6 +21,9 @@ The backtest in live terms:
   colour (``Invalid (same day)``); at the target (``rr`` × (fill − the (10,4) line at the signal candle),
   watched from the candle after the entry candle — every poll and each closed minute — sold at market);
   at a later candle CLOSE beyond the (10,4) line (``ST stop``, the line trails); or at the 15:15 square-off.
+* the trend filters (``vwap_side`` / ``min_adx``, the rows priced with them on): a signal candle closing on the
+  wrong side of the session VWAP, or with ADX(14) at or under ``min_adx``, arms nothing — ``trend_filter``, the
+  backtest's own, applied before the busy check as the backtest drops it before the walk.
 * one trade at a time: a signal candle at or before the candle the last trade exited on is not taken (the
   backtest's ``busy_until``); a trade opening expires any other setup still waiting.
 
@@ -40,7 +43,7 @@ _OPEN = 9 * 60 + 15                       # candles are anchored at 09:15
 
 # The settings the engine reads (a spec's params / fixed, as the thread hands them over).
 ENGINE_KEYS = ('tol_pct', 'min_wick_pct', 'color', 'confirm_days', 'break_days', 'buffer_pct', 'rr',
-               'direction', 'entry_end', 'exit_cutoff')
+               'direction', 'entry_end', 'exit_cutoff', 'vwap_side', 'min_adx')
 _DIRECTION = {'both': 'both', 'long': 'buy', 'short': 'sell', 'buy': 'buy', 'sell': 'sell'}
 
 
@@ -208,6 +211,11 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
                                        float(s.get('tol_pct', 0)), float(s.get('min_wick_pct', 0)),
                                        str(s.get('color', 'any')), int(s.get('confirm_days', 0)))
                 if g['i'] == i), None)
+    # the backtest's trend filters, on the same candles (session VWAP restarts each day; ADX(14) on the run-in)
+    if sig is not None and (s.get('vwap_side') or float(s.get('min_adx') or 0)):
+        if not tse.trend_filter(bars, [sig], bool(s.get('vwap_side')), float(s.get('min_adx') or 0)):
+            day.setdefault('filtered', []).append(ts_s)
+            return events
     if sig is None:
         return events
     long = sig['side'] == 'up'

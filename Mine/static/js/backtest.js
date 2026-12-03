@@ -556,7 +556,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // The 🟢 3 SuperTrend ★ group: seven rows the user ticked on the 3 SuperTrend Touch Find Best Params 🧩 Combined popup
     // (2026-12-02, SENSEX 2020-01-01 → 2026-12-02, intraday, option P&L net of brokerage, 1 lot). All seven are the board's
     // 5-minute rows (each re-run equal to the board's trades and ₹). Each is the triple_st strategy, told apart by
-    // data-tst-row; picking one fills the ordinary form (still editable). They run live on /algo → 3 SuperTrend (specs 54-60).
+    // data-tst-row; picking one fills the ordinary form (still editable). They run live on /algo → 3 SuperTrend (SENSEX specs 54-60, NIFTY 61).
     const TST_ROWS = [
         { n: 2,  tab: 'SENSEX - Both - 5m - #2',  direction: 'both', tol_pct: 0.1, min_wick_pct: 0,  color: 'match', confirm_days: 1, break_days: 1, buffer_pct: 0.02, rr: 'none' },
         { n: 21, tab: 'SENSEX - Both - 5m - #21', direction: 'both', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.05, rr: 3 },
@@ -565,17 +565,27 @@ document.addEventListener('DOMContentLoaded', function() {
         { n: 34, tab: 'SENSEX - Sell - 5m - #34', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 1, buffer_pct: 0,    rr: 'none' },
         { n: 37, tab: 'SENSEX - Sell - 5m - #37', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.05, rr: 3 },
         { n: 40, tab: 'SENSEX - Sell - 5m - #40', direction: 'sell', tol_pct: 0,   min_wick_pct: 0,  color: 'match', confirm_days: 0, break_days: 1, buffer_pct: 0,    rr: 3 },
+        // 2026-12-03, the NIFTY board (2020-01-01 → 2026-12-03, ≈250): row #2, 3-minute with VWAP side + ADX > 20 on —
+        // re-run equal to its 1,855 trades (2,980 with the filters off). Live: /algo 3 SuperTrend → NIFTY 1 (spec 61).
+        // `n` is the option's id (SENSEX has a #2 too); `symbol` / `timeframe` / the filters default to SENSEX 5m, off.
+        { n: 'N2', tab: 'NIFTY - Both - 3m - #2', symbol: 'NIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20,
+          direction: 'both', tol_pct: 0.1, min_wick_pct: 0, color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.02, rr: 3 },
     ];
+    // Each index numbers its own rows, as /algo's 3 SuperTrend sub-tabs do (SENSEX 1-7, NIFTY 1).
+    const tstSerial = t => TST_ROWS.filter(r => (r.symbol || 'SENSEX') === (t.symbol || 'SENSEX')).indexOf(t) + 1;
+    // The 🧩 Combined popups (backtest_combined.js) build their chips from these, so a new row joins them by itself.
+    window.BT_HS_ROWS = HS_ROWS;
+    window.BT_TST_ROWS = TST_ROWS;
     function tstSelectedRow() {
         const n = strategySelect?.selectedOptions[0]?.dataset.tstRow;
         return n ? TST_ROWS.find(t => String(t.n) === n) || null : null;
     }
     function tstApplyRow(t) {
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-        set('tstTimeframe', '5minute');
+        set('tstTimeframe', t.timeframe || '5minute');
         applyTstTimeframe(false);
-        selectedSymbol = 'SENSEX';
-        symbolSearch.value = 'SENSEX';
+        selectedSymbol = t.symbol || 'SENSEX';
+        symbolSearch.value = selectedSymbol;
         set('tstDirection', t.direction);
         set('tstTol', String(t.tol_pct));
         set('tstWick', String(t.min_wick_pct));
@@ -585,8 +595,8 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstColor', t.color);
         set('tstConfirm', String(t.confirm_days));
         set('tstRr', String(t.rr));
-        set('tstVwap', 'false');                  // the live tabs trade without the trend filters
-        set('tstMinAdx', '0');
+        set('tstVwap', String(!!t.vwap_side));    // the row's trend filters (the SENSEX rows were priced without them)
+        set('tstMinAdx', String(t.min_adx || 0));
         set('tstLots', '1');
         set('startDate', '2020-01-01');           // the board's range
         const end = document.getElementById('endDate');
@@ -1108,8 +1118,8 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.dataset.hsRow = t.n;
             strategySelect.appendChild(opt);
         });
-        TST_ROWS.forEach((t, i) => {
-            const opt = new Option(`🟢 ${i + 1}. ${t.tab}`, 'triple_st');
+        TST_ROWS.forEach(t => {
+            const opt = new Option(`🟢 ${tstSerial(t)}. ${t.tab}`, 'triple_st');
             opt.dataset.tstRow = t.n;
             strategySelect.appendChild(opt);
         });
@@ -1148,7 +1158,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 tab = `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
             } else if (opt.dataset.tstRow) {
                 const i = TST_ROWS.findIndex(t => String(t.n) === opt.dataset.tstRow);
-                tab = `3 SuperTrend · ${i + 1}. ${TST_ROWS[i].tab}`;
+                tab = `3 SuperTrend · ${tstSerial(TST_ROWS[i])}. ${TST_ROWS[i].tab}`;
             } else tab = ON_ALGO[opt.value] || null;
             if (!tab || opt.dataset.liveAlgo) return;
             opt.dataset.liveAlgo = tab;

@@ -44,7 +44,8 @@ def _backtest(m, bars, s, bar, start, end):
     rr = float(s.get('rr') or 0)
     return [t for t in run_intraday(bars, m, start, end, bar, direction=_DIR[s['direction']], tol_pct=s['tol_pct'],
                                     min_wick_pct=s['min_wick_pct'], color=s['color'], confirm_days=s['confirm_days'],
-                                    break_days=s['break_days'], buffer_pct=s['buffer_pct'], rr=rr if rr > 0 else None)
+                                    break_days=s['break_days'], buffer_pct=s['buffer_pct'], rr=rr if rr > 0 else None,
+                                    vwap_side=bool(s.get('vwap_side')), min_adx=float(s.get('min_adx') or 0))
             if t['entry_time'][:10] >= start]
 
 
@@ -94,7 +95,7 @@ def _replay(m, bars, s, bar, start):
     return live, busy_days
 
 
-@pytest.mark.parametrize('n', [54, 56, 59, 60])
+@pytest.mark.parametrize('n', [54, 56, 59, 60, 61])
 def test_live_takes_the_backtests_trades_on_the_same_minutes(n):
     """Each row's own rule: every backtest trade is entered live at the same minute and side and leaves for the
     same reason at the same minute. They may part only on a day two setups waited at once — the backtest walks
@@ -192,7 +193,7 @@ def test_the_entry_candle_closing_under_a_line_is_invalid_and_a_later_close_unde
 
 
 def test_specs_54_to_60_are_the_seven_ticked_rows():
-    assert [n for n, _, _ in sim.TST_TABS] == list(range(54, 61))
+    assert [n for n, _, _ in sim.TST_TABS] == list(range(54, 62))
     assert [sim.SPECS[n].tab for n in range(54, 61)] == [
         'SENSEX - Both - 5m - #2', 'SENSEX - Both - 5m - #21', 'SENSEX - Both - 5m - #24', 'SENSEX - Sell - 5m - #31',
         'SENSEX - Sell - 5m - #34', 'SENSEX - Sell - 5m - #37', 'SENSEX - Sell - 5m - #40']
@@ -207,6 +208,37 @@ def test_specs_54_to_60_are_the_seven_ticked_rows():
         sp = sim.SPECS[n]
         assert (sp.symbol, sp.bar, sp.premium, sp.sl_pct, sp.kind) == ('SENSEX', 5, 500, 0, 'tst')
         assert (sp.fixed['entry_end'], sp.fixed['exit_cutoff']) == ('15:00', '15:15')
+        assert (sp.fixed['vwap_side'], sp.fixed['min_adx']) == (False, 0)      # priced without the trend filters
+        assert sim.tst_serial(n) == n - 53
+
+
+def test_spec_61_is_the_nifty_boards_row_2_with_the_trend_filters():
+    """2026-12-03: the NIFTY board's row #2, 3-minute, VWAP side + ADX > 20 on (re-run equal to its 1,855 trades;
+    2,980 with the filters off — they are part of the row)."""
+    sp = sim.SPECS[61]
+    assert (sp.symbol, sp.bar, sp.premium, sp.kind, sp.tab) == ('NIFTY', 3, 250, 'tst', 'NIFTY - Both - 3m - #2')
+    assert (sp.fixed['direction'], sp.fixed['color'], sp.fixed['vwap_side'], sp.fixed['min_adx']) == ('both', 'match', True, 20)
+    assert {k: sp.params[k] for k in ('tol_pct', 'min_wick_pct', 'confirm_days', 'break_days', 'buffer_pct', 'rr')} == \
+        {'tol_pct': 0.1, 'min_wick_pct': 0.0, 'confirm_days': 0, 'break_days': 2, 'buffer_pct': 0.02, 'rr': 3.0}
+    assert sim.tst_serial(61) == 1                                       # NIFTY numbers its own
+    assert 'VWAP' in sp.rule and 'ADX(14) above 20' in sp.rule
+
+
+def test_a_signal_the_trend_filters_drop_arms_nothing():
+    """The same candles with the filters off arm setups the filters (VWAP side, ADX above 99) refuse."""
+    s = _settings(54)
+    m = _minutes()
+    bars = _bars(m, 5)
+    armed = {True: 0, False: 0}
+    for filt in (False, True):
+        ss = dict(s, vwap_side=filt, min_adx=99 if filt else 0)
+        for d in sorted({x for x in bars.index.normalize() if str(x.date()) >= '2026-03-09'})[:10]:
+            day = tsl.new_day(str(d.date()))
+            for ts in bars.index[(bars.index >= d) & (bars.index < d + pd.Timedelta(days=1))]:
+                armed[filt] += sum(e['event'] == 'armed' for e in tsl.on_bar(day, bars[bars.index <= ts], ss, 5))
+            if filt:
+                assert all(t['status'] != 'armed' for t in day['trades'])
+    assert armed[False] > 0 and armed[True] == 0
 
 
 def test_the_settings_label_and_flags_of_a_tst_tab(monkeypatch):
@@ -219,7 +251,11 @@ def test_the_settings_label_and_flags_of_a_tst_tab(monkeypatch):
     assert s['confirm_days'] == 0 and isinstance(s['break_days'], int) and s['rr'] == 3.0
     assert algo.PROFILES[54].label == '3 SuperTrend · 1. SENSEX - Both - 5m - #2'
     assert algo.PROFILES[60].instrument == 'BFO' and algo.PROFILES[60].pfx == 'ST60'
-    assert all(api._STBB_FLAGS[f'st{n}'] == f'ST{n}' for n in range(54, 61))
+    assert all(api._STBB_FLAGS[f'st{n}'] == f'ST{n}' for n in range(54, 62))
+    assert algo.PROFILES[61].label == '3 SuperTrend · 1. NIFTY - Both - 3m - #2' and algo.PROFILES[61].instrument == 'NFO'
+    s61 = algo.settings('u', algo.PROFILES[61])
+    assert s61['bar'] == 3 and s61['vwap_side'] is True and s61['min_adx'] == 20 and s61['premium'] == 250
+    assert s['vwap_side'] is False and s['min_adx'] == 0
 
 
 # ── the thread, in paper mode (Simple Trader chassis, profile 54) ─────────────────────────────

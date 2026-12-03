@@ -262,24 +262,11 @@
         "exit_time": "09:21:32",
         "charges": 103.0,
         "net": -1952.0
-      },
-      "2": {
-        "name": "Devanai (Kite)",
-        "lots": 0,
-        "qty": 0,
-        "entry": 499.55,
-        "exit": null,
-        "pnl": null,
-        "exit_reason": null,
-        "entry_time": "09:20:56",
-        "exit_time": null,
-        "charges": 103.0,
-        "net": -103.0
       }
     },
     "pnl": -1849.0,
-    "charges": 206.0,
-    "net": -2055.0,
+    "charges": 103.0,
+    "net": -1952.0,
     "unconfirmed": null
   }
 ]

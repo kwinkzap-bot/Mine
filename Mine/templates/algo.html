@@ -261,8 +261,8 @@
     {% for m in hull_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='hull', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol='NIFTY', pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
 
-    {# The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows, one sub-tab each (simple_trader_live_engine.TST_TABS, specs 54-60). #}
-    {% for m in tst_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='tst', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
+    {# The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows, one sub-tab each (simple_trader_live_engine.TST_TABS: SENSEX 54-60, NIFTY 61). #}
+    {% for m in tst_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='tst', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
     {% include 'algo_ema_confluence.html' %}
 

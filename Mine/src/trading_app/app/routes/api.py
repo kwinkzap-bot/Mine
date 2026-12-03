@@ -13570,6 +13570,26 @@ def _leg_instance(leg, broker):
     return int(instance)
 
 
+def _account_broker(broker):
+    """One name per broker KIND, so one account is one book.
+
+    The dispatcher names a Kite leg ``zerodha_<n>`` while
+    ``dispatch_stop_to_brokers`` names the same account's stop ``zerodha``
+    (Kotak: ``kotak_neo`` / ``kotak``). Keyed apart, an ENTRY and the SL-M that
+    sold it were two books — +65 and −65 — and the +65 book was "sold" again
+    against whatever ANOTHER algo still held on that strike: 2026-12-03 09:22:39
+    ST1's exit sold 65 NIFTY 25700 CE at Saranya (Kite) after its stop had
+    already filled, leaving the account short 65 until ST4's exit bought it
+    back at 09:40:55.
+    """
+    b = (broker or '').strip().lower()
+    if b == 'kite' or b.startswith('zerodha'):
+        return 'zerodha'
+    if b.startswith('kotak'):
+        return 'kotak'
+    return b
+
+
 def _accepted_legs(order):
     """``[(broker, instance, quantity)]`` for the legs a broker accepted.
 
@@ -13577,6 +13597,8 @@ def _accepted_legs(order):
     reply under 'result', while ``dispatch_stop_to_brokers`` spreads it at the
     top level. A single-leg record whose leg never recorded a quantity falls
     back to the record's own, which is that leg's quantity by definition.
+    The broker comes back as ``_account_broker``'s one name per kind, so an
+    entry and its stop at one account net in one book.
     """
     legs = [leg for leg in (order.get('broker_order_ids') or []) if isinstance(leg, dict)]
     out = []
@@ -13594,7 +13616,7 @@ def _accepted_legs(order):
             qty = int(order.get('quantity') or 0)
         if qty <= 0:
             continue
-        out.append((broker, _leg_instance(leg, broker), qty))
+        out.append((_account_broker(broker), _leg_instance(leg, broker), qty))
     return out
 
 
@@ -15627,6 +15649,8 @@ def algo_compare_today(key) -> EndpointResponse:
             minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}")
             got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
             rows = lvb.match(live, lvb.bt_rows_simple(got['trades']))
+            if not lvb.ran_today(state, date_str):
+                rows = lvb.not_running(rows)
             from trading_app.service.cpr_option_service import lot_size as _lot_size
             return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
                             'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',

@@ -612,6 +612,14 @@ exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple
   candle's first minute that the backtest would call a gap.
 * In ⚖ Compare (`live_vs_backtest.backtest_simple`'s `tst` branch: `run_intraday` with the live settings).
 
+* **NIFTY row, spec 61 (2026-12-03, paper, no broker flags)**: the NIFTY board's (2020-01-01 → 2026-12-03, ≈250) row #2 —
+  `NIFTY - Both - 3m - #2`: both · tol 0.1 · wick 0 · match · confirm 0 · break 2 · buffer 0.02 · 3 R, **3-minute with VWAP
+  side + ADX > 20** (re-run = its 1,855 trades; 2,980 with the filters off, so they are part of the row). The live engine
+  now applies the backtest's `trend_filter` to the signal candle (spec `fixed['vwap_side'|'min_adx']`, env
+  `ST<n>_VWAP_SIDE` / `ST<n>_MIN_ADX`; the SENSEX rows keep them off, as priced). The /algo tab has an index row like ST
+  Touch Break's (SENSEX 1-7, NIFTY 1; `tst_serial`, per-index 🧩 Combined); /backtest's 🟢 group carries it as `n: 'N2'`
+  (`symbol` / `timeframe` / filters per row, `tstSerial`). Routes 489 → 494.
+
 Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
 paper thread end to end).
 
@@ -816,7 +824,7 @@ BANKNIFTY / FINNIFTY / MIDCPNIFTY.
 * **Intraday trend filters (2026-12-03, the user's "reduce the drawdown")**: VWAP Side (`tstVwap`, `vwap_side`) and Min ADX
   (`tstMinAdx`, `min_adx`, default 20) — `trend_filter` drops a signal candle on the wrong side of the session VWAP or
   with ADX(14) ≤ the box. Page and route default ON for intraday; engine functions default OFF (tests rely on them);
-  the ★ live rows set them off (the live algo has no filter). Not swept: Find Best Params runs under the page's
+  the SENSEX ★ rows set them off (priced without; the NIFTY ★ row, spec 61, carries them live). Not swept: Find Best Params runs under the page's
   filters and tags each row (`vwap_side`/`min_adx`); USE sets the boxes from the row, a row without them → off.
   **VWAP is equal-weight** (session average typical price): the NIFTY store's volume is 0 through 2024 and partly
   filled from 2025. Why: on the NIFTY 3m board's top row (2020-01-01 → 2026-12-03, cache-priced ≈₹250 options)
