@@ -237,3 +237,88 @@ def test_sc_leg_with_no_fyers_bars_stays_on_the_index():
          'entry_price': 25195.0, 'exit_price': 25150.0}
     got = lvb.price_sc_fyers([t], [], lambda k, ot: [])
     assert got['unpriced'] == 1 and got['trades'] == [t]
+
+
+# ── 3 Dec 2026: every entry compared on the feed live decided on ──
+
+def test_a_premium_stop_at_the_same_minute_is_a_fill_whatever_the_index():
+    """3 Dec 2026, Simple Trader 6 (SENSEX): both stopped on the premium at 09:21, the option 0.8 apart,
+    the index 41 pts (0.05 %) apart — read as 'logic differs' against the 0.03 % index rule."""
+    lv = _lv(entry_time='09:20', exit_time='09:21', index_entry=84070.74, index_exit=83981.72, strike=83700,
+             entry_premium=501.45, exit_premium=409.1, reason='Stop Loss')
+    (row,) = lvb.match([lv], [dict(lv, index_exit=83940.8, exit_premium=409.9)])
+    assert row['status'] == 'fill'
+    # an index-decided exit keeps the 0.03 % rule
+    st = dict(lv, reason='SuperTrend stop')
+    (row,) = lvb.match([st], [dict(st, index_exit=83940.8)])
+    assert row['status'] == 'differs'
+    # and a premium stop a different minute is a different exit
+    (row,) = lvb.match([lv], [dict(lv, exit_time='09:25', index_exit=83940.8)])
+    assert row['status'] == 'differs'
+
+
+def test_another_strike_of_the_same_type_is_a_fill():
+    """3 Dec 2026, 3 SuperTrend 1 (SENSEX ≈500): live bought 83900 PE at 457.6 off its quote, the backtest
+    84000 PE at 540.8 off the candle — same side, minutes and index; the pick is execution."""
+    lv = _lv(side='SELL', entry_time='11:32', exit_time='13:35', strike=83900, option_type='PE',
+             entry_premium=457.6, exit_premium=507.5, reason='ST stop')
+    (row,) = lvb.match([lv], [dict(lv, strike=84000, entry_premium=540.83, exit_premium=601.6)])
+    assert row['status'] == 'fill'
+    assert next(d for d in row['diffs'] if d['field'] == 'Strike').get('fill')
+    (row,) = lvb.match([lv], [dict(lv, option_type='CE')])
+    assert row['status'] == 'differs'
+
+
+def test_today_is_replayed_on_the_live_algos_own_feed(monkeypatch):
+    """3 Dec 2026, ST Touch Break 1: Kite opens an index minute at the previous close (14:33 → 25,614.15),
+    Fyers — the feed live reads — at the real first tick (25,618.40). The 14:33 break candle's body was
+    43 % on one and 66 % on the other (50 % asked), so the replay showed live's 14:36 short as 'live only'.
+    Today's minutes now come off the algo's own chain; the run-in days stay the store's."""
+    from trading_app.app.routes import api
+    from trading_app.service import multichart_service as mc
+    from tests.route_app import build_route_app
+
+    idx = pd.date_range('2026-12-02 14:33', periods=3, freq='1min').append(
+        pd.date_range('2026-12-03 14:33', periods=3, freq='1min'))
+    stored = pd.DataFrame({'open': [1, 1, 1, 25614.15, 25619.4, 25608.25], 'high': [2, 2, 2, 25619.95, 25621.25, 25609.4],
+                           'low': [0, 0, 0, 25613.55, 25604.15, 25602.8], 'close': [1, 1, 1, 25619.35, 25605.35, 25606.2],
+                           'volume': [0] * 6}, index=idx)
+    live_rows = [{'date': f'2026-12-03T{t}:00+05:30', 'open': o, 'high': h, 'low': l, 'close': c, 'volume': 9}
+                 for t, o, h, l, c in (('14:33', 25618.4, 25619.95, 25613.55, 25619.35),
+                                       ('14:34', 25619.4, 25621.25, 25604.15, 25605.35),
+                                       ('14:35', 25608.25, 25609.4, 25602.8, 25606.2),
+                                       ('15:35', 1, 1, 1, 1))]        # the closing session is not the day's
+    asked = {}
+
+    class Feed:
+        def historical_data(self, sym, a, b, interval, **kw):
+            asked.update(sym=sym, interval=interval, **kw)
+            return live_rows
+
+    monkeypatch.setattr(mc, 'algo_provider', lambda ctx, user=None: asked.update(ctx=ctx) or Feed())
+    monkeypatch.setattr(mc, 'algo_chain', lambda user, ctx: ['FYERS'])
+    app = build_route_app()
+    app.secret_key = 'x'
+    with app.test_request_context('/'):
+        today = api._compare_live_feed_today('algo_st8', 'NIFTY', '2026-12-03')
+        spliced = api._compare_splice_today(stored, today, '2026-12-03')
+    assert asked['ctx'] == 'algo_st8' and asked['interval'] == 'minute' and asked['use_cache'] is False
+    assert list(today.index.strftime('%H:%M')) == ['14:33', '14:34', '14:35']
+    assert spliced.loc['2026-12-03 14:33', 'open'] == 25618.4            # Fyers' open, not Kite's
+    assert len(spliced.loc['2026-12-02']) == 3                           # run-in untouched
+    bar = api._sbr_bars(spliced, '3minute', '2026-12-03')[0].iloc[-1]
+    assert abs(bar['close'] - bar['open']) / (bar['high'] - bar['low']) > 0.5   # the body live saw
+
+
+def test_the_live_feed_failing_leaves_the_stored_minutes(monkeypatch):
+    from trading_app.app.routes import api
+    from trading_app.service import multichart_service as mc
+    from tests.route_app import build_route_app
+
+    def boom(ctx, user=None):
+        raise RuntimeError('Fyers not logged in')
+    monkeypatch.setattr(mc, 'algo_provider', boom)
+    app = build_route_app()
+    app.secret_key = 'x'
+    with app.test_request_context('/'):
+        assert api._compare_live_feed_today('algo_st8', 'NIFTY', '2026-12-03') is None

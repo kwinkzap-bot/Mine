@@ -813,6 +813,19 @@ BANKNIFTY / FINNIFTY / MIDCPNIFTY.
   capped slots by strength (helped alone, not combined), confirm 2 / colour match (no gain). 1 % buffer: win % up
   both halves, net mixed — left as a box. Engine function defaults stay Buy & Sell (tests rely on them); the page
   and route use `DEFAULT_DIRECTION`.
+* **Intraday trend filters (2026-12-03, the user's "reduce the drawdown")**: VWAP Side (`tstVwap`, `vwap_side`) and Min ADX
+  (`tstMinAdx`, `min_adx`, default 20) — `trend_filter` drops a signal candle on the wrong side of the session VWAP or
+  with ADX(14) ≤ the box. Page and route default ON for intraday; engine functions default OFF (tests rely on them);
+  the ★ live rows set them off (the live algo has no filter). Not swept: Find Best Params runs under the page's
+  filters and tags each row (`vwap_side`/`min_adx`); USE sets the boxes from the row, a row without them → off.
+  **VWAP is equal-weight** (session average typical price): the NIFTY store's volume is 0 through 2024 and partly
+  filled from 2025. Why: on the NIFTY 3m board's top row (2020-01-01 → 2026-12-03, cache-priced ≈₹250 options)
+  every rupee came from trades held to 15:15 while 1,903 ST-stop exits lost ₹22 L, and the whole ₹1.19 L DD was
+  Mar–Nov 2022. Filters on: 2,876 → 1,794 trades, win 39.7 → 42.9 %, PF 1.20 → 1.38, net ₹6.96 L → ₹7.50 L, DD
+  ₹1.19 L → ₹40 k, every year positive (2022 −₹10.6 k → +₹41 k); both halves (2020 – Jun 2023 / after) improve;
+  ADX 18 / 20 / 22 read alike. Index-point proxy: DD falls on NIFTY 5m and SENSEX 5m (₹2.13 L → ₹36 k) too, but 15m
+  and BANKNIFTY stay unprofitable. Tried, not kept: ADX 25, day-open side, prior close, daily ST / EMA20, 15m / 60m
+  3-ST agreement, stop after 1-2 losses a day.
 * **Sweep memory**: per-combo trades are `ComboRows` (typed `array` buffers) scored by `score_arrays` (numpy, equal to
   `summarize_trades` — a test holds it), and the route POPS each future from its dict — holding them kept every
   stock's ~5 MB sweep alive: 1.58 GB peak in-process → 632 MB (app baseline 230 MB). ~100 s for 215 symbols.
@@ -856,6 +869,13 @@ matched, no backtest-only trades. CPR on 2026-11-13 shows the documented 09:15-v
 higher, and ST4/ST5 missed the 09:15 BUY their backtests took. ST1/ST3's entry (251.55 vs 245.65: the CE ran
 238 → 252 inside the 11:56 minute) and Touch Break 6's exit (its 5 s polls missed a 1-pt touch tab 5 caught at
 13:50:46; the minute check sold at 13:51:03 into a falling PE) are fills, not logic.
+**Every Simple Trader-chassis tab is replayed on its own live feed since 2026-12-03** (index specs: ST 1-3/6/7, Touch
+Break, Hull Suite, 3 SuperTrend): `_compare_simple_minutes(context='algo_st<n>')` re-reads TODAY through that algo's
+`ALGO_<KEY>_DATA_PROVIDER` chain (`_compare_live_feed_today`, 09:15-15:29) over the store's run-in. The store's tail
+comes Zerodha-first, and Kite opens an index minute at the previous close: Touch Break 1's 14:33 break candle read a 43 %
+body on Kite and 66 % on Fyers (50 % asked), so live's 14:36 short showed "live only". Also: a premium `Stop Loss` hit at
+the same minute is `fill` whatever the index (ST6 SENSEX, 41 pts), another strike of the same type is `fill` (a quote
+pick), and the route returns `lot` (SENSEX 20, BANKNIFTY 30) for the ₹ totals. That day: 10 trades, 1 match, 9 fill.
 Tests: `tests/test_live_vs_backtest.py` (SC/TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
 
 ## Sunshine Straddle backtest — removed

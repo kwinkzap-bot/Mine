@@ -463,6 +463,56 @@ def test_intraday_sweep_equals_run_intraday_for_its_keys():
                                                                   for i in ids], key
 
 
+def test_trend_filter_keeps_only_vwap_side_and_trending_signals():
+    mins = _synthetic_minutes()
+    bars = _bars(mins, 3).sort_index()
+    sigs = e.signals(bars, '2026-01-15', '2026-03-31', 'both', 0.1, 0, 'any', 1)
+    assert e.trend_filter(bars, sigs) == sigs                       # off by default
+    vw = e.session_vwap(bars)
+    ax = e.adx(bars['high'], bars['low'], bars['close'])
+    kept = e.trend_filter(bars, sigs, vwap_side=True, min_adx=20)
+    assert 0 < len(kept) < len(sigs)
+    for s in kept:
+        assert (s['close'] > vw[s['i']]) == (s['side'] == 'up') and ax[s['i']] > 20
+    dropped = [s for s in sigs if s not in kept]
+    assert all((s['close'] > vw[s['i']]) != (s['side'] == 'up') or ax[s['i']] <= 20 for s in dropped)
+
+
+def test_session_vwap_restarts_each_session_and_ignores_volume():
+    idx = pd.DatetimeIndex(['2026-01-05 09:15', '2026-01-05 09:18', '2026-01-06 09:15'])
+    bars = pd.DataFrame({'open': [1, 1, 1], 'high': [12, 30, 60], 'low': [6, 18, 30], 'close': [9, 24, 45],
+                         'volume': [0, 500, 0]}, index=idx, dtype=float)
+    assert list(e.session_vwap(bars)) == [9.0, 16.5, 45.0]
+
+
+def test_adx_reads_high_in_a_trend_and_low_in_chop():
+    n = 200
+    up = np.arange(n, dtype=float)
+    trend = e.adx(up + 1, up - 1, up + 0.5)
+    chop_c = 100 + np.where(np.arange(n) % 2, 1.0, -1.0)
+    chop = e.adx(chop_c + 1, chop_c - 1, chop_c)
+    assert trend[-1] > 50 and chop[-1] < 20
+
+
+def test_intraday_filters_run_and_sweep_agree():
+    mins = _synthetic_minutes(days=40)
+    bars = _bars(mins, 5)
+    f = dict(vwap_side=True, min_adx=20.0)
+    table, combos = e.sweep_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, **f)
+    plain = e.run_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, 'both', 0.1, 0, 'any', 0, 2, 0.05, 'skip')
+    for n, (key, ids) in enumerate(sorted(combos.items(), key=repr)):
+        if n % 97:
+            continue
+        direction, tol, wick, color, confirm, _entry, bdays, gap, buf, rr, _ov = key
+        direct = e.run_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, direction, tol, wick, color,
+                                confirm, bdays, buf, gap, rr, **f)
+        assert [(t['entry_time'], t['pnl']) for t in direct] == [(table[i]['entry_time'], table[i]['pnl'])
+                                                                  for i in ids], key
+    filtered = e.run_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, 'both', 0.1, 0, 'any', 0, 2, 0.05,
+                              'skip', **f)
+    assert len(filtered) < len(plain)
+
+
 def _brow(net, dd):
     return {'net_pnl_rupees': net, 'max_drawdown_rupees': dd, 'net_dd': (net / dd) if dd else None}
 

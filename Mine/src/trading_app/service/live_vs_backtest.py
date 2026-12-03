@@ -303,15 +303,28 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
                 if kind == 'index' and not px_tol:
                     t_key = 'entry_time' if key == 'index_entry' else 'exit_time'
                     ta, tb = _mins(_hhmm(lv.get(t_key)) or lv.get(t_key)), _mins(_hhmm(bt.get(t_key)) or bt.get(t_key))
-                    if (ta is not None and tb is not None and abs(ta - tb) <= TIME_TOL_MIN
-                            and abs(gap) <= abs(float(b)) * INDEX_FILL_PCT / 100):
+                    same_min = ta is not None and tb is not None and abs(ta - tb) <= TIME_TOL_MIN
+                    if same_min and abs(gap) <= abs(float(b)) * INDEX_FILL_PCT / 100:
+                        d['fill'] = True
+                    # A premium stop ('Stop Loss') is decided on the option, not the index: hit at the same
+                    # minute on both sides, where the index stood is incidental — 3 Dec 2026, Simple Trader
+                    # 6 (SENSEX) stopped at 09:21 on both with the option 0.8 apart and the index 41 pts
+                    # (0.05 %) apart. An index-decided exit (SuperTrend, target) keeps the 0.03 % rule.
+                    elif (same_min and key == 'index_exit'
+                          and _norm_reason(lv.get('reason')) == _norm_reason(bt.get('reason')) == 'stop'):
                         d['fill'] = True
                 out.append(d)
         elif kind == 'reason':
             if _norm_reason(a) != _norm_reason(b):
                 out.append({'field': label, 'live': a, 'backtest': b})
         elif str(a) != str(b):
-            out.append({'field': label, 'live': a, 'backtest': b})
+            d = {'field': label, 'live': a, 'backtest': b}
+            # The strike nearest the premium is picked off a live quote seconds after the decision; the
+            # backtest picks it off a candle. Same option type, another strike is execution — 3 Dec
+            # 2026, 3 SuperTrend 1 (SENSEX ≈500): live 83900 PE at 457.6, backtest 84000 PE at 540.8.
+            if key == 'strike' and str(lv.get('option_type')) == str(bt.get('option_type')):
+                d['fill'] = True
+            out.append(d)
     return out
 
 

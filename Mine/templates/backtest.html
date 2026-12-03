@@ -2276,6 +2276,17 @@
                         <option value="3">1 : 3</option>
                     </select>
                 </div>
+                <div class="form-group tst-intraday-only">
+                    <label for="tstVwap" title="Trade only with the session's VWAP: a BUY's signal candle closes above it, a SELL's below. An index has no volume, so its VWAP is the session's average typical price. With Min ADX 20, on NIFTY 3m 2020-26 the top board row's drawdown fell ₹1.19 L → ₹40 k and its net rose ₹6.96 L → ₹7.50 L (win 39.7 → 42.9 %), in both halves of the range — it keeps the setups out of chop days.">VWAP Side</label>
+                    <select id="tstVwap">
+                        <option value="true" selected>Yes — BUY above, SELL below</option>
+                        <option value="false">No — either side</option>
+                    </select>
+                </div>
+                <div class="form-group tst-intraday-only">
+                    <label for="tstMinAdx" title="Skip a signal candle whose ADX(14) on this timeframe is at or under this — no trend, no trade. 0 = off. 18, 20 and 22 all read alike on NIFTY 3m 2020-26; 25 drops too many good trades.">Min ADX (0 = off)</label>
+                    <input type="number" id="tstMinAdx" value="20" min="0" max="60" step="1">
+                </div>
                 <div class="form-group tst-daily-only">
                     <label for="tstCapital" title="At most this much is put into each trade: ⌊amount ÷ entry price⌋ shares, cash delivery, with real delivery charges (STT, exchange, stamp, DP). A stock or index whose one share costs more is not traded. 0 = size by F&amp;O lots instead.">Investment / Trade (₹)</label>
                     <input type="number" id="tstCapital" value="10000" min="0" step="1000">

@@ -10556,7 +10556,7 @@ def run_triple_supertrend_backtest_api():
         return _tst_intraday(fyers, single or 'NIFTY', timeframe, start_date_str, end_date_str,
                              dict(direction=direction, tol_pct=tol, min_wick_pct=wick, color=color,
                                   confirm_days=confirm_days, break_days=break_days,
-                                  buffer_pct=buffer_pct, gap=gap, rr=rr), lots)
+                                  buffer_pct=buffer_pct, gap=gap, rr=rr, **_tst_trend_filters(data)), lots)
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:
@@ -10697,6 +10697,20 @@ def run_triple_supertrend_backtest_api():
                     'progress': task['progress']})
 
 
+def _tst_trend_filters(data: dict) -> dict:
+    """The intraday trend filters (triple_supertrend_engine.trend_filter): VWAP side
+    and Min ADX. On unless the page says otherwise (2026-12-03): on NIFTY 3m 2020-26
+    they cut the board row's drawdown ₹1.19 L → ₹40 k and raised its net."""
+    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_MIN_ADX
+    v = data.get('vwap_side', True)
+    vwap_side = v if isinstance(v, bool) else str(v).lower() in ('1', 'true', 'yes')
+    try:
+        min_adx = min(60.0, max(0.0, float(data.get('min_adx', DEFAULT_MIN_ADX))))
+    except (TypeError, ValueError):
+        min_adx = DEFAULT_MIN_ADX
+    return {'vwap_side': vwap_side, 'min_adx': min_adx}
+
+
 def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_date_str: str,
                   params: dict, lots: int):
     """The 3 SuperTrend Touch rule on an index's 3 / 5 / 15-minute candles
@@ -10798,8 +10812,8 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
 
 
 def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: str,
-                           end_date_str: str, end_dt, lots: int):
-    """Find Best Params on intraday candles, the TIMEFRAME swept too (the user's
+                           end_date_str: str, end_dt, lots: int, filters: Optional[dict] = None):
+    """Find Best Params on intraday candles (under the page's trend `filters`, not swept), the TIMEFRAME swept too (the user's
     ask, 2026-11-30): 3, 5 and 15 minutes in turn, each every combo of
     triple_supertrend_engine.sweep_intraday (5,760), each UNIQUE trade priced on
     its option once (attach_option_legs, 3,000 legs a call — its cap; the disk
@@ -10844,7 +10858,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                 def _sweep_progress(done, total, tag=tag):
                     task['progress'] = {'done': done, 'total': total, 'unit': f'setting groups swept · {tag}'}
                 table, combos = sweep_intraday(bars, minutes, start_date_str, end_date_str, bar_minutes,
-                                               progress=_sweep_progress)
+                                               progress=_sweep_progress, **(filters or {}))
                 # Only the run's own trades (the run-in's are before the start).
                 work = [dict(t, _tid=n) for n, t in enumerate(table) if t['entry_time'][:10] >= start_date_str]
                 sessions = sorted(set(minutes.index.date))
@@ -10904,6 +10918,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                     r['book'] = sorted(book, key=lambda e: e[0])
                 for r in rows:
                     r['timeframe'] = tf
+                    r.update(filters or {})       # the trend filters the row was swept under
                 all_rows.extend(rows)
                 del table, combos, legs, work, minutes, bars
             # One board across the timeframes: best by net, by net ÷ DD, by low DD
@@ -10922,7 +10937,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                 'max_open': 0, 'compound': False, 'timeframe': timeframe, 'timeframes': frames,
                 'symbol': symbol, 'premium': premium, 'unpriced': unpriced_total,
                 'priced_legs': priced_total, 'unpriced_in_market': bool(unpriced_total and in_market),
-                'start_date': start_date_str, 'end_date': end_date_str,
+                'start_date': start_date_str, 'end_date': end_date_str, **(filters or {}),
             }
             task['status'] = 'complete'
             logger.info('[TripleST intraday optimise] %s %s..%s: %d legs priced, %d unpriced, %d rows',
@@ -10974,7 +10989,7 @@ def triple_supertrend_optimise():
     timeframe = str(data.get('timeframe', 'day'))
     if timeframe in INTRADAY_INTERVALS:
         return _tst_intraday_optimise(fyers, single or 'NIFTY', timeframe, start_date_str,
-                                      end_date_str, end_dt, lots)
+                                      end_date_str, end_dt, lots, filters=_tst_trend_filters(data))
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:
@@ -15401,10 +15416,12 @@ for _n in _ST_SPECS:        # Simple Trader 1-7 and 8-15 = ST Touch Break (Mine)
     _register_stbb_routes(f'simple-trader-{_n}', 'NIFTY', f'st{_n}', simple=_n)
 
 
-def _compare_simple_minutes(spec, date_str):
+def _compare_simple_minutes(spec, date_str, context=None):
     """(minutes, candles_df, source) of today for a Simple Trader spec, read the way its /backtest
     run reads them: the stored Fyers 1-minute index (tail through Zerodha-first), or the
-    continuous ICICI NIFTY future for the futures specs."""
+    continuous ICICI NIFTY future for the futures specs. With `context` (the live algo's, e.g.
+    'algo_st8') an index spec's TODAY is re-read on that algo's own feed, so the replay decides on
+    the candles live decided on (`_compare_live_feed_today`)."""
     import pandas as pd
     if spec.data == 'fut' and spec.symbol == 'NIFTY':
         from trading_app.Backtest.futures_minute_store import continuous_minutes
@@ -15421,7 +15438,60 @@ def _compare_simple_minutes(spec, date_str):
                                                f'{spec.bar}minute', warmup_days=45)
     if minutes is None:
         raise LookupError('no candles for today')
-    return minutes, candles_df, _provider_tag(fyers)
+    source = _provider_tag(fyers)
+    if context:
+        live_today = _compare_live_feed_today(context, spec.symbol, date_str)
+        if live_today is not None:
+            minutes = _compare_splice_today(minutes, live_today, date_str)
+            candles_df = _sbr_bars(minutes, f'{spec.bar}minute', date_str)[0]
+            source = f"{source} (today on the live feed, {'→'.join(live_today.attrs.get('chain', []))})"
+    return minutes, candles_df, source
+
+
+def _compare_live_feed_today(context, symbol, date_str):
+    """Today's 1-minute index bars read the way the live algo `context` (e.g. 'algo_st8') reads them —
+    its own ALGO_<KEY>_DATA_PROVIDER chain, 09:15-15:29 — or None when that feed has nothing.
+
+    The store's tail of today comes through Zerodha first, and Kite opens an index minute at the
+    previous minute's close where Fyers serves the real first tick: on 2026-12-03 the 14:33 minute
+    opened 25,614.15 on Kite and 25,618.40 on Fyers, which put ST Touch Break 1's 14:33 break candle's
+    body at 43 % on one and 66 % on the other (50 % asked) — live (Fyers) shorted at 14:36 and the
+    replay (Kite) showed it as "live only". The replay must read the candles live decided on."""
+    import pandas as pd
+    from trading_app.service import multichart_service as mc
+    username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+    try:
+        adapter = mc.algo_provider(context, username)
+        sym = mc.resolve_symbol(symbol)
+        rows = adapter.historical_data(sym, date_str, date_str, 'minute', use_cache=False) if sym else None
+    except Exception as e:
+        logger.warning(f'[compare] {context}: live feed unreadable ({e}); the stored minutes stand')
+        return None
+    if not rows:
+        return None
+    m = pd.DataFrame(rows)
+    m['date'] = pd.to_datetime(m['date'])
+    m = m.set_index('date').sort_index()
+    if getattr(m.index, 'tz', None) is not None:
+        m.index = m.index.tz_localize(None)
+    m = m[~m.index.duplicated(keep='last')]
+    mins = m.index.hour * 60 + m.index.minute
+    m = m[(mins >= 9 * 60 + 15) & (mins < 15 * 60 + 30) & (m.index.strftime('%Y-%m-%d') == date_str)]
+    if m.empty:
+        return None
+    m = m[['open', 'high', 'low', 'close'] + (['volume'] if 'volume' in m.columns else [])].astype(float)
+    m.attrs['chain'] = mc.algo_chain(username, context)
+    return m
+
+
+def _compare_splice_today(minutes, today, date_str):
+    """`minutes` with the session `date_str` replaced by `today` (the run-in days stay the store's)."""
+    import pandas as pd
+    keep = minutes[minutes.index.strftime('%Y-%m-%d') != date_str]
+    today = today.reindex(columns=minutes.columns)
+    if 'volume' in today.columns:
+        today['volume'] = today['volume'].fillna(0)
+    return pd.concat([keep, today]).sort_index()
 
 
 def _compare_read_json(path, default):
@@ -15554,11 +15624,13 @@ def algo_compare_today(key) -> EndpointResponse:
             except Exception:
                 state = {}
             live = lvb.live_simple(state, date_str)
-            minutes, candles_df, source = _compare_simple_minutes(spec, date_str)
+            minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}")
             got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
             rows = lvb.match(live, lvb.bt_rows_simple(got['trades']))
+            from trading_app.service.cpr_option_service import lot_size as _lot_size
             return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
                             'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
+                            'symbol': spec.symbol, 'lot': _lot_size(spec.symbol),
                             'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"})
         if key == 'sc':
             return jsonify(_compare_sc(lvb, username, date_str, price))

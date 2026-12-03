@@ -761,6 +761,69 @@ INTRADAY_INTERVALS = {'3minute': 3, '5minute': 5, '15minute': 15}
 ENTRY_END, SQUARE_OFF = '15:00', '15:15'
 
 
+# Trend filters on the intraday signal candle (2026-12-03). The board's losses are
+# chop days: every rupee of the NIFTY 3m row (2020-26) came from trades held to
+# 15:15 while 1,903 ST-stop exits lost ₹22 L, and the whole ₹1.19 L drawdown was
+# Mar–Nov 2022. A BUY only above the session VWAP (SELL below) and ADX(14) of the
+# candles above `min_adx` kept: DD ₹1.19 L → ₹40 k, net ₹6.96 L → ₹7.50 L, win
+# 39.7 → 42.9 %, in both halves (2020 – Jun 2023 / Jul 2023 – 2026); ADX 18 / 20 / 22
+# all alike. A daily loss cap on top added nothing. Off in the engine's defaults.
+DEFAULT_MIN_ADX = 20.0
+ADX_PERIOD = 14
+
+
+def adx(high, low, close, n: int = ADX_PERIOD) -> np.ndarray:
+    """Wilder's ADX (RMA smoothing, as TradingView's `ta.dmi`)."""
+    high, low, close = (np.asarray(x, float) for x in (high, low, close))
+    up = np.diff(high, prepend=high[0])
+    dn = -np.diff(low, prepend=low[0])
+    pdm = np.where((up > dn) & (up > 0), up, 0.0)
+    ndm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    prev = np.concatenate(([close[0]], close[:-1]))
+    tr = np.maximum(high - low, np.maximum(np.abs(high - prev), np.abs(low - prev)))
+    rma = lambda x: pd.Series(x).ewm(alpha=1.0 / n, adjust=False).mean().to_numpy()
+    atr = rma(tr)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        pdi = 100 * rma(pdm) / atr
+        ndi = 100 * rma(ndm) / atr
+        dx = np.nan_to_num(100 * np.abs(pdi - ndi) / (pdi + ndi))
+    return rma(dx)
+
+
+def session_vwap(bars: pd.DataFrame) -> np.ndarray:
+    """The session's running average typical price at each candle's close — a VWAP
+    with every candle weighing the same. Index volume is not usable: the NIFTY store
+    carries 0 through 2024 and only some minutes from 2025 (mixed sources), and a
+    weighted mean over that would move with which feed filled the day."""
+    day = bars.index.normalize()
+    tp = (bars['high'] + bars['low'] + bars['close']) / 3
+    return (tp.groupby(day).cumsum() / tp.groupby(day).cumcount().add(1)).to_numpy()
+
+
+def trend_arrays(bars: pd.DataFrame, vwap_side: bool, min_adx: float):
+    """(vwap or None, adx or None): what trend_filter reads, computed once per series."""
+    return (session_vwap(bars) if vwap_side else None,
+            adx(bars['high'], bars['low'], bars['close']) if min_adx else None)
+
+
+def trend_filter(bars: pd.DataFrame, sigs: List[Dict], vwap_side: bool = False,
+                 min_adx: float = 0.0, arrays=None) -> List[Dict]:
+    """The signals whose candle closed on the trade's side of the session VWAP
+    (`vwap_side`) and with ADX(14) above `min_adx` (0 = off)."""
+    if not sigs or (not vwap_side and not min_adx):
+        return sigs
+    vw, ax = arrays if arrays is not None else trend_arrays(bars, vwap_side, min_adx)
+    out = []
+    for s in sigs:
+        i = s['i']
+        if vw is not None and ((s['close'] > vw[i]) != (s['side'] == 'up')):
+            continue
+        if ax is not None and not ax[i] > min_adx:
+            continue
+        out.append(s)
+    return out
+
+
 def _hm(ts) -> str:
     return ts.strftime('%H:%M')
 
@@ -911,14 +974,17 @@ def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str
                  confirm_days: int = DEFAULT_CONFIRM_DAYS, break_days: int = DEFAULT_BREAK_DAYS,
                  buffer_pct: float = DEFAULT_BUFFER, gap: str = DEFAULT_GAP,
                  rr: Optional[float] = None, entry_end: str = ENTRY_END,
-                 square_off: str = SQUARE_OFF) -> List[Dict]:
+                 square_off: str = SQUARE_OFF, vwap_side: bool = False,
+                 min_adx: float = 0.0) -> List[Dict]:
     """Index-point trades on intraday candles (`bars` indexed by candle start).
-    `confirm_days` / `break_days` count CANDLES here."""
+    `confirm_days` / `break_days` count CANDLES here; `vwap_side` / `min_adx`
+    are trend_filter's."""
     if bars is None or len(bars) < 30:
         return []
     bars = bars.sort_index()
     p = _IntradayPrep(bars, minutes, bar_minutes)
-    sigs = signals(bars, start, end, direction, tol_pct, min_wick_pct, color, confirm_days)
+    sigs = trend_filter(bars, signals(bars, start, end, direction, tol_pct, min_wick_pct, color,
+                                      confirm_days), vwap_side, min_adx)
     out = []
     for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr):
         t = dict(t)
@@ -934,7 +1000,7 @@ IOPT_ENTRY = (('break', 1, 'skip'), ('break', 2, 'skip'))
 
 
 def sweep_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str, end: str,
-                   bar_minutes: int, progress=None):
+                   bar_minutes: int, progress=None, vwap_side: bool = False, min_adx: float = 0.0):
     """(trade table, {key: array of table ids}) for every intraday combo. A trade
     shared by many combos is one table entry, so it is priced on the option once."""
     bars = bars.sort_index()
@@ -946,10 +1012,12 @@ def sweep_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: s
     plan = [(d, tol, w, col, conf) for d in OPT_DIRECTION for tol in OPT_TOL for w in OPT_WICK
             for col in OPT_COLOR for conf in OPT_CONFIRM if not _redundant(w, col, conf)]
     touches: Dict = {}
+    arrays = trend_arrays(bars, vwap_side, min_adx)
     for n_done, (direction, tol, wick, color, confirm) in enumerate(plan, 1):
         if (direction, tol) not in touches:
             touches[(direction, tol)] = _touches(bars, start, end, direction, tol)
-        sigs = _signals_from(touches[(direction, tol)], bars, wick, color, confirm)
+        sigs = trend_filter(bars, _signals_from(touches[(direction, tol)], bars, wick, color, confirm),
+                            vwap_side, min_adx, arrays)
         for (entry, bdays, gap), buf in itertools.product(IOPT_ENTRY, IOPT_BUFFER):
             for rr in OPT_RR:
                 ids = array('i')

@@ -585,6 +585,8 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstColor', t.color);
         set('tstConfirm', String(t.confirm_days));
         set('tstRr', String(t.rr));
+        set('tstVwap', 'false');                  // the live tabs trade without the trend filters
+        set('tstMinAdx', '0');
         set('tstLots', '1');
         set('startDate', '2020-01-01');           // the board's range
         const end = document.getElementById('endDate');
@@ -3026,6 +3028,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
         document.querySelectorAll('#tripleStParamsRow .tst-daily-only')
             .forEach(el => { el.style.display = intra ? 'none' : ''; });
+        document.querySelectorAll('#tripleStParamsRow .tst-intraday-only')
+            .forEach(el => { el.style.display = intra ? '' : 'none'; });
         set('tstDirection', intra ? 'both' : 'buy');
         set('tstBuffer', intra ? '0.05' : '0.5');
         if (intra) {
@@ -3044,6 +3048,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // ── 3 SuperTrend Touch — start + poll ──────────────────────────────
     // Daily bars only, from the Fyers disk store: seconds warm, a few minutes cold.
     let _tstRun = 0;
+    // Intraday trend filters (VWAP side, Min ADX): sent with the backtest AND Find Best Params,
+    // whose board is swept under them (they are not swept themselves).
+    function tstTrendFilters() {
+        return {
+            vwap_side: (document.getElementById('tstVwap')?.value || 'true') === 'true',
+            min_adx:   Math.max(0, parseFloat(document.getElementById('tstMinAdx')?.value ?? 20) || 0),
+        };
+    }
     async function runTripleSt() {
         const rr = document.getElementById('tstRr')?.value || 'none';
         const payload = {
@@ -3061,6 +3073,7 @@ document.addEventListener('DOMContentLoaded', function() {
             color:        document.getElementById('tstColor')?.value || 'any',
             confirm_days: parseInt(document.getElementById('tstConfirm')?.value ?? 1),
             rr:           rr === 'none' ? null : parseFloat(rr),
+            ...tstTrendFilters(),
             capital:      Math.max(0, parseFloat(document.getElementById('tstCapital')?.value ?? 10000) || 0),
             max_open:     Math.max(0, parseInt(document.getElementById('tstMaxOpen')?.value ?? 10) || 0),
             compound:     (document.getElementById('tstCompound')?.value || 'true') === 'true',
@@ -7354,6 +7367,10 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstColor', r.color || 'any');
         set('tstConfirm', String(r.confirm_days ?? 1));
         set('tstRr', r.rr === 'none' ? 'none' : String(r.rr));
+        if (r.timeframe) {
+            set('tstVwap', r.vwap_side ? 'true' : 'false');
+            set('tstMinAdx', String(r.min_adx || 0));
+        }
         if (window.showNotification) window.showNotification(
             `Applied: ${r.timeframe ? r.timeframe.replace('minute', ' min') + ' · ' : ''}${r.direction} · touch ${r.tol_pct ? r.tol_pct + '%' : 'exact'} · wick `
             + `${r.min_wick_pct ? '≥ ' + r.min_wick_pct + '%' : 'any'} · `
@@ -7386,6 +7403,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     max_open:   Math.max(0, parseInt(document.getElementById('tstMaxOpen')?.value ?? 10) || 0),
                     compound:   (document.getElementById('tstCompound')?.value || 'true') === 'true',
                     lots:       Math.max(1, parseInt(document.getElementById('tstLots')?.value || 1)),
+                    ...tstTrendFilters(),
                 }),
             });
             let data = await resp.json();

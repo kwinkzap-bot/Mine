@@ -698,9 +698,10 @@ function _cmpEsc(v) {
 // Live and backtest P&L of one algo's rows, on the same footing: 1 lot, before charges. With the
 // backtest priced on the option (r.basis 'option') both sides are ₹ = (premium out − in) × lot —
 // every leg here is a BOUGHT option. Index-only (CPR, or no Breeze) both sides are index points.
+// The route names the lot (r.lot: SENSEX 20, BANKNIFTY 30 — ST Touch Break / 3 SuperTrend tabs too).
 const _CMP_SENSEX = new Set(['st6', 'st7']);
 function _cmpPnl(k, r) {
-    const lot = _CMP_SENSEX.has(k.key) ? 20 : _NIFTY_LOT_SIZE;
+    const lot = Number(r.lot) || (_CMP_SENSEX.has(k.key) ? 20 : _NIFTY_LOT_SIZE);
     const opt = r.basis === 'option', eq = r.basis === 'equity';
     const one = t => {
         if (!t) return null;
