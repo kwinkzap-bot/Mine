@@ -645,12 +645,14 @@
         }),
     };
 
-    // One book per Option / Stock group (algo.js `_algoGroup`): the Stock tab's Active Trade merges
-    // 30-Min Fakeout + EMA Confluence, the Option tab's every other algo.
-    const STOCK_IDS = ['tmf', 'ema'];
+    // One book per Option / Stock / Option Selling group (algo.js `_algoGroup`): the Stock tab's
+    // Active Trade merges 30-Min Fakeout + EMA Confluence, Option Selling the ATM Straddle, Option
+    // every other algo.
+    const GROUP_OF = { tmf: 'stock', ema: 'stock', str: 'selling' };
+    const WORD = { option: 'Option', stock: 'Stock', selling: 'Option Selling' };
     const allOpen = {};
     window.allAlgosCombinedOpen = function () {
-        const grp = (typeof _algoGroup !== 'undefined' && _algoGroup === 'stock') ? 'stock' : 'option';
+        const grp = (typeof _algoGroup !== 'undefined' && WORD[_algoGroup]) ? _algoGroup : 'option';
         if (!allOpen[grp]) {
             const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [];
             const defs = [
@@ -672,8 +674,8 @@
                 ...tst.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend · ' + (t.symbol || 'SENSEX') })),
             ];
-            const mineDefs = defs.filter(d => STOCK_IDS.includes(d.id) === (grp === 'stock'));
-            const word = grp === 'stock' ? 'Stock' : 'Option';
+            const mineDefs = defs.filter(d => (GROUP_OF[d.id] || 'option') === grp);
+            const word = WORD[grp];
             allOpen[grp] = makeCombined({
                 title: `Combined — ${word} Live Algos`,
                 subtitle: `Every booked trade of the ${mineDefs.length} ${word.toLowerCase()} algos on this page merged into one book; untick an algo (or a whole group) to leave it out.`,
