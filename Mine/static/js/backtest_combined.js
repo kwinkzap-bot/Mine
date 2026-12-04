@@ -423,7 +423,7 @@ window.BtCombinedReport = function (o) {
     // cfg: { prefix (element ids), defs, title, subtitle, csvName, basis ('gross'|'net'), from (default From date) }
     function groupCombined(cfg) {
     const P = cfg.prefix, DEFS = cfg.defs;
-    DEFS.forEach((d, i) => { d.color = COLORS[i % COLORS.length]; });
+    DEFS.forEach((d, i) => { d.color = d.color || COLORS[i % COLORS.length]; });
 
     // id → {status:'idle'|'running'|'done'|'error', trades, msg, progress, warning, unpriced}
     const state = {};
@@ -506,7 +506,12 @@ window.BtCombinedReport = function (o) {
         if (window.BtRbi) window.BtRbi.quiet(true);
         const from = $(P + 'From').value || cfg.from || '2019-04-01', to = $(P + 'To').value || todayIso();
         $(P + 'Run').textContent = 'Stop'; $(P + 'Best').disabled = true;
-        const todo = list || DEFS.filter(d => selected.has(d.id));
+        const key = from + '|' + to;
+        let todo = list || DEFS.filter(d => selected.has(d.id));
+        if (!list && cfg.lazy) {
+            const fresh = todo.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key));
+            if (fresh.length) todo = fresh;
+        }
         for (const d of todo) { if (cancelled) break; await runOne(d, from, to); }
         running = false;
         if (window.BtRbi) window.BtRbi.quiet(false);
@@ -567,7 +572,7 @@ window.BtCombinedReport = function (o) {
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
             meta: () => `${selected.size} of ${DEFS.length} strategies`,
             empty: () => running ? 'Running the strategies — results appear as each one finishes…'
-                : (DEFS.some(d => state[d.id].status === 'done') ? 'No trades for the selected strategies.' : 'Pick strategies above and press Run combined.'),
+                : (DEFS.some(d => state[d.id].status === 'done') ? 'No trades for the selected strategies — tick rows that have run, or press Run combined.' : 'Pick strategies above and press Run combined.'),
         });
         $(P + 'Basis').addEventListener('change', (e) => { basis = e.target.value; applyBasis(); report.resetPage(); paintResults(); });
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
@@ -577,9 +582,11 @@ window.BtCombinedReport = function (o) {
             runAll();
         });
         $(P + 'Strats').addEventListener('change', (e) => {
+            const grp = e.target.dataset && e.target.dataset.grp;
             const id = e.target.dataset && e.target.dataset.sid;
-            if (!id) return;
-            e.target.checked ? selected.add(id) : selected.delete(id);
+            if (grp) DEFS.filter(d => d.group === grp).forEach(d => e.target.checked ? selected.add(d.id) : selected.delete(d.id));
+            else if (!id) return;
+            else e.target.checked ? selected.add(id) : selected.delete(id);
             bestNote = '';
             report.resetPage(); paintStatus(); paintResults();
         });
@@ -607,7 +614,7 @@ window.BtCombinedReport = function (o) {
         modal.style.display = 'flex';
         document.body.style.overflow = 'hidden';
         // First open runs the combined book; afterwards the finished one is just shown.
-        if (!running && DEFS.every(d => state[d.id].status === 'idle')) runAll();
+        if (!cfg.lazy && !running && DEFS.every(d => state[d.id].status === 'idle')) runAll();
     }
     function close() {
         modal.style.display = 'none';
@@ -630,7 +637,7 @@ window.BtCombinedReport = function (o) {
     function paintStatus() {
         if (!modal) return;
         rbiLabel();
-        $(P + 'Strats').innerHTML = DEFS.map(d => {
+        const chip = d => {
             const s = state[d.id];
             let tag = '';
             if (s.status === 'running') tag = s.progress ? `pricing ${s.progress.done}/${s.progress.total}` : 'running…';
@@ -640,7 +647,22 @@ window.BtCombinedReport = function (o) {
             return `<label class="bc-chip ${s.status}" title="${esc(s.msg || s.warning || d.symbol + ' ' + d.side)}">
                 <input type="checkbox" data-sid="${d.id}" ${selected.has(d.id) ? 'checked' : ''}>
                 <i style="background:${d.color}"></i><b>${esc(d.name)}</b><span>${esc(tag)}</span></label>`;
-        }).join('');
+        };
+        if (!cfg.grouped) $(P + 'Strats').innerHTML = DEFS.map(chip).join('');
+        else {
+            // One section per backtest group: its own tick box (all / none) and how many of its rows are ticked / run.
+            const groups = [...new Set(DEFS.map(d => d.group))];
+            $(P + 'Strats').innerHTML = groups.map(g => {
+                const ds = DEFS.filter(d => d.group === g);
+                const on = ds.filter(d => selected.has(d.id)).length;
+                const done = ds.filter(d => state[d.id].status === 'done');
+                const trades = done.reduce((a, d) => a + state[d.id].trades.length, 0);
+                return `<div class="bc-grp"><label class="bc-grp-h"><input type="checkbox" data-grp="${esc(g)}" ${on === ds.length ? 'checked' : ''}${on && on < ds.length ? ' data-mixed="1"' : ''}>
+                    <b>${esc(g)}</b><span>${on} of ${ds.length} ticked · ${done.length} run${done.length ? ' · ' + trades + ' trades' : ''}</span></label>
+                    <div class="bc-strats">${ds.map(chip).join('')}</div></div>`;
+            }).join('');
+            $(P + 'Strats').querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
+        }
         const notes = [];
         if (bestNote) notes.push(`<b>${esc(bestNote)}</b>`);
         DEFS.forEach(d => {
@@ -721,6 +743,30 @@ window.BtCombinedReport = function (o) {
         subtitle: 'Every ticked 🟢 3 SuperTrend ★ row merged into one book, each BACKTESTed with its own index, timeframe, numbers and trend filters (premium ≈500 SENSEX / ≈250 NIFTY). ₹ = premium points × lots × lot size.',
         csvName: 'combined_3_supertrend.csv',
     }));
+
+    // 🧩 All groups: every row of every group that has its own Combined popup — 🎓 Simple Trader 1-7, 🧲 ST Touch
+    // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★ — in one popup, one section (with its own tick box) per group. The defs
+    // are copies (groupCombined colours them), so the group popups keep their own colours and runs. Nothing runs on
+    // open: Run combined backtests the ticked rows not yet run for the dates, then all of them again once every one has.
+    let all = null;
+    const allGroup = () => all || (all = (() => {
+        const sets = [['🎓 Simple Trader', SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()]];
+        const defs = [];
+        sets.forEach(([g, ds]) => ds.forEach(d => defs.push({ ...d, group: g, name: (g === '🎓 Simple Trader' ? 'ST ' : '') + d.name })));
+        defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
+        return groupCombined({
+            prefix: 'bca', defs, title: 'Combined — All groups', basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
+            subtitle: 'Every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★ — tick rows or whole groups, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.',
+            csvName: 'combined_all_groups.csv',
+        });
+    })());
+    const allBtn = btn.cloneNode(false);
+    allBtn.id = 'btCombinedAllBtn';
+    allBtn.textContent = '🧩 All groups';
+    allBtn.title = 'Every backtest group\'s rows (Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★) in one Combined popup — tick what to merge';
+    allBtn.style.display = '';
+    btn.after(allBtn);
+    allBtn.addEventListener('click', () => allGroup().open());
 
     // ── Header button: Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★, and Candle Breakout (its Best Params rows) ──
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
