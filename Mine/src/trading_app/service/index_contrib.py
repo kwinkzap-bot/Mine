@@ -24,10 +24,12 @@ Data: Zerodha Kite only (`provider_ctx`) — never Fyers or ICICI, whose budgets
 the live algos use. One request per symbol for a range of days, settled days
 cached on disk forever (`data/index_contrib/minutes_kite/<date>.pkl`; the
 `minutes/` folder holds the Fyers bars of the page's first morning, unused).
-Today's bars are re-read at most every `TODAY_TTL` seconds per symbol and the
-minutes in between come from batched quotes (`record_quotes`), so a page left
-open costs one quote request per refresh, not one history request per stock
-per minute. Kite's equity minutes end at 15:14 (its indices run to 15:29), so a
+The broker is read by four scheduler jobs, not by the page (see "backend
+collector" below): quotes every 20 s, today's exact bars every 15 minutes, the
+day to disk at 15:40, fits before the open. While they run a page request reads
+only memory and disk; with them down (Kite logged in late, say) the page falls
+back to reading Kite itself as before — today's bars at most every `TODAY_TTL`
+seconds per symbol, quotes per refresh. Kite's equity minutes end at 15:14 (its indices run to 15:29), so a
 settled day's stocks are flat over the last 15 minutes. Previous close: the
 quote's (live) or the daily store `data/stocks/<SYM>.pkl` (historical).
 """
@@ -277,6 +279,7 @@ class MinuteStore:
         self._tried_at: Dict[str, float] = {}           # sym -> last attempt at today (ok or not)
         self._live: Dict[str, Dict[str, float]] = {}    # sym -> {'HH:MM': ltp} (today)
         self._live_day: Optional[str] = None
+        self._settled: set = set()                      # days collect_eod has written
 
     def _path(self, day: str) -> str:
         return os.path.join(self.dir, f'{day}.pkl')
@@ -295,27 +298,31 @@ class MinuteStore:
         with self._lock:
             return self._day(day).get(sym)
 
-    def _need(self, sym: str, days: Sequence[str], today: str) -> List[str]:
+    def _need(self, sym: str, days: Sequence[str], today: str, today_ttl: float = TODAY_TTL) -> List[str]:
         need = []
         for d in days:
             have = self._day(d).get(sym)
-            if d == today:
+            if d == today and d not in self._settled:
                 # A refused / empty read waits RETRY_SECS: the page polls every
                 # 5 s and the Fyers budget is shared with the live algos.
                 if time.time() - self._tried_at.get(sym, 0) < RETRY_SECS:
                     continue
-                if have is None or time.time() - self._today_at.get(sym, 0) > TODAY_TTL:
+                if have is None or time.time() - self._today_at.get(sym, 0) > today_ttl:
                     need.append(d)
             elif have is None:
                 need.append(d)
         return need
 
     def ensure(self, history: Callable, syms: Sequence[str], days: Sequence[str],
-               workers: int = 4, today: Optional[str] = None):
-        """Read whatever (sym, day) is missing: one range request per symbol."""
+               workers: int = 4, today: Optional[str] = None, today_ttl: float = TODAY_TTL):
+        """Read whatever (sym, day) is missing: one range request per symbol.
+
+        `today_ttl`: how old today's history may get before it is read again.
+        While the backend collector runs, its quotes keep today current, so
+        the page passes "never" and today's bars are read once per symbol."""
         today = today or _now().strftime('%Y-%m-%d')
         with self._lock:
-            jobs = {s: self._need(s, days, today) for s in syms}
+            jobs = {s: self._need(s, days, today, today_ttl) for s in syms}
         jobs = {s: n for s, n in jobs.items() if n}
         if not jobs:
             return
@@ -363,6 +370,42 @@ class MinuteStore:
                 lp = (q or {}).get('last_price')
                 if lp:
                     self._live.setdefault(sym, {})[t] = float(lp)
+
+    def settle(self, history: Callable, syms: Sequence[str], day: str, workers: int = 2) -> Dict[str, int]:
+        """After the close: write `day` to disk for good — the provider's exact
+        1-minute bars, then the collector's own reads for the minutes those bars
+        do not reach (Kite's equity minutes end at 15:14; the collector's quotes
+        run to 15:29). A symbol whose read fails keeps the collector's minutes
+        alone rather than being dropped. Returns {'bars': n, 'live_only': n}."""
+        def one(sym):
+            try:
+                return sym, split_days(_normalize_candles(history(sym, day, day, 'minute'))).get(day)
+            except Exception as e:
+                logger.warning(f'[IndexContrib] settle {sym} {day}: {e}')
+                return sym, None
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(syms) or 1))) as ex:
+            results = list(ex.map(one, syms))
+        out = {'bars': 0, 'live_only': 0}
+        with self._lock:
+            live = self._live if self._live_day == day else {}
+            d = self._day(day)
+            for sym, rec in results:
+                lv = live.get(sym) or {}
+                if rec is None and not lv:
+                    continue
+                if rec is None:
+                    rec = {'o': lv[min(lv)], 'c': {}}
+                    out['live_only'] += 1
+                else:
+                    out['bars'] += 1
+                c = dict(rec['c'])
+                last = max(c) if c else ''
+                c.update({t: v for t, v in lv.items() if t > last})
+                d[sym] = {'o': rec['o'], 'c': c}
+            if out['bars'] or out['live_only']:
+                _atomic_dump(self._path(day), d)
+                self._settled.add(day)      # never re-read as "today" again
+        return out
 
     def series(self, day: str, sym: str, upto: Optional[str] = None) -> Dict[str, float]:
         """History closes, then live reads for minutes history has not reached."""
@@ -640,8 +683,15 @@ def kite_nse_tokens(kite) -> Dict[str, int]:
     return ent['t']
 
 
-def _kite_ctx() -> Optional[Ctx]:
-    """Zerodha Kite, if a zerodha account is logged in and may read history."""
+_gentle_lock = threading.Lock()
+
+
+def _kite_ctx(gentle: float = 0.0) -> Optional[Ctx]:
+    """Zerodha Kite, if a zerodha account is logged in and may read history.
+
+    `gentle` (seconds): the backend jobs space their requests this far apart on
+    top of the shared limiter, which Kite's orders also wait on, so a bulk
+    read never fills it."""
     from trading_app.service.provider_logic import get_kite, _kite_serves_history
     from trading_app.app.utils.user_env import UserEnvManager
     from trading_app.service.kite_order_services import get_global_rate_limiter
@@ -661,20 +711,159 @@ def _kite_ctx() -> Optional[Ctx]:
         except Exception as e:
             logger.warning(f'[IndexContrib] Kite instruments: {e}')
             continue
-        return Ctx.from_kite(kite, tokens, get_global_rate_limiter().wait)
+        wait = get_global_rate_limiter().wait
+        if gentle > 0:
+            def pace():
+                with _gentle_lock:
+                    time.sleep(gentle)
+                    wait()
+        else:
+            pace = wait
+        return Ctx.from_kite(kite, tokens, pace)
     return None
 
 
-def provider_ctx() -> Ctx:
+def provider_ctx(gentle: float = 0.0) -> Ctx:
     """Zerodha Kite only — never Fyers or ICICI.
 
     The live algos run on Fyers (and fall back to ICICI quotes), so this page
     stays off both: with no Kite session it says so instead of borrowing their
     request budgets (decided 2026-12-04)."""
-    k = _kite_ctx()
+    k = _kite_ctx(gentle)
     if k is None:
         raise ProviderUnavailable('Log in to Zerodha (Kite) — this page reads its 1-minute bars and quotes from Kite only.')
     return k
+
+
+# ── backend collector (scheduler jobs) ────────────────────────────────────
+#
+# The page used to drive every broker read: opening it fetched the bars, each
+# 20 s refresh asked Kite for quotes. Now four jobs in app/scheduler.py do it
+# whether or not a page is open, and a page only reads what they left:
+#   index_contrib_prewarm  09:05      tokens, constituent lists, today's fits
+#   index_contrib_collect  every 20 s quotes for every index + constituent
+#   index_contrib_history  every 15 m today's exact 1-minute bars
+#   index_contrib_eod      15:40      the day written to disk for good
+# Kite only (`provider_ctx`), spaced by GENTLE_SECS on top of the shared limiter.
+
+COLLECT_SECS = 20
+GENTLE_SECS = 0.5            # bulk reads at ≤ 2 req/s, under the shared 3 req/s
+HISTORY_TTL = 600            # the 15-minute job re-reads today if older than this
+_collector: Dict[str, Any] = {'at': 0.0, 'day': None, 'quotes': {}, 'n': 0, 'error': None,
+                              'history_at': 0.0, 'eod': None, 'prewarm': None}
+_collect_lock = threading.Lock()
+
+
+def universe() -> List[str]:
+    """Every index symbol plus every constituent of every index (deduplicated)."""
+    syms = [i.fyers for i in INDICES]
+    seen = set(syms)
+    for i in INDICES:
+        try:
+            cons = constituents(i.key)
+        except Exception as e:
+            logger.warning(f'[IndexContrib] constituents {i.key}: {e}')
+            continue
+        for c in cons:
+            t = stock_token(c['symbol'])
+            if t not in seen:
+                seen.add(t)
+                syms.append(t)
+    return syms
+
+
+def collector_fresh(now: Optional[float] = None) -> bool:
+    """The collector read quotes in the last two ticks, today."""
+    now = time.time() if now is None else now
+    return (_collector['day'] == _now().strftime('%Y-%m-%d')
+            and now - _collector['at'] <= 2 * COLLECT_SECS + 5)
+
+
+def collector_quotes(syms: Sequence[str]) -> Optional[Dict[str, Dict[str, Any]]]:
+    """The collector's last quotes for `syms`, or None when it is not running."""
+    if not collector_fresh():
+        return None
+    q = _collector['quotes']
+    return {s: q[s] for s in syms if s in q}
+
+
+def collect_tick(ctx: Optional[Ctx] = None) -> Dict[str, Any]:
+    """One quote read of the whole universe (2 Kite requests for ~400 names)
+    into the live minutes. A no-op outside 09:15-15:30."""
+    if not market_open_now():
+        return {'skipped': 'market closed'}
+    if not _collect_lock.acquire(blocking=False):
+        return {'skipped': 'busy'}
+    try:
+        ctx = ctx or provider_ctx(GENTLE_SECS)
+        syms = universe()
+        quotes = ctx.quote(syms) if ctx.quote else {}
+        if not quotes:
+            _collector['error'] = 'no quotes'
+            return {'quotes': 0}
+        ctx.store.record_quotes(quotes)
+        _collector.update({'at': time.time(), 'day': _now().strftime('%Y-%m-%d'),
+                           'quotes': quotes, 'n': len(quotes), 'error': None})
+        return {'quotes': len(quotes)}
+    except ProviderUnavailable as e:
+        _collector['error'] = str(e)
+        return {'skipped': str(e)}
+    finally:
+        _collect_lock.release()
+
+
+def collect_history(ctx: Optional[Ctx] = None) -> Dict[str, Any]:
+    """Today's exact 1-minute bars for the universe (the quotes only sample
+    each minute), one request per symbol whose bars are older than HISTORY_TTL."""
+    now = _now()
+    if now.weekday() >= 5 or not (9, 16) <= (now.hour, now.minute) <= (15, 35):
+        return {'skipped': 'market closed'}
+    ctx = ctx or provider_ctx(GENTLE_SECS)
+    syms = universe()
+    today = now.strftime('%Y-%m-%d')
+    ctx.store.ensure(ctx.history, syms, [today], workers=2, today=today, today_ttl=HISTORY_TTL)
+    _collector['history_at'] = time.time()
+    have = sum(1 for s in syms if ctx.store.get(today, s))
+    return {'symbols': len(syms), 'with_bars': have}
+
+
+def collect_eod(ctx: Optional[Ctx] = None, day: Optional[dt_date] = None) -> Dict[str, Any]:
+    """After the close: today's bars + the collector's last minutes, to disk."""
+    day = day or _now().date()
+    if day.weekday() >= 5:
+        return {'skipped': 'weekend'}
+    ctx = ctx or provider_ctx(GENTLE_SECS)
+    out = ctx.store.settle(ctx.history, universe(), day.isoformat())
+    _collector['eod'] = {'day': day.isoformat(), **out}
+    logger.info(f'[IndexContrib] EOD {day}: {out}')
+    return out
+
+
+def prewarm(ctx: Optional[Ctx] = None, day: Optional[dt_date] = None) -> Dict[str, Any]:
+    """Before the open: Kite's token dump, every constituent list and every
+    index's fit for the day, so neither the page nor the collector pays them."""
+    day = day or _now().date()
+    if day.weekday() >= 5:
+        return {'skipped': 'weekend'}
+    ctx = ctx or provider_ctx(GENTLE_SECS)
+    done, failed = [], []
+    for i in INDICES:
+        try:
+            fit_for(ctx, i.key, day, constituents(i.key))
+            done.append(i.key)
+        except Exception as e:
+            logger.warning(f'[IndexContrib] prewarm {i.key}: {e}')
+            failed.append(i.key)
+    _collector['prewarm'] = {'day': day.isoformat(), 'done': len(done), 'failed': failed}
+    return _collector['prewarm']
+
+
+def collector_status() -> Dict[str, Any]:
+    c = _collector
+    return {'running': collector_fresh(), 'quotes': c['n'], 'error': c['error'],
+            'at': datetime.fromtimestamp(c['at']).strftime('%H:%M:%S') if c['at'] else None,
+            'history_at': datetime.fromtimestamp(c['history_at']).strftime('%H:%M:%S') if c['history_at'] else None,
+            'eod': c['eod'], 'prewarm': c['prewarm']}
 
 
 def fit_for(ctx: Ctx, key: str, day: dt_date, cons: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -730,9 +919,28 @@ def session_for(ctx: Optional[Ctx], day: dt_date) -> dt_date:
     return date_from(prev[-1]) if prev else day
 
 
+def _page_ttl() -> float:
+    """How old today's history may be before a PAGE request re-reads it: never
+    while the collector runs (its jobs keep today current), else TODAY_TTL."""
+    return float('inf') if collector_fresh() else TODAY_TTL
+
+
+def _page_quotes(ctx: Ctx, syms: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    """The collector's quotes when it runs; a page's own Kite read otherwise."""
+    q = collector_quotes(syms)
+    if q is not None:
+        return q
+    q = ctx.quote(list(syms)) if ctx.quote else {}
+    if market_open_now():
+        ctx.store.record_quotes(q)
+    return q
+
+
 def _has_today_bars(ctx: Ctx) -> bool:
     tok = BY_KEY['NIFTY'].fyers
-    ctx.store.ensure(ctx.history, [tok], [_now().strftime('%Y-%m-%d')])
+    if collector_fresh() and ctx.store.series(_now().strftime('%Y-%m-%d'), tok):
+        return True
+    ctx.store.ensure(ctx.history, [tok], [_now().strftime('%Y-%m-%d')], today_ttl=_page_ttl())
     return bool(ctx.store.series(_now().strftime('%Y-%m-%d'), tok))
 
 
@@ -775,13 +983,9 @@ def day_payload(ctx: Ctx, key: str, day: dt_date, since: Optional[str] = None) -
     ds = day.isoformat()
     today = _now().date()
     live = day == today
-    ctx.store.ensure(ctx.history, [idx.fyers] + list(toks.values()), [ds], today=today.isoformat())
-
-    quotes = {}
-    if live and ctx.quote is not None:
-        quotes = ctx.quote([idx.fyers] + list(toks.values()))
-        if market_open_now():
-            ctx.store.record_quotes(quotes)
+    ctx.store.ensure(ctx.history, [idx.fyers] + list(toks.values()), [ds], today=today.isoformat(),
+                     today_ttl=_page_ttl())
+    quotes = _page_quotes(ctx, [idx.fyers] + list(toks.values())) if live else {}
 
     ix_series = ctx.store.series(ds, idx.fyers)
     st_series = {s: ctx.store.series(ds, toks[s]) for s in syms}
@@ -834,7 +1038,8 @@ def day_payload(ctx: Ctx, key: str, day: dt_date, since: Optional[str] = None) -
         'index': {'prev': ix_prev, 'open': ix_open, 'c': grid_values(ix_series, upto)[start:]},
         'stocks': stocks,
         'fit': {'r2': fit['r2'], 'sessions': fit['sessions'], 'n': fit['n'], 'scale': round(scale, 4)},
-        'updated': _now().strftime('%H:%M:%S'),
+        'collector': collector_status(),
+        'updated': _collector_time(),
     }
 
 
@@ -845,10 +1050,8 @@ def indices_payload(ctx: Ctx, day: dt_date) -> Dict[str, Any]:
     today = _now().date()
     live = day == today
     toks = [i.fyers for i in INDICES]
-    ctx.store.ensure(ctx.history, toks, [ds], today=today.isoformat())
-    quotes = ctx.quote(toks) if (live and ctx.quote) else {}
-    if live and market_open_now():
-        ctx.store.record_quotes(quotes)
+    ctx.store.ensure(ctx.history, toks, [ds], today=today.isoformat(), today_ttl=_page_ttl())
+    quotes = _page_quotes(ctx, toks) if live else {}
     out = []
     for i in INDICES:
         ser = ctx.store.series(ds, i.fyers)
@@ -863,7 +1066,14 @@ def indices_payload(ctx: Ctx, day: dt_date) -> Dict[str, Any]:
             vals = [float(q['last_price'])]
         out.append({'key': i.key, 'label': i.label, 'prev': prev, 'open': op, 'c': vals})
     return {'success': True, 'date': ds, 'live': live, 'source': ctx.source, 'grid': GRID, 'indices': out,
-            'updated': _now().strftime('%H:%M:%S')}
+            'updated': _collector_time()}
+
+
+def _collector_time() -> str:
+    """'Last updated' = when the data was read: the collector's tick while it runs."""
+    if collector_fresh():
+        return datetime.fromtimestamp(_collector['at']).strftime('%H:%M:%S')
+    return _now().strftime('%H:%M:%S')
 
 
 def index_list() -> List[Dict[str, str]]:

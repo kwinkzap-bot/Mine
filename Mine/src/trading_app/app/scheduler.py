@@ -423,6 +423,26 @@ class MarketScheduler:
             misfire_grace_time=600,
         )
 
+        # Index Contributors (/index-contributors): the broker is read here, not
+        # by the page. Kite only; the page reads what these leave in memory/disk.
+        # The 20-second job would put ~2,200 "Running job" lines a day in the log.
+        import logging as _logging
+        _logging.getLogger('apscheduler.executors.default').addFilter(
+            lambda r: 'Index Contributors Quotes' not in r.getMessage())
+        def _ic_job(fn, job_id, name, grace, **cron):
+            self.scheduler.add_job(
+                fn, CronTrigger(day_of_week='mon-fri', timezone='Asia/Kolkata', **cron),
+                id=job_id, name=name, replace_existing=True, misfire_grace_time=grace,
+                coalesce=True, max_instances=1)
+        _ic_job(self._run_index_contrib_prewarm_task, 'index_contrib_prewarm',
+                'Index Contributors Prewarm', 1800, hour=9, minute='5,12', second=0)
+        _ic_job(self._run_index_contrib_collect_task, 'index_contrib_collect',
+                'Index Contributors Quotes', 10, hour='9-15', minute='*', second='*/20')
+        _ic_job(self._run_index_contrib_history_task, 'index_contrib_history',
+                'Index Contributors Bars', 300, hour='9-15', minute='1,16,31,46', second=30)
+        _ic_job(self._run_index_contrib_eod_task, 'index_contrib_eod',
+                'Index Contributors End of Day', 3600, hour=15, minute=40, second=0)
+
         # Candle Breakout 30-second history: Breeze 1-second data back to
         # 2018-04-02, ~25 requests a session, so it is fetched a few hundred
         # sessions a day — after 15:45 on weekdays, all day at weekends
@@ -1061,6 +1081,55 @@ class MarketScheduler:
             logger.info(f"[SM Daily Values] {len(rows)} config(s) recorded")
         except Exception as e:
             logger.error(f"[SM Daily Values] Unexpected error: {e}", exc_info=True)
+
+    def _run_index_contrib_prewarm_task(self):
+        """09:05 / 09:12: Kite tokens, constituent lists and every index's fit."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.service import index_contrib as ic
+            logger.info(f"[IndexContrib] prewarm: {ic.prewarm()}")
+        except Exception as e:
+            logger.warning(f"[IndexContrib] prewarm failed: {e}")
+
+    _ic_collect_err = None
+
+    def _run_index_contrib_collect_task(self):
+        """Every 20 s, 09:15-15:30: one quote read of every index + constituent."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.service import index_contrib as ic
+            res = ic.collect_tick()
+            err = res.get('skipped') if res.get('skipped') not in (None, 'market closed', 'busy') else None
+        except Exception as e:
+            err = str(e)
+        if err != self._ic_collect_err:          # log a change of state, not every tick
+            if err:
+                logger.warning(f"[IndexContrib] quote collector: {err}")
+            else:
+                logger.info("[IndexContrib] quote collector running")
+            self._ic_collect_err = err
+
+    def _run_index_contrib_history_task(self):
+        """Every 15 min in the session: today's exact 1-minute bars."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.service import index_contrib as ic
+            logger.info(f"[IndexContrib] bars: {ic.collect_history()}")
+        except Exception as e:
+            logger.warning(f"[IndexContrib] bars failed: {e}")
+
+    def _run_index_contrib_eod_task(self):
+        """15:40: today's bars plus the collector's last minutes, to disk."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.service import index_contrib as ic
+            ic.collect_eod()
+        except Exception as e:
+            logger.error(f"[IndexContrib] end of day failed: {e}", exc_info=True)
 
     def _run_tape_archive_task(self):
         """3:45 PM IST: park today's Time & Sales tape and fold it into the archive."""

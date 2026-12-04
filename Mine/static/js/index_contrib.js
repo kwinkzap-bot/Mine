@@ -300,7 +300,14 @@
     $('icFit').textContent = `For ${D.label} on ${D.date}: fitted on ${f.sessions.join(', ')}, R² ${f.r2} over ${f.n} minutes`
       + (f.r2 < 0.9 ? ' — a weak fit: the constituent list may be out of date.' : '.');
     $('icSource').textContent = `Constituents: NSE's archive lists (SENSEX: NIFTY 50 ∪ known SENSEX names, pruned by the fit). `
-      + 'Bars and quotes: Zerodha Kite.';
+      + 'Bars and quotes: Zerodha Kite, read by the server\'s own jobs (quotes every 20 s, bars every 15 min, '
+      + 'the day saved at 15:40). ' + collectorText(D.collector);
+  }
+
+  function collectorText(c) {
+    if (!c) return '';
+    if (c.running) return `Collector running: ${c.quotes} quotes at ${c.at}` + (c.history_at ? `, bars at ${c.history_at}.` : '.');
+    return 'Collector not running' + (c.error ? ` (${c.error})` : '') + ' — this page reads Kite itself until it does.';
   }
 
   // ── tables ───────────────────────────────────────────────────────────
@@ -407,7 +414,7 @@
         x.c = x.c.slice(0, cut).concat(y.c);
         x.prev = y.prev ?? x.prev; x.k = y.k;
       }
-      D.updated = T.updated; D.source = T.source;
+      D.updated = T.updated; D.source = T.source; D.collector = T.collector;
       renderAll();
     } catch (e) { /* the next refresh retries */ }
   }

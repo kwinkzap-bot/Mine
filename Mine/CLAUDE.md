@@ -88,6 +88,19 @@ endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
 
+## Event blackouts — RBI policy days (2026-12-04)
+
+`app/utils/event_blackout.py` + **tracked** `app/utils/event_blackouts.json`, edited from the /algo Active Trade
+header's **📅 Events** button (`GET|POST /api/algo/event-blackouts`, `DELETE …/<id>`; routes +2). On an event day
+**no new intraday entry, live or paper, from the open (09:00) until `resume_after` (30) min after the event ends** —
+RBI 10:00-10:15 → trading from 10:45; `from_open` off blocks only start → end + resume. Exits and open positions
+are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. Fails open on an
+unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), SC (breakout in the
+window ends the day, `_stale_signal_date`), TMF `_fire_entry` (`done` + reason), CPR `_act` fill (`missed`), TG
+`take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`
+points every test at an empty scratch file. Seeded: RBI 2026-12-04 and 2027-02-05 (RBI's FY27 MPC calendar).
+Tests: `tests/test_event_blackout.py`.
+
 ## Order Placement
 
 `/orderplacement` places **one order** at every broker carrying
@@ -647,6 +660,15 @@ the `/rrg` route). `service/index_contrib.py`, blueprint `app/routes/index_contr
   **Kite's equity minutes end at 15:14** (indices run to 15:29), every day checked: the fit now uses only minutes ≥ 80 % of
   the stocks have a bar (Kite R² 0.85 → 0.986), but a settled Kite day's last 15 minutes carry each stock flat.
   Kite's index quote `ohlc.open` is the previous close, so no index open is used anywhere.
+* **The server reads Kite, not the page** (2026-12-04 evening, the user's ask): four scheduler jobs —
+  `index_contrib_prewarm` 09:05 / 09:12 (token dump, every constituent list, every index's fit), `index_contrib_collect`
+  every 20 s 09:15-15:30 (one quote read of all 25 indices + every constituent, ~2 Kite requests; its "Running job" log
+  lines are filtered out), `index_contrib_history` every 15 min (today's exact 1-minute bars, re-read if older than 10
+  min) and `index_contrib_eod` 15:40 (`MinuteStore.settle`: Kite's bars + the collector's own 15:15-15:29 reads, to disk;
+  the day is then never re-read as today). Bulk reads are spaced `GENTLE_SECS` (0.5 s) on top of the shared limiter,
+  which Kite's orders also wait on. While the collector is fresh (`collector_fresh`, ≤ 45 s) a page request reads only
+  memory and disk — its quotes, `today_ttl` = never; with it down the page reads Kite itself as before. The ⓘ panel says
+  which (`collector` in the day payload).
 * **The live poll splices the tail** where the answer starts and reloads on any mismatch; a missing price counts 0 points.
 * **k is rescaled to the index's previous close only when every fitted stock has bars**; a stock still missing would
   otherwise push its weight onto the rest. A refused / empty read of today waits `RETRY_SECS` (60) before it is retried
@@ -1047,7 +1069,7 @@ the `pcLots` row).
   three Hull lengths × pullback lookback × break window × target = 432, then a one-box-at-a-time walk over the rest,
   ranked on return ÷ drawdown, best 15 re-priced on the option). No new URL: `strategy='hull_suite'` on
   `/backtest/st-bb-rsi/optimise`, the board is the shared Simple Trader one (prefix `hs`, names in
-  `SBR_PARAM_BY.hull_suite`). **The timeframe is swept since 2026-11-26** (`optimise_timeframes`, `TIMEFRAMES` = 3m / 5m / 15m): each chart is its own grid + walk and its own board (`tf_boards`, best `TF_ROWS` = 10, each with ★ = the page's settings on that chart), priced on the option on its own candles (`verify_timeframes`), and the page shows one collapsible grid per timeframe, Candle Breakout's layout (`renderHsTfBoards` → `_renderOptTfGrids`); USE sets the Timeframe box. `results` is every board's rows together (the 🧩 Combined popup reads it). ~2 min of CPU per timeframe for 2024-26 (727 combos each). **It overfits**:
+  `SBR_PARAM_BY.hull_suite`). **The timeframe is swept since 2026-11-26** (`optimise_timeframes`, `TIMEFRAMES` = 3m / 5m / 15m): each chart is its own grid + walk and its own board (`tf_boards`, best `TF_ROWS` = 10, each with ★ = the page's settings on that chart), priced on the option on its own candles (`verify_timeframes`), and the page shows one collapsible grid per timeframe, Candle Breakout's layout (`renderHsTfBoards` → `_renderOptTfGrids`); USE sets the Timeframe box. `results` is every board's rows together (the 🧩 Combined popup reads it). ~2 min of CPU per timeframe for 2024-26 (727 combos each). **Since 2026-12-04 `simulate` builds its minute arrays once per engine (`_fine_arrays`) and walks the entry window and the trade with numpy** — it re-formatted all ~650k minute stamps as text on every combo; 0.7 s → 0.12 s a combo, 2020-26 3m board ~8 min → 82 s, trades and setup counts identical to the old loop on 48 random rows (3/5/15m, with and without minutes). **It overfits**:
   its 2024-26 top row (slow 300 / medium 100 / fast 20, pullback 24 bars, 2 R, breakeven at 1 R, 1 a day) read
   PF 1.53, +4,725 pts there, but PF 1.02, +316 pts on 2018-23, where the plain defaults made PF 1.17, +2,010.
   Check a row on a range it was not swept on before trusting it. A test holds every board row equal to a direct run.

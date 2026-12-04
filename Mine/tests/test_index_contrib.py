@@ -50,6 +50,13 @@ def fake_history(token, frm, to, interval):
     return rows
 
 
+@pytest.fixture(autouse=True)
+def _no_collector(monkeypatch):
+    """The backend collector's memory is module state: every test starts without it."""
+    monkeypatch.setattr(ic, '_collector', {'at': 0.0, 'day': None, 'quotes': {}, 'n': 0, 'error': None,
+                                           'history_at': 0.0, 'eod': None, 'prewarm': None})
+
+
 @pytest.fixture
 def scratch(tmp_path, monkeypatch):
     monkeypatch.setattr(ic, 'ROOT', str(tmp_path))
@@ -257,7 +264,7 @@ def test_the_fit_skips_minutes_the_stocks_have_no_bar_for():
 def test_no_kite_means_no_data_never_another_broker(monkeypatch):
     """The algos run on Fyers / ICICI: without Kite the page says so, it does not borrow theirs."""
     from trading_app.service import provider_logic
-    monkeypatch.setattr(ic, '_kite_ctx', lambda: None)
+    monkeypatch.setattr(ic, '_kite_ctx', lambda *a: None)
 
     def forbidden(*a, **k):
         raise AssertionError('reached for another broker')
@@ -265,3 +272,86 @@ def test_no_kite_means_no_data_never_another_broker(monkeypatch):
     monkeypatch.setattr(provider_logic, 'get_icici_adapter', forbidden)
     with pytest.raises(ic.ProviderUnavailable, match='Kite'):
         ic.provider_ctx()
+
+
+# ── backend collector ──────────────────────────────────────────────────────
+
+OPEN = datetime(2026, 11, 27, 11, 0, 20)     # DAYS[-1], in the session
+
+
+def _quoting(calls):
+    def quote(syms):
+        calls.append(list(syms))
+        return {s: {'last_price': 123.0, 'ohlc': {'close': 120.0}} for s in syms}
+    return quote
+
+
+def test_universe_is_every_index_and_every_constituent_once(scratch):
+    u = ic.universe()
+    assert len(u) == len(ic.INDICES) + len(K) == len(set(u))
+    assert 'NSE:AAA-EQ' in u and 'BSE:SENSEX-INDEX' in u
+
+
+def test_the_collector_reads_nothing_outside_the_session(scratch):
+    calls = []
+    assert ic.collect_tick(ic.Ctx(fake_history, _quoting(calls)))['skipped']
+    assert calls == [] and not ic.collector_fresh()
+
+
+def test_a_page_reads_the_collectors_quotes_not_the_broker(scratch, monkeypatch):
+    monkeypatch.setattr(ic, '_now', lambda: OPEN)
+    calls = []
+    assert ic.collect_tick(ic.Ctx(fake_history, _quoting(calls))) == {'quotes': len(ic.INDICES) + len(K)}
+    assert len(calls) == 1 and ic.collector_fresh()
+    assert ic.STORE.series('2026-11-27', 'NSE:AAA-EQ')['11:00'] is not None
+
+    def no_quote(syms):
+        raise AssertionError('the page asked the broker for quotes')
+    page = ic.Ctx(fake_history, no_quote)
+    p = ic.day_payload(page, 'NIFTY', DAYS[-1])
+    assert p['live'] and p['collector']['running'] and p['collector']['quotes'] == len(ic.INDICES) + len(K)
+    assert all(x['prev'] == 120.0 for x in p['stocks'])          # the collector's previous close
+    assert ic.indices_payload(page, DAYS[-1])['indices'][0]['prev'] == 120.0
+
+    # While the collector runs today's history is never re-read on a page request.
+    hist = []
+    page2 = ic.Ctx(lambda *a: hist.append(a) or fake_history(*a), no_quote)
+    for st in ic.STORE._today_at:
+        ic.STORE._today_at[st] -= ic.TODAY_TTL + 1
+    ic.day_payload(page2, 'NIFTY', DAYS[-1])
+    assert not [h for h in hist if h[3] == 'minute' and str(h[1])[:10] == '2026-11-27']
+
+
+def test_a_page_reads_kite_itself_when_the_collector_is_down(scratch, monkeypatch):
+    monkeypatch.setattr(ic, '_now', lambda: OPEN)
+    calls = []
+    ic.day_payload(ic.Ctx(fake_history, _quoting(calls)), 'NIFTY', DAYS[-1])
+    assert len(calls) == 1 and not ic.collector_fresh()
+
+
+def test_end_of_day_keeps_the_bars_and_the_collectors_last_minutes(tmp_path):
+    """Kite's stock minutes end at 15:14; the collector's quotes carry on to 15:29."""
+    def history(sym, frm, to, interval):
+        return [{'date': datetime(2026, 12, 4, 9, m), 'open': 10.0 + m, 'close': 10.0 + m} for m in (15, 16)] \
+            if sym == 'NSE:AAA-EQ' else []
+    st = ic.MinuteStore(str(tmp_path))
+    st.record_quotes({'NSE:AAA-EQ': {'last_price': 50.0}, 'NSE:BBB-EQ': {'last_price': 7.0}},
+                     now=datetime(2026, 12, 4, 15, 20, 40))
+    st.record_quotes({'NSE:AAA-EQ': {'last_price': 40.0}}, now=datetime(2026, 12, 4, 9, 15, 40))
+    out = st.settle(history, ['NSE:AAA-EQ', 'NSE:BBB-EQ', 'NSE:CCC-EQ'], '2026-12-04')
+    assert out == {'bars': 1, 'live_only': 1}
+    assert st.series('2026-12-04', 'NSE:AAA-EQ') == {'09:15': 25.0, '09:16': 26.0, '15:20': 50.0}
+    assert ic.MinuteStore(str(tmp_path)).get('2026-12-04', 'NSE:BBB-EQ')['c'] == {'15:20': 7.0}  # on disk
+    calls = []
+    st.ensure(lambda *a: calls.append(a) or [], ['NSE:AAA-EQ'], ['2026-12-04'], today='2026-12-04')
+    assert calls == []                                       # settled: not re-read as today
+
+
+def test_prewarm_fits_every_index_before_the_open(scratch, monkeypatch):
+    monkeypatch.setattr(ic, '_now', lambda: datetime(2026, 11, 27, 9, 5))
+    monkeypatch.setattr(ic, 'INDICES', [ic.BY_KEY['NIFTY']])
+    res = ic.prewarm(ic.Ctx(fake_history), DAYS[-1])
+    assert res == {'day': '2026-11-27', 'done': 1, 'failed': []}
+    hist = []
+    ic.fit_for(ic.Ctx(lambda *a: hist.append(a) or []), 'NIFTY', DAYS[-1], ic.constituents('NIFTY'))
+    assert hist == []                                        # the page finds the fit cached

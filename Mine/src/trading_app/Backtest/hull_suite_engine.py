@@ -191,6 +191,36 @@ class HullSuiteEngine:
         trades = self.simulate()
         return trades, summarise(trades)
 
+    def _fine_arrays(self) -> Dict[str, Any]:
+        """The walked bars as plain arrays, built once per engine: a sweep simulates the same
+        minutes hundreds of times, and re-deriving them (formatting ~650k timestamps as text
+        above all) was most of each run's time."""
+        fine = self.minutes if self.minutes is not None else self.df
+        key = (id(fine), len(fine), id(self.df), len(self.df), self.bar_minutes)
+        cached = getattr(self, '_fine_cache', None)
+        if cached is not None and cached['key'] == key:
+            return cached
+        fi = fine.index
+        fday = (fi.year * 10000 + fi.month * 100 + fi.day).to_numpy()
+        idx = self.df.index
+        cached = {
+            'key': key, 'fi': fi,
+            'fns': fi.asi8, 'fo': fine['open'].to_numpy(dtype=float),
+            'fh': fine['high'].to_numpy(dtype=float), 'fl': fine['low'].to_numpy(dtype=float),
+            'fc': fine['close'].to_numpy(dtype=float),
+            'ftmin': (fi.hour * 60 + fi.minute).to_numpy(), 'fday': fday,
+            'ends': np.concatenate((np.flatnonzero(np.diff(fday)), [len(fine) - 1])),
+            'ins': idx.asi8, 'iday': (idx.year * 10000 + idx.month * 100 + idx.day).to_numpy(),
+            'h': self.df['high'].to_numpy(dtype=float), 'l': self.df['low'].to_numpy(dtype=float),
+        }
+        self._fine_cache = cached
+        return cached
+
+    @staticmethod
+    def _stamp(ns: int) -> str:
+        """'YYYY-MM-DD HH:MM:SS', as DatetimeIndex.strftime('%Y-%m-%d %H:%M:%S') gives it."""
+        return str(np.datetime64(int(ns), 'ns').astype('datetime64[s]')).replace('T', ' ')
+
     def simulate(self) -> List[Dict[str, Any]]:
         df = self.df
         if len(df) < self.fast_len + 2:
@@ -198,41 +228,42 @@ class HullSuiteEngine:
         self.setups = {'signals': 0, 'filled': 0, 'expired': 0, 'invalidated': 0,
                        'too_wide': 0, 'busy': 0}
         idx = df.index
-        h = df['high'].to_numpy(dtype=float)
-        l = df['low'].to_numpy(dtype=float)
+        a = self._fine_arrays()
+        h, l, ins, iday = a['h'], a['l'], a['ins'], a['iday']
         sg = self.signals()
+        sig = sg['signal']
 
-        fine = self.minutes if self.minutes is not None else df
         fstep = 1 if self.minutes is not None else self.bar_minutes
-        fi = fine.index
-        fo = fine['open'].to_numpy(dtype=float)
-        fh = fine['high'].to_numpy(dtype=float)
-        fl = fine['low'].to_numpy(dtype=float)
-        fc = fine['close'].to_numpy(dtype=float)
-        ftmin = (fi.hour * 60 + fi.minute).to_numpy()
-        fday = (fi.year * 10000 + fi.month * 100 + fi.day).to_numpy()
-        fts = fi.strftime('%Y-%m-%d %H:%M:%S').to_numpy()
-        ends = np.concatenate((np.flatnonzero(np.diff(fday)), [len(fine) - 1]))
-        bar = pd.Timedelta(minutes=self.bar_minutes)
+        fi, fns = a['fi'], a['fns']
+        fo, fh, fl, fc = a['fo'], a['fh'], a['fl'], a['fc']
+        ftmin, fday, ends = a['ftmin'], a['fday'], a['ends']
+        nf = len(fns)
+        bar_ns = int(self.bar_minutes) * 60_000_000_000
         cutoff = self.exit_cutoff
         intrabar = self.minutes is not None
+        stamp = self._stamp
+
+        def first(mask: np.ndarray, base: int) -> int:
+            """Index (absolute) of the first True in `mask`, else a sentinel past every bar."""
+            j = int(np.argmax(mask)) if len(mask) else 0
+            return base + j if len(mask) and mask[j] else nf + 1
 
         trades: List[Dict[str, Any]] = []
-        per_day: Dict[str, int] = {}
-        busy_until = pd.Timestamp.min
-        for i in np.flatnonzero(sg['signal']):
+        per_day: Dict[int, int] = {}
+        busy_until = np.iinfo(np.int64).min
+        for i in np.flatnonzero(sig):
             self.setups['signals'] += 1
-            is_long = sg['signal'][i] == 1
+            is_long = sig[i] == 1
             sign = 1.0 if is_long else -1.0
-            sig_close = idx[i] + bar
-            day = str(idx[i].date())
+            sig_close = int(ins[i]) + bar_ns
+            day = int(iday[i])
             if sig_close <= busy_until:
                 self.setups['busy'] += 1
                 continue
             if per_day.get(day, 0) >= self.max_trades_per_day:
                 continue
             level = h[i] if is_long else l[i]
-            if self.stop_mode == 'two_bar' and i > 0 and idx[i - 1].date() == idx[i].date():
+            if self.stop_mode == 'two_bar' and i > 0 and iday[i - 1] == day:
                 base = min(l[i], l[i - 1]) if is_long else max(h[i], h[i - 1])
             else:
                 base = l[i] if is_long else h[i]
@@ -244,28 +275,30 @@ class HullSuiteEngine:
                 self.setups['too_wide'] += 1
                 continue
 
-            k0 = int(fi.searchsorted(sig_close))
-            k1 = int(fi.searchsorted(sig_close + bar * self.max_wait))
-            if k0 >= len(fine):
+            k0 = int(np.searchsorted(fns, sig_close))
+            k1 = int(np.searchsorted(fns, sig_close + bar_ns * self.max_wait))
+            if k0 >= nf:
                 continue
             day_end = int(ends[np.searchsorted(ends, k0)])
-            if fday[k0] != int(idx[i].strftime('%Y%m%d')):
+            if fday[k0] != day:
                 self.setups['expired'] += 1           # the window falls in the next session
                 continue
             k1 = min(k1, day_end + 1)
+            # The entry window, bar by bar: the cut-off ends it, the level fills it, the stop
+            # traded first invalidates it (a bar reaching both is the fill).
+            wt = ftmin[k0:k1]
+            wh, wl = fh[k0:k1], fl[k0:k1]
+            if is_long:
+                c_hit, c_stop = first(wh >= level, k0), first(wl <= stop, k0)
+            else:
+                c_hit, c_stop = first(wl <= level, k0), first(wh >= stop, k0)
+            c_cut = first(wt >= cutoff, k0)
             e = None
             outcome = 'expired'
-            for k in range(k0, k1):
-                if ftmin[k] >= cutoff:
-                    break
-                hit_entry = (fh[k] >= level) if is_long else (fl[k] <= level)
-                hit_stop = (fl[k] <= stop) if is_long else (fh[k] >= stop)
-                if hit_entry:
-                    e = k
-                    break
-                if hit_stop:
-                    outcome = 'invalidated'
-                    break
+            if c_hit < c_cut and c_hit <= c_stop:
+                e = c_hit
+            elif c_stop < c_cut and c_stop < c_hit:
+                outcome = 'invalidated'
             if e is None:
                 self.setups[outcome] += 1
                 continue
@@ -275,38 +308,60 @@ class HullSuiteEngine:
             # stay where the signal candle put them (the risk taken is the larger one).
             target = entry + sign * self.rr * risk if self.rr > 0 else None
             be_at = level + sign * self.breakeven_rr * risk if self.breakeven_rr > 0 else None
-            cur_stop = stop
+
+            # The trade, bar by bar from the fill, in the order the loop used to check them:
+            # the cut-off (not on the fill bar), the stop, the target, then breakeven arming
+            # the stop at cost from the NEXT bar.
+            sh, sl_, st = fh[e:day_end + 1], fl[e:day_end + 1], ftmin[e:day_end + 1]
+            t_cut = first(st >= cutoff, e)
+            if t_cut == e:
+                t_cut = first(st[1:] >= cutoff, e + 1)
+            if is_long:
+                t_stop = first(sl_ <= stop, e)
+                t_tgt = first(sh >= target, e) if target is not None else nf + 1
+                t_be = first(sh >= be_at, e) if be_at is not None else nf + 1
+            else:
+                t_stop = first(sh >= stop, e)
+                t_tgt = first(sl_ <= target, e) if target is not None else nf + 1
+                t_be = first(sl_ <= be_at, e) if be_at is not None else nf + 1
+            # The breakeven stop (at the fill) counts from the bar after it armed — and only if
+            # the trade is still open then.
+            t_cost = nf + 1
+            if t_be <= day_end and t_be < min(t_cut, t_stop, t_tgt):
+                b0 = t_be + 1
+                if b0 <= day_end:
+                    rel = b0 - e
+                    t_cost = first(sl_[rel:] <= entry, b0) if is_long else first(sh[rel:] >= entry, b0)
+                if t_stop > t_be:
+                    t_stop = nf + 1                   # the original stop is behind the cost one now
+            t_stop_any = min(t_stop, t_cost)
             exit_k, exit_px, reason, intra_x = day_end, fc[day_end], 'EOD Exit', False
-            for k in range(e, day_end + 1):
-                if k > e and ftmin[k] >= cutoff:
+            k = min(t_cut, t_stop_any, t_tgt)
+            if k <= day_end:
+                if k == t_cut:
                     exit_k, exit_px, reason, intra_x = k, fo[k], 'Time Exit', False
-                    break
-                hit_stop = (fl[k] <= cur_stop) if is_long else (fh[k] >= cur_stop)
-                if hit_stop:                          # the stop first: the worse case inside a bar
+                elif k == t_stop_any:
+                    cur_stop = entry if k == t_cost and t_cost < t_stop else stop
                     if k > e:
                         px = min(fo[k], cur_stop) if is_long else max(fo[k], cur_stop)
                     else:
                         px = cur_stop
                     exit_k, exit_px, intra_x = k, px, True
                     reason = 'Breakeven' if cur_stop != stop else 'Stop Loss'
-                    break
-                if target is not None and ((fh[k] >= target) if is_long else (fl[k] <= target)):
+                else:
                     px = (max(fo[k], target) if is_long else min(fo[k], target)) if k > e else target
                     exit_k, exit_px, reason, intra_x = k, px, 'Target', True
-                    break
-                if be_at is not None and ((fh[k] >= be_at) if is_long else (fl[k] <= be_at)):
-                    cur_stop = entry                  # from the next bar: cost to cost
             pnl = sign * (exit_px - entry)
             if reason == 'Time Exit':
-                exit_time = fts[exit_k][:11] + f"{cutoff // 60:02d}:{cutoff % 60:02d}:00"
+                exit_time = stamp(fns[exit_k])[:11] + f"{cutoff // 60:02d}:{cutoff % 60:02d}:00"
             elif reason == 'EOD Exit':
                 exit_time = str(fi[exit_k] + pd.Timedelta(minutes=fstep))
             else:
-                exit_time = fts[exit_k]
+                exit_time = stamp(fns[exit_k])
             per_day[day] = per_day.get(day, 0) + 1
-            busy_until = fi[exit_k]
+            busy_until = int(fns[exit_k])
             trades.append({
-                'entry_time': fts[e], 'exit_time': exit_time,
+                'entry_time': stamp(fns[e]), 'exit_time': exit_time,
                 'intrabar_entry': intrabar, 'intrabar_exit': intrabar and intra_x,
                 'type': 'Long' if is_long else 'Short',
                 'pattern': 'Hull break up' if is_long else 'Hull break down',
