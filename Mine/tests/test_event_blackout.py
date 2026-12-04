@@ -289,3 +289,49 @@ def test_an_option_native_engine_reads_its_prices_as_premiums(rbi):
     r = ebf.payload(out, '', 65, 1, native=True)['event_excluded'][0]
     assert r['priced'] and r['entry_premium'] == 120.0 and r['exit_premium'] == 140.0
     assert r['gross_pnl_rupees'] == 1300.0
+
+
+# ── per-group allow switches ─────────────────────────────────────────────────
+
+def test_groups_are_read_from_each_callers_tag():
+    assert eb.group_of('SC') == 'sc' and eb.group_of('TMF HDFCAMC') == 'tmf'
+    assert eb.group_of('CPR') == 'cpr' and eb.group_of('Straddle') == 'straddle'
+    assert eb.group_of('TgCall NIFTY 23150 CE') == 'tg'
+    assert eb.group_of('ST1') == 'st' and eb.group_of('ST8') == 'stb'
+    assert eb.group_of('ST16') == 'hull' and eb.group_of('ST54') == 'tst'
+
+
+def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rbi):
+    now = at('2027-02-05', '10:05')
+    assert eb.allowed()['tst'] is False
+    assert eb.blocked(now, 'ST54') and eb.blocked(now, 'SC')
+    eb.set_allow({'tst': True})
+    assert eb.blocked(now, 'ST54') is None
+    assert eb.blocked(now, 'SC') and eb.blocked(now, 'ST8')
+    # adding an event keeps the switches, and they can be turned back off
+    eb.add({'date': '2027-04-09', 'start': '10:00', 'end': '10:15'})
+    assert eb.allowed()['tst'] is True
+    eb.set_allow({'tst': False})
+    assert eb.blocked(now, 'ST54')
+    with pytest.raises(ValueError):
+        eb.set_allow({'nope': True})
+
+
+def test_the_route_sets_a_switch(client, rbi):
+    r = client.post('/api/algo/event-blackouts', json={'allow': {'cpr': True}})
+    d = r.get_json()
+    assert d['success'] and d['allow']['cpr'] is True and d['allow']['sc'] is False
+    assert [g['key'] for g in d['groups']][:3] == ['sc', 'tmf', 'cpr']
+    assert client.post('/api/algo/event-blackouts', json={'allow': {'bad': True}}).status_code == 400
+
+
+def test_a_carried_trade_the_pricing_dropped_is_still_listed_on_the_index(rbi):
+    class E:
+        pass
+    eng = E()
+    _, eng.event_excluded = ebf.split([_t('2027-02-05 09:30:00', type='Long', entry_price=25000.0),
+                                       _t('2027-02-05 10:00:00', type='Short', entry_price=25010.0)])
+    priced_one = [dict(eng.event_excluded[0], entry_premium=250.0, exit_premium=260.0, pnl=10.0)]
+    r = ebf.payload(priced_one, '', 65, 1, engine=eng)['event_excluded']
+    assert [x['priced'] for x in r] == [True, False]
+    assert r[1]['entry_price'] == 25010.0 and 'pnl_rupees' not in r[1]

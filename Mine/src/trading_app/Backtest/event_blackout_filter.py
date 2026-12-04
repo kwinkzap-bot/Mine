@@ -134,8 +134,19 @@ def rows(excluded: List[Dict[str, Any]], from_date: str = '', lot: Optional[floa
     return out
 
 
+def _key(t: Dict[str, Any]) -> Tuple[str, str]:
+    return str(t.get('entry_time', ''))[:16].replace('T', ' '), str(t.get('type') or t.get('direction') or '')
+
+
 def payload(excluded: List[Dict[str, Any]], from_date: str = '', lot: Optional[float] = None,
-            lots: Optional[int] = None, native: bool = False) -> Dict[str, Any]:
-    """Merged into a backtest's JSON answer; the page's 📅 button reads ``event_excluded``."""
+            lots: Optional[int] = None, native: bool = False, engine: Any = None) -> Dict[str, Any]:
+    """Merged into a backtest's JSON answer; the page's 📅 button reads ``event_excluded``.
+    With ``engine``, a carried trade the option pricing dropped (no option candles, or older than
+    the market-hours cap) is listed anyway, on the index — it was still left out."""
+    excluded = list(excluded or [])
+    if engine is not None:
+        have = {_key(t) for t in excluded}
+        excluded += [t for t in carry(engine, from_date) if _key(t) not in have]
+        excluded.sort(key=lambda t: str(t.get('entry_time', '')))
     r = rows(excluded, from_date, lot, lots, native)
     return {'event_excluded': r, 'event_excluded_count': len(r)}

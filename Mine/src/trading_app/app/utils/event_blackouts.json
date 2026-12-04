@@ -1,4 +1,9 @@
 {
+  "allow": {
+    "sc": true,
+    "tmf": true,
+    "stb": true
+  },
   "events": [
     {
       "id": "rbi20180207",

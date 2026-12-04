@@ -94,7 +94,10 @@ touches it, the public API moved.** Regenerate only deliberately, with
 header's **📅 Events** button (`GET|POST /api/algo/event-blackouts`, `DELETE …/<id>`; routes +2). On an event day
 **no new intraday entry, live or paper, from the open (09:00) until `resume_after` (30) min after the event ends** —
 RBI 10:00-10:15 → trading from 10:45; `from_open` off blocks only start → end + resume. Exits and open positions
-are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. Fails open on an
+are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. **Allow per algo group
+(2026-12-04)**: the 📅 Events modal's switches (`allow` in the same JSON, `POST …/event-blackouts {"allow": {"tst": true}}`,
+`eb.set_allow` / `allowed`; groups `eb.GROUPS`: sc tmf cpr st stb hull tst straddle tg, `group_of(who)` maps each caller's
+tag, `ST<n>` by its spec kind) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
 unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), SC (breakout in the
 window ends the day, `_stale_signal_date`), TMF `_fire_entry` (`done` + reason), CPR `_act` fill (`missed`), TG
 `take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`

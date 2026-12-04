@@ -4324,7 +4324,7 @@ def run_second_candle_backtest_api():
                 # 📅 RBI-day trades — on the option and in ₹ as the backtest books, once priced
                 **_ebf.payload(ex if ex is not None else getattr(engine, 'event_excluded', None), start_date_str,
                                int(lot_size_in or option_info.get('lot') or _bt_lot_value(symbol)) if option_info else None,
-                               fixed_lots),
+                               fixed_lots, engine=engine if ex is not None else None),
                 'success': True,
                 'trades':  rows,
                 'warning': warn,
@@ -6406,7 +6406,7 @@ def run_st_bb_rsi_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -6596,7 +6596,7 @@ def run_hilega_milega_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -6768,7 +6768,7 @@ def run_st_touch_break_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7196,7 +7196,7 @@ def run_ma_htf_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7376,7 +7376,7 @@ def run_hull_suite_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7789,7 +7789,7 @@ def run_st_ema_rsi_cci_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7958,7 +7958,7 @@ def run_st_rsi_pp_bb_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8126,7 +8126,7 @@ def run_st_rsi_cpr_bb_sx_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8296,7 +8296,7 @@ def run_st_rsi_cpr_bb_wr_sx_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8483,7 +8483,7 @@ def run_st_all_indicators_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8685,7 +8685,7 @@ def run_st_rsi_pp_bb_fut_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8883,7 +8883,7 @@ def run_st_rsi_cci_wr_pp_bb_fut_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -11090,7 +11090,7 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
                 'cagr_pct': 0.0, 'warning': warning,
             })
             task['payload'] = {'trades': priced, 'summary': summary,
-                               **_ebf.payload(ev_priced, start_date_str)}
+                               **_ebf.payload(ev_priced, start_date_str, engine=__import__("types").SimpleNamespace(event_excluded=ev_out))}
             task['status'] = 'complete'
             logger.info('[TripleST intraday] %s %s %s..%s: %d trades (%s)', symbol, timeframe,
                         start_date_str, end_date_str, n, basis)
@@ -16452,6 +16452,14 @@ def algo_event_blackouts() -> EndpointResponse:
     try:
         if request.method == 'POST':
             data = request.get_json(silent=True) or {}
+            if 'allow' in data and not data.get('date'):
+                # the per-group switches: {"allow": {"tst": true}} — trade through event windows
+                try:
+                    a = eb.set_allow(data.get('allow') or {})
+                except ValueError as e:
+                    return jsonify({'success': False, 'error': str(e)}), 400
+                logger.warning(f"[event-blackouts] {session.get('username')} set allow {data.get('allow')} → {a}")
+                return jsonify({'success': True, **eb.status()})
             try:
                 ev = eb.add(data)
             except ValueError as e:

@@ -322,25 +322,37 @@
 <!-- 📅 Event blackouts (static/js/event_blackout.js, app/utils/event_blackout.py) -->
 <div id="ebModal" onclick="if (event.target === this) ebClose()">
   <div class="eb-box">
-    <div style="display:flex;align-items:center"><h3>📅 Event Days — RBI policy &amp; others</h3>
-      <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick="ebClose()">Close</button></div>
-    <div class="eb-sub">On an event day every intraday algo (2nd 30s Candle, 30-Min Fakeout, CPR Logic, Simple Trader,
-      ST Touch Break, Hull Suite, 3 SuperTrend, Telegram calls; ATM Straddle waits) takes <b>no new entry</b>, live or paper,
-      from the open until <b>Resume after</b> minutes past the event's end — 10:00-10:15 + 30 → trading from 10:45.
-      Open trades and exits are untouched. Read at every entry: no restart. EMA Confluence is not affected.<br>
-      The intraday option <b>backtests and ⚡ Find Best Params</b> on /backtest read this same list (past RBI meetings included) and leave those trades out — the 📅 RBI button there lists them.</div>
-    <div class="eb-form">
-      <label>Date<input type="date" id="ebDate"></label>
-      <label>Start<input type="time" id="ebStart" value="10:00"></label>
-      <label>End<input type="time" id="ebEnd" value="10:15"></label>
-      <label>Resume after (min)<input type="number" id="ebResume" value="30" min="0" max="360" style="width:90px"></label>
-      <label>Label<input type="text" id="ebLabel" value="RBI policy" style="width:130px"></label>
-      <label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="ebFromOpen" checked>Block from the open</label>
-      <button class="ag-btn ag-btn-enter" onclick="ebAdd()">Add</button>
+    <div class="eb-hdr">
+      <div class="eb-hdr-ic">📅</div>
+      <div><h3>Event Days — RBI policy &amp; others</h3>
+        <div class="eb-sub">No new intraday entry, live or paper, from the open until <b>Resume after</b> minutes past the event —
+          10:00–10:15 + 30 → trading from 10:45. Open trades and exits are untouched; read at every entry, no restart.</div></div>
+      <button type="button" class="eb-close" title="Close" onclick="ebClose()">✕</button>
     </div>
-    <div class="eb-msg" id="ebMsg"></div>
-    <table><thead><tr><th>Date</th><th>Event</th><th>Time</th><th>No new entries</th><th></th></tr></thead>
-      <tbody id="ebRows"></tbody></table>
+    <div class="eb-body">
+      <section class="eb-sec">
+        <div class="eb-sec-h">Allow RBI-day trading <span>On = that algo trades through the window like any other day · Off (default) = blocked</span></div>
+        <div id="ebAllow" class="eb-allow"></div>
+      </section>
+      <section class="eb-sec">
+        <div class="eb-sec-h">Add an event</div>
+        <div class="eb-form">
+          <label>Date<input type="date" id="ebDate"></label>
+          <label>Start<input type="time" id="ebStart" value="10:00"></label>
+          <label>End<input type="time" id="ebEnd" value="10:15"></label>
+          <label>Resume after (min)<input type="number" id="ebResume" value="30" min="0" max="360"></label>
+          <label class="eb-wide">Label<input type="text" id="ebLabel" value="RBI policy"></label>
+          <label class="eb-chk"><input type="checkbox" id="ebFromOpen" checked>Block from the open</label>
+          <button type="button" class="eb-add" onclick="ebAdd()">＋ Add</button>
+        </div>
+        <div class="eb-msg" id="ebMsg"></div>
+      </section>
+      <section class="eb-sec eb-list">
+        <div class="eb-sec-h">Events <span>Backtests and ⚡ Find Best Params on /backtest read this same list (past meetings too) — its 📅 RBI button lists the trades left out. EMA Confluence is not affected.</span></div>
+        <div class="eb-tbl"><table><thead><tr><th>Date</th><th>Event</th><th>Time</th><th>No new entries</th><th></th></tr></thead>
+          <tbody id="ebRows"></tbody></table></div>
+      </section>
+    </div>
   </div>
 </div>
 <script>algoLoad();</script>
