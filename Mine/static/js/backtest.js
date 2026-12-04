@@ -1468,7 +1468,7 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Direction', 'His index-contributor check: a CE only while NIFTY trades above yesterday\'s close, a PE only while below (Index side box). Once a trade of the day has won, no new trade that day (Stop after a win box).'],
             ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
             ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
-            ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:29. All on a touch.']] },
+            ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:15. All on a touch.']] },
         triple_st: { sub: 'Daily rejection candle off SuperTrend (10,3) (10,3.5) (10,4)', steps: [
             ['Trend', 'All three SuperTrends green (BUY) or all three red (SELL), on daily candles.'],
             ['Touch', 'The day\'s low reaches a green line (high reaches a red line), within the touch tolerance, and the day closes beyond all three lines — any candle shape.'],
@@ -2556,26 +2556,30 @@ document.addEventListener('DOMContentLoaded', function() {
                 const omn = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
                 payload.direction          = omv('omDirection', 'both');
                 payload.max_upper_wick_pct = omn('omWick', 40);
-                payload.max_range_atr      = omn('omRangeAtr', 3);
+                payload.max_range_atr      = omn('omRangeAtr', 1.5);
                 payload.prem_pct           = omn('omPrem', 5);
                 payload.oi_share_pct       = omn('omOi', 55);
                 payload.momentum_need      = omn('omMomNeed', 2);
+                payload.momentum_rule      = omv('omMomRule', 'high');
+                payload.skip_events        = document.getElementById('omSkipEvents')?.checked ?? false;
                 payload.sr_block           = omv('omSr', 'after_fail');
                 payload.index_side         = document.getElementById('omIndexSide')?.checked ?? true;
-                payload.stop_after_win     = document.getElementById('omStopWin')?.checked ?? true;
+                payload.stop_after_win     = document.getElementById('omStopWin')?.checked ?? false;
+                payload.day_goal_pts       = +(document.getElementById('omDayGoal')?.value || 0);
                 payload.min_vix            = omn('omMinVix', 10);
                 payload.entry_end          = omv('omEntryEnd', '14:45');
                 payload.max_trades_per_day = omn('omMaxTrades', 0);
                 payload.sl_atr             = omn('omSlAtr', 3);
-                payload.target_pct         = omn('omTargetPct', 70);
+                payload.target_pct         = omn('omTargetPct', 25);
                 payload.target_cap         = omn('omTargetCap', 200);
                 payload.side_vix           = omn('omSideVix', 13);
                 payload.side_cap           = omn('omSideCap', 15);
                 payload.sr_target          = document.getElementById('omSrTarget')?.checked ?? true;
+                payload.sr_near            = document.getElementById('omSrNear')?.value || 'half';
                 payload.lock_at            = omn('omLockAt', 95);
                 payload.lock_to            = omn('omLockTo', 90);
                 payload.trail              = document.getElementById('omTrail')?.value || 'candle';
-                payload.exit_cutoff        = omv('omCutoff', '15:29');
+                payload.exit_cutoff        = omv('omCutoff', '15:15');
                 payload.sl_atr_tf          = +(document.getElementById('omSlAtrTf')?.value || 5);
                 payload.lots               = Math.max(1, parseInt(document.getElementById('pcLots')?.value || 1));
                 payload.lot_value          = parseFloat(document.getElementById('pcLotValue')?.value || 65);
@@ -7470,13 +7474,15 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'S/R lines',    key: 'sr_block',            fmt: r => OM_SR[r.sr_block] || r.sr_block },
         { label: 'Index side',   key: 'index_side',          fmt: r => _omYes(r.index_side) },
         { label: 'Stop after win', key: 'stop_after_win',    fmt: r => _omYes(r.stop_after_win) },
+        { label: 'Day goal',       key: 'day_goal_pts',      fmt: r => r.day_goal_pts ? `${r.day_goal_pts} pts` : 'any win' },
         { label: 'SL × ATR',     key: 'sl_atr',              fmt: r => r.sl_atr },
         { label: 'Trail',        key: 'trail',               fmt: r => r.trail === 'running' ? 'Every high' : 'Candle close' },
         { label: 'Wick ≤',       key: 'max_upper_wick_pct',  fmt: r => `${r.max_upper_wick_pct}%` },
         { label: 'OI ≥',         key: 'oi_share_pct',        fmt: r => `${r.oi_share_pct}%` },
         { label: 'Premium ±',    key: 'prem_pct',            fmt: r => `${r.prem_pct}%` },
-        { label: 'Momentum',     key: 'momentum_need',       fmt: r => `${r.momentum_need} of 3` },
+        { label: 'Momentum',     key: 'momentum_need',       fmt: r => `${r.momentum_need} of 3 · ${({ high: 'higher high', close: 'close > close', close_high: 'close > high' })[r.momentum_rule] || r.momentum_rule}` },
         { label: 'Target pull',  key: 'sr_target',           fmt: r => r.sr_target === 'off' ? 'Off' : 'On' },
+        { label: 'Near level',   key: 'sr_near',             fmt: r => r.sr_near === 'next' ? 'next level' : 'halfway' },
         { label: 'Trades',       key: 'total_trades',        fmt: r => r.total_trades },
         { label: 'Win%',         key: 'win_rate',            fmt: r => `${r.win_rate}%` },
         { label: 'Net P&L (₹)',  key: 'net_pnl_rupees',      fmt: r => _rs(r.net_pnl_rupees) },
@@ -7496,13 +7502,16 @@ document.addEventListener('DOMContentLoaded', function() {
         set('omSr', r.sr_block);
         tick('omIndexSide', r.index_side);
         tick('omStopWin', r.stop_after_win);
+        set('omDayGoal', r.day_goal_pts ?? 0);
         set('omSlAtr', r.sl_atr);
         set('omTrail', r.trail);
         set('omWick', r.max_upper_wick_pct);
         set('omOi', r.oi_share_pct);
         set('omPrem', r.prem_pct);
         set('omMomNeed', r.momentum_need);
+        set('omMomRule', r.momentum_rule || 'high');
         tick('omSrTarget', r.sr_target !== 'off');
+        set('omSrNear', r.sr_near || 'half');
         if (window.showNotification) window.showNotification(
             `Applied${r._current ? ' ★ Video' : ''}: target ${r.target_pct}% · range ${r.max_range_atr ? '≤ ' + r.max_range_atr + ' × ATR' : 'by VIX'} · S/R ${OM_SR[r.sr_block] || r.sr_block}`
             + ` · ${r.total_trades} trades · Net ₹${Math.round(r.net_pnl_rupees).toLocaleString('en-IN')} — Run Backtest to see its trades`, 'success');

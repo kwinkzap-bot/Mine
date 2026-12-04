@@ -31,13 +31,13 @@
         const v = (id, d) => $(id)?.value || d;
         const n = (id, d) => { const x = parseFloat($(id)?.value); return Number.isFinite(x) ? x : d; };
         return {
-            direction: v('omDirection', 'both'), max_upper_wick_pct: n('omWick', 40), max_range_atr: n('omRangeAtr', 3),
-            prem_pct: n('omPrem', 5), oi_share_pct: n('omOi', 55), momentum_need: n('omMomNeed', 2),
-            sr_block: v('omSr', 'after_fail'), index_side: $('omIndexSide')?.checked ?? true, stop_after_win: $('omStopWin')?.checked ?? true, min_vix: n('omMinVix', 10), entry_end: v('omEntryEnd', '14:45'),
-            max_trades_per_day: n('omMaxTrades', 0), sl_atr: n('omSlAtr', 3), target_pct: n('omTargetPct', 70),
+            direction: v('omDirection', 'both'), max_upper_wick_pct: n('omWick', 40), max_range_atr: n('omRangeAtr', 1.5),
+            prem_pct: n('omPrem', 5), oi_share_pct: n('omOi', 55), momentum_need: n('omMomNeed', 2), momentum_rule: v('omMomRule', 'high'), skip_events: $('omSkipEvents')?.checked ?? false,
+            sr_block: v('omSr', 'after_fail'), index_side: $('omIndexSide')?.checked ?? true, stop_after_win: $('omStopWin')?.checked ?? false, day_goal_pts: n('omDayGoal', 0), min_vix: n('omMinVix', 10), entry_end: v('omEntryEnd', '14:45'),
+            max_trades_per_day: n('omMaxTrades', 0), sl_atr: n('omSlAtr', 3), target_pct: n('omTargetPct', 25),
             target_cap: n('omTargetCap', 200), side_vix: n('omSideVix', 13), side_cap: n('omSideCap', 15),
-            sr_target: $('omSrTarget')?.checked ?? true, lock_at: n('omLockAt', 95), lock_to: n('omLockTo', 90), trail: v('omTrail', 'candle'),
-            exit_cutoff: v('omCutoff', '15:29'), sl_atr_tf: +v('omSlAtrTf', '5'),
+            sr_target: $('omSrTarget')?.checked ?? true, sr_near: v('omSrNear', 'half'), lock_at: n('omLockAt', 95), lock_to: n('omLockTo', 90), trail: v('omTrail', 'candle'),
+            exit_cutoff: v('omCutoff', '15:15'), sl_atr_tf: +v('omSlAtrTf', '5'),
         };
     }
 
@@ -205,7 +205,7 @@
         syncTime([a, b, c]);
         const trades = j.trades || [];
         $('omChartTrades').innerHTML = trades.length ? trades.map(t =>
-            `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.option_type === 'CE' ? '🟢' : '🔴'} <b>${t.strike} ${t.option_type}</b> signal ${t.signal_time} · `
+            `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${t.event_blackout ? ';opacity:.55' : ''}" title="${t.event_blackout ? 'Not taken: ' + t.event_blackout : ''}">${t.event_blackout ? '📅 <b>RBI — not taken</b> · ' : ''}${t.option_type === 'CE' ? '🟢' : '🔴'} <b>${t.strike} ${t.option_type}</b> signal ${t.signal_time} · `
             + `in ${t.entry_time.slice(11, 16)} @ ${fmt(t.entry_premium)} → out ${t.exit_time.slice(11, 16)} @ ${fmt(t.exit_premium)} · `
             + `<b class="${t.pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}">${t.pnl >= 0 ? '+' : ''}${fmt(t.pnl)} pts</b> · ${t.exit_reason} · `
             + `stop ${fmt(t.stop)} · target ${fmt(t.target)} <span style="opacity:.7">(${t.target_why})</span> · `

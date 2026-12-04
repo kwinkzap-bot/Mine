@@ -50,7 +50,7 @@ OPP = {'CE': 'PE', 'PE': 'CE'}
 class Params:
     bar_minutes: int = 5
     max_upper_wick_pct: float = 40.0
-    max_range_atr: float = 3.0         # 0 = auto by VIX (range_atr_for); his 'default 1.5, now 3 with VIX up, 2.5 / 2 as it falls'
+    max_range_atr: float = 1.5         # (1.5 since 2026-12-04: the only value giving his 4 Dec 10:15 + 13:10) 0 = auto by VIX (range_atr_for); his 'default 1.5, now 3 with VIX up, 2.5 / 2 as it falls'
     atr_len: int = 14
     st_len: int = 5
     st_mult: float = 1.5
@@ -58,24 +58,29 @@ class Params:
     oi_share_pct: float = 55.0
     momentum_bars: int = 3
     momentum_need: int = 2
+    momentum_rule: str = 'high'        # high = higher high (his 'ஹையர் ஹை … லோயர் லோ', part 2 57 min) | close = close above the previous close | close_high = close above the previous high (until 2026-12-04)
+    skip_events: bool = False          # on = no entry inside an RBI-day window (event_blackouts.json); off (default since 2026-12-04) = trade them as he does
     sr_block: str = 'after_fail'       # off | on | after_fail
     sr_atr: float = 1.0
     min_vix: float = 10.0
     entry_start: str = '09:25'         # earliest signal-candle CLOSE (the 2nd candle's)
     entry_end: str = '14:45'
-    exit_cutoff: str = '15:29'         # 'an open trade closes at half past three by itself'
+    exit_cutoff: str = '15:15'         # the user's square-off (2026-12-04); the video's 'closes at half past three' was 15:29
     sl_atr: float = 3.0
-    sl_atr_tf: int = 5                 # 5 = the candle ATR (reproduces his 19 / 20 Nov CEs); 1 = 1-minute ATR (fits his two PE stops, loses the CEs)
-    target_pct: float = 70.0
+    sl_atr_tf: int = 5                 # 5 = the candle ATR (his 19 / 20 Nov CEs, his 4 Dec 13:10 riding to the close); 1 = 1-minute ATR (fits his two PE stops)
+    target_pct: float = 25.0           # 25 since 2026-12-04 (his 4 Dec 10:15 +49); he sets 100 / 70 / 50 / 25 by hand
     target_cap: float = 200.0
     side_vix: float = 13.0
     side_cap: float = 15.0
     sr_target: str = 'always'          # always | with_sr (only while the S/R lines are on) | off — pull the target 10 under a prev-day level
     sr_target_buffer: float = 10.0
+    sr_near: str = 'half'              # a level closer than the buffer: half = target halfway to it | next = pass it, use the next level
     lock_at: float = 95.0
     lock_to: float = 90.0
     index_side: bool = True            # CE only while NIFTY is above yesterday's close, PE only below (his index-contributor check)
-    stop_after_win: bool = True        # no new trade once a trade of the day has won ('first trade gives this much, I stop')
+    stop_after_win: bool = False       # (off since 2026-12-04: he took 13:10 after a +49) no new trade once the day has made its goal (part 1, 33 min: 'five percent on capital
+                                       # a day … if the first trade gives this much I don't take a second')
+    day_goal_pts: float = 0.0          # that goal in premium points a lot (5 % of his capital); 0 = any winning trade
     trail: str = 'candle'              # candle = his rule ('the trail comes only after a candle finishes'); running = every new high at once
     need_pullback: bool = True
     max_trades: int = 0                # a day; 0 = no limit
@@ -257,12 +262,20 @@ def _target_distance(p: Params, vix: float, atr: float, entry: float, levels: Di
     if vix < p.side_vix and p.side_cap and t > p.side_cap:
         t, why = p.side_cap, f'VIX {vix:.2f} < {p.side_vix:g}: cap {p.side_cap:g}'
     if p.sr_target not in (False, 'off') and t > 0:
+        # Set at every entry: the nearest resistance above the fill — a previous-session high or low of the
+        # CE or the PE — that the formula's target would run into puts the target under it. A level closer
+        # than the buffer is not skipped (it was until 2026-12-04, so the target ran straight through it):
+        # the target then sits halfway to it.
         for name, lvl in sorted(levels.items(), key=lambda kv: kv[1]):
             if 'prev' not in name or not (entry < lvl < entry + t):
                 continue
             under = lvl - p.sr_target_buffer - entry
             if under > 0:
                 t, why = under, f'{p.sr_target_buffer:g} under {name} {lvl:.2f}'
+            elif p.sr_near == 'next':
+                continue
+            else:
+                t, why = (lvl - entry) / 2.0, f'halfway to {name} {lvl:.2f} (closer than {p.sr_target_buffer:g})'
             break
     return t, why
 
@@ -288,8 +301,14 @@ def signal_checks(p: Params, side: str, cs: List[Dict[str, Any]], i: int, atr: L
     prev = cs[i - 1] if i >= 1 else None
     mom = 0
     for j in range(max(1, i - p.momentum_bars + 1), i + 1):
-        if cs[j]['close'] > cs[j - 1]['high']:
-            mom += 1
+        cur, before = cs[j], cs[j - 1]
+        if p.momentum_rule == 'high':
+            up = cur['high'] > before['high']
+        elif p.momentum_rule == 'close_high':
+            up = cur['close'] > before['high']
+        else:
+            up = cur['close'] > before['close']
+        mom += up
     own, opp = side, OPP[side]
     blocked = False
     if sr_on and a:
@@ -349,7 +368,9 @@ def _walk(p: Params, bars: List[Dict[str, Any]], t0: int, entry: float, init_sl:
         cur = o
         for px in walk[1:]:
             if px < cur and px <= stop:
-                return stop, m, stop_kind
+                # a stop raised ABOVE the price (a lock_to over lock_at) fills at the market, not at a level
+                # the price never traded at (until 2026-12-04 it booked the level)
+                return min(stop, cur), m, stop_kind
             if px > cur:
                 if target is not None and px >= target:
                     return target, m, 'Target'
@@ -452,7 +473,9 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
     if series is None:
         diag['skip'] = 'no bars for a traded contract'
         return [], diag
+    from trading_app.Backtest.event_blackout_filter import event_for, reason as ev_reason
     trades: List[Dict[str, Any]] = []
+    ev_seen: set = set()
     busy_until = -1
     pullback_ok = {'CE': True, 'PE': True}
     sr_active = p.sr_block == 'on'
@@ -461,7 +484,7 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
     # Walk the candle closes in time; both series share the 09:15-anchored grid.
     ends = sorted({_mins(c['end']) for s in SIDES for c in series[s]['cs'][series[s]['off']:]})
     for end in ends:
-        if p.max_trades and len(trades) >= p.max_trades:
+        if p.max_trades and sum(1 for t in trades if not t.get('event_blackout')) >= p.max_trades:
             break
         for side in SIDES:
             sd = series[side]
@@ -473,8 +496,10 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
                 pullback_ok[side] = True
         if end <= busy_until or end < e_start or end > e_end:
             continue
-        if p.stop_after_win and any(t['pnl'] > 0 for t in trades):
-            break
+        if p.stop_after_win:
+            booked = [t['pnl'] for t in trades if not t.get('event_blackout')]
+            if (sum(booked) >= p.day_goal_pts and sum(booked) > 0) if p.day_goal_pts > 0 else any(x > 0 for x in booked):
+                break
         read = chain_readings(day, end)
         if read is None:
             continue
@@ -544,6 +569,19 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
                 'oi_share': round(oi_share(read[f'{side}_oi'], read[f'{OPP[side]}_oi']), 1),
                 'sr_block': sr_active,
             })
+            ev = event_for(trades[-1]['entry_time']) if p.skip_events else None
+            if ev is not None:
+                # An RBI-day window (Backtest/event_blackout_filter): the entry is not taken, so it holds no
+                # slot — a later signal that day trades. The first one per side and window is kept, marked,
+                # for the 📅 RBI list (run_all's split moves it there); the rest are only counted.
+                key = (side, ev.get('id') or ev.get('date'))
+                if key in ev_seen:
+                    trades.pop()
+                else:
+                    ev_seen.add(key)
+                    trades[-1]['event_blackout'] = ev_reason(ev)
+                diag['event_skipped'] = diag.get('event_skipped', 0) + 1
+                continue
             busy_until = xm
             pullback_ok[side] = False
             if p.sr_block == 'after_fail' and reason not in ('Target', 'Profit lock'):
@@ -572,7 +610,10 @@ SWEEP_WALK: Dict[str, List[Any]] = {
     'oi_share_pct': [50.0, 55.0, 60.0, 65.0],
     'prem_pct': [3.0, 5.0, 7.0],
     'momentum_need': [1, 2, 3],
+    'momentum_rule': ['high', 'close', 'close_high'],
     'sr_target': ['always', 'off'],
+    'sr_near': ['half', 'next'],
+    'day_goal_pts': [0.0, 50.0, 100.0, 150.0],
 }
 SWEPT = list(SWEEP_GRID) + list(SWEEP_WALK)
 WALK_FROM = 5          # stage-1 rows the walk starts from
@@ -609,7 +650,7 @@ def run_all(days: List[DayData], p: Params, excluded: Optional[List[Dict[str, An
     trades: List[Dict[str, Any]] = []
     for d in days:
         trades += run_day(d, p)[0]
-    kept, out = split(trades)
+    kept, out = split(trades) if p.skip_events else (trades, [])
     if excluded is not None:
         excluded.extend(out)
     return kept

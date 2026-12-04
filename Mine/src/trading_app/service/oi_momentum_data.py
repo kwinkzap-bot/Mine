@@ -10,8 +10,10 @@ A cold year is ~3,000 requests out of Breeze's shared ~5,000 a day, so one run s
 and counted, and the next run carries on from the cache. NIFTY and India VIX minutes are read from
 the local 1-minute store (`fyers_NIFTY`, `fyers_INDIAVIX`) — no request.
 
-Breeze serves no contract that is still listed, so the sessions of the running weekly cannot be read
-until it expires; they are counted as `running`.
+Breeze serves no contract that is still listed, so the sessions of the running weekly (today included)
+are read from Kite's 1-minute bars with OI (`oi=1`), Fyers' (`oi_flag`) when Kite has none — memory-cached
+for the process, re-read after `LISTED_TTL` while the session is still trading. Without either login they
+are counted as `running`.
 """
 from __future__ import annotations
 
@@ -127,6 +129,86 @@ def _clean(raw: List[Dict[str, Any]], day: date) -> List[Dict[str, Any]]:
     return rows
 
 
+LISTED_TTL = 60.0
+_listed_cache: Dict[Tuple, Tuple[float, List[Dict[str, Any]]]] = {}
+_listed_lock = threading.Lock()
+_kite_pace = threading.Lock()
+_kite_last = [0.0]
+
+
+def _listed_raw(expiry: date, strike: int, side: str, day: date) -> List[Dict[str, Any]]:
+    """1-minute bars WITH OI of a NIFTY option still listed: Kite, then Fyers. [] when neither serves it."""
+    import time as _t
+    from trading_app.service import cpr_option_service as cos
+    try:
+        from trading_app.service.provider_logic import get_kite, _kite_serves_history
+        kite = get_kite(instance=1)
+        if kite is not None and _kite_serves_history(kite):
+            hit = cos._kite_nfo.get('NFO')
+            if not hit or _t.time() - hit[0] > 6 * 3600:
+                hit = (_t.time(), kite.instruments('NFO'))
+                cos._kite_nfo['NFO'] = hit
+            token = next((i['instrument_token'] for i in hit[1]
+                          if i.get('instrument_type') == side and i.get('expiry') == expiry
+                          and str(i.get('name') or '').strip().upper() == 'NIFTY'
+                          and abs(float(i.get('strike', -1)) - strike) < 0.5), None)
+            if token:
+                with _kite_pace:               # Kite allows ~3 history requests a second; the loader runs 4 threads
+                    wait = _kite_last[0] + 0.4 - _t.time()
+                    if wait > 0:
+                        _t.sleep(wait)
+                    _kite_last[0] = _t.time()
+                raw = kite.historical_data(token, f'{day.isoformat()} 09:00:00', f'{day.isoformat()} 15:35:00',
+                                           'minute', oi=True)
+                if raw:
+                    return raw
+    except Exception as e:      # noqa: BLE001 — try Fyers
+        logger.warning('[OI MOM] Kite %s %s%s %s: %s', expiry, strike, side, day, e)
+    try:
+        from trading_app.service.provider_logic import get_fyers_adapter
+        fy = get_fyers_adapter()
+        if fy is None:
+            return []
+        token = None
+        for inst in fy.instruments('NFO'):
+            if (str(inst.get('instrument_type') or '').upper() == side and inst.get('expiry') == expiry
+                    and abs(float(inst.get('strike', -1)) - strike) < 0.5
+                    and str(inst.get('name') or '').strip().upper() == 'NIFTY'):
+                token = inst.get('instrument_token')
+                break
+        if not token:
+            return []
+        raw = fy.historical_data(token, day.isoformat(), day.isoformat(), 'minute', oi=True, use_cache=False)
+        out = []
+        for b in raw or []:
+            stamp = b.get('date')
+            if isinstance(stamp, str):
+                stamp = datetime.fromisoformat(stamp.replace('Z', ''))
+            if getattr(stamp, 'tzinfo', None):
+                stamp = stamp.replace(tzinfo=None)
+            out.append({**b, 'date': stamp})
+        return out
+    except Exception as e:      # noqa: BLE001 — that contract-day is missing
+        logger.warning('[OI MOM] Fyers %s %s%s %s: %s', expiry, strike, side, day, e)
+        return []
+
+
+def listed_minutes(expiry: date, strike: int, side: str, day: date) -> List[Dict[str, Any]]:
+    """`_listed_raw`, memory-cached: a settled session for good, today's for `LISTED_TTL` seconds."""
+    import time as _t
+    key = (expiry, strike, side, day)
+    settled = day < date.today() or datetime.now().hour * 60 + datetime.now().minute >= 15 * 60 + 35
+    with _listed_lock:
+        hit = _listed_cache.get(key)
+    if hit and (hit[0] == 0 or _t.time() - hit[0] < LISTED_TTL):
+        return hit[1]
+    rows = _clean(_listed_raw(expiry, strike, side, day), day)
+    if rows:
+        with _listed_lock:
+            _listed_cache[key] = (0 if settled else _t.time(), rows)
+    return rows
+
+
 class _Fetcher:
     """Cache first; Breeze for the rest while the budget lasts."""
 
@@ -141,15 +223,21 @@ class _Fetcher:
                 self.adapter = get_icici_adapter()
             except Exception as e:      # noqa: BLE001 — cache only, then
                 logger.warning('[OI MOM] no ICICI adapter: %s', e)
+        self.cache_only = cache_only
         self.budget = budget
         self.spent = 0
         self.lock = threading.Lock()
 
     def is_cached(self, expiry: date, strike: int, side: str, day: date) -> bool:
+        if expiry >= date.today():
+            return False
         return self.cached(self.symbol, expiry, strike, side, day) is not None
 
     def get(self, expiry: date, strike: int, side: str, day: date) -> Optional[List[Dict[str, Any]]]:
         """Bars, [] for "Breeze has nothing", None for "not read" (no budget / no session)."""
+        if expiry >= date.today():
+            # still listed: Breeze has nothing yet, Kite / Fyers do
+            return None if self.cache_only else (listed_minutes(expiry, int(strike), side, day) or None)
         raw = self.cached(self.symbol, expiry, strike, side, day)
         if raw is None:
             if self.adapter is None or not hasattr(self.adapter, 'historical_option_minutes'):
@@ -237,8 +325,8 @@ def load(start: date, end: date, budget: Optional[int] = None, cache_only: bool 
         if plan is None:
             info['missing_data'] += 1
             continue
-        if plan['expiry'] >= today:
-            info['running'] += 1
+        if plan['expiry'] >= today and cache_only:
+            info['running'] += 1           # still listed: read from Kite / Fyers, never from the disk cache
             continue
         pos = trading_days.index(d)
         plan['prev_day'] = trading_days[pos - 1] if pos > 0 else None

@@ -75,7 +75,7 @@ def test_resample_anchors_at_0915():
 # ── the day ───────────────────────────────────────────────────────────────
 
 def test_a_clean_up_move_buys_the_ce_and_reaches_its_target():
-    trades, diag = eng.run_day(_day())
+    trades, diag = eng.run_day(_day(), eng.Params(sl_atr_tf=5, target_pct=70))
     assert trades, diag
     t = trades[0]
     # 09:25 close: premium +2.5 % and one momentum candle only → the 09:30 close signals, bought at its open
@@ -86,7 +86,7 @@ def test_a_clean_up_move_buys_the_ce_and_reaches_its_target():
     # (15 − 10) × 70 % × ATR
     assert t['target'] - t['entry_premium'] == pytest.approx(5 * 0.7 * t['atr'], abs=0.02)
     assert t['stop'] == pytest.approx(105.0 - 3 * t['atr'], abs=0.02)        # 3 × the candle ATR
-    t1 = eng.run_day(_day(), eng.Params(sl_atr_tf=1))[0][0]
+    t1 = eng.run_day(_day(), eng.Params(sl_atr_tf=1, target_pct=70))[0][0]
     assert t1['stop'] == pytest.approx(105.0 - 3 * t1['sl_atr'], abs=0.02) and t1['sl_atr'] < t1['atr']
 
 
@@ -143,7 +143,7 @@ def test_square_off_at_the_cutoff_open():
 
 
 def test_target_rules():
-    p = eng.Params()
+    p = eng.Params(target_pct=70)
     assert eng._target_distance(p, 18.0, 10.0, 200.0, {})[0] == pytest.approx(56.0)      # 8 × 70 % × 10
     assert eng._target_distance(p, 40.0, 30.0, 200.0, {})[0] == 200.0                   # cap
     assert eng._target_distance(p, 12.0, 30.0, 200.0, {})[0] == 15.0                    # sideways cap
@@ -223,7 +223,7 @@ def test_day_route(client, monkeypatch):
 
 
 def test_range_multiplier_follows_vix_when_auto():
-    assert eng.range_atr_for(eng.Params(), 11.0) == 3.0                     # the video's setting, whatever VIX
+    assert eng.range_atr_for(eng.Params(), 11.0) == 1.5                     # his default (2026-12-04), whatever VIX
     auto = eng.Params(max_range_atr=0)
     assert [eng.range_atr_for(auto, v) for v in (16, 14, 12, 10)] == [3.0, 2.5, 2.0, 1.5]
 
@@ -237,12 +237,12 @@ def test_the_running_trail_lifts_inside_the_candle():
 
 def test_the_target_pull_modes():
     lv = {'opp prev high': 140.0}
-    p = eng.Params()
+    p = eng.Params(target_pct=70)
     assert eng._target_distance(p, 18.0, 10.0, 100.0, lv)[0] == pytest.approx(30.0)    # 10 under 140
     # run_day hands the levels over only while sr is active: off (or after_fail before a failure) → full target
     trades, _ = eng.run_day(_day(), eng.Params(sr_block='off', sr_target='with_sr'))
     assert 'under' not in trades[0]['target_why']
-    assert eng._target_distance(eng.Params(sr_target='off'), 18.0, 10.0, 100.0, lv)[0] == pytest.approx(56.0)
+    assert eng._target_distance(eng.Params(sr_target='off', target_pct=70), 18.0, 10.0, 100.0, lv)[0] == pytest.approx(56.0)
 
 
 def test_index_side_and_stop_after_a_win():
@@ -276,7 +276,7 @@ def test_sweep_rows_equal_their_backtest_and_the_star_is_the_base():
     days = [_day(), _day(pe_oi_step=500.0)]
     grid = {'target_pct': [25.0, 70.0], 'sr_block': ['after_fail', 'off']}
     walk = {'sl_atr': [2.0, 3.0]}
-    out = eng.sweep(days, eng.Params(), grid=grid, walk=walk, walk_from=2, min_trades=1)
+    out = eng.sweep(days, eng.Params(target_pct=70), grid=grid, walk=walk, walk_from=2, min_trades=1)
     assert out['star']['_current'] and out['star']['target_pct'] == 70.0 and out['star']['sl_atr'] == 3.0
     assert out['tested'] >= 4
     nets = [r['net_pnl_rupees'] for r in out['results']]
@@ -319,3 +319,93 @@ def test_optimise_route(client, monkeypatch):
     star = body['results'][0]
     assert star['_current'] and star['target_pct'] == 70 and star['sr_target'] == 'off'
     assert client.post('/api/backtest/oi-momentum/optimise', json={}).status_code == 400
+
+
+# ── momentum reading, RBI windows, the running weekly (2026-12-04) ────────
+
+def test_momentum_rules_read_the_three_candles_differently():
+    cs = [{'open': 10, 'high': 20, 'low': 5, 'close': 15},
+          {'open': 15, 'high': 22, 'low': 12, 'close': 18},     # higher high, close > prev close, close < prev high
+          {'open': 18, 'high': 21, 'low': 14, 'close': 19},     # lower high, close > prev close
+          {'open': 19, 'high': 30, 'low': 18, 'close': 29}]     # all three
+    from dataclasses import replace
+    def mom(rule):
+        p = replace(eng.Params(), momentum_rule=rule)
+        ch = eng.signal_checks(p, 'CE', cs, 3, [5.0] * 4, [None] * 4, [0.0] * 4,
+                               {'CE_prem': 0, 'PE_prem': 0, 'CE_oi': 0, 'PE_oi': 0}, 15.0, False, {})
+        return ch['momentum']
+    assert mom('high') and mom('close') and not mom('close_high')
+    assert eng.Params().momentum_rule == 'high'
+
+
+def test_an_rbi_window_entry_is_set_aside_and_holds_no_slot(monkeypatch):
+    from trading_app.Backtest import event_blackout_filter as ebf
+    d = _day()
+    on = eng.Params(skip_events=True)
+    first, _ = eng.run_day(d, on)
+    assert first
+    t0 = first[0]['entry_time'][11:16]
+    ev = {'id': 'x', 'date': d.day, 'label': 'RBI policy', 'start': t0, 'end': t0, 'from': '09:00',
+          'until': f'{int(t0[:2]):02d}:{int(t0[3:]) + 1:02d}' if int(t0[3:]) < 59 else f'{int(t0[:2]) + 1:02d}:00'}
+    monkeypatch.setattr(ebf, '_by_day', lambda: {d.day: [ev]})
+    d2 = _day()
+    trades, diag = eng.run_day(d2, on)
+    assert trades[0].get('event_blackout') and diag['event_skipped'] >= 1
+    taken = [t for t in trades if not t.get('event_blackout')]
+    assert taken and taken[0]['entry_time'] > first[0]['entry_time']      # the next signal trades
+    assert all(not t.get('event_blackout') for t in eng.run_all([_day()], on))
+    assert eng.Params().skip_events is False and eng.Params().sl_atr_tf == 5     # defaults since 2026-12-04
+    assert eng.Params().target_pct == 25.0 and eng.Params().stop_after_win is False and eng.Params().max_range_atr == 1.5
+    from dataclasses import replace
+    off = eng.run_day(_day(), replace(eng.Params(), skip_events=False))[0]
+    assert [t['entry_time'] for t in off] == [t['entry_time'] for t in first]
+
+
+def test_a_listed_contract_is_read_from_kite_not_the_disk(monkeypatch):
+    from datetime import date, timedelta
+    from trading_app.service import oi_momentum_data as omd
+    calls = []
+    monkeypatch.setattr(omd, 'listed_minutes', lambda e, k, s, d: calls.append((e, k, s, d)) or [{'time': '09:15'}])
+    f = omd._Fetcher.__new__(omd._Fetcher)
+    f.cache_only, f.cached = False, lambda *a: (_ for _ in ()).throw(AssertionError('disk read'))
+    live = date.today() + timedelta(days=3)
+    assert f.get(live, 25000, 'CE', date.today()) == [{'time': '09:15'}]
+    assert not f.is_cached(live, 25000, 'CE', date.today())
+    f.cache_only = True
+    assert f.get(live, 25000, 'CE', date.today()) is None
+    assert len(calls) == 1
+
+
+def test_the_day_goal_lets_a_small_win_trade_again(monkeypatch):
+    """Part 1, 33 min: he stops at ~5 % of capital a day, not after any win."""
+    calls = []
+    real = eng._walk
+    def walk(p, bars, t0, entry, sl, tdist, path=None):
+        calls.append(t0)
+        return entry + 10.0, t0 + 1, 'Target'          # every trade: +10 points one minute later
+    monkeypatch.setattr(eng, '_walk', walk)
+    any_win = eng.run_day(_day(), eng.Params(need_pullback=False, stop_after_win=True))[0]
+    assert len(any_win) == 1
+    goal = eng.run_day(_day(), eng.Params(need_pullback=False, stop_after_win=True, day_goal_pts=25))[0]
+    assert len(eng.run_day(_day(), eng.Params(need_pullback=False))[0]) > 1      # default: off, he trades on
+    assert len(goal) == 3 or (len(goal) > 1 and sum(t['pnl'] for t in goal[:-1]) < 25 <= sum(t['pnl'] for t in goal))
+
+
+def test_a_resistance_just_above_the_entry_still_caps_the_target():
+    p = eng.Params(target_pct=70)
+    lv = {'own prev high': 405.0, 'opp prev high': 460.0}
+    t, why = eng._target_distance(p, 16.0, 30.0, 400.0, lv)             # formula ~126, level 5 above, buffer 10
+    assert t == 2.5 and 'halfway' in why
+    t2, why2 = eng._target_distance(eng.Params(sr_near='next', target_pct=70), 16.0, 30.0, 400.0, lv)
+    assert t2 == 50.0 and 'opp prev high' in why2                          # 10 under 460
+    t3, _ = eng._target_distance(p, 16.0, 30.0, 300.0, lv)                 # far below: 10 under 405
+    assert t3 == 95.0
+
+
+def test_a_lock_stop_above_the_market_fills_at_the_market():
+    p = eng.Params(lock_at=50, lock_to=90, trail='candle')
+    bars = [{'time': '10:00', 'open': 100, 'high': 101, 'low': 99, 'close': 100},
+            {'time': '10:01', 'open': 100, 'high': 106, 'low': 100, 'close': 104},   # 50 % of a 10-pt target: lock
+            {'time': '10:02', 'open': 104, 'high': 104.5, 'low': 103, 'close': 103.5}]
+    px, m, why = eng._walk(p, bars, 600, 100.0, 80.0, 10.0)
+    assert why == 'Profit lock' and px <= 106.0                          # never the 109 it never traded at

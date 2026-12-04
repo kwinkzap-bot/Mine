@@ -7436,20 +7436,23 @@ def _om_params(data):
         except (TypeError, ValueError):
             return d
     params = ome.Params(
-        max_upper_wick_pct=_f('max_upper_wick_pct', 40), max_range_atr=_f('max_range_atr', 3.0),
+        max_upper_wick_pct=_f('max_upper_wick_pct', 40), max_range_atr=_f('max_range_atr', 1.5),
         prem_pct=_f('prem_pct', 5), oi_share_pct=_f('oi_share_pct', 55),
         momentum_bars=int(_f('momentum_bars', 3)), momentum_need=int(_f('momentum_need', 2)),
+        momentum_rule=(data.get('momentum_rule') if data.get('momentum_rule') in ('high', 'close', 'close_high') else 'high'),
+        skip_events=bool(data.get('skip_events', False)),
         sr_block=str(data.get('sr_block') or 'after_fail'), sr_atr=_f('sr_atr', 1.0),
         min_vix=_f('min_vix', 10), entry_end=str(data.get('entry_end') or '14:45'),
-        exit_cutoff=str(data.get('exit_cutoff') or '15:29'), sl_atr=_f('sl_atr', 3),
+        exit_cutoff=str(data.get('exit_cutoff') or '15:15'), sl_atr=_f('sl_atr', 3),
         sl_atr_tf=1 if int(_f('sl_atr_tf', 5)) == 1 else 5,
-        target_pct=_f('target_pct', 70), target_cap=_f('target_cap', 200),
+        target_pct=_f('target_pct', 25), target_cap=_f('target_cap', 200),
         side_vix=_f('side_vix', 13), side_cap=_f('side_cap', 15),
         sr_target=('off' if data.get('sr_target') in (False, 'off') else 'with_sr' if data.get('sr_target') == 'with_sr' else 'always'),
         sr_target_buffer=_f('sr_target_buffer', 10),
+        sr_near='next' if data.get('sr_near') == 'next' else 'half',
         lock_at=_f('lock_at', 95), lock_to=_f('lock_to', 90),
         trail='running' if data.get('trail') == 'running' else 'candle',
-        index_side=bool(data.get('index_side', True)), stop_after_win=bool(data.get('stop_after_win', True)),
+        index_side=bool(data.get('index_side', True)), stop_after_win=bool(data.get('stop_after_win', False)), day_goal_pts=max(0.0, _f('day_goal_pts', 0)),
         need_pullback=bool(data.get('need_pullback', True)),
         max_trades=int(_f('max_trades_per_day', 0)), direction=str(data.get('direction') or 'both'))
     return params, _f
@@ -7503,7 +7506,7 @@ def run_oi_momentum_backtest_api():
                     signals += dg['signals']
                     for k, v in dg['fails'].items():
                         fails[k] = fails.get(k, 0) + v
-                trades, ev_out = _ebf.split(trades)          # RBI-day windows (📅 on the page)
+                trades, ev_out = _ebf.split(trades) if params.skip_events else (trades, [])   # RBI-day windows (📅 on the page)
                 summ = summarise(trades)
                 extra = apply_compounding(trades, int(lot_value), start_capital if compounding else fixed_lots * 50000.0,
                                           per_lot, 27, fixed_lots=None if compounding else fixed_lots) if trades else {}

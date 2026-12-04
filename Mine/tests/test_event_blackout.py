@@ -228,7 +228,7 @@ def test_oi_momentum_run_all_hands_the_rbi_trades_aside(rbi, monkeypatch):
     from trading_app.Backtest import oi_momentum_engine as ome
     monkeypatch.setattr(ome, 'run_day', lambda d, p: ([_t(f'{d} 09:40:00')], {}))
     out = []
-    kept = ome.run_all(['2027-02-04', '2027-02-05'], ome.Params(), excluded=out)
+    kept = ome.run_all(['2027-02-04', '2027-02-05'], ome.Params(skip_events=True), excluded=out)
     assert [t['entry_time'][:10] for t in kept] == ['2027-02-04'] and len(out) == 1
 
 

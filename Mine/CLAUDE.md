@@ -1058,6 +1058,54 @@ user's call, 2026-12-03). `Backtest/oi_momentum_engine.py` (pure), `service/oi_m
   middle session) — in-sample, so a row good in one half only is luck. `chain_readings` / `day_series` are memoised on
   the DayData (`_memo`), so a warm year is ~0.25 s a combo after the sessions are read once. USE fills the boxes; a
   test holds every board row equal to `run_all` with its Params.
+* **Today and the running weekly (2026-12-04, the user: "we dont have today")**: Breeze serves an option only after it
+  expires, so a contract still listed is read from **Kite** (`historical_data(..., oi=True)`, NFO token from the
+  instrument dump, paced 0.4 s) else **Fyers** (`oi=True`) — `omd.listed_minutes`, cached for good once settled, 60 s
+  while today. The run and the 📈 chart both see today now.
+* **Momentum = higher HIGH** (`momentum_rule='high'`, default since 2026-12-04, his "ஹையர் ஹை … லோயர் லோ", part 2 ~57 min):
+  2 of the last 3 candles make a high above the one before. Until then it was close > previous high (`close_high`),
+  which rejected his 10:15 entry that day; `close` (close > previous close) is the third choice. Box `omMomRule`, swept.
+* **RBI windows inside the day** (`skip_events`, box `omSkipEvents`, default on): an entry inside an event-blackout window
+  is set aside in `run_day` itself (`event_blackout` reason, listed under 📅 RBI, "not taken" on the chart) and **holds no
+  slot** — before, the post-filter let a dropped trade block the day's later signals. One set-aside per side per window.
+  2026-12-04 (RBI, blocked 09:00-10:45): his 10:15 is set aside; with the box off it is taken. His 13:10 needs the 10:15
+  trade out earlier — our 5-minute ATR (inflated by the 10:00 RBI candle) keeps the trail under that day's lows;
+  `sl_atr_tf=1` reproduces both of his trades that day but fails his 19 / 20 Nov CEs.
+  2026 year with skip on + 5-minute ATR: 262 trades, 58.8 %, PF 1.23, +₹53.9 k, DD ₹29.5 k.
+* **Defaults since that evening (the user: "make this default")**: `skip_events=False` (box unticked) and
+  `sl_atr_tf=1` (1-min ATR) — engine, route, both JS payloads and the form. 2026-12-04 then reads his 10:15 and 13:10
+  (plus 09:25 and 13:50), all trailing-stop exits; 18 Nov PE +12.3, but 19 Nov CE +2.7 (his +89) and 20 Nov's first CE
+  −24.8 before a +98.1. 2026 year: 333 trades, 43.8 %, PF 1.08, +₹15.4 k, DD ₹31.0 k (halves −₹4.4 k / +₹19.8 k).
+* **…and the stop went back to the 5-minute ATR an hour later** (the user: "10:15 +49 points, 13:10 timely exit"): with the
+  1-minute ATR both of those trades stop out (13:10 at 13:31); his 13:10 riding to 15:29 needs the candle ATR (3 × 27.2
+  under it, the afternoon's lows clear). His +49 at 10:15 is a **25 % target** (+54.4 at 10:46 here, `target_pct` he sets
+  by hand — part 1 ~19 min "I gave 25 % here, 100 would have gone up there"), and **Stop after a win is a day goal, not any
+  win** (part 1, 33 min: "5 % on capital a day … if the first trade gives this much I don't take a second"):
+  `day_goal_pts` (box `omDayGoal`, 0 = any win, swept 0/50/100/150) stops new entries once the day's booked points reach it.
+  5-min ATR + 25 % + goal 50 gives 4 Dec his two trades (10:15 Target +54.4, 13:10 Time exit) plus a 09:25 loss he did not
+  take; but 2026 then reads −₹7.0 k (553 trades, PF 0.98), so the defaults stay 70 % / any win: +₹53.9 k, PF 1.23.
+* **Dynamic target at every entry (the same evening, the user's ask)**: the nearest previous-session high/low of the CE or
+  the PE above the fill that the formula's target would run into puts the target 10 under it (`_target_distance`). A
+  level CLOSER than the buffer used to be skipped — the target ran straight through it (27 of 2026's 263 trades). Now
+  `sr_near='half'` (default, box `omSrNear`) puts the target halfway to it; `'next'` passes it and uses the next level.
+  2026 at the defaults: half 256 trades, 59.8 %, PF 1.20, +₹42.4 k, DD ₹26.4 k (halves +₹3.5 k / +₹38.9 k); next 263,
+  PF 1.23, +₹53.9 k — on this year price mostly broke those close levels. Both are on the sweep.
+* **Square-off 15:15 (the same evening, the user's ask)**, not the video's 15:29 — engine, route, both JS payloads, the form.
+  2026 at the defaults: 256 trades, 59.0 %, PF 1.20, +₹41.8 k, DD ₹27.4 k (15:29: +₹42.4 k, DD ₹26.4 k).
+* **His 4 Dec day, searched (the same evening)**: on our data the 10:15 and 13:10 CE candles pass every check (entries at
+  10:20 / 13:15, the next opens; the stored minutes equal a fresh Kite read). A 16,000-setting random search on that day
+  found 390 settings giving exactly those two trades — **every one with range ≤ 1.5 × ATR** (3 also takes a 09:25 he did not:
+  its 38.9 range vs 1.5 × 22.1). So `max_range_atr` default is **1.5** (his "1.5 by default"); 2026: 232 trades, PF 1.22,
+  +₹41.6 k, DD ₹22.7 k (was 256, PF 1.20, +₹41.8 k, DD ₹27.4 k). The 10:15 trade then rides to 15:15 (+8.9); his +49 and the
+  13:10 need **target 25 %** and **Stop after a win off** (a +54 win would otherwise end the day; a 50-pt day goal too):
+  10:15 Target +54.4 at 10:46, 13:10 Time exit +0.5 — 2026 +₹11.5 k, PF 1.04 (sl 4 × ATR: +₹22.7 k). **Made the default at
+  the user's ask** ("Yes, make default"): `target_pct=25`, `stop_after_win=False` (engine, route, both JS payloads, the form;
+  the tests that check the 70 % formula pin `target_pct=70`). 2026 at the defaults: 485 trades, 69.9 %, PF 1.04, +₹11.5 k,
+  DD ₹45.8 k, halves −₹17.2 k / +₹28.7 k.
+* **A stop raised above the market fills at the market** (`_walk`, same evening): a `lock_to` over `lock_at` (e.g. 80 → 90)
+  set the stop above the price that triggered it and booked that level, which never traded — the search's first top rows
+  (+₹2.4 L) were that.
+
 Tests: `tests/test_oi_momentum_engine.py`.
 
 ## Sunshine Straddle backtest — removed
