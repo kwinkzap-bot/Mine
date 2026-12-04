@@ -10991,14 +10991,18 @@ def _tst_trend_filters(data: dict) -> dict:
     """The intraday trend filters (triple_supertrend_engine.trend_filter): VWAP side
     and Min ADX. On unless the page says otherwise (2026-12-03): on NIFTY 3m 2020-26
     they cut the board row's drawdown ₹1.19 L → ₹40 k and raised its net."""
-    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_MIN_ADX
+    from trading_app.Backtest.triple_supertrend_engine import DEFAULT_MIN_ADX, SQUARE_OFF, SQUARE_OFF_CHOICES
     v = data.get('vwap_side', True)
     vwap_side = v if isinstance(v, bool) else str(v).lower() in ('1', 'true', 'yes')
     try:
         min_adx = min(60.0, max(0.0, float(data.get('min_adx', DEFAULT_MIN_ADX))))
     except (TypeError, ValueError):
         min_adx = DEFAULT_MIN_ADX
-    return {'vwap_side': vwap_side, 'min_adx': min_adx}
+    # The Square-off box (entries stop there too); the board rows carry it like the filters.
+    square_off = str(data.get('square_off') or SQUARE_OFF)
+    if square_off not in SQUARE_OFF_CHOICES:
+        square_off = SQUARE_OFF
+    return {'vwap_side': vwap_side, 'min_adx': min_adx, 'square_off': square_off}
 
 
 def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_date_str: str,

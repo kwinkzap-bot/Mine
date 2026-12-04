@@ -286,21 +286,23 @@ def mine_serial(n: int) -> int:
 
 
 def _triple_st(n, tab, bar, direction, tol_pct, min_wick, color, confirm, break_days, buffer_pct, rr,
-               symbol='SENSEX', premium=500, vwap_side=False, min_adx=0):
+               symbol='SENSEX', premium=500, vwap_side=False, min_adx=0, square_off='15:15'):
     """A 3 SuperTrend Touch row run live (kind 'tst', service/triple_supertrend_live_engine): the numbers of one
     intraday Find Best Params row the user ticked on the Backtest page's 🧩 Combined popup (2026-12-02, SENSEX
     2020-01-01 → 2026-12-02, 5-minute, ≈500, 1 lot, option P&L net of brokerage) — the /backtest 🟢 3 SuperTrend ★
     group's rows. Entries from candles starting before 15:00, square-off 15:15, gap = skip, no premium SL / trail,
     as the board priced them; paper first. `vwap_side` / `min_adx` are the backtest's intraday trend filters
     (triple_supertrend_engine.trend_filter, 2026-12-03): a signal candle closing on the wrong side of the session VWAP,
-    or with ADX(14) at or under `min_adx`, arms nothing — the rows priced with them on (NIFTY) carry them."""
+    or with ADX(14) at or under `min_adx`, arms nothing — the rows priced with them on (NIFTY) carry them.
+    `square_off` is the backtest's Square-off box (2026-12-04): out at it, and no entry from it (or 15:00, the earlier)
+    — the BANKNIFTY rows were priced at 14:15."""
     dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
     tgt = f'target {rr:g} R off the (10,4) line' if rr else 'no target'
     return Spec(n, '3 SuperTrend Touch', None, 'tst', symbol, 'spot', bar,
                 'short' if direction == 'short' else 'long', premium, '09:15', 0, 0, 0, 10,
                 dict(tol_pct=float(tol_pct), min_wick_pct=float(min_wick), confirm_days=int(confirm),
                      break_days=int(break_days), buffer_pct=float(buffer_pct), rr=float(rr or 0)),
-                fixed=dict(direction=direction, color=color, entry_end='15:00', exit_cutoff='15:15',
+                fixed=dict(direction=direction, color=color, entry_end=min('15:00', square_off), exit_cutoff=square_off,
                            vwap_side=bool(vwap_side), min_adx=float(min_adx)),
                 rule=f'{symbol} {bar}-min, SuperTrend (10,3) (10,3.5) (10,4): a candle whose low (high) reaches a green'
                      f' (red) line' + (f' within {tol_pct:g} %' if tol_pct else '') + ', closing beyond all three, arms'
@@ -309,9 +311,9 @@ def _triple_st(n, tab, bar, direction, tol_pct, min_wick, color, confirm, break_
                          f'the trade\'s way or rejects the line with a wick ≥ {min_wick:g} % of its range')
                      + ', still beyond all three; ≈' + f'{premium} CE (PE; {dirs}) bought the moment the index trades through'
                      f' its high (low)' + (f' by {buffer_pct:g} %' if buffer_pct else '') + f' within {break_days} candle(s)'
-                     ' (a break candle closing beyond the (10,4) line, or opening past the level, ends it; none from 15:00).'
-                     f' Out at the entry candle\'s close if it closes beyond any line, {tgt}, a close beyond the (10,4)'
-                     ' line, or 15:15; one at a time' + (
+                     ' (a break candle closing beyond the (10,4) line, or opening past the level, ends it; none from'
+                     f' {min("15:00", square_off)}). Out at the entry candle\'s close if it closes beyond any line, {tgt}, a close'
+                     f' beyond the (10,4) line, or {square_off}; one at a time' + (
                          ' — only a signal candle closing on its side of the session VWAP' if vwap_side else '') + (
                          (' and' if vwap_side else ' — only a signal candle') + f' with ADX(14) above {min_adx:g}'
                          if min_adx else ''),
@@ -333,11 +335,26 @@ for _sp in (
     # re-run equal to the board's 1,855 trades (filters off it is 2,980: they are part of the row).
     _triple_st(61, 'NIFTY - Both - 3m - #2',    3, 'both',  0.1, 0,  'match', 0, 2, 0.02, 3,
                symbol='NIFTY', premium=250, vwap_side=True, min_adx=20),
+    # 2026-12-04: the five rows ticked on the BANKNIFTY board (2020-01-01 → 2026-12-04, ≈500 monthly, lot 30, VWAP side +
+    # ADX > 20, square-off 14:15 — the page's BANKNIFTY default that day). The popup hides the timeframe: re-run, all five
+    # are 3-minute (1,220 / 430 / 429 / 433 / 442 index trades vs the board's 1,214 / 425 / 424 / 428 / 437 priced — the
+    # gap is the board's unpriced legs); 5m reads ~232 for the SELL rows, 15:15 or filters off far more. (They were first
+    # put on 5m by a re-run that passed direction 'short', which the engine reads as both.) Specs 62-66 had never been used.
+    _triple_st(62, 'BANKNIFTY - Both - 3m - #12', 3, 'both', 0.1, 0, 'match', 2, 1, 0.02, 3,
+               symbol='BANKNIFTY', vwap_side=True, min_adx=20, square_off='14:15'),
+    _triple_st(63, 'BANKNIFTY - Sell - 3m - #25', 3, 'short', 0.1, 40, 'any', 2, 1, 0.05, 3,
+               symbol='BANKNIFTY', vwap_side=True, min_adx=20, square_off='14:15'),
+    _triple_st(64, 'BANKNIFTY - Sell - 3m - #26', 3, 'short', 0.1, 40, 'any', 1, 1, 0.05, 3,
+               symbol='BANKNIFTY', vwap_side=True, min_adx=20, square_off='14:15'),
+    _triple_st(65, 'BANKNIFTY - Sell - 3m - #27', 3, 'short', 0.1, 25, 'any', 1, 1, 0.05, 3,
+               symbol='BANKNIFTY', vwap_side=True, min_adx=20, square_off='14:15'),
+    _triple_st(66, 'BANKNIFTY - Sell - 3m - #29', 3, 'short', 0.1, 40, 'any', 2, 1, 0.05, 2,
+               symbol='BANKNIFTY', vwap_side=True, min_adx=20, square_off='14:15'),
 ):
     SPECS[_sp.n] = _sp
 
 # The 3 SuperTrend top tab's sub-tabs: (spec number, page key, DOM prefix). One index row on the page (SENSEX 54-60,
-# NIFTY 61), each index numbering its own (tst_serial), as ST Touch Break does.
+# NIFTY 61, BANKNIFTY 62-66), each index numbering its own (tst_serial), as ST Touch Break does.
 TST_TABS = [(n, f'tst-{n}', f'ts{n}') for n, sp in SPECS.items() if sp.kind == 'tst']
 
 

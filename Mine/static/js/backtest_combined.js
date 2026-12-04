@@ -704,7 +704,7 @@ window.BtCombinedReport = function (o) {
             timeframe: t.timeframe || '5minute', direction: t.direction, tol_pct: t.tol_pct, min_wick_pct: t.min_wick_pct,
             entry: 'break', gap: 'skip', buffer_pct: t.buffer_pct, break_days: t.break_days, color: t.color,
             confirm_days: t.confirm_days, rr: t.rr === 'none' ? null : t.rr,
-            vwap_side: !!t.vwap_side, min_adx: t.min_adx || 0,
+            vwap_side: !!t.vwap_side, min_adx: t.min_adx || 0, square_off: t.square_off || '15:15',
             capital: 10000, max_open: 0, compound: false,
             lots: Math.max(1, parseInt(val('tstLots', 1), 10) || 1),
         }),

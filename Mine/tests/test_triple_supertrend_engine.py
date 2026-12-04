@@ -513,6 +513,28 @@ def test_intraday_filters_run_and_sweep_agree():
     assert len(filtered) < len(plain)
 
 
+def test_intraday_square_off_closes_trades_and_stops_entries():
+    mins = _synthetic_minutes(days=40)
+    bars = _bars(mins, 5)
+    args = (bars, mins, '2026-01-10', '2026-02-28', 5, 'both', 0.1, 0, 'any', 0, 2, 0.05, 'skip')
+    late = e.run_intraday(*args)
+    early = e.run_intraday(*args, square_off='14:15')
+    assert early and early != late
+    for t in early:
+        assert t['entry_time'][11:16] < '14:15' and t['exit_time'][11:16] <= '14:15'
+        assert t['exit_reason'] in ('ST stop', 'Invalid (same day)', 'Square-off 14:15', 'Target')
+    assert any(t['exit_reason'] == 'Square-off 14:15' for t in early)
+    table, combos = e.sweep_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, square_off='14:15')
+    for n, (key, ids) in enumerate(sorted(combos.items(), key=repr)):
+        if n % 97:
+            continue
+        direction, tol, wick, color, confirm, _entry, bdays, gap, buf, rr, _ov = key
+        direct = e.run_intraday(bars, mins, '2026-01-10', '2026-02-28', 5, direction, tol, wick, color,
+                                confirm, bdays, buf, gap, rr, square_off='14:15')
+        assert [(t['entry_time'], t['pnl']) for t in direct] == [(table[i]['entry_time'], table[i]['pnl'])
+                                                                  for i in ids], key
+
+
 def _brow(net, dd):
     return {'net_pnl_rupees': net, 'max_drawdown_rupees': dd, 'net_dd': (net / dd) if dd else None}
 

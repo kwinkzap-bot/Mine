@@ -760,6 +760,17 @@ def trades_for(df: pd.DataFrame, start: str, end: str, keys) -> Dict[tuple, List
 INTRADAY_INTERVALS = {'3minute': 3, '5minute': 5, '15minute': 15}
 ENTRY_END, SQUARE_OFF = '15:00', '15:15'
 
+# The backtest's Square-off box (2026-12-04, the user: "increase the win % and net, then
+# decrease Max DD" on the BANKNIFTY 3m board). Entries stop at the square-off too, so no
+# trade is opened only to be closed at the next candle. BANKNIFTY 3m, the board's top row
+# (2020-01-01 → 2026-12-04, cache-priced ≈₹500, 1 lot, VWAP + ADX 20): 15:15 = 1,695 trades,
+# 38.3 % win, ₹3.93 L, DD ₹64.8 k; 14:15 = 1,487, 42.9 %, ₹4.41 L, DD ₹40.7 k, both halves
+# up and every year positive (14:00-14:30 read alike; rows #5 / #11 the same). On NIFTY 3m
+# (spec 61) and SENSEX 5m win % rises but net falls, so it is per index: the page sets
+# 14:15 for BANKNIFTY, 15:15 elsewhere. The live algos keep 15:15.
+SQUARE_OFF_CHOICES = ('14:00', '14:15', '14:30', '14:45', '15:00', '15:15')
+BANKNIFTY_SQUARE_OFF = '14:15'
+
 
 # Trend filters on the intraday signal candle (2026-12-03). The board's losses are
 # chop days: every rupee of the NIFTY 3m row (2020-26) came from trades held to
@@ -918,7 +929,7 @@ def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: fl
             break
         last_of_day = m + 1 >= n or p.day[m + 1] != day
         if end_ts.strftime('%H:%M') >= square_off or last_of_day:
-            exit_k, exit_px, reason = m, c[m], 'Square-off 15:15'
+            exit_k, exit_px, reason = m, c[m], f'Square-off {square_off}'
             break
         m += 1
     if exit_ts is None:
@@ -948,7 +959,8 @@ def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: fl
 
 def _walk_intraday(p: '_IntradayPrep', sigs: List[Dict], break_days: int, buffer_pct: float, gap: str,
                    rr: Optional[float], cache: Optional[Dict] = None,
-                   excluded: Optional[List[Dict]] = None) -> List[Dict]:
+                   excluded: Optional[List[Dict]] = None, square_off: str = SQUARE_OFF,
+                   entry_end: str = ENTRY_END) -> List[Dict]:
     """One trade at a time over `sigs` (cached per signal + break + buffer + target). A trade
     entering inside an RBI-day window (Backtest/event_blackout_filter.py) is not taken and does
     not hold the slot — as live, which skips it and stays free for the next; it goes to
@@ -959,11 +971,11 @@ def _walk_intraday(p: '_IntradayPrep', sigs: List[Dict], break_days: int, buffer
     for sig in sigs:
         if sig['i'] <= busy_until:
             continue
-        key = (sig['i'], sig['side'], break_days, buffer_pct, gap, rr)
+        key = (sig['i'], sig['side'], break_days, buffer_pct, gap, rr, square_off, entry_end)
         if cache is not None and key in cache:
             t = cache[key]
         else:
-            t = _sim_intraday(p, sig, break_days, buffer_pct, gap, rr)
+            t = _sim_intraday(p, sig, break_days, buffer_pct, gap, rr, entry_end, square_off)
             if cache is not None:
                 cache[key] = t
         if t is None:
@@ -990,7 +1002,7 @@ def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str
                  min_adx: float = 0.0, excluded: Optional[List[Dict]] = None) -> List[Dict]:
     """Index-point trades on intraday candles (`bars` indexed by candle start).
     `confirm_days` / `break_days` count CANDLES here; `vwap_side` / `min_adx`
-    are trend_filter's."""
+    are trend_filter's. No entry at or after the earlier of `entry_end` and `square_off`."""
     if bars is None or len(bars) < 30:
         return []
     bars = bars.sort_index()
@@ -998,7 +1010,8 @@ def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str
     sigs = trend_filter(bars, signals(bars, start, end, direction, tol_pct, min_wick_pct, color,
                                       confirm_days), vwap_side, min_adx)
     out = []
-    for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr, excluded=excluded):
+    for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr, excluded=excluded,
+                            square_off=square_off, entry_end=min(entry_end, square_off)):
         t = dict(t)
         t.pop('_exit_i', None)
         out.append(t)
@@ -1012,7 +1025,8 @@ IOPT_ENTRY = (('break', 1, 'skip'), ('break', 2, 'skip'))
 
 
 def sweep_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str, end: str,
-                   bar_minutes: int, progress=None, vwap_side: bool = False, min_adx: float = 0.0):
+                   bar_minutes: int, progress=None, vwap_side: bool = False, min_adx: float = 0.0,
+                   square_off: str = SQUARE_OFF):
     """(trade table, {key: array of table ids}) for every intraday combo. A trade
     shared by many combos is one table entry, so it is priced on the option once."""
     bars = bars.sort_index()
@@ -1033,7 +1047,8 @@ def sweep_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: s
         for (entry, bdays, gap), buf in itertools.product(IOPT_ENTRY, IOPT_BUFFER):
             for rr in OPT_RR:
                 ids = array('i')
-                for t in _walk_intraday(p, sigs, bdays, buf, gap, rr, cache):
+                for t in _walk_intraday(p, sigs, bdays, buf, gap, rr, cache, square_off=square_off,
+                                        entry_end=min(ENTRY_END, square_off)):
                     k = id(t)
                     if k not in tid:
                         tid[k] = len(table)

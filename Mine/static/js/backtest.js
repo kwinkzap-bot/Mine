@@ -332,6 +332,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 applyLotValueForSymbol(selectedSymbol);
                 applyEmaDefaultsForSymbol(selectedSymbol);
                 syncEmaAllStocksMode();
+                applyTstSquareOffForSymbol(selectedSymbol);
                 cancelScOptimise(); // stale: results would be for the old symbol
                 this.blur();
             } else {
@@ -348,6 +349,7 @@ document.addEventListener('DOMContentLoaded', function() {
             applyLotValueForSymbol(selectedSymbol);
             applyEmaDefaultsForSymbol(selectedSymbol);
             syncEmaAllStocksMode();
+            applyTstSquareOffForSymbol(selectedSymbol);
             cancelScOptimise(); // stale: results would be for the old symbol
         }
     });
@@ -570,8 +572,21 @@ document.addEventListener('DOMContentLoaded', function() {
         // `n` is the option's id (SENSEX has a #2 too); `symbol` / `timeframe` / the filters default to SENSEX 5m, off.
         { n: 'N2', tab: 'NIFTY - Both - 3m - #2', symbol: 'NIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20,
           direction: 'both', tol_pct: 0.1, min_wick_pct: 0, color: 'match', confirm_days: 0, break_days: 2, buffer_pct: 0.02, rr: 3 },
+        // 2026-12-04, the BANKNIFTY board (2020-01-01 → 2026-12-04, ≈500 monthly, VWAP side + ADX > 20, square-off 14:15):
+        // the five ticked rows — all 3-minute (re-run with direction sell against the board's trade counts). Live: /algo
+        // 3 SuperTrend → BANKNIFTY 1-5 (specs 62-66). `square_off` defaults to 15:15 (every earlier row).
+        { n: 'B12', tab: 'BANKNIFTY - Both - 3m - #12', symbol: 'BANKNIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20, square_off: '14:15',
+          direction: 'both', tol_pct: 0.1, min_wick_pct: 0,  color: 'match', confirm_days: 2, break_days: 1, buffer_pct: 0.02, rr: 3 },
+        { n: 'B25', tab: 'BANKNIFTY - Sell - 3m - #25', symbol: 'BANKNIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20, square_off: '14:15',
+          direction: 'sell', tol_pct: 0.1, min_wick_pct: 40, color: 'any',   confirm_days: 2, break_days: 1, buffer_pct: 0.05, rr: 3 },
+        { n: 'B26', tab: 'BANKNIFTY - Sell - 3m - #26', symbol: 'BANKNIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20, square_off: '14:15',
+          direction: 'sell', tol_pct: 0.1, min_wick_pct: 40, color: 'any',   confirm_days: 1, break_days: 1, buffer_pct: 0.05, rr: 3 },
+        { n: 'B27', tab: 'BANKNIFTY - Sell - 3m - #27', symbol: 'BANKNIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20, square_off: '14:15',
+          direction: 'sell', tol_pct: 0.1, min_wick_pct: 25, color: 'any',   confirm_days: 1, break_days: 1, buffer_pct: 0.05, rr: 3 },
+        { n: 'B29', tab: 'BANKNIFTY - Sell - 3m - #29', symbol: 'BANKNIFTY', timeframe: '3minute', vwap_side: true, min_adx: 20, square_off: '14:15',
+          direction: 'sell', tol_pct: 0.1, min_wick_pct: 40, color: 'any',   confirm_days: 2, break_days: 1, buffer_pct: 0.05, rr: 2 },
     ];
-    // Each index numbers its own rows, as /algo's 3 SuperTrend sub-tabs do (SENSEX 1-7, NIFTY 1).
+    // Each index numbers its own rows, as /algo's 3 SuperTrend sub-tabs do (SENSEX 1-7, NIFTY 1, BANKNIFTY 1-5).
     const tstSerial = t => TST_ROWS.filter(r => (r.symbol || 'SENSEX') === (t.symbol || 'SENSEX')).indexOf(t) + 1;
     // The 🧩 Combined popups (backtest_combined.js) build their chips from these, so a new row joins them by itself.
     window.BT_HS_ROWS = HS_ROWS;
@@ -597,6 +612,7 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstRr', String(t.rr));
         set('tstVwap', String(!!t.vwap_side));    // the row's trend filters (the SENSEX rows were priced without them)
         set('tstMinAdx', String(t.min_adx || 0));
+        set('tstSquareOff', t.square_off || '15:15');   // the row's square-off, as priced and run live (BANKNIFTY 14:15)
         set('tstLots', '1');
         set('startDate', '2020-01-01');           // the board's range
         const end = document.getElementById('endDate');
@@ -3112,6 +3128,7 @@ document.addEventListener('DOMContentLoaded', function() {
         set('tstBuffer', intra ? '0.05' : '0.5');
         if (intra) {
             if (!selectedSymbol || selectedSymbol === ALL_STOCKS) { selectedSymbol = 'NIFTY'; symbolSearch.value = 'NIFTY'; }
+            applyTstSquareOffForSymbol(selectedSymbol);
         } else {
             selectedSymbol = ALL_STOCKS; symbolSearch.value = ALL_STOCKS;
         }
@@ -3122,6 +3139,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (end) end.value = localToday();
     }
     document.getElementById('tstTimeframe')?.addEventListener('change', () => applyTstTimeframe(true));
+    // 3 SuperTrend intraday Square-off (entries stop there too): 14:15 on BANKNIFTY, 15:15 elsewhere.
+    // BANKNIFTY 3m 2020-26, the board's top row: 15:15 → 14:15 = win 38.3 → 42.9 %, net ₹3.93 L → ₹4.41 L,
+    // DD ₹64.8 k → ₹40.7 k, in both halves; NIFTY / SENSEX lose net at 14:15, so they keep 15:15.
+    function applyTstSquareOffForSymbol(sym) {
+        const el = document.getElementById('tstSquareOff');
+        if (el) el.value = String(sym || '').toUpperCase() === 'BANKNIFTY' ? '14:15' : '15:15';
+    }
 
     // ── 3 SuperTrend Touch — start + poll ──────────────────────────────
     // Daily bars only, from the Fyers disk store: seconds warm, a few minutes cold.
@@ -3132,6 +3156,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return {
             vwap_side: (document.getElementById('tstVwap')?.value || 'true') === 'true',
             min_adx:   Math.max(0, parseFloat(document.getElementById('tstMinAdx')?.value ?? 20) || 0),
+            square_off: document.getElementById('tstSquareOff')?.value || '15:15',
         };
     }
     async function runTripleSt() {
@@ -4000,7 +4025,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 // The EMA scan's per-entry figure is an average across very
                 // differently priced stocks, so say how many actually traded.
                 if (isEmaAll || isWcb) sub += ` · ${summary.symbols_with_trades || 0}/${summary.symbols_scanned || 0} stocks`;
-                if (isTst && summary.timeframe) sub += ` · ${summary.timeframe.replace('minute', 'm')} candles · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid / ${summary.time_exits || 0} square-off 15:15`
+                if (isTst && summary.timeframe) sub += ` · ${summary.timeframe.replace('minute', 'm')} candles · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid / ${summary.time_exits || 0} square-off ${summary.square_off || "15:15"}`
                     + (summary.pnl_basis === 'option' ? ` · ${summary.premium ? '≈₹' + summary.premium : 'ATM'} CE/PE, ${summary.lots} lot${summary.lots > 1 ? 's' : ''}` : ' · index points × lot');
                 else if (isTst) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} ST stop / ${summary.invalid_exits || 0} invalid same day / ${summary.time_exits || 0} open · avg ${summary.avg_days_held || 0} days, ${summary.avg_pnl_pct || 0}% a trade`
                     + (summary.sizing === 'capital' ? ` · ≤ ₹${Math.round(summary.capital).toLocaleString('en-IN')} a trade` : '')
@@ -7452,6 +7477,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (r.timeframe) {
             set('tstVwap', r.vwap_side ? 'true' : 'false');
             set('tstMinAdx', String(r.min_adx || 0));
+            set('tstSquareOff', r.square_off || '15:15');
         }
         if (window.showNotification) window.showNotification(
             `Applied: ${r.timeframe ? r.timeframe.replace('minute', ' min') + ' · ' : ''}${r.direction} · touch ${r.tol_pct ? r.tol_pct + '%' : 'exact'} · wick `

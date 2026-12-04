@@ -2355,6 +2355,17 @@
                     <label for="tstMinAdx" title="Skip a signal candle whose ADX(14) on this timeframe is at or under this — no trend, no trade. 0 = off. 18, 20 and 22 all read alike on NIFTY 3m 2020-26; 25 drops too many good trades.">Min ADX (0 = off)</label>
                     <input type="number" id="tstMinAdx" value="20" min="0" max="60" step="1">
                 </div>
+                <div class="form-group tst-intraday-only">
+                    <label for="tstSquareOff" title="Open trades are sold at this candle's close, and no new entry is taken from it. Picking BANKNIFTY sets 14:15: on its 3m board's top row (2020-26) 15:15 → 14:15 raised win 38.3 → 42.9 %, net ₹3.93 L → ₹4.41 L and cut Max DD ₹64.8 k → ₹40.7 k, in both halves of the range. NIFTY and SENSEX earn less at 14:15, so they keep 15:15. Find Best Params sweeps under it (not swept).">Square-off</label>
+                    <select id="tstSquareOff">
+                        <option value="14:00">14:00</option>
+                        <option value="14:15">14:15</option>
+                        <option value="14:30">14:30</option>
+                        <option value="14:45">14:45</option>
+                        <option value="15:00">15:00</option>
+                        <option value="15:15" selected>15:15</option>
+                    </select>
+                </div>
                 <div class="form-group tst-daily-only">
                     <label for="tstCapital" title="At most this much is put into each trade: ⌊amount ÷ entry price⌋ shares, cash delivery, with real delivery charges (STT, exchange, stamp, DP). A stock or index whose one share costs more is not traded. 0 = size by F&amp;O lots instead.">Investment / Trade (₹)</label>
                     <input type="number" id="tstCapital" value="10000" min="0" step="1000">

@@ -21,7 +21,7 @@ for (let n = 1; n <= 7; n++) {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: 'hull', label: `Hull Suite · ${i + 1}. ${m.tab}`, hull: true };
 });
-// The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows (strategies 54-60 SENSEX, 61 NIFTY), window.TST_TABS;
+// The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows (strategies 54-60 SENSEX, 61 NIFTY, 62-66 BANKNIFTY), window.TST_TABS;
 // one group per index, as ST Touch Break's, so a sub-tab loads its own index's tabs.
 (window.TST_TABS || []).forEach((m, i) => {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: m.symbol || 'SENSEX', pfx: 'ST' + m.n, simple: true,

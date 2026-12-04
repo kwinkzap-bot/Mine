@@ -654,6 +654,17 @@ exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple
   `ST<n>_VWAP_SIDE` / `ST<n>_MIN_ADX`; the SENSEX rows keep them off, as priced). The /algo tab has an index row like ST
   Touch Break's (SENSEX 1-7, NIFTY 1; `tst_serial`, per-index 🧩 Combined); /backtest's 🟢 group carries it as `n: 'N2'`
   (`symbol` / `timeframe` / filters per row, `tstSerial`). Routes 489 → 494.
+* **BANKNIFTY rows, specs 62-66 (2026-12-04, paper; `BROKER_1_ST62-66_ACTIVE=true` / `_LOTS=1` since that night, backup `scratch/Mine.env.bak-20261204-tst-bn`, so a tab switched to Live orders at Broker 1 (zerodha) at once)**: the five rows ticked on the BANKNIFTY board's
+  🧩 Combined popup (2020-01-01 → 2026-12-04, ≈500 monthly, lot 30, VWAP side + ADX > 20, **square-off 14:15** — the page's
+  BANKNIFTY default), **all 3-minute**: `#12` both · tol 0.1 · wick 0 · match · confirm 2 · break 1 · 0.02 · 3 R; `#25` / `#26`
+  / `#27` / `#29` SELL · tol 0.1 · wick 40/40/25/40 · any · confirm 2/1/1/2 · break 1 · 0.05 · 3/3/3/2 R. The popup hides
+  timeframe, filters AND square-off: re-run, they gave 1,220 / 430 / 429 / 433 / 442 index trades vs the board's 1,214 / 425 /
+  424 / 428 / 437 priced. **Re-run with `direction='sell'`, never the live spec's `'short'`** — the engine reads an unknown
+  direction as both; that put #25-#29 on 5m at first (the Combined popup then read ~232 trades and ₹6.2 L vs the board's
+  ₹17 L). `_triple_st(..., square_off=)` sets `exit_cutoff` and `entry_end = min(15:00, square_off)`, which the chassis
+  (`_window`), the tab's rule line and ⚖ Compare already read; 54-61 keep 15:15. /algo index row SENSEX · NIFTY ·
+  BANKNIFTY (1-5); /backtest 🟢 rows `n: 'B12' …` carry `square_off`, which `tstApplyRow` and the Combined popup's
+  build now pass. Routes 614 rules (+25).
 
 Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
 paper thread end to end).
@@ -923,6 +934,17 @@ BANKNIFTY / FINNIFTY / MIDCPNIFTY.
   ADX 18 / 20 / 22 read alike. Index-point proxy: DD falls on NIFTY 5m and SENSEX 5m (₹2.13 L → ₹36 k) too, but 15m
   and BANKNIFTY stay unprofitable. Tried, not kept: ADX 25, day-open side, prior close, daily ST / EMA20, 15m / 60m
   3-ST agreement, stop after 1-2 losses a day.
+* **Square-off box (2026-12-04, the user's "increase win % and net, then decrease Max DD" on the BANKNIFTY 3m board)**:
+  `tstSquareOff` / `square_off` (14:00 … 15:15, `SQUARE_OFF_CHOICES`), entries stop there too (`entry_end = min(15:00,
+  square_off)`), exit reason `Square-off <time>`; run, sweep and books all take it (`_tst_trend_filters`), board rows carry
+  it, USE sets it. **Picking BANKNIFTY sets 14:15** (`applyTstSquareOffForSymbol`), every other symbol and the ★ rows 15:15;
+  the live algos keep 15:15. BANKNIFTY 3m board row #1 (2020-01-01 → 2026-12-04, cache-priced ≈500, 1 lot, VWAP + ADX 20):
+  15:15 = 1,695 trades, 38.3 % win, ₹3.93 L, DD ₹64.8 k → 14:15 = 1,487, 42.9 %, ₹4.41 L, DD ₹40.7 k, both halves up, every
+  year positive; 14:00-14:30 read alike, rows #5 / #11 the same (#5: DD ₹48 k → ₹34 k). The money lost was trades held into
+  the last hour: ST stops lost ₹10.3 L, 15:15 exits made ₹14.5 L. NIFTY 3m spec 61 (₹7.28 L → ₹5.56 L) and SENSEX 5m lose
+  net at 14:15, so not for them. Tried on BANKNIFTY and NOT kept: ADX 25/30, ADX rising, time windows, risk / range vs ATR,
+  day-open / prev-close side, 15m 3-ST agreement, VWAP distance, R:R 1-4, (10,3)/(10,3.5) trail, breakeven, a loser time
+  stop, a daily loss stop — none raised win %, net and cut DD together; with 14:15 nothing stacked further.
 * **Sweep memory**: per-combo trades are `ComboRows` (typed `array` buffers) scored by `score_arrays` (numpy, equal to
   `summarize_trades` — a test holds it), and the route POPS each future from its dict — holding them kept every
   stock's ~5 MB sweep alive: 1.58 GB peak in-process → 632 MB (app baseline 230 MB). ~100 s for 215 symbols.
