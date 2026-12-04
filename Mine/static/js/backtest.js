@@ -645,6 +645,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (mhParamsRow)   mhParamsRow.style.display   = 'none';
         const hsParamsRow   = document.getElementById('hullSuiteParamsRow');
         if (hsParamsRow)   hsParamsRow.style.display   = 'none';
+        const omParamsRow   = document.getElementById('oiMomentumParamsRow');
+        if (omParamsRow)   omParamsRow.style.display   = 'none';
         const secParamsRow  = document.getElementById('stEmaParamsRow');
         if (secParamsRow)  secParamsRow.style.display  = 'none';
         const srpParamsRow  = document.getElementById('stRppParamsRow');
@@ -703,7 +705,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -713,6 +715,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (wcbOptPanel) wcbOptPanel.style.display = 'none';
         const tstOptPanel = document.getElementById('tripleStOptimisePanel');
         if (tstOptPanel) tstOptPanel.style.display = 'none';
+        const omOptPanel = document.getElementById('omOptimisePanel');
+        if (omOptPanel) omOptPanel.style.display = 'none';
 
         if (mainInputsRow) {
             mainInputsRow.classList.remove('form-row-5','form-row-6','form-row-7');
@@ -979,6 +983,16 @@ document.addEventListener('DOMContentLoaded', function() {
             if (hsRow) hsApplyRow(hsRow);
             updatePcInvestment();
 
+        } else if (val === 'oi_momentum') {
+            // NIFTY only: the five strikes around ATM and their OI come from Breeze option minutes.
+            selectedSymbol = 'NIFTY';
+            if (symbolSearch) symbolSearch.value = 'NIFTY';
+            if (omParamsRow) omParamsRow.style.display = 'grid';
+            if (pcLotRow)    pcLotRow.style.display    = 'grid';
+            if (intervalSelect) intervalSelect.value = '5minute';
+            if (startDateInput) startDateInput.value = '2026-01-01';
+            updatePcInvestment();
+
         } else if (val === 'triple_st') {
             if (tstParamsRow) tstParamsRow.style.display = 'grid';
             // The page's own Timeframe box is not used: the row's Timeframe picks 3 / 5 / 15
@@ -1098,7 +1112,7 @@ document.addEventListener('DOMContentLoaded', function() {
         [HS_GROUP]: ['hull_suite'],
         [TST_GROUP]: ['triple_st'],
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['triple_st', 'hull_suite', 'st_all_indicators'],
+        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'st_all_indicators'],
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1446,6 +1460,15 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Signal', 'The first candle to close above all three lines (below, for a short).'],
             ['Entry', 'When price breaks that candle\'s High (long) / Low (short) within the next few candles; trading through the stop first cancels it.'],
             ['Exit', 'Stop at the signal candle\'s other end, target 1.5 × that risk, or the 15:15 square-off. Fills are walked on 1-minute bars.']] },
+        oi_momentum: { sub: 'Buy the slightly-ITM NIFTY CE / PE when its candle, the premiums and the OI all agree (Prabhakaran Sir)', steps: [
+            ['Strikes', 'At 09:20 (first 5-minute candle closed) the NIFTY close, rounded to 100, is ATM. The day watches ATM −200 … +200 (five strikes) and trades the CE one strike at/below the close and the PE at/above it. Fixed for the day; the first candle is ignored.'],
+            ['Premium', 'The five calls\' premiums added up, % change since 09:20, and the same for the puts. Buying the CE needs calls ≥ +5 % and puts ≤ −5 % (the PE the reverse). Both rising = no trade.'],
+            ['OI', 'Open interest added since 09:20 on the five strikes: for a CE buy the puts\' share of it must be ≥ 55 % (calls\' share for a PE buy). A side being unwound counts the other way.'],
+            ['Candle', 'On the option\'s own 5-minute chart the candle that just closed is green, its upper wick ≤ 40 % of its range, its range ≤ 3 × ATR(14) (his setting with VIX up; 1.5 when quiet, 0 in the box = by VIX), above SuperTrend (5, 1.5) and VWAP, closes above the previous candle\'s high, and 2 of the last 3 candles did the same.'],
+            ['Direction', 'His index-contributor check: a CE only while NIFTY trades above yesterday\'s close, a PE only while below (Index side box). Once a trade of the day has won, no new trade that day (Stop after a win box).'],
+            ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
+            ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
+            ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:29. All on a touch.']] },
         triple_st: { sub: 'Daily rejection candle off SuperTrend (10,3) (10,3.5) (10,4)', steps: [
             ['Trend', 'All three SuperTrends green (BUY) or all three red (SELL), on daily candles.'],
             ['Touch', 'The day\'s low reaches a green line (high reaches a red line), within the touch tolerance, and the day closes beyond all three lines — any candle shape.'],
@@ -2525,6 +2548,39 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.monthly_add    = parseFloat(document.getElementById('smMonthlyAdd')?.value || '0');
             }
 
+            // OI + Premium Momentum: everything runs in the background (Breeze option minutes, OI included)
+            if (strat === 'oi_momentum') {
+                endpoint = '/api/backtest/oi-momentum';
+                payload.symbol = 'NIFTY';
+                const omv = (id, d) => document.getElementById(id)?.value || d;
+                const omn = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
+                payload.direction          = omv('omDirection', 'both');
+                payload.max_upper_wick_pct = omn('omWick', 40);
+                payload.max_range_atr      = omn('omRangeAtr', 3);
+                payload.prem_pct           = omn('omPrem', 5);
+                payload.oi_share_pct       = omn('omOi', 55);
+                payload.momentum_need      = omn('omMomNeed', 2);
+                payload.sr_block           = omv('omSr', 'after_fail');
+                payload.index_side         = document.getElementById('omIndexSide')?.checked ?? true;
+                payload.stop_after_win     = document.getElementById('omStopWin')?.checked ?? true;
+                payload.min_vix            = omn('omMinVix', 10);
+                payload.entry_end          = omv('omEntryEnd', '14:45');
+                payload.max_trades_per_day = omn('omMaxTrades', 0);
+                payload.sl_atr             = omn('omSlAtr', 3);
+                payload.target_pct         = omn('omTargetPct', 70);
+                payload.target_cap         = omn('omTargetCap', 200);
+                payload.side_vix           = omn('omSideVix', 13);
+                payload.side_cap           = omn('omSideCap', 15);
+                payload.sr_target          = document.getElementById('omSrTarget')?.checked ?? true;
+                payload.lock_at            = omn('omLockAt', 95);
+                payload.lock_to            = omn('omLockTo', 90);
+                payload.trail              = document.getElementById('omTrail')?.value || 'candle';
+                payload.exit_cutoff        = omv('omCutoff', '15:29');
+                payload.sl_atr_tf          = +(document.getElementById('omSlAtrTf')?.value || 5);
+                payload.lots               = Math.max(1, parseInt(document.getElementById('pcLots')?.value || 1));
+                payload.lot_value          = parseFloat(document.getElementById('pcLotValue')?.value || 65);
+            }
+
             // Find Best Params asks for the payload this strategy's run would post, so the
             // sweep reads exactly the filters the page has set — nothing is sent.
             if (endpoint && window._btCapture) {
@@ -2549,12 +2605,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Simple Trader / Hilega / MA: signals come back at once, the option legs are
             // priced in the background (Breeze, paced) and polled here.
-            if (data.success && data.task_id && (strat === 'second_candle' || strat === 'simpler_trader' || strat === 'hilega_milega' || strat === 'ma_htf' || strat === 'hull_suite' || strat === 'st_ema_rsi_cci' || strat === 'st_rsi_pp_bb' || strat === 'st_rsi_pp_bb_fut' || strat === 'st_rsi_cci_wr_pp_bb_fut' || strat === 'st_rsi_cpr_bb_sx' || strat === 'st_rsi_cpr_bb_wr_sx' || strat === 'st_all_indicators' || strat === 'st_touch_break')) {
+            if (data.success && data.task_id && (strat === 'second_candle' || strat === 'simpler_trader' || strat === 'hilega_milega' || strat === 'ma_htf' || strat === 'hull_suite' || strat === 'oi_momentum' || strat === 'st_ema_rsi_cci' || strat === 'st_rsi_pp_bb' || strat === 'st_rsi_pp_bb_fut' || strat === 'st_rsi_cci_wr_pp_bb_fut' || strat === 'st_rsi_cpr_bb_sx' || strat === 'st_rsi_cpr_bb_wr_sx' || strat === 'st_all_indicators' || strat === 'st_touch_break')) {
                 const taskId = data.task_id;
                 const t0 = Date.now();
                 while (true) {
-                    _showOptLoader('Pricing the ≈' + payload.premium + ' option legs',
-                        'starting…');
+                    const _ldr = strat === 'oi_momentum' ? 'Reading the five strikes\' option minutes (OI, premium)'
+                        : 'Pricing the ≈' + payload.premium + ' option legs';
+                    _showOptLoader(_ldr, 'starting…');
                     await new Promise(r => setTimeout(r, 2000));
                     const st = await (await fetch(`/api/backtest/st-bb-rsi/status/${taskId}`)).json();
                     if (st.status === 'running') {
@@ -2563,8 +2620,8 @@ document.addEventListener('DOMContentLoaded', function() {
                         // Breeze caps requests app-wide, so a cold run is steady: remaining ≈ pace so far × what is left
                         const left = (p.done > 0 && p.total > p.done) ? Math.round(secs / p.done * (p.total - p.done)) : 0;
                         const eta  = left >= 90 ? ` · ~${Math.round(left / 60)} min left` : (left > 0 ? ` · ~${left}s left` : '');
-                        _showOptLoader('Pricing the ≈' + payload.premium + ' option legs',
-                            `${p.done || 0} / ${p.total || 0} trades · ${secs}s${eta}`);
+                        _showOptLoader(_ldr,
+                            `${p.done || 0} / ${p.total || 0} ${strat === 'oi_momentum' ? 'sessions' : 'trades'} · ${secs}s${eta}`);
                         continue;
                     }
                     data = st;
@@ -2628,6 +2685,13 @@ document.addEventListener('DOMContentLoaded', function() {
                         + `${r.index_signals} signals · SMMA ${r.params.fast_len}/${r.params.slow_len}, `
                         + `HTF ${r.params.htf_type.toUpperCase()} ${r.params.htf_len} on ${r.params.htf_minutes}m, `
                         + `stop ${r.params.sl_points}`, 'info');
+                } else if (data.ran && data.ran.strategy === 'oi_momentum') {
+                    const r = data.ran, p = r.params, one = r.one_short || {};
+                    const near = Object.entries(one).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${v}`).join(', ');
+                    window.showNotification(
+                        `NIFTY ${r.start_date} → ${r.end_date} · ${r.days} of ${r.sessions} sessions read · ${r.index_signals} trades · `
+                        + `wick ≤${p.max_upper_wick_pct}%, range ≤${p.max_range_atr}×ATR, premium ±${p.prem_pct}%, OI ≥${p.oi_share_pct}%, `
+                        + `S/R ${p.sr_block}, stop ${p.sl_atr}×ATR, target ${p.target_pct}% · one condition short: ${near || '—'}`, 'info');
                 } else if (data.ran && data.ran.strategy === 'hull_suite') {
                     const r = data.ran, p = r.params, su = r.setups || {};
                     window.showNotification(
@@ -3697,6 +3761,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function _displayResultsCore(data) {
         lastData = data;
         lastDataKey = strategySelect ? strategySelect.value : '';
+        window._btLastRun = { key: lastDataKey, data };      // read by oi_momentum_chart.js (its Trade days list)
         // RSI Breakout hides this row for itself (its own stat cards live in
         // #crResults instead) — every other strategy's own render restores it.
         const resultsRow1El = document.getElementById('resultsRow1');
@@ -3724,7 +3789,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst);
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
-        const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'atm_straddle');
+        const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
         // 30-Sec Option Breakout is single-symbol and points-based as well, but
         // its points are PREMIUM points of a real contract — so Lot Value here
         // is the lot size, not a ₹/index-point conversion.
@@ -5564,6 +5629,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'ema_pullback') runEmaOptimise(false);
         else if (strat === 'weekly_cpr_breakout') runWcbOptimise(false);
         else if (strat === 'triple_st') runTstOptimise(false);
+        else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);
         else if (strat === 'simpler_trader') runSbrOptimise(true);
@@ -7387,6 +7453,109 @@ document.addEventListener('DOMContentLoaded', function() {
             + `break ≤ ${r.break_days}d, buffer ${r.buffer_pct ?? 0}% · `
             + `${r.color === 'match' ? 'green/red candle · ' : ''}`
             + `${r.rr === 'none' ? 'trail (10,4)' : '1:' + r.rr} · Win% ${r.win_rate}%`, 'success');
+    }
+
+    // ── OI + Premium Momentum — Find Best Params ───────────────────────
+    // ★ Video = the page's settings (his rules); every other row is a grid over what he sets by hand
+    // (target %, range × ATR, the S/R lines) and the two part-1 rules, then a one-box walk over the rest.
+    let _omOptRun = 0;
+    const _omYes = v => v ? 'On' : 'Off';
+    const OM_SR = { after_fail: 'After a miss', on: 'Always', off: 'Off', vix: 'VIX < 13' };
+    const OM_OPT_COLS = [
+        { label: '#',            key: null,                  fmt: (r, i) => r._current ? '★ Video' : i + 1 },
+        { label: 'Target %',     key: 'target_pct',          fmt: r => `${r.target_pct}%` },
+        { label: 'Range × ATR',  key: 'max_range_atr',       fmt: r => r.max_range_atr ? `≤ ${r.max_range_atr}` : 'by VIX' },
+        { label: 'S/R lines',    key: 'sr_block',            fmt: r => OM_SR[r.sr_block] || r.sr_block },
+        { label: 'Index side',   key: 'index_side',          fmt: r => _omYes(r.index_side) },
+        { label: 'Stop after win', key: 'stop_after_win',    fmt: r => _omYes(r.stop_after_win) },
+        { label: 'SL × ATR',     key: 'sl_atr',              fmt: r => r.sl_atr },
+        { label: 'Trail',        key: 'trail',               fmt: r => r.trail === 'running' ? 'Every high' : 'Candle close' },
+        { label: 'Wick ≤',       key: 'max_upper_wick_pct',  fmt: r => `${r.max_upper_wick_pct}%` },
+        { label: 'OI ≥',         key: 'oi_share_pct',        fmt: r => `${r.oi_share_pct}%` },
+        { label: 'Premium ±',    key: 'prem_pct',            fmt: r => `${r.prem_pct}%` },
+        { label: 'Momentum',     key: 'momentum_need',       fmt: r => `${r.momentum_need} of 3` },
+        { label: 'Target pull',  key: 'sr_target',           fmt: r => r.sr_target === 'off' ? 'Off' : 'On' },
+        { label: 'Trades',       key: 'total_trades',        fmt: r => r.total_trades },
+        { label: 'Win%',         key: 'win_rate',            fmt: r => `${r.win_rate}%` },
+        { label: 'Net P&L (₹)',  key: 'net_pnl_rupees',      fmt: r => _rs(r.net_pnl_rupees) },
+        { label: 'Prof. Factor', key: 'profit_factor',       fmt: r => (r.profit_factor || 0).toFixed(2) },
+        { label: 'Max DD (₹)',   key: 'max_drawdown_rupees', fmt: r => `<span class="pnl-negative">₹${Math.round(r.max_drawdown_rupees || 0).toLocaleString('en-IN')}</span>` },
+        { label: 'Net ÷ DD',     key: 'net_dd',              fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
+        { label: '1st half',     key: 'first_half_rupees',   fmt: r => _rs(r.first_half_rupees || 0) },
+        { label: '2nd half',     key: 'second_half_rupees',  fmt: r => _rs(r.second_half_rupees || 0) },
+        { label: '',             key: null,                  fmt: () => '' },   // Use button
+    ];
+
+    function applyOmOptResult(r) {
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        const tick = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+        set('omTargetPct', r.target_pct);
+        set('omRangeAtr', r.max_range_atr);
+        set('omSr', r.sr_block);
+        tick('omIndexSide', r.index_side);
+        tick('omStopWin', r.stop_after_win);
+        set('omSlAtr', r.sl_atr);
+        set('omTrail', r.trail);
+        set('omWick', r.max_upper_wick_pct);
+        set('omOi', r.oi_share_pct);
+        set('omPrem', r.prem_pct);
+        set('omMomNeed', r.momentum_need);
+        tick('omSrTarget', r.sr_target !== 'off');
+        if (window.showNotification) window.showNotification(
+            `Applied${r._current ? ' ★ Video' : ''}: target ${r.target_pct}% · range ${r.max_range_atr ? '≤ ' + r.max_range_atr + ' × ATR' : 'by VIX'} · S/R ${OM_SR[r.sr_block] || r.sr_block}`
+            + ` · ${r.total_trades} trades · Net ₹${Math.round(r.net_pnl_rupees).toLocaleString('en-IN')} — Run Backtest to see its trades`, 'success');
+    }
+
+    async function runOmOptimise() {
+        const panel    = document.getElementById('omOptimisePanel');
+        const optimBtn = document.getElementById('runOptimiseBtn');
+        const origText = optimBtn ? optimBtn.textContent : '';
+        if (optimBtn) { optimBtn.textContent = '⏳ Running…'; optimBtn.disabled = true; }
+        if (panel) panel.style.display = 'none';
+        const myRun = ++_omOptRun;
+        const done = () => { if (optimBtn) { optimBtn.textContent = origText; optimBtn.disabled = false; } };
+        try {
+            // the page's own run builds the payload (every box); it is the ★ row
+            let cap = null;
+            window._btCapture = (c) => { cap = c; };
+            runBtn.click();
+            window._btCapture = null;
+            if (!cap) throw new Error('Could not read the OI Momentum settings');
+            _showOptLoader('Finding best params…', 'Starting…');
+            let data = await (await fetch('/api/backtest/oi-momentum/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cap.payload),
+            })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Optimisation failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _omOptRun) return;
+                data = await (await fetch(`/api/backtest/st-bb-rsi/status/${taskId}`)).json();
+                if (myRun !== _omOptRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader(p.unit === 'combos' ? 'Finding best params…' : 'Reading the five strikes\' option minutes…',
+                    `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            done();
+            if (data.success === false) throw new Error(data.error || 'Optimisation failed');
+            const meta = document.getElementById('omOptMeta');
+            if (meta) meta.textContent = `${data.tested} combos · ${data.days} of ${data.sessions} sessions`
+                + (data.missing ? ` (${data.missing} without option data yet)` : '')
+                + ` · ${data.start_date} → ${data.end_date} · ₹ at ${data.lots} lot${data.lots === 1 ? '' : 's'} × ${data.lot_value}, brokerage a trade`
+                + ` · ≥ ${data.min_trades} trades · halves split at ${data.split}`
+                + ' · ★ Video = the page\'s settings · in-sample: a row good in only one half is luck';
+            _mountSingleOptGrid('omOptGrid', data.results || [], OM_OPT_COLS, 'net_pnl_rupees', applyOmOptResult);
+            if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } catch (err) {
+            window._btCapture = null;
+            if (myRun !== _omOptRun) return;
+            _hideOptLoader();
+            done();
+            console.error('OI Momentum optimise error:', err);
+            window.showNotification(err.message || 'Optimisation failed', 'error');
+        }
     }
 
     async function runTstOptimise(recalculate) {

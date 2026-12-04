@@ -1759,6 +1759,17 @@ class SecondCandleAlgo:
                                 time.sleep(5)
                                 continue
 
+                            from trading_app.app.utils.event_blackout import blocked as _blackout
+                            _why = _blackout(None, 'SC')
+                            if _why:
+                                # The day's one trade is the first breakout; one inside an event
+                                # window is not taken, and not chased once the window ends.
+                                self._stale_signal_date = date.today().isoformat()
+                                logger.warning(f"[SC] Skipping today's trade — breakout {sig['direction']}"
+                                               f" @ {sig['entry_ref']}: {_why}")
+                                time.sleep(5)
+                                continue
+
                             _src = 'candle' if sig.get('entry_bar') else 'live-spot'
                             logger.info(
                                 f"[SC] Breakout {sig['direction']} ({_src}) spot={spot}"

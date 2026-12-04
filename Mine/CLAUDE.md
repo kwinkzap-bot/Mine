@@ -623,6 +623,51 @@ exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple
 Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
 paper thread end to end).
 
+## Index Contributors page (/index-contributors, 🧮 Index in the nav, 2026-12-04)
+
+stockmojo.in's Index Contributors, read-only, no broker order path: points per stock (positive / negative tables,
+butterfly) and the points-over-the-day chart, for 25 indices. Modes Prev (vs previous close) · Intraday (vs today's
+open) · 1m/3m/5m/15m/1h (rolling window); Live / Historical (date); Replay scrubs the day. The Advance Decline,
+Index Weightage and Sector Rotation (RRG) tabs built the same day were removed that morning at the user's ask (with
+the `/rrg` route). `service/index_contrib.py`, blueprint `app/routes/index_contrib_api.py` at
+`/api/index-contrib/{indices,day/<key>}`, `templates/index_contrib.html`, `static/js/index_contrib.js`,
+`static/css/index_contrib.css`. Routes 497 → 500 (+2 api, +1 page).
+
+* **Laid out after stockmojo's page** (the user's screenshot of 2026-12-04 9:35): list | chart on top, positive | butterfly |
+  negative below; Replay switch, "Last updated", a 20 s refresh ring; last-value tags on both axes, a crosshair with a date tag;
+  the live x-axis runs to the next half hour after last minute + 10. Logos are letter discs (no third-party images).
+* **Intraday = since the 09:15 candle's CLOSE**, as stockmojo (its lines start at 0 at 9:15; NIFTY +0.07 % at 25,617.25 on
+  2026-12-04 = vs 25,598.25, Kite's 09:15 close). That day at 09:35 the page read +47.93 / −27.33 against stockmojo's +47.00 /
+  −28.00 (index 25,617.25 both); the rest is fitted vs official weights.
+* **Data = Zerodha Kite ONLY** (the first zerodha slot that passes `_kite_serves_history`). No Fyers / ICICI fallback, by
+  the user's choice (2026-12-04): the live algos run on Fyers and fall back to ICICI quotes, so without Kite the page says
+  "Log in to Zerodha" rather than borrow their budgets (a test holds it). Kite bars go to `minutes_kite/` / `daily_kite/` / `fits/kite_<KEY>.json`, never
+  mixed with Fyers'. Tokens from Kite's own NSE dump once a day (`kite_nse_tokens.json`) — the app's instrument cache keys
+  bare tradingsymbols across exchanges ('INFY' there is BSE's 128053508). Paced on the app's shared Kite limiter.
+  **Kite's equity minutes end at 15:14** (indices run to 15:29), every day checked: the fit now uses only minutes ≥ 80 % of
+  the stocks have a bar (Kite R² 0.85 → 0.986), but a settled Kite day's last 15 minutes carry each stock flat.
+  Kite's index quote `ohlc.open` is the previous close, so no index open is used anywhere.
+* **The live poll splices the tail** where the answer starts and reloads on any mismatch; a missing price counts 0 points.
+* **k is rescaled to the index's previous close only when every fitted stock has bars**; a stock still missing would
+  otherwise push its weight onto the rest. A refused / empty read of today waits `RETRY_SECS` (60) before it is retried
+  — the page polls every 5 s on the Fyers budget the algos share.
+* **Weights are fitted, not downloaded** — NSE's weight API refuses scripts (and scraping it was refused here), the
+  archive CSVs carry no weights. An index is Σ k·P, so `fit_multipliers` solves ΔI = Σ k ΔP by NNLS on the 4 settled
+  sessions before the day (1-minute bars). NIFTY 26-29 Oct: R² 0.989; on 30 Oct (out of sample) Σ points +87.8 vs the
+  index's +88.6. A stock no longer in the index fits ≈ 0. The page prints R² and "index ±x" beside Σ points — the gap is
+  the fit's error, not hidden. k is rescaled so Σ k·prev close = the index's prev close.
+* **SENSEX** has no NSE list: candidates = NIFTY 50 ∪ `SENSEX_EXTRA`, unlisted ones under 0.1 % weight pruned.
+* Constituents: NSE archive CSVs (`INDICES` table; MIDCAP = Midcap Select, `ind_niftymidcapselect_list`), cached 24 h
+  in `data/index_contrib/constituents.json`. Index symbols are Fyers' (`NSE:NIFTYCAPITALMKT-INDEX` …).
+* One minute-range request per symbol; settled days cached forever in `data/index_contrib/minutes_kite/<date>.pkl`; today
+  re-read every 15 min per symbol, the minutes between from batched quotes (one Kite quote request per 20 s refresh).
+  **An empty answer is never cached**, and a failed read of today waits 60 s. First open of an index ≈ 50 requests, then
+  the fit's 4 sessions ≈ 50 more, paced at the app's shared 3 req/s Kite limiter.
+* Before 09:15, weekends, and a session with no NIFTY bar by 09:30 show the last session (`session_for`).
+
+Tests: `tests/test_index_contrib.py` (fake provider building an index as Σ k·P: fit recovery, points add up, tail,
+cache, pre-market fallback).
+
 ## Value screener (/scanners Value tab, 2026-11-19)
 
 `service/value_screen.py`, routes `/api/scanners/value{,/refresh,/status/<id>}`, JS `static/js/value_screen.js`,
@@ -885,6 +930,91 @@ body on Kite and 66 % on Fyers (50 % asked), so live's 14:36 short showed "live 
 the same minute is `fill` whatever the index (ST6 SENSEX, 41 pts), another strike of the same type is `fill` (a quote
 pick), and the route returns `lot` (SENSEX 20, BANKNIFTY 30) for the ₹ totals. That day: 10 trades, 1 match, 9 fill.
 Tests: `tests/test_live_vs_backtest.py` (SC/TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
+
+## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
+
+From two Tamil videos (Prabhakaran Sir, Helping Tamil Traders; youtube NANLVfu6cgo / KcgrBH8bni4 — auto-captions
+only, read in Tamil). He runs it in AmiBroker on a paid every-second feed. **Backtest only; no live algo yet** (the
+user's call, 2026-12-03). `Backtest/oi_momentum_engine.py` (pure), `service/oi_momentum_data.py` (data), route
+`/api/backtest/oi-momentum` (always a background task on the `_sbr_tasks` table, polled on
+`/backtest/st-bb-rsi/status/<id>`), params row `#oiMomentumParamsRow` (`om*` ids, shares the `pcLots` row).
+
+* **The day**: the first 5-minute candle's NIFTY close → ATM (100s); five strikes ATM±200; the traded CE is the 100
+  strike at/below the close, the PE at/above it. Premium change % (five strikes' closes summed) and OI change (summed)
+  are measured from 09:20, the first candle ignored.
+* **Entry** on the option's own 5-minute candle: green, upper wick ≤ 40 % (part 1 said 20; his rule sheet 40), range
+  ≤ 3 × ATR(14) (default since the evening of 2026-12-03; was 1.5), above SuperTrend(5, 1.5) and session VWAP, close > previous high, own premium ≥ +5 % and the other
+  ≤ −5 %, 2 of the last 3 candles closing over the previous high, the other side's OI share ≥ 55 % (`oi_share`: one
+  formula covers an unwound side), VIX ≥ 10, signal close by 14:45. Bought at the next candle's open; a re-entry on a
+  side needs a pullback candle first.
+* **Exit** on 1-minute option bars, by touch: fixed stop entry − 3 × ATR; trail = fixed stop + (highest completed-candle
+  high − entry); target (VIX − 10) × 70 % × ATR, capped 200 (15 when VIX < 13), pulled 10 under a previous-day high/low
+  of either option in the way; at 95 % of the target the stop jumps to 90 %; 15:15.
+* **What he sets by hand each morning is a box here**: target % (he uses 100 / 70 / 50 / 25), the S/R blocker
+  (`after_fail` = on once a trade of the day misses its target, his habit; `on` / `off`), the range multiplier.
+* **Data**: twelve option contract-days a session (ten for the readings + the two traded contracts' previous session for
+  the ATR run-in and the S/R lines), Breeze 1-minute bars WITH volume and OI (`_clean` keeps `oi`;
+  `cpr_bt._intraday_by_session` drops it), disk cache first, cold ones newest first within `request_budget()` (300 in
+  market hours, 2,500 after). The running weekly is not on Breeze until it expires (`running`). NIFTY and India VIX
+  minutes from the local store.
+
+* **Checked against the video** (it is from Nov 2026: 18 Nov opened 25,358, VIX 15.73 — his "347 → 300 CE / 400 PE",
+  VIX 15.88): with range 3 × ATR (what he says he used then) the engine takes his 18 Nov 09:30 PE at 246.0, his 19 Nov
+  morning PE loss (−45 vs his −31) then the CE he locks at +89 (+87.6), his 20 Nov CE target (+122.6 vs 113), and the
+  expiry-day pattern (a big PE stop, then the 200-point PE). Gaps are his hand-moved targets and his ATR readings.
+* **First run, 2026-01-01 → 11-30 (220 sessions, 1 lot, ₹103 a trade)**: 378 trades, 58.2 % win, +568 pts, PF 1.10,
+  DD 846 pts, ≈ −₹2 k net — break-even after costs; Mar / Oct / Nov carry it, Jun-Sep lose. In-sample tries: wick ≤ 20 %
+  PF 1.24 (+₹33 k, DD 377), OI ≥ 50 % PF 1.17, S/R always on PF 1.13, range 3 × ATR PF 1.12; one trade a day PF 0.95.
+  A loader bug fixed the same day: the calendar must run past `end`, or the expiry helper asks Kite for the nearest
+  LISTED weekly (a Nov 2025 session was put on a Dec 2026 contract).
+
+* **📈 Option Chart popup** (`#omChartBtn` beside Logic, modal `#omChartModal`, `static/js/oi_momentum_chart.js`): pick a
+  date (◀ ▶ step through the run's trade days, else weekdays; the run's days are a dropdown) → `POST
+  /api/backtest/oi-momentum/day` (`omd.load(day, day, budget=14)` → `ome.chart_day`, the page's boxes as params) draws the
+  traded CE and PE 5-minute candles with SuperTrend(5, 1.5), VWAP, the previous-day / open lines, signal / BUY / exit
+  markers and each trade's stop / target, plus a strip of both premium % and the put OI share against their thresholds.
+  It is the same engine call as the run, so the trades drawn are the run's for that day. Routes 495 → 496.
+  `load` tops up the NIFTY / INDIAVIX store files first (`_top_up`, Zerodha → Fyers, the missing tail only): nothing else
+  reads INDIAVIX, so its file had stopped at 27 Nov 12:17 and every later day answered 404 "no VIX". A day on a weekly
+  still trading (2-3 Dec on the 9 Dec weekly) cannot be drawn until it expires: the 404 carries `suggest`
+  (`omd.last_drawable`, the newest session on an expired weekly) and the popup opens that day with the reason.
+
+* **Re-checked against both videos (the evening of 2026-12-03, the user: "totally mismatch")**: part 2 (54 min) says the
+  range box is "1.5 by default, now 3 with VIX up, 2.5 / 2 as it falls" — default moved to **3** (`max_range_atr=0` =
+  by VIX ≥15/13/11 → 3/2.5/2/1.5, steps ours); part 2 (3 min) says the trail moves "only after a candle finishes", so
+  `trail='candle'` stays the default (`'running'` = every new high at once, a box). Part 1's wick 20 % / OI > 50 % are the
+  older numbers; part 2's 40 % / 55 % are kept. His 18 Nov PE stop (246 → 212, ATR ≈ 11) fits no ATR of ours that would
+  also pass his 49-point signal candle under 3 × ATR — left. On his days: 18 Nov PE 246.0 (his +17, ours +12.3), 19 Nov
+  CE +87.6 (his +89), 20 Nov CE +122.6 (his 113). 2026-01-01 → 11-30, 1 lot: range 3 = 482 trades, 60.0 %, +832 pts,
+  PF 1.12, net +₹4.4 k (range 1.5: −₹2.0 k); S/R always on +₹23 k, one trade a day +₹12 k; Jun-Sep lose under every
+  setting — he resets target / switches by hand each morning on sideways days, which no fixed rule does.
+* **Exits re-checked against part 2 (later that evening)**: trail = fixed stop + (highest completed-candle high − fill),
+  "only after a candle finishes" — on 18 Nov it gives his "33 → 22" and, from his 212 stop, his +17 exactly. Target =
+  (VIX − 10) × 70 % × the 5-minute ATR (19 Nov 96.8 vs his ~99, 20 Nov 123 vs 113, 18 Nov not reached). His two PE stops
+  (33 / 31 pts) fit 3 × the 1-minute ATR (`sl_atr_tf=1`), but that stops his 19 / 20 Nov CEs out (+2.7 / −24.8 vs +89 /
+  +113) and the year reads −₹63 k — so the stop stays on the candle ATR. Square-off **15:29** (his "closes at 3:30"; 15:15
+  read ₹3.8 k better). `sr_target` is now `always | with_sr | off` (always kept: closest to his days, best year).
+  Defaults on 2026-01-01 → 11-30: 482 trades, PF 1.00 net, +₹0.6 k a lot.
+* **Two part-1 rules added (the user: "max DD is 81 K")** — both his, neither tuned: **Index side** (`index_side`, 27-30 min:
+  he buys calls only when the NIFTY contributors are up on yesterday's close, puts only when down → CE only while NIFTY
+  is above the previous close, PE only below; `DayData.prev_close`) and **Stop after a win** (`stop_after_win`, 34 min: "if
+  the first trade gives this much I don't take a second"). Defaults on, boxes `omIndexSide` / `omStopWin`. 2026-01-01 →
+  11-30, 1 lot: 239 trades, PF 1.24, net +₹54 k, DD ₹25.8 k (was 482, PF 1.00, +₹0.6 k, DD ₹81.7 k); each alone halves
+  the DD; his four days unchanged. `sr_block='vix'` (on below VIX 13, part 1) is a choice, not the default (+₹4 k only).
+
+* **Trailing stop on the chart**: each trade carries `trail_path` (`_walk(..., path=)`: the fixed stop at the fill, then
+  every raise — candle trail, the 95 % lock, a running trail) and the 📈 popup draws it as yellow steps to the exit.
+
+* **⚡ Find Best Params (2026-12-03)**: `POST /api/backtest/oi-momentum/optimise` (routes 496 → 497; polled on the
+  shared status route) → `oi_momentum_engine.sweep`. The ★ Video row is the page's settings as posted (the defaults =
+  his rules); stage 1 is `SWEEP_GRID` (target % 25/50/70/100 × range × ATR 1.5-3 / by VIX × S/R lines × index side ×
+  stop after a win = 240), stage 2 walks `SWEEP_WALK` (SL × ATR, trail, wick, OI %, premium %, momentum, target pull)
+  one box at a time from the best 5 until nothing improves. Net ₹ = premium pts × lot × lots − `brokerage_for(lots)` a
+  trade (the backtest's books), ≥ 30 trades, and each row carries its net in each half of the range (split at the
+  middle session) — in-sample, so a row good in one half only is luck. `chain_readings` / `day_series` are memoised on
+  the DayData (`_memo`), so a warm year is ~0.25 s a combo after the sessions are read once. USE fills the boxes; a
+  test holds every board row equal to `run_all` with its Params.
+Tests: `tests/test_oi_momentum_engine.py`.
 
 ## Sunshine Straddle backtest — removed
 

@@ -39,6 +39,7 @@
                 <option value="hilega_milega">🌀 Hilega Milega (RSI + VWMA)</option>
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
+                <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
                 <option value="st_ema_rsi_cci">🎓 2. ST EMA RSI CCI WR CPR BB + SL (Quantman PE)</option>
@@ -52,6 +53,7 @@
                 <option value="call_ratio">🧠 NIFTY Monthly Call Ratio 1:2 (No-Brainer)</option>
             </select>
             <button id="btLogicBtn" type="button" title="Explain this strategy's backtest logic in simple words" style="height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">💡 Logic</button>
+            <button id="omChartBtn" type="button" title="The traded CE and PE of one session on 5-minute candles, with SuperTrend, VWAP, previous-day lines, the five-strike premium / OI readings and the backtest's entries and exits" style="display:none;height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">📈 Option Chart</button>
             <button id="btCombinedBtn" type="button" title="Run every Simple Trader strategy and see them merged into one book" style="height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🧩 Combined</button>
             <button id="runBacktestBtn" class="btn-run" style="width:auto;margin:0;padding:8px 20px;font-size:12px;letter-spacing:.6px;">BACKTEST</button>
             <button id="runOptimiseBtn" class="btn-optimise" style="display:none;">⚡ Find Best Params</button>
@@ -802,6 +804,60 @@
                     <label for="mhMaxTrades">Max Entries / Day</label>
                     <input type="number" id="mhMaxTrades" value="2" min="1" max="10" step="1">
                 </div>
+                </fieldset>
+            </div>
+
+            <!-- OI + Premium Momentum (Prabhakaran Sir, Helping Tamil Traders): buy the slightly-ITM NIFTY CE / PE
+                 when its own 5-minute candle, the five-strike premium change and the five-strike OI change agree.
+                 Option data from ICICI Breeze (OI included); shares the Pivot Confluence Lots boxes.
+                 See src/trading_app/Backtest/oi_momentum_engine.py. -->
+            <div id="oiMomentumParamsRow" class="form-row" style="display:none">
+                <fieldset class="ind-block"><legend>Entry</legend>
+                <div class="form-group"><label for="omDirection">Direction</label>
+                    <select id="omDirection"><option value="both" selected>Both</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
+                <div class="form-group"><label for="omWick">Max Upper Wick %</label>
+                    <input type="number" id="omWick" value="40" min="0" max="100" step="5" title="Upper wick as a share of the signal candle's range. His rule sheet: 40 (part 1 said 20)."></div>
+                <div class="form-group"><label for="omRangeAtr">Max Range × ATR</label>
+                    <input type="number" id="omRangeAtr" value="3" min="0" step="0.25" title="Signal candle range at most this × the option's ATR(14). He says: 1.5 by default, 3 with VIX up (the video's setting), 2.5 / 2 as it falls. 0 = auto by VIX (≥15 → 3, ≥13 → 2.5, ≥11 → 2, else 1.5)."></div>
+                <div class="form-group"><label for="omPrem">Premium Change %</label>
+                    <input type="number" id="omPrem" value="5" min="0" step="1" title="Five-strike premium since 09:20: own side ≥ +this, the other ≤ −this."></div>
+                <div class="form-group"><label for="omOi">OI Share %</label>
+                    <input type="number" id="omOi" value="55" min="50" max="100" step="5" title="The other side's share of the OI added since 09:20 (puts for a CE buy)."></div>
+                <div class="form-group"><label for="omMomNeed">Momentum (of 3)</label>
+                    <input type="number" id="omMomNeed" value="2" min="1" max="3" step="1" title="Of the last 3 candles, this many closed above the candle before's high."></div>
+                <div class="form-group"><label for="omSr">S/R Blocker</label>
+                    <select id="omSr" title="No entry with a previous-day high/low (either option) or today's open within 1 ATR above.">
+                        <option value="after_fail" selected>After a failed trade</option><option value="on">Always</option><option value="vix">When VIX &lt; 13</option><option value="off">Off</option></select></div>
+                <div class="form-group"><label for="omIndexSide">Index side</label>
+                    <input type="checkbox" id="omIndexSide" checked title="His index-contributor check: buy CE only while NIFTY is above yesterday's close, PE only while below."></div>
+                <div class="form-group"><label for="omStopWin">Stop after a win</label>
+                    <input type="checkbox" id="omStopWin" checked title="'If the first trade gives this much, I don't take a second': no new trade that day once one has won."></div>
+                <div class="form-group"><label for="omMinVix">Min VIX</label>
+                    <input type="number" id="omMinVix" value="10" min="0" step="0.5"></div>
+                <div class="form-group"><label for="omEntryEnd">Last Entry</label>
+                    <input type="time" id="omEntryEnd" value="14:45"></div>
+                <div class="form-group"><label for="omMaxTrades">Max Trades / Day</label>
+                    <input type="number" id="omMaxTrades" value="0" min="0" step="1" title="0 = no limit."></div>
+                </fieldset>
+                <fieldset class="ind-block"><legend>Exit</legend>
+                <div class="form-group"><label for="omSlAtr">Stop × ATR</label>
+                    <span style="display:flex;gap:4px"><input type="number" id="omSlAtr" value="3" min="0.5" step="0.5" style="width:60px"><select id="omSlAtrTf" title="Which ATR(14) the fixed stop is measured in. 5-minute (the candle ATR the target uses) reproduces his 19 / 20 Nov CE trades; 1-minute fits his two PE stops (246 → 212, −31) but stops those CEs out."><option value="5" selected>5-min ATR</option><option value="1">1-min ATR</option></select></span></div>
+                <div class="form-group"><label for="omTargetPct">Target % (× (VIX−10) × ATR)</label>
+                    <input type="number" id="omTargetPct" value="70" min="0" step="5" title="He sets it each morning: 100 / 70 / 50 / 25."></div>
+                <div class="form-group"><label for="omTargetCap">Target Cap (pts)</label>
+                    <input type="number" id="omTargetCap" value="200" min="0" step="5"></div>
+                <div class="form-group"><label for="omSideVix">Sideways if VIX &lt;</label>
+                    <input type="number" id="omSideVix" value="13" min="0" step="0.5"></div>
+                <div class="form-group"><label for="omSideCap">…then Target Cap</label>
+                    <input type="number" id="omSideCap" value="15" min="0" step="1"></div>
+                <div class="form-group"><label for="omSrTarget">Target under prev-day H/L</label>
+                    <input type="checkbox" id="omSrTarget" checked title="A previous-day high/low of either option between entry and target pulls the target 10 points under it."></div>
+                <div class="form-group"><label for="omLockAt">Lock at % / to %</label>
+                    <span style="display:flex;gap:4px"><input type="number" id="omLockAt" value="95" min="0" max="100" step="1" style="width:60px"><input type="number" id="omLockTo" value="90" min="0" max="100" step="1" style="width:60px"></span></div>
+                <div class="form-group"><label for="omTrail">Trailing SL</label>
+                    <select id="omTrail" title="Candle close (his rule, part 2: the trail moves only after a candle finishes): fixed stop + (highest completed-candle high − fill). Running high: every new high lifts it at once."><option value="candle" selected>Candle close (his)</option><option value="running">Running high</option></select></div>
+                <div class="form-group"><label for="omCutoff">Square-off</label>
+                    <input type="time" id="omCutoff" value="15:29" title="He closes an open trade at 15:30."></div>
                 </fieldset>
             </div>
 
@@ -2521,6 +2577,17 @@
                 </div>
             </div>
 
+            <div id="omOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">📊 OI + Premium Momentum Best Params</h4>
+                    </div>
+                    <small id="omOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="omOptGrid"></div>
+                </div>
+            </div>
             <div id="tripleStOptimisePanel" style="display:none;">
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
@@ -2886,6 +2953,35 @@
 
 </div><!-- /backtest-container -->
 
+<!-- OI + Premium Momentum: one session's CE / PE charts (static/js/oi_momentum_chart.js) -->
+<div class="bt-modal-overlay" id="omChartModal" style="display:none;overflow:hidden;overscroll-behavior:contain;">
+    <div class="bt-modal-box" style="max-width:1600px;width:calc(100vw - 32px);height:calc(100vh - 32px);height:calc(100dvh - 32px);max-height:none;display:flex;flex-direction:column;">
+        <div class="bt-modal-hdr" style="flex-wrap:wrap;gap:8px;">
+            <div class="bt-modal-hdr-text">
+                <div class="bt-modal-title" id="omChartTitle">📈 Option Chart</div>
+                <div class="bt-modal-subtitle" id="omChartSub">Pick a date</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;margin-left:auto;">
+                <button type="button" id="omChartPrev" title="Previous session" style="height:30px;padding:0 10px;border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);color:var(--oip-text);cursor:pointer;">◀</button>
+                <input type="date" id="omChartDate" style="height:30px;padding:0 8px;border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);color:var(--oip-text);">
+                <button type="button" id="omChartNext" title="Next session" style="height:30px;padding:0 10px;border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);color:var(--oip-text);cursor:pointer;">▶</button>
+                <select id="omChartDays" title="Sessions the last backtest traded" style="height:30px;padding:0 8px;border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);color:var(--oip-text);"><option value="">Trade days…</option></select>
+            </div>
+            <button class="bt-modal-close" id="omChartClose" type="button">✕</button>
+        </div>
+        <div class="bt-modal-body" style="padding:8px 14px 10px;display:flex;flex-direction:column;overflow:hidden;gap:4px;">
+            <div id="omChartInfo" style="flex:none;font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+            <div style="flex:3 1 0;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartCeHdr" style="flex:none;font-weight:700;font-size:13px;margin-bottom:2px;">CE</div><div id="omChartCe" style="flex:1 1 0;min-height:0;"></div></div>
+                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartPeHdr" style="flex:none;font-weight:700;font-size:13px;margin-bottom:2px;">PE</div><div id="omChartPe" style="flex:1 1 0;min-height:0;"></div></div>
+            </div>
+            <div style="flex:none;font-weight:700;font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Five strikes since 09:20 — <span style="color:#16a34a">CE premium %</span> · <span style="color:#dc2626">PE premium %</span> (left, ±5 % bands) · <span style="color:#2563eb">put share of OI added = CE-buy reading</span> (right, 55 / 45 lines)</div>
+            <div id="omChartRead" style="flex:1.3 1 0;min-height:0;"></div>
+            <div id="omChartLegend" style="flex:none;font-size:11px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Orange line SuperTrend (green when up) · purple VWAP · grey dashed previous-day high / low and today's open · ● signal candle · ▲ entry · ▼ exit · red / green dashed = that trade's fixed stop / target · yellow steps = its trailing stop</div>
+            <div id="omChartTrades" style="flex:none;font-size:12px;line-height:1.5;"></div>
+        </div>
+    </div>
+</div>
 <div class="bt-modal-overlay" id="btLogicModal" style="display:none">
     <div class="bt-modal-box">
         <div class="bt-modal-hdr">
@@ -2904,4 +3000,5 @@
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_combined.js') }}?v={{ sv('js/backtest_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/oi_indicators.js') }}?v={{ sv('js/oi_indicators.js') }}"></script>
+<script src="{{ url_for('static', filename='js/oi_momentum_chart.js') }}?v={{ sv('js/oi_momentum_chart.js') }}"></script>
 {% endblock %}

@@ -37,6 +37,14 @@
         "/private/tmp/claude-501/-Users-kavinkumar--claude-spares-spare-ReinGU/0e344a3f-4f2e-487e-b852-574809302e6d/scratchpad/hsh"
       ],
       "port": 5059
+    },
+    {
+      "name": "index-contrib-harness",
+      "runtimeExecutable": "/Users/kavinkumar/Mine/.venv/bin/python",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/s/142432017480/scratchpad/harness/run.py"
+      ],
+      "port": 5055
     }
   ]
 }

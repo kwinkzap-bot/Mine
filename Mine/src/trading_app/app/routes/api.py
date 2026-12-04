@@ -7391,6 +7391,221 @@ def run_hull_suite_backtest_api():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+def _om_params(data):
+    """The OI + Premium Momentum settings from a request body (the page's boxes), defaults where blank."""
+    from trading_app.Backtest import oi_momentum_engine as ome
+    def _f(k, d):
+        try:
+            v = data.get(k)
+            return d if v is None or v == '' else float(v)
+        except (TypeError, ValueError):
+            return d
+    params = ome.Params(
+        max_upper_wick_pct=_f('max_upper_wick_pct', 40), max_range_atr=_f('max_range_atr', 3.0),
+        prem_pct=_f('prem_pct', 5), oi_share_pct=_f('oi_share_pct', 55),
+        momentum_bars=int(_f('momentum_bars', 3)), momentum_need=int(_f('momentum_need', 2)),
+        sr_block=str(data.get('sr_block') or 'after_fail'), sr_atr=_f('sr_atr', 1.0),
+        min_vix=_f('min_vix', 10), entry_end=str(data.get('entry_end') or '14:45'),
+        exit_cutoff=str(data.get('exit_cutoff') or '15:29'), sl_atr=_f('sl_atr', 3),
+        sl_atr_tf=1 if int(_f('sl_atr_tf', 5)) == 1 else 5,
+        target_pct=_f('target_pct', 70), target_cap=_f('target_cap', 200),
+        side_vix=_f('side_vix', 13), side_cap=_f('side_cap', 15),
+        sr_target=('off' if data.get('sr_target') in (False, 'off') else 'with_sr' if data.get('sr_target') == 'with_sr' else 'always'),
+        sr_target_buffer=_f('sr_target_buffer', 10),
+        lock_at=_f('lock_at', 95), lock_to=_f('lock_to', 90),
+        trail='running' if data.get('trail') == 'running' else 'candle',
+        index_side=bool(data.get('index_side', True)), stop_after_win=bool(data.get('stop_after_win', True)),
+        need_pullback=bool(data.get('need_pullback', True)),
+        max_trades=int(_f('max_trades_per_day', 0)), direction=str(data.get('direction') or 'both'))
+    return params, _f
+
+
+@api_bp.route('/backtest/oi-momentum', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_oi_momentum_backtest_api():
+    """OI + Premium Momentum (Prabhakaran Sir): buy the slightly-ITM NIFTY CE / PE when its own 5-minute
+    candle, the five-strike premium change and the five-strike OI change all agree. See
+    Backtest/oi_momentum_engine.py; data in service/oi_momentum_data.py.
+
+    Always a background task (twelve option contract-days a session, cold ones from Breeze within a
+    request budget), polled on /backtest/st-bb-rsi/status/<task_id>.
+    """
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    try:
+        data = request.get_json() or {}
+        start_date_str, end_date_str = data.get('start_date'), data.get('end_date')
+        if not start_date_str or not end_date_str:
+            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
+        from trading_app.Backtest import oi_momentum_engine as ome
+        from trading_app.service import oi_momentum_data as omd
+        from trading_app.Backtest.st_bb_rsi_engine import summarise, apply_compounding
+
+        params, _f = _om_params(data)
+        fixed_lots = max(1, int(_f('lots', 1)))
+        lot_value = _f('lot_value', 65) or 65
+        compounding = bool(data.get('compounding', False))
+        start_capital, per_lot = _f('start_capital', 25000), _f('per_lot', 0)
+        start = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        end = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+
+        task_id = uuid.uuid4().hex
+        task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0}}
+        with _sbr_tasks_lock:
+            _sbr_tasks[task_id] = task
+
+        def _run():
+            try:
+                def _progress(done, total):
+                    task['progress'] = {'done': done, 'total': total}
+                days, info = omd.load(start, end, progress=_progress)
+                trades, fails, signals = [], {}, 0
+                for d in days:
+                    t, dg = ome.run_day(d, params)
+                    trades += t
+                    signals += dg['signals']
+                    for k, v in dg['fails'].items():
+                        fails[k] = fails.get(k, 0) + v
+                summ = summarise(trades)
+                extra = apply_compounding(trades, int(lot_value), start_capital if compounding else fixed_lots * 50000.0,
+                                          per_lot, 27, fixed_lots=None if compounding else fixed_lots) if trades else {}
+                notes = []
+                if info['missing_data']:
+                    notes.append(f"{info['missing_data']} of {info['sessions']} sessions left out: option data not "
+                                 f"read yet ({info['requests']} of {info['budget']} Breeze requests spent"
+                                 f"{'; ICICI not logged in, cache only' if info.get('cache_only') else ''}). "
+                                 f"Run again to carry on from the cache.")
+                if info['running']:
+                    notes.append(f"{info['running']} sessions are on a weekly still listed (Breeze serves it after expiry).")
+                if info['no_vix']:
+                    notes.append(f"{info['no_vix']} sessions have no stored India VIX minutes.")
+                task['payload'] = {
+                    'success': True, 'trades': trades, 'option': {'lot': int(lot_value), 'index_trades': len(trades)},
+                    'warning': ' '.join(notes) or None,
+                    'ran': {'strategy': 'oi_momentum', 'symbol': 'NIFTY', 'interval': '5minute',
+                            'data_source': 'ICICI Breeze option minutes (OI) + stored NIFTY / VIX',
+                            'start_date': start_date_str, 'end_date': end_date_str,
+                            'bars': 0, 'index_signals': len(trades), 'signals': signals,
+                            'days': info['loaded'], 'sessions': info['sessions'], 'one_short': fails,
+                            'params': params.__dict__},
+                    'summary': {**{k: summ[k] for k in ('total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
+                                                        'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
+                                'pnl_basis': 'option', **extra},
+                }
+                logger.info('[OI MOM BT] %s→%s %d/%d sessions, %d trades, %d requests',
+                            start_date_str, end_date_str, info['loaded'], info['sessions'], len(trades), info['requests'])
+            except Exception as e:
+                logger.error('[OI MOM BT] failed: %s', e, exc_info=True)
+                task['payload'] = {'success': False, 'error': str(e)}
+            task['status'] = 'complete'
+
+        threading.Thread(target=_run, name=f'oimom-{task_id[:6]}', daemon=True).start()
+        return jsonify({'success': True, 'task_id': task_id})
+    except Exception as e:
+        logger.error(f"Error in OI Momentum backtest API: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/backtest/oi-momentum/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def oi_momentum_optimise_api():
+    """⚡ Find Best Params for OI + Premium Momentum: the page's settings are the ★ row (his rules), then a grid
+    over what he sets by hand plus a one-box walk (oi_momentum_engine.sweep). The sessions are read once, as
+    the backtest reads them; polled on /backtest/st-bb-rsi/status/<task_id>."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    try:
+        data = request.get_json() or {}
+        if not data.get('start_date') or not data.get('end_date'):
+            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
+        from trading_app.Backtest import oi_momentum_engine as ome
+        from trading_app.service import oi_momentum_data as omd
+        from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+
+        params, _f = _om_params(data)
+        lots = max(1, int(_f('lots', 1)))
+        lot_value = _f('lot_value', 65) or 65
+        start = datetime.strptime(data['start_date'], '%Y-%m-%d').date()
+        end = datetime.strptime(data['end_date'], '%Y-%m-%d').date()
+        task_id = uuid.uuid4().hex
+        task = {'status': 'running', 'started': _time.time(),
+                'progress': {'done': 0, 'total': 0, 'unit': 'sessions read'}}
+        with _sbr_tasks_lock:
+            _sbr_tasks[task_id] = task
+
+        def _run():
+            try:
+                def _load(done, total):
+                    task['progress'] = {'done': done, 'total': total, 'unit': 'sessions read'}
+                days, info = omd.load(start, end, progress=_load)
+                if not days:
+                    raise ValueError('No session with option data in that range')
+
+                def _swept(done, total):
+                    task['progress'] = {'done': done, 'total': total, 'unit': 'combos'}
+                out = ome.sweep(days, params, lot_value=lot_value, lots=lots, brokerage=brokerage_for(lots),
+                                progress=_swept)
+                star = out['star']
+                rows = [star] + [r for r in out['results'] if any(r[k] != star[k] for k in out['swept'])][:150]
+                task['payload'] = {
+                    'success': True, 'results': rows, 'tested': out['tested'], 'split': out['split'],
+                    'swept': out['swept'], 'min_trades': ome.MIN_TRADES, 'days': len(days),
+                    'sessions': info['sessions'], 'missing': info['missing_data'], 'lots': lots,
+                    'lot_value': lot_value, 'start_date': data['start_date'], 'end_date': data['end_date'],
+                }
+                logger.info('[OI MOM OPT] %s→%s %d days, %d combos', data['start_date'], data['end_date'],
+                            len(days), out['tested'])
+            except Exception as e:
+                logger.error('[OI MOM OPT] failed: %s', e, exc_info=True)
+                task['payload'] = {'success': False, 'error': str(e)}
+            task['status'] = 'complete'
+
+        threading.Thread(target=_run, name=f'oimopt-{task_id[:6]}', daemon=True).start()
+        return jsonify({'success': True, 'task_id': task_id})
+    except Exception as e:
+        logger.error(f"Error in OI Momentum optimise API: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/backtest/oi-momentum/day', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def oi_momentum_day_api():
+    """One session of the OI + Premium Momentum backtest for the Option Chart popup: the traded CE and PE
+    on 5-minute candles with SuperTrend / VWAP / S/R lines, the day's trades, and the five-strike premium
+    and OI readings — run with the page's settings. Reads the option cache; a cold session spends at most
+    a dozen Breeze requests."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    try:
+        data = request.get_json() or {}
+        try:
+            day = datetime.strptime(str(data.get('date') or ''), '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Pick a date'}), 400
+        from trading_app.Backtest import oi_momentum_engine as ome
+        from trading_app.service import oi_momentum_data as omd
+        params, _ = _om_params(data)
+        days, info = omd.load(day, day, budget=14)
+        if not days:
+            why = ('not a trading session in the store' if not info['sessions']
+                   else 'its weekly is still trading and ICICI serves an option only after it expires — pick an earlier day' if info['running']
+                   else 'no India VIX minutes stored for it' if info['no_vix']
+                   else 'option data could not be read (ICICI login?)')
+            suggest = omd.last_drawable(day) if info['running'] else None
+            return jsonify({'success': False, 'error': f'{day:%d %b %Y}: {why}.',
+                            'suggest': suggest.isoformat() if suggest else None}), 404
+        return jsonify({'success': True, **ome.chart_day(days[0], params)})
+    except Exception as e:
+        logger.error(f"Error in OI Momentum day chart: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 @api_bp.route('/backtest/st-ema-rsi-cci', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
@@ -16144,6 +16359,46 @@ def algo_sc_settings() -> EndpointResponse:
         return jsonify({'success': True, 'params': params})
     except Exception as e:
         logger.error(f'[sc/settings] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/event-blackouts', methods=['GET', 'POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_event_blackouts() -> EndpointResponse:
+    """RBI-style event days: GET lists them (and the one in force now); POST adds one
+    {date, start, end, resume_after, from_open, label}. Every intraday algo reads the file at
+    each entry, so no restart (app/utils/event_blackout.py)."""
+    from trading_app.app.utils import event_blackout as eb
+    try:
+        if request.method == 'POST':
+            data = request.get_json(silent=True) or {}
+            try:
+                ev = eb.add(data)
+            except ValueError as e:
+                return jsonify({'success': False, 'error': str(e)}), 400
+            logger.warning(f"[event-blackouts] {session.get('username')} added {ev}")
+            return jsonify({'success': True, 'event': ev, **eb.status()})
+        return jsonify({'success': True, **eb.status()})
+    except Exception as e:
+        logger.error(f'[event-blackouts] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/event-blackouts/<event_id>', methods=['DELETE'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_event_blackout_delete(event_id: str) -> EndpointResponse:
+    from trading_app.app.utils import event_blackout as eb
+    try:
+        if not eb.remove(event_id):
+            return jsonify({'success': False, 'error': 'no such event'}), 404
+        logger.warning(f"[event-blackouts] {session.get('username')} removed {event_id}")
+        return jsonify({'success': True, **eb.status()})
+    except Exception as e:
+        logger.error(f'[event-blackouts] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 

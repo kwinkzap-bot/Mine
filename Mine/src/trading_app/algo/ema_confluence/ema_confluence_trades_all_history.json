@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "JINDALSTEL",
+    "direction": "BUY",
+    "mode": "paper",
+    "qty": 625,
+    "lot_size": 625,
+    "entry_price": 1134.4,
+    "exit_price": 1100.6,
+    "spot_entry_price": 1124.9,
+    "spot_exit_price": 1093.3,
+    "sl_price": 1093.3,
+    "target_price": 1293.63,
+    "pnl": -21125.0,
+    "reason": "SL",
+    "signal_date": "2026-11-19",
+    "entry_time": "2026-11-20T14:41:08.185392",
+    "exit_time": "2026-12-04T10:05:14.726327",
+    "date": "2026-12-04"
+  },
+  {
     "symbol": "AUBANK",
     "direction": "SELL",
     "mode": "paper",

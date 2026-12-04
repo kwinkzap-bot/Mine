@@ -674,6 +674,15 @@ class TMFAlgo:
 
     def _fire_entry(self, symbol: str, s: Dict[str, Any], capital_per_trade: float, algo_active: bool) -> None:
         from trading_app.Backtest.tmf_symbol_universe import TMF_EQUITY_LEVERAGE
+        from trading_app.app.utils.event_blackout import blocked
+        why = blocked(None, f'TMF {symbol}')
+        if why:
+            # Nothing placed, paper or live; the stock's setup is over for the day like any
+            # trigger that cannot be taken (a later one would be chasing this move).
+            s['phase'] = 'done'
+            s['exit_reason'] = why
+            logger.info(f"[TMF] {symbol}: {s['direction'].upper()} trigger hit @ {s['trigger']} — {why}")
+            return
         direction = s['direction']
         trigger   = s['trigger']
         qty = max(1, int((capital_per_trade * TMF_EQUITY_LEVERAGE) // trigger)) if trigger > 0 else 1

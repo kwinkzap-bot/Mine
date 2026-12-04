@@ -185,6 +185,16 @@ def multichart():
     """
     return render_template('multichart.html')
 
+@pages_bp.route('/index-contributors')
+@require_user_auth
+def index_contributors():
+    """Index Contributors — points per stock, advance/decline, weightage, sector rotation.
+
+    No @login_required: the data comes from the symbol-speaking provider
+    (Fyers/ICICI); the page's API answers 401 without one.
+    """
+    return render_template('index_contrib.html')
+
 @pages_bp.route('/replay')
 @require_user_auth
 @login_required

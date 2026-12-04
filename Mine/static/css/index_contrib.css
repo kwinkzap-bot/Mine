@@ -1,0 +1,139 @@
+/* Index Contributors page (/index-contributors) — theme tokens from theme.css.
+ * Layout after stockmojo's: index list | chart on top; positive | butterfly | negative below.
+ * Type and controls follow the app's own: the shared grid's card title / table / badge
+ * (components/data-grid.css, used directly for the two tables and the counts) and the
+ * Multichart page's segmented switch. */
+/* No padding of its own: the app's .container already gives every page its 8 px (as Multichart / Trend). */
+.ic-page { color: var(--color-text); display: flex; flex-direction: column; gap: 8px; }
+.ic-banner { background: rgba(217, 119, 6, .12); color: var(--color-warning); border: 1px solid var(--color-warning);
+  border-radius: 6px; padding: 6px 10px; font-size: 11px; }
+
+.ic-top { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 8px; height: 360px; }
+.ic-bottom { display: grid; grid-template-columns: 280px minmax(0, 1fr) 280px; gap: 8px; align-items: start; }
+
+.ic-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px;
+  box-shadow: var(--shadow-card); min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* = .dg-card-hdr / .dg-card-title */
+.ic-card-h { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px; flex: 0 0 auto;
+  border-bottom: 1px solid var(--color-border-sub);
+  font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--color-text); }
+.ic-card-h.ic-pos { color: var(--color-pos); } .ic-card-h.ic-neg { color: var(--color-neg); }
+.ic-ico { width: 12px; height: 12px; border: 2px solid var(--color-accent); border-radius: 2px; position: relative; flex: 0 0 auto; }
+.ic-ico::before, .ic-ico::after { content: ''; position: absolute; top: 1px; width: 2px; height: 5px; background: var(--color-accent); }
+.ic-ico::before { left: 2px; } .ic-ico::after { left: 5px; height: 3px; }
+.ic-spacer { flex: 1; }
+.ic-muted { color: var(--color-text-3); font-weight: 400; font-size: 10px; text-transform: none; letter-spacing: 0; }
+.ic-mono { font-family: ui-monospace, Menlo, monospace; font-size: 10px; }
+.ic-info { border: 1px solid var(--color-border); background: transparent; color: var(--color-text-3);
+  border-radius: 50%; width: 18px; height: 18px; cursor: pointer; font-size: 10px; padding: 0; line-height: 1; }
+.ic-info:hover { color: var(--color-text); }
+
+/* segmented switches = Multichart's .mc-src */
+.ic-seg { display: inline-flex; border: 1px solid var(--color-border); border-radius: 5px; overflow: hidden; }
+#icModes { display: flex; margin: 8px 12px 6px; }
+#icModes button { flex: 1; }
+.ic-seg button { height: 22px; padding: 0 8px; border: 0; background: var(--color-surface); color: var(--color-text-3);
+  font-size: 10px; font-weight: 600; letter-spacing: .03em; cursor: pointer; }
+.ic-seg button + button { border-left: 1px solid var(--color-border); }
+.ic-seg button:hover { color: var(--color-text); }
+.ic-seg button.active { color: #fff; background: var(--color-accent); }
+.ic-row { display: flex; gap: 8px; align-items: center; padding: 0 12px 8px; }
+.ic-date, .ic-btn { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border);
+  border-radius: 5px; height: 22px; padding: 0 6px; font-size: 10px; }
+.ic-btn { cursor: pointer; }
+
+/* left card: the index list */
+.ic-side { height: 100%; }
+.ic-list-h { display: grid; grid-template-columns: 1fr 80px 56px; align-items: center; padding: 6px 12px;
+  font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--color-text-3);
+  background: var(--color-bg); border-top: 1px solid var(--color-border-sub); border-bottom: 1px solid var(--color-border-sub); }
+.ic-r { text-align: right; }
+.ic-sort { border: 0; background: transparent; color: inherit; cursor: pointer; text-align: right; padding: 0;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.ic-list { flex: 1; overflow-y: auto; min-height: 0; }
+.ic-item { display: grid; grid-template-columns: 1fr 80px 56px; align-items: center; padding: 5px 12px; font-size: 10.5px;
+  cursor: pointer; border-bottom: 1px solid var(--color-border-sub); }
+.ic-item:hover { background: var(--color-row-hover); }
+.ic-item.active { background: var(--color-accent-dim); box-shadow: inset 3px 0 0 var(--color-accent); }
+.ic-item.active .n { color: var(--color-accent); }
+.ic-item .n { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; font-weight: 600; }
+.ic-item .p, .ic-item .c { text-align: right; font-variant-numeric: tabular-nums; }
+.ic-item .c { font-weight: 700; }
+.pos { color: var(--color-pos); } .neg { color: var(--color-neg); }
+
+/* letter discs in place of logos */
+.ic-av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 16px; height: 16px;
+  border-radius: 50%; color: #fff; font-size: 7px; font-weight: 700; letter-spacing: -.2px; margin-right: 6px; vertical-align: middle; }
+.ic-item .ic-av { margin-right: 0; }
+
+/* chart card */
+.ic-chart-card { height: 100%; }
+.ic-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 600; cursor: pointer;
+  color: var(--color-text-2); }
+.ic-switch input { display: none; }
+.ic-knob { width: 24px; height: 13px; border-radius: 7px; background: var(--color-border); position: relative; transition: background .15s; }
+.ic-knob::after { content: ''; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+.ic-switch input:checked + .ic-knob { background: var(--color-accent); }
+.ic-switch input:checked + .ic-knob::after { left: 13px; }
+.ic-upd { font-size: 10px; font-weight: 400; color: var(--color-text-3); margin-left: 10px; }
+.ic-upd b { font-weight: 600; color: var(--color-text-2); }
+.ic-ring { position: relative; width: 24px; height: 24px; margin-left: 6px; flex: 0 0 auto; }
+.ic-ring svg { width: 24px; height: 24px; transform: rotate(-90deg); }
+.ic-ring circle { fill: none; stroke-width: 3; }
+.ic-ring .bg { stroke: var(--color-border-sub); }
+.ic-ring .fg { stroke: var(--color-accent); stroke-linecap: round; transition: stroke-dashoffset .9s linear; }
+.ic-ring b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700; color: var(--color-text-2); }
+.ic-ring.idle .fg { stroke: transparent; }
+.ic-replay-bar { display: flex; gap: 8px; align-items: center; padding: 5px 12px; border-bottom: 1px solid var(--color-border-sub); }
+.ic-replay-bar input[type=range] { flex: 1; }
+.ic-chart-wrap { position: relative; flex: 1; min-height: 0; padding: 4px 8px 4px; }
+.ic-legend { position: absolute; top: 4px; left: 60px; z-index: 2; display: flex; gap: 2px; background: var(--color-surface);
+  border: 1px solid var(--color-border-sub); border-radius: 4px; padding: 1px 4px; }
+.ic-lg { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; cursor: pointer;
+  font-size: 10px; font-weight: 600; padding: 2px 4px; }
+.ic-lg.off { opacity: .35; text-decoration: line-through; }
+
+/* bottom cards */
+.ic-sum { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 24px; cursor: help;
+  text-transform: none; letter-spacing: 0; }
+.ic-sum span + span { margin-left: 3px; }
+.ic-tbl { max-height: 560px; overflow-y: auto; }
+.ic-tbl .dg-table { width: 100%; }
+.ic-tbl .dg-table .dg-th.r, .ic-tbl .dg-table .dg-td.r { text-align: right; }
+.ic-tbl .dg-td.s { font-weight: 600; }
+
+/* butterfly: positives grow left from the centre, negatives right */
+.ic-fly { max-height: 560px; overflow-y: auto; padding: 6px 10px; }
+.ic-fly-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(30px,100px) minmax(30px,100px) minmax(0,1fr);
+  align-items: center; font-size: 10.5px; height: 26px; font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--color-border-sub); }
+.ic-fly-row:last-child { border-bottom: 0; }
+.ic-fly-row .ls { display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; white-space: nowrap; overflow: hidden; }
+.ic-fly-row .rs { display: flex; align-items: center; padding-left: 8px; white-space: nowrap; overflow: hidden; }
+.ic-fly-row .nm { font-weight: 600; }
+.ic-fly-row .lv { color: var(--color-pos); font-weight: 700; margin-left: 5px; }
+.ic-fly-row .rv { color: var(--color-neg); font-weight: 700; margin-right: 8px; }
+.ic-fly-row .lb, .ic-fly-row .rb { height: 11px; position: relative; }
+.ic-fly-row .lb i { position: absolute; right: 0; top: 0; bottom: 0; border-radius: 2px 0 0 2px;
+  background: var(--color-pos); opacity: .8; }
+.ic-fly-row .rb i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 2px 2px 0;
+  background: var(--color-neg); opacity: .8; }
+
+.ic-modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+.ic-modal-box { background: var(--color-surface); color: var(--color-text); border-radius: 10px; max-width: 620px; width: 92%;
+  border: 1px solid var(--color-border); box-shadow: var(--shadow-card); }
+.ic-modal-body { padding: 4px 16px 12px; font-size: 11px; line-height: 1.55; }
+
+@media (max-width: 1100px) {
+  .ic-top { grid-template-columns: 1fr; height: auto; }
+  .ic-side { height: 320px; }
+  .ic-chart-card { height: 360px; }
+  .ic-bottom { grid-template-columns: 1fr; }
+}
+
+.ic-page [hidden], .ic-modal[hidden] { display: none !important; }
+
+/* Header side text reads like .dg-card-meta, not like the title it sits beside. */
+.ic-card-h .ic-switch, .ic-card-h .ic-upd, .ic-card-h .ic-ring { text-transform: none; letter-spacing: 0; }

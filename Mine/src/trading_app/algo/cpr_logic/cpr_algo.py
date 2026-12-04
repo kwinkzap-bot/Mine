@@ -572,6 +572,14 @@ class CPRAlgo:
             self._alert('cpr_setup', f"CPR setup — {t['trade']} NIFTY", f"{t['strategy']}: entry "
                         f"{t['entry']:,.0f} · SL {t['sl']:,.0f} · target {t['target']:,.0f}", t)
         elif kind == 'fill':
+            from trading_app.app.utils.event_blackout import blocked
+            why = blocked(now, 'CPR')
+            if why:
+                t['missed'] = True
+                t['legs'] = {}
+                t['error'] = why
+                self._note(f"{label}: entry {t['entry']:,.0f} crossed at {t['fill_time']} — {why}, not traded")
+                return
             self._enter(t, now)
         elif kind == 'exit':
             self._leave(t, now)

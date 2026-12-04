@@ -608,6 +608,9 @@ class StraddleAlgo:
         at = now.replace(hour=h, minute=m, second=0, microsecond=0)
         if now < at or not self._is_entry_day(today, s):
             return
+        from trading_app.app.utils.event_blackout import blocked
+        if blocked(now, 'Straddle'):
+            return
         if now > at + timedelta(minutes=eng.ENTRY_WINDOW_MINS):
             self.state['last_entry_date'] = today.isoformat()
             self._alert('straddle_order_failed', f"Straddle — {today} entry missed",

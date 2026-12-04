@@ -724,6 +724,14 @@ class StBbRsiAlgo:
             self._leave(t, ev, now)
 
     def _enter(self, t: Dict[str, Any], now: datetime, s: Dict[str, Any]) -> None:
+        from trading_app.app.utils.event_blackout import blocked
+        why = blocked(now, self.p.tag)
+        if why:
+            # An RBI-style event window: no new entry, paper or live. Recorded as missed so the
+            # engine's next setup is free to trade once the window is over.
+            t.update(status='missed', legs={}, pending_entry=False, error=why)
+            self._note(f"#{t['n']} {t['type']}: {why} — not entered")
+            return
         t['mode'] = mode(self.username, self.p)                  # the toggle as it stands at the entry
         opt_type = eng.option_type(t)
         spot = self._spot()

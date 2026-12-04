@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Index Contributors{% endblock %}
+
+{% block head %}
+{{ super() }}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/index_contrib.css') }}?v={{ sv('css/index_contrib.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="ic-page" id="icPage">
+  <div class="ic-banner" id="icBanner" hidden></div>
+
+  <!-- Top: the index list beside the chart -->
+  <div class="ic-top">
+    <aside class="ic-card ic-side">
+      <div class="ic-card-h"><span class="ic-ico" aria-hidden="true"></span>Index Contribution
+        <span class="ic-spacer"></span>
+        <button class="ic-info" id="icLogicBtn" title="How the points and weights are worked out">ⓘ</button></div>
+      <div class="ic-seg" id="icModes">
+        <button data-mode="prev" title="Change since the previous close">Prev</button>
+        <button data-mode="intraday" class="active" title="Change since the 09:15 candle's close">Intraday</button>
+        <button data-mode="1" title="Change over the last minute">1m</button>
+        <button data-mode="3" title="Change over the last 3 minutes">3m</button>
+        <button data-mode="5" title="Change over the last 5 minutes">5m</button>
+        <button data-mode="15" title="Change over the last 15 minutes">15m</button>
+        <button data-mode="60" title="Change over the last hour">1h</button>
+      </div>
+      <div class="ic-row">
+        <div class="ic-seg" id="icSrc">
+          <button data-src="live" class="active">Live</button>
+          <button data-src="hist">Historical</button>
+        </div>
+        <input type="date" id="icDate" class="ic-date" hidden>
+      </div>
+      <div class="ic-list-h">
+        <span>Index</span><span class="ic-r">Price</span>
+        <button class="ic-sort" id="icSort" title="Sort by change">Chg% <span id="icSortIcon">⇅</span></button>
+      </div>
+      <div class="ic-list" id="icList"></div>
+    </aside>
+
+    <section class="ic-card ic-chart-card" id="icChartCard">
+      <div class="ic-card-h ic-chart-h">
+        <span class="ic-ico" aria-hidden="true"></span><span id="icChartTitle">NIFTY Index Contribution</span>
+        <span class="ic-spacer"></span>
+        <label class="ic-switch" title="Step through the day minute by minute">Replay
+          <input type="checkbox" id="icReplay"><span class="ic-knob"></span></label>
+        <span class="ic-upd">Last updated: <b id="icUpdated">—</b></span>
+        <span class="ic-ring" id="icRing" title="Seconds to the next refresh">
+          <svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15.5"></circle>
+            <circle class="fg" id="icRingArc" cx="18" cy="18" r="15.5"></circle></svg>
+          <b id="icRingN">—</b></span>
+      </div>
+      <div class="ic-replay-bar" id="icReplayBar" hidden>
+        <button id="icPlay" class="ic-btn" title="Play">▶</button>
+        <input type="range" id="icScrub" min="0" max="0" value="0">
+        <span id="icScrubLbl" class="ic-mono">—</span>
+        <select id="icSpeed" class="ic-btn" title="Replay speed">
+          <option value="400">1×</option><option value="150" selected>3×</option><option value="40">10×</option>
+        </select>
+      </div>
+      <div class="ic-chart-wrap">
+        <div class="ic-legend" id="icLegend"></div>
+        <canvas id="icChart"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <!-- Bottom: who added, the butterfly, who took away -->
+  <div class="ic-bottom">
+    <div class="ic-card">
+      <div class="ic-card-h ic-pos">Positive Contributors <span class="dg-badge dg-badge--pos" id="icPosN">0</span></div>
+      <div class="ic-tbl" id="icPosTbl"></div>
+    </div>
+    <div class="ic-card">
+      <div class="ic-card-h"><span id="icPtsTitle">Points Contribution</span>
+        <span class="ic-sum" id="icPtsSum"></span><span class="ic-spacer"></span></div>
+      <div class="ic-fly" id="icFly"></div>
+    </div>
+    <div class="ic-card">
+      <div class="ic-card-h ic-neg">Negative Contributors <span class="dg-badge dg-badge--neg" id="icNegN">0</span></div>
+      <div class="ic-tbl" id="icNegTbl"></div>
+    </div>
+  </div>
+</div>
+
+<div class="ic-modal" id="icLogic" hidden>
+  <div class="ic-modal-box">
+    <div class="ic-card-h">How this page works <span class="ic-spacer"></span><button class="ic-btn" id="icLogicClose">✕</button></div>
+    <div class="ic-modal-body">
+      <p><b>Points.</b> An index is Σ k<sub>i</sub>·P<sub>i</sub> (free-float shares × capping ÷ divisor). A stock's points over a
+        window are k<sub>i</sub> × its price change, so the points add up to the index's move.</p>
+      <p><b>Where k comes from.</b> NSE's weight feed refuses scripts, so k is <i>fitted</i>: non-negative least squares of the
+        index's 1-minute changes on its constituents' 1-minute changes over the last 4 settled sessions.
+        <span id="icFit"></span></p>
+      <p><b>Modes.</b> Prev = since the previous close · Intraday = since the 09:15 candle's close · 1m … 1h = over the
+        last N minutes (the chart then shows that rolling window at each minute).</p>
+      <p><b>Chart.</b> Positive Points = the sum of every stock adding to the index over the chosen window at that minute;
+        Negative Points = the sum of those taking away (drawn as a size). The dotted line is the index (left axis).</p>
+      <p class="ic-muted" id="icSource">Constituents: NSE's archive lists (SENSEX: NIFTY 50 ∪ known SENSEX names, pruned by
+        the fit). Bars and quotes: Zerodha Kite.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/index_contrib.js') }}?v={{ sv('js/index_contrib.js') }}"></script>
+{% endblock %}

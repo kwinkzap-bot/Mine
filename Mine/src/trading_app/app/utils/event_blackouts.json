@@ -1,0 +1,6 @@
+{
+  "events": [
+    {"id": "rbi20261204", "date": "2026-12-04", "start": "10:00", "end": "10:15", "resume_after": 30, "from_open": true, "label": "RBI policy"},
+    {"id": "rbi20270205", "date": "2027-02-05", "start": "10:00", "end": "10:15", "resume_after": 30, "from_open": true, "label": "RBI policy"}
+  ]
+}

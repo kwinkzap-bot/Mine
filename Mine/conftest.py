@@ -54,3 +54,13 @@ def _block_outbound_side_effects(monkeypatch):
                             os.path.join(tempfile.mkdtemp(), "sm_daily_values.csv"))
     except Exception:
         pass
+    # Event blackouts (RBI days, app/utils/event_blackout.py) are read by every entry path
+    # off the real clock: on a real event morning the real file would skip the entries the
+    # algo tests drive. Every test starts with no events; its own tests patch the same name.
+    try:
+        import tempfile
+        from trading_app.app.utils import event_blackout as eb
+        monkeypatch.setattr(eb, "PATH", os.path.join(tempfile.mkdtemp(), "event_blackouts.json"))
+        eb._cache.update(mtime=None, events=[])
+    except Exception:
+        pass

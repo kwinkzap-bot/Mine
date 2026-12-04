@@ -12,6 +12,7 @@ def register_blueprints(app):
     from trading_app.app.routes.watchlist_api import watchlist_bp
     from trading_app.app.routes.multichart_api import multichart_bp
     from trading_app.app.routes.trend_api import trend_bp
+    from trading_app.app.routes.index_contrib_api import index_contrib_bp
 
     # Register blueprints
     app.register_blueprint(pages_bp)
@@ -22,3 +23,4 @@ def register_blueprints(app):
     app.register_blueprint(watchlist_bp, url_prefix='/api/watchlist')
     app.register_blueprint(multichart_bp, url_prefix='/api/multichart')
     app.register_blueprint(trend_bp, url_prefix='/api/trend')
+    app.register_blueprint(index_contrib_bp, url_prefix='/api/index-contrib')

@@ -573,6 +573,10 @@ def take_call(username, plan, meta=None) -> dict:
         return skipped('TG_CALLS_ACTIVE is off — call parsed but not traded')
     if not _in_hours(username):
         return skipped('outside trading hours')
+    from trading_app.app.utils.event_blackout import blocked
+    why = blocked(None, f'TgCall {label}')
+    if why:
+        return skipped(why)
 
     try:
         chain = _chain_meta(symbol) if symbol else {}
