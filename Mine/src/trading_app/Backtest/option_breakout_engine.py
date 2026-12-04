@@ -46,6 +46,7 @@ import pandas as pd
 # reads the identical keys off both. Shared rather than copied so the two
 # cannot drift into disagreeing about what "profit factor" means.
 from trading_app.Backtest.second_candle_engine import _summary
+from trading_app.Backtest.event_blackout_filter import excludes_events, split
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ _MIN_RANGE = 0.05
 
 
 class OptionBreakoutEngine:
+    def _event_summarise(self, trades):
+        return summarise(trades, legs_scanned=len(self.legs), legs_with_data=len(prepare_legs(self.legs)),
+                         days_scanned=len({l.get('day') for l in self.legs}))
+
 
     def __init__(
         self,
@@ -75,6 +80,7 @@ class OptionBreakoutEngine:
 
     # ── Main loop ─────────────────────────────────────────────────────────────
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def run(self):
         prepared = prepare_legs(self.legs)
         trades = [t for t in (
@@ -334,6 +340,7 @@ def rank_combos(trades_by_combo, min_trades: int = 3) -> list:
     """
     results = []
     for (ci, rr, buf), trades in trades_by_combo.items():
+        trades = split(trades)[0]                     # RBI-day windows out
         for label, only in _LEG_GRID:
             subset = ([t for t in trades if t['option_type'] == only]
                       if only else list(trades))

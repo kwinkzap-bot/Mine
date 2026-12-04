@@ -4949,14 +4949,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 rows: g.results || [],
                 columns,
                 empty: 'No combos passed the filter.',
-                defaultSort: { key: 'net_pnl_inr', dir: 'desc' },
+                defaultSort: { key: spec.defaultSortKey || 'net_pnl_inr', dir: 'desc' },
                 // Highlight the leading row only while it's genuinely the
                 // ₹-P&L leader — i.e. still sorted net_pnl_inr desc, matching
                 // the pre-DataGrid `highlightBest` behaviour. A ★ Default row
                 // (the page's own settings, Hull Suite) is marked as on the single grid.
                 rowClass: (row, i) => {
                     const st = tfState.sortState;
-                    const isLeader = st && st.key === 'net_pnl_inr' && st.dir === 'desc';
+                    const isLeader = st && st.key === (spec.defaultSortKey || 'net_pnl_inr') && st.dir === 'desc';
                     return [(i === 0 && isLeader) ? 'opt-best' : '', row && row._current ? 'opt-default' : ''].join(' ').trim();
                 },
                 onSorted: (rows, sortState) => {
@@ -5804,6 +5804,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const cols = [
             { label: '#', key: null, fmt: (r, i) => r._current ? '★' : i + 1 },
             ...varies.map(k => ({ label: label(k), key: k, fmt: r => show(r[k], k) })),
+            // The board's order: (net ÷ max DD) × (win % ÷ 50), after costs (hull_suite_optimise.balanced_score).
+            { label: 'Score', key: 'score', fmt: r => `<b title="(net P&L ÷ max drawdown) × (win % ÷ 50), after brokerage — the board's ranking">${(r.score ?? 0).toFixed(2)}</b>` },
             { label: 'Trades', key: 'total_trades', fmt: r => r.total_trades },
             { label: 'Win%', key: 'win_rate', fmt: r => `${(r.win_rate ?? 0).toFixed(0)}%` },
             { label: 'Index P&L (pts)', key: 'index_pnl', fmt: r => _scPtsCell(idxPts(r)) },
@@ -5862,7 +5864,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const cur = data.current;
             const inSweep = cur && (data.timeframes || []).includes(cur.timeframe);
             metaEl.textContent = `${data.total_combos_tested} combos · ${data.symbol} · multi-TF (${tfs}) · `
-                + `${data.start_date} → ${data.end_date} · ranked on ${isOpt ? 'option' : 'index'} P&L`
+                + `${data.start_date} → ${data.end_date} · ranked on Score = (${isOpt ? 'option' : 'index'} net ÷ max DD) × (win % ÷ 50), after brokerage`
                 + (isOpt ? ' · every row booked on REAL option candles, as BACKTEST books it (the index sweep only shortlists)'
                          : (data.option_error ? ` · option pricing unavailable (${data.option_error})` : ''))
                 + ' · ★ = your current settings on that timeframe'
@@ -5887,7 +5889,7 @@ document.addEventListener('DOMContentLoaded', function() {
         _renderOptTfGrids(container, groups, cols.filter(c => !(_optColHideable(c.label) && hidden.has(c.label))), {
             idPrefix: gridId + '-tf', isLive: () => false, ownIndex: true,
             applyFn: applySbrStrategyResult('hull_suite', data.swept || []),
-            stateStore: _hsOptGroupsByTf, derivedSort: derived,
+            stateStore: _hsOptGroupsByTf, derivedSort: derived, defaultSortKey: 'score',
         });
         // Open the page's own timeframe's board (the rest stay folded, as Candle Breakout's).
         const page = groups.findIndex(g => g.tf === (data.current || {}).timeframe);
@@ -6078,14 +6080,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 const isOpt = data.basis === 'option';
                 const tfs = (data.timeframes || []).map(tf => SBR_TF_LABEL[tf] || tf).join(' / ');
                 metaEl.textContent = `${data.total_combos_tested} combos · ${data.symbol} · ${tfs || data.interval} · `
-                    + `${data.start_date} → ${data.end_date} · ranked on ${isOpt ? 'option' : 'index'} P&L`
+                    + `${data.start_date} → ${data.end_date} · ranked on Score = (${isOpt ? 'option' : 'index'} net ÷ max DD) × (win % ÷ 50), after brokerage`
                     + (isOpt ? ` · every row booked on REAL option candles, as BACKTEST books it (the index sweep only shortlists the best ${data.verified - 1})`
                              : (data.option_error ? ` · option pricing unavailable (${data.option_error})` : ''))
                     + (cur ? ` · ★ Default (current settings): ${cur.total_trades} trades, ${(cur.win_rate ?? 0).toFixed(0)}% win, `
                            + `PF ${(cur.profit_factor || 0).toFixed(2)}` : '')
                     + (held.length ? ` · same in every row: ${held.join(' · ')}` : '');
             }
-            _mountSingleOptGrid(gridId, rows, cols, 'net_pnl_inr',
+            _mountSingleOptGrid(gridId, rows, cols, 'score',
                                 applySbrStrategyResult(data.strategy, data.swept || []), derived, null);
             return;
         }

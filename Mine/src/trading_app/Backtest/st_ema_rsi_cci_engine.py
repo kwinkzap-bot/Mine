@@ -50,6 +50,7 @@ import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import (
     _parse_hhmm, _r, bollinger, rsi, supertrend, williams_r)
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 
 def ema(close: np.ndarray, period: int) -> np.ndarray:
@@ -164,6 +165,7 @@ class StEmaRsiCciEngine:
         trades = self.simulate()
         return trades, summarise(trades)
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self) -> List[Dict[str, Any]]:
         ctx = self._context()
         cand, starts, ends = ctx['cand'], ctx['starts'], ctx['ends']

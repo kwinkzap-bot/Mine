@@ -1,6 +1,508 @@
 {
   "events": [
-    {"id": "rbi20261204", "date": "2026-12-04", "start": "10:00", "end": "10:15", "resume_after": 30, "from_open": true, "label": "RBI policy"},
-    {"id": "rbi20270205", "date": "2027-02-05", "start": "10:00", "end": "10:15", "resume_after": 30, "from_open": true, "label": "RBI policy"}
+    {
+      "id": "rbi20180207",
+      "date": "2018-02-07",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20180405",
+      "date": "2018-04-05",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20180606",
+      "date": "2018-06-06",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20180801",
+      "date": "2018-08-01",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20181005",
+      "date": "2018-10-05",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20181205",
+      "date": "2018-12-05",
+      "start": "14:30",
+      "end": "14:45",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20190207",
+      "date": "2019-02-07",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20190404",
+      "date": "2019-04-04",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20190606",
+      "date": "2019-06-06",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20190807",
+      "date": "2019-08-07",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20191004",
+      "date": "2019-10-04",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20191205",
+      "date": "2019-12-05",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20200206",
+      "date": "2020-02-06",
+      "start": "11:45",
+      "end": "12:00",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20200327",
+      "date": "2020-03-27",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy (off-cycle)"
+    },
+    {
+      "id": "rbi20200522",
+      "date": "2020-05-22",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy (off-cycle)"
+    },
+    {
+      "id": "rbi20200806",
+      "date": "2020-08-06",
+      "start": "12:00",
+      "end": "12:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20201009",
+      "date": "2020-10-09",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20201204",
+      "date": "2020-12-04",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20210205",
+      "date": "2021-02-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20210407",
+      "date": "2021-04-07",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20210604",
+      "date": "2021-06-04",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20210806",
+      "date": "2021-08-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20211008",
+      "date": "2021-10-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20211208",
+      "date": "2021-12-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20220210",
+      "date": "2022-02-10",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20220408",
+      "date": "2022-04-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20220504",
+      "date": "2022-05-04",
+      "start": "14:00",
+      "end": "14:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy (off-cycle)"
+    },
+    {
+      "id": "rbi20220608",
+      "date": "2022-06-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20220805",
+      "date": "2022-08-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20220930",
+      "date": "2022-09-30",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20221207",
+      "date": "2022-12-07",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20230208",
+      "date": "2023-02-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20230406",
+      "date": "2023-04-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20230608",
+      "date": "2023-06-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20230810",
+      "date": "2023-08-10",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20231006",
+      "date": "2023-10-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20231208",
+      "date": "2023-12-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20240208",
+      "date": "2024-02-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20240405",
+      "date": "2024-04-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20240607",
+      "date": "2024-06-07",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20240808",
+      "date": "2024-08-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20241009",
+      "date": "2024-10-09",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20241206",
+      "date": "2024-12-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20250207",
+      "date": "2025-02-07",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20250409",
+      "date": "2025-04-09",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20250606",
+      "date": "2025-06-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20250806",
+      "date": "2025-08-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20251001",
+      "date": "2025-10-01",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20251205",
+      "date": "2025-12-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20260206",
+      "date": "2026-02-06",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20260408",
+      "date": "2026-04-08",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20260605",
+      "date": "2026-06-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20260805",
+      "date": "2026-08-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20261007",
+      "date": "2026-10-07",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20261204",
+      "date": "2026-12-04",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    },
+    {
+      "id": "rbi20270205",
+      "date": "2027-02-05",
+      "start": "10:00",
+      "end": "10:15",
+      "resume_after": 30,
+      "from_open": true,
+      "label": "RBI policy"
+    }
   ]
 }

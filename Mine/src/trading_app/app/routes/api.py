@@ -19,6 +19,7 @@ from flask import Blueprint, request, jsonify, session, Response
 from trading_app.app.utils.logger import logger
 from trading_app.app.extensions import csrf, limiter
 from trading_app.app.utils.user_auth import require_user_auth
+from trading_app.Backtest import event_blackout_filter as _ebf     # RBI-day windows in the backtests
 from trading_app.app.utils.helpers import is_market_hours, is_trading_day
 
 # Request Coalescing Globals
@@ -4311,7 +4312,7 @@ def run_second_candle_backtest_api():
         fixed_lots    = max(1, int(data.get('lots', 1) or 1))
         lot_size_in   = float(data.get('lot_value', 0) or 0)
 
-        def _payload(rows, summ, warn, option_info=None):
+        def _payload(rows, summ, warn, option_info=None, ex=None):
             extra = {}
             if option_info and rows:
                 from trading_app.Backtest.st_bb_rsi_engine import apply_compounding
@@ -4320,6 +4321,10 @@ def run_second_candle_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                # 📅 RBI-day trades — on the option and in ₹ as the backtest books, once priced
+                **_ebf.payload(ex if ex is not None else getattr(engine, 'event_excluded', None), start_date_str,
+                               int(lot_size_in or option_info.get('lot') or _bt_lot_value(symbol)) if option_info else None,
+                               fixed_lots),
                 'success': True,
                 'trades':  rows,
                 'warning': warn,
@@ -4369,12 +4374,14 @@ def run_second_candle_backtest_api():
                 # Same-minute in-and-out reads one 1-minute candle twice (Opt
                 # P&L 0.00), so a 30-second run re-reads both premiums at the
                 # second the index crossed — inside _sc_price_real.
-                priced, info, notes = _sc_price_real(symbol, interval, trades, index_minutes,
-                                                     sessions, cap, progress=_progress)
+                # the RBI-day trades are priced with the rest, then set aside again
+                priced, info, notes = _sc_price_real(symbol, interval, trades + _ebf.carry(engine, start_date_str),
+                                                     index_minutes, sessions, cap, progress=_progress)
+                priced, ex = _ebf.split(priced)
                 if warning:
                     notes.append(warning)
                 task['payload'] = _payload(priced, _sc_mod._summary(priced),
-                                           ' '.join(notes) or None, info)
+                                           ' '.join(notes) or None, info, ex)
             except Exception as e:     # no ICICI login / Breeze down: keep the index result
                 logger.warning('[2ndCandle BT] option pricing failed: %s', e)
                 task['payload'] = _payload(
@@ -4537,7 +4544,8 @@ def run_second_candle_optimise():
             f30, l30, n30 = seconds_store.span(symbol)
             return (f"{symbol}_sc_multiTF_{exit_hour:02d}{exit_minute:02d}_{basis_key}"
                     f"_{start_date_str}_{end or end_date_str}_{seconds_store.last_settled_day()}"
-                    f"_30s{f30}-{l30}-{n30}_cap{cap or _sc_option_leg_cap()}_v9")
+                    f"_30s{f30}-{l30}-{n30}_cap{cap or _sc_option_leg_cap()}_v9"
+                    f"_ev{_ebf.fingerprint()}")       # RBI-day windows (Backtest/event_blackout_filter.py)
         cache_key = _board_key()
 
         def _full_board_key(cache):
@@ -5297,6 +5305,7 @@ def _run_option_breakout(task_id, _set, adapter, p):
 
     ran = [r for r in results if not r['skipped']]
     trades = [r['trades'][combo] for r in ran if r['trades'][combo] is not None]
+    trades, ev_out = _ebf.split(trades)                 # RBI-day windows (📅 on the page)
     with_data = sum(1 for r in ran if r['had_data'])
     summary = _ob_engine().summarise(trades, legs_scanned=len(ran),
                                      legs_with_data=with_data,
@@ -5312,6 +5321,7 @@ def _run_option_breakout(task_id, _set, adapter, p):
                      + (f' ({reason})' if reason else ''))
 
     payload = {
+        **_ebf.payload(ev_out, '', _bt_lot_value(p['symbol']), 1, native=True),   # 📅 premiums × 1 lot
         'trades':  trades,
         'warning': '  ·  '.join(notes) if notes else None,
         '_debug': {
@@ -5389,7 +5399,7 @@ def run_option_breakout_optimise():
         params['cache_key'] = (
             f"{params['symbol']}_ob_{params['req_start']}_{params['req_end']}"
             f"_{''.join(params['rights'])}"
-            f"_{params['exit_hour']:02d}{params['exit_minute']:02d}_v2")
+            f"_{params['exit_hour']:02d}{params['exit_minute']:02d}_v2_ev{_ebf.fingerprint()}")
 
         if not params['recalculate']:
             cache = _load_opt_cache()
@@ -6381,7 +6391,11 @@ def run_st_bb_rsi_backtest_api():
             'index_signals': len(trades),
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -6392,6 +6406,7 @@ def run_st_bb_rsi_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -6567,7 +6582,11 @@ def run_hilega_milega_backtest_api():
             'strategy': 'hilega_milega',      # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -6577,6 +6596,7 @@ def run_hilega_milega_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -6734,7 +6754,11 @@ def run_st_touch_break_backtest_api():
             'strategy': 'st_touch_break',            # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -6744,6 +6768,7 @@ def run_st_touch_break_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7157,7 +7182,11 @@ def run_ma_htf_backtest_api():
             'strategy': 'ma_htf',             # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -7167,6 +7196,7 @@ def run_ma_htf_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7332,7 +7362,11 @@ def run_hull_suite_backtest_api():
             'strategy': 'hull_suite',          # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -7342,6 +7376,7 @@ def run_hull_suite_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7468,6 +7503,7 @@ def run_oi_momentum_backtest_api():
                     signals += dg['signals']
                     for k, v in dg['fails'].items():
                         fails[k] = fails.get(k, 0) + v
+                trades, ev_out = _ebf.split(trades)          # RBI-day windows (📅 on the page)
                 summ = summarise(trades)
                 extra = apply_compounding(trades, int(lot_value), start_capital if compounding else fixed_lots * 50000.0,
                                           per_lot, 27, fixed_lots=None if compounding else fixed_lots) if trades else {}
@@ -7482,6 +7518,7 @@ def run_oi_momentum_backtest_api():
                 if info['no_vix']:
                     notes.append(f"{info['no_vix']} sessions have no stored India VIX minutes.")
                 task['payload'] = {
+                    **_ebf.payload(ev_out, '', int(lot_value), None if compounding else fixed_lots, native=True),
                     'success': True, 'trades': trades, 'option': {'lot': int(lot_value), 'index_trades': len(trades)},
                     'warning': ' '.join(notes) or None,
                     'ran': {'strategy': 'oi_momentum', 'symbol': 'NIFTY', 'interval': '5minute',
@@ -7738,7 +7775,11 @@ def run_st_ema_rsi_cci_backtest_api():
             'strategy': 'st_ema_rsi_cci',     # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -7748,6 +7789,7 @@ def run_st_ema_rsi_cci_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -7902,7 +7944,11 @@ def run_st_rsi_pp_bb_backtest_api():
             'strategy': 'st_rsi_pp_bb',       # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -7912,6 +7958,7 @@ def run_st_rsi_pp_bb_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8065,7 +8112,11 @@ def run_st_rsi_cpr_bb_sx_backtest_api():
             'strategy': 'st_rsi_cpr_bb_sx',       # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -8075,6 +8126,7 @@ def run_st_rsi_cpr_bb_sx_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8230,7 +8282,11 @@ def run_st_rsi_cpr_bb_wr_sx_backtest_api():
             'strategy': 'st_rsi_cpr_bb_wr_sx',       # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -8240,6 +8296,7 @@ def run_st_rsi_cpr_bb_wr_sx_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8412,7 +8469,11 @@ def run_st_all_indicators_backtest_api():
             'strategy': 'st_all_indicators',       # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -8422,6 +8483,7 @@ def run_st_all_indicators_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8609,7 +8671,11 @@ def run_st_rsi_pp_bb_fut_backtest_api():
             'strategy': 'st_rsi_pp_bb_fut',     # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -8619,6 +8685,7 @@ def run_st_rsi_pp_bb_fut_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -8802,7 +8869,11 @@ def run_st_rsi_cci_wr_pp_bb_fut_backtest_api():
             'strategy': 'st_rsi_cci_wr_pp_bb_fut',     # backtest.js words the run banner by it
         }
 
+        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+        trades = trades + _ebf.carry(engine, start_date_str)
+
         def _payload(priced_trades, option_info, warning):
+            priced_trades, _ex = _ebf.split(priced_trades)
             summ = summarise(priced_trades)
             summ['pnl_basis'] = 'option' if option_info else 'index'
             extra = {}
@@ -8812,6 +8883,7 @@ def run_st_rsi_cci_wr_pp_bb_fut_backtest_api():
                     start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
                     fixed_lots=None if compounding else fixed_lots)
             return {
+                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots),   # 📅 RBI-day trades, booked as the backtest books
                 'success': True, 'trades': priced_trades, 'option': option_info,
                 'warning': warning, 'ran': ran,
                 'summary': {**{k: summ[k] for k in (
@@ -10946,7 +11018,9 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
     if minutes is None:
         return jsonify({'success': False, 'error': 'No 1-minute candles stored for that range.'}), 404
     bars = candles_df.set_index('date').sort_index()
-    trades = [t for t in run_intraday(bars, minutes, start_date_str, end_date_str, bar_minutes, **params)
+    ev_out: list = []                   # trades an RBI-day window kept out (📅 on the page)
+    trades = [t for t in run_intraday(bars, minutes, start_date_str, end_date_str, bar_minutes,
+                                      excluded=ev_out, **params)
               if t['entry_time'][:10] >= start_date_str]
 
     task_id = uuid.uuid4().hex[:12]
@@ -10965,7 +11039,9 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
             warning = None
             sessions = sorted(set(minutes.index.date))
             try:
-                priced, info = attach_option_legs(symbol, trades, _tst_premium(symbol), bar_minutes,
+                ev_in = [dict(t, event_blackout=t.get('event_blackout') or 'RBI') for t in ev_out
+                         if t['entry_time'][:10] >= start_date_str]
+                priced, info = attach_option_legs(symbol, trades + ev_in, _tst_premium(symbol), bar_minutes,
                                                   _progress, calendar=sessions, index_minutes=minutes)
                 lot = int(info.get('lot') or 65)
                 basis = 'option'
@@ -10974,11 +11050,12 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
                                f"candles and {info['truncated']} older ones were not priced — left out.")
             except Exception as e:          # no ICICI session: keep the index points
                 logger.warning('[TripleST intraday] option pricing failed: %s', e)
-                priced, lot, basis = trades, 65, 'index'
+                priced, lot, basis = trades + [dict(t) for t in ev_out], 65, 'index'
                 warning = f'Option premiums unavailable ({e}); booked on INDEX points × lot.'
             qty = lots * lot
             brok = brokerage_for(lots)
-            for t in priced:
+            priced, ev_priced = _ebf.split(priced)
+            for t in priced + ev_priced:
                 t['symbol'] = symbol
                 t['qty'] = qty
                 t['lot_size'] = lot
@@ -11012,7 +11089,8 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
                 'rr_ratio': params['rr'] if params['rr'] else 'none', **{k: v for k, v in params.items() if k != 'rr'},
                 'cagr_pct': 0.0, 'warning': warning,
             })
-            task['payload'] = {'trades': priced, 'summary': summary}
+            task['payload'] = {'trades': priced, 'summary': summary,
+                               **_ebf.payload(ev_priced, start_date_str)}
             task['status'] = 'complete'
             logger.info('[TripleST intraday] %s %s %s..%s: %d trades (%s)', symbol, timeframe,
                         start_date_str, end_date_str, n, basis)

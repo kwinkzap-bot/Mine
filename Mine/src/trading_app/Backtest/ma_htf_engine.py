@@ -51,6 +51,7 @@ import pandas as pd
 
 from trading_app.Backtest.hilega_milega_engine import ema
 from trading_app.Backtest.st_bb_rsi_engine import _parse_hhmm, _r, summarise
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 MA_TYPES = ('sma', 'ema', 'smma')
 HTF_CALCS = ('live', 'closed')
@@ -261,6 +262,7 @@ class MaHtfEngine:
     def _bar_end(self, ts, k: int) -> str:
         return str(pd.Timestamp(ts[k]) + pd.Timedelta(minutes=self.bar_minutes))
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self) -> List[Dict[str, Any]]:
         df = self.df
         if len(df) < self.slow_len + 2:

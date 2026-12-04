@@ -61,6 +61,7 @@ import pandas as pd
 import numpy as np
 
 from trading_app.Backtest.expiry_breakout_engine import _expiry_weekday_for
+from trading_app.Backtest.event_blackout_filter import excludes_events, split
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ MUHURAT_OPEN_MIN = 12 * 60  # a session whose first bar is at/after noon is not 
 
 
 class SecondCandleBacktestEngine:
+    _event_summarise = staticmethod(lambda trades: _summary(trades))
 
     def __init__(
         self,
@@ -161,6 +163,7 @@ class SecondCandleBacktestEngine:
 
     # ── Main loop ──────────────────────────────────────────────────────────────
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def run(self):
         if self.df.empty:
             return [], _summary([])
@@ -620,7 +623,7 @@ def optimise_second_candle(df, exit_hour: int = 15, exit_minute: int = 25,
                         _RR_GRID, cutoff)):
                     per_rr[rr].append(t)
             for rr in _RR_GRID:
-                by_combo[(ci, rr, dlabel)] = per_rr[rr]
+                by_combo[(ci, rr, dlabel)] = split(per_rr[rr])[0]     # RBI-day windows out
 
     results = []
     for ci in _CANDLE_GRID:

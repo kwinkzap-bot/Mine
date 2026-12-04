@@ -61,6 +61,7 @@ import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import (
     _WORKERS, MAX_OPTION_LEGS, _parse_hhmm, _prior_minute, _r, rsi, summarise)
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 EXIT_MODES = ('red', 'green')
 ENTRY_MODES = ('breakout', 'pullback', 'either')
@@ -244,6 +245,7 @@ class HilegaMilegaEngine:
         trades = self.simulate()
         return trades, summarise(trades)
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self) -> List[Dict[str, Any]]:
         df = self.df
         if len(df) < self.red_len + self.rsi_period + 2:

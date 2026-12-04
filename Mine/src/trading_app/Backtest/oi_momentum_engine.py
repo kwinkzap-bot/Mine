@@ -602,11 +602,17 @@ def score_trades(trades: List[Dict[str, Any]], lot_value: float, lots: int, brok
     return out
 
 
-def run_all(days: List[DayData], p: Params) -> List[Dict[str, Any]]:
+def run_all(days: List[DayData], p: Params, excluded: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Every day's trades, less those entering inside an RBI-day window (Backtest/event_blackout_filter.py),
+    which go to `excluded` when given — the backtest, its sweep and its rows read the same list."""
+    from trading_app.Backtest.event_blackout_filter import split
     trades: List[Dict[str, Any]] = []
     for d in days:
         trades += run_day(d, p)[0]
-    return trades
+    kept, out = split(trades)
+    if excluded is not None:
+        excluded.extend(out)
+    return kept
 
 
 def sweep(days: List[DayData], base: Optional[Params] = None, lot_value: float = 65.0, lots: int = 1,

@@ -491,7 +491,8 @@ def test_market_hours_serves_the_full_after_hours_board_of_the_same_sessions(env
             'best': None, 'cached_at': '2026-11-23 20:32', 'pnl_basis': 'option',
             'timeframes': [{'tf_label': '30s', 'results': [{'total_trades': 1549}]}]}
     key = ('NIFTY_sc_multiTF_1525_opt_2017-01-01_2026-11-23_2026-11-23'
-           '_30s2020-07-17-2026-11-23-1569_cap3000_v9')
+           '_30s2020-07-17-2026-11-23-1569_cap3000_v9'
+           f'_ev{api._ebf.fingerprint()}')          # the RBI-day list is in the key
     monkeypatch.setattr(api, '_load_opt_cache', lambda: {key: full})
     for recalc in (False, True):
         body = client.post('/api/backtest/second-candle/optimise', json={

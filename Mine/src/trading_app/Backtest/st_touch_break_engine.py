@@ -58,6 +58,7 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import _parse_hhmm, supertrend
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 
 class StTouchBreakEngine:
@@ -194,6 +195,7 @@ class StTouchBreakEngine:
         out = self.simulate(day=day, after_ts=after_ts, limit=1)
         return out[0] if out else None
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self, day: Optional[str] = None, after_ts: Optional[str] = None,
                  limit: Optional[int] = None) -> List[Dict[str, Any]]:
         df = self.df

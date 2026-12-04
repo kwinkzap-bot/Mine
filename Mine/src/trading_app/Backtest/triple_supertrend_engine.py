@@ -947,8 +947,13 @@ def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: fl
 
 
 def _walk_intraday(p: '_IntradayPrep', sigs: List[Dict], break_days: int, buffer_pct: float, gap: str,
-                   rr: Optional[float], cache: Optional[Dict] = None) -> List[Dict]:
-    """One trade at a time over `sigs` (cached per signal + break + buffer + target)."""
+                   rr: Optional[float], cache: Optional[Dict] = None,
+                   excluded: Optional[List[Dict]] = None) -> List[Dict]:
+    """One trade at a time over `sigs` (cached per signal + break + buffer + target). A trade
+    entering inside an RBI-day window (Backtest/event_blackout_filter.py) is not taken and does
+    not hold the slot — as live, which skips it and stays free for the next; it goes to
+    `excluded` when given."""
+    from trading_app.Backtest.event_blackout_filter import event_for, reason
     trades: List[Dict] = []
     busy_until = -1
     for sig in sigs:
@@ -963,6 +968,13 @@ def _walk_intraday(p: '_IntradayPrep', sigs: List[Dict], break_days: int, buffer
                 cache[key] = t
         if t is None:
             continue
+        ev = event_for(t['entry_time'])
+        if ev is not None:
+            if excluded is not None:
+                x = dict(t, event_blackout=reason(ev))
+                x.pop('_exit_i', None)
+                excluded.append(x)
+            continue
         trades.append(t)
         busy_until = t['_exit_i']
     return trades
@@ -975,7 +987,7 @@ def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str
                  buffer_pct: float = DEFAULT_BUFFER, gap: str = DEFAULT_GAP,
                  rr: Optional[float] = None, entry_end: str = ENTRY_END,
                  square_off: str = SQUARE_OFF, vwap_side: bool = False,
-                 min_adx: float = 0.0) -> List[Dict]:
+                 min_adx: float = 0.0, excluded: Optional[List[Dict]] = None) -> List[Dict]:
     """Index-point trades on intraday candles (`bars` indexed by candle start).
     `confirm_days` / `break_days` count CANDLES here; `vwap_side` / `min_adx`
     are trend_filter's."""
@@ -986,7 +998,7 @@ def run_intraday(bars: pd.DataFrame, minutes: Optional[pd.DataFrame], start: str
     sigs = trend_filter(bars, signals(bars, start, end, direction, tol_pct, min_wick_pct, color,
                                       confirm_days), vwap_side, min_adx)
     out = []
-    for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr):
+    for t in _walk_intraday(p, sigs, break_days, buffer_pct, gap, rr, excluded=excluded):
         t = dict(t)
         t.pop('_exit_i', None)
         out.append(t)

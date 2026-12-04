@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 logger = logging.getLogger(__name__)
 
@@ -443,6 +444,7 @@ class StBbRsiEngine:
                 'st_line': st_line, 'st_dir': st_dir,
                 'lv': {'bb_up': bb_up, 'bb_lo': bb_lo, 'r1': b['r1'], 's1': b['s1']}}
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self, **over) -> List[Dict[str, Any]]:
         """Trades for this engine's settings, any of which `over` replaces. `lean=True` (a
         sweep, which reads only times and P&L) leaves each trade's `signal` card out."""

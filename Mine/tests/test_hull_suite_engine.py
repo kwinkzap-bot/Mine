@@ -308,3 +308,22 @@ def test_a_cold_symbols_option_candles_are_fetched_once_newest_first_and_capped(
     assert sorted(live, reverse=True) == [mk(d)['entry_time'] for d in (11, 10, 9, 8)]    # newest first, once each
     assert hso.cold_leg_cap(__import__('datetime').datetime(2026, 11, 26, 11, 0)) == hso.COLD_LEGS_MARKET
     assert hso.cold_leg_cap(__import__('datetime').datetime(2026, 11, 26, 18, 0)) == hso.COLD_LEGS_AFTER
+
+
+def test_board_ranks_on_win_rate_times_net_over_drawdown_after_costs():
+    """The board's order (2026-12-04): (net ÷ max DD) × (win % ÷ 50). A no-target row that wins
+    15 % of the time loses to one earning a little less per DD at 45 %; a loser stays negative."""
+    from trading_app.Backtest import hull_suite_optimise as hso
+    assert hso.balanced_score(1000, 100, 50) == 10.0
+    assert hso.balanced_score(1200, 100, 15) < hso.balanced_score(900, 100, 45)
+    assert hso.balanced_score(-500, 250, 70) == -2.0
+    # The index sweep charges COST_PTS a trade, and its drawdown is read on that charged equity.
+    net, dd = hso._costed([{'pnl': 10}, {'pnl': -5}, {'pnl': -5}, {'pnl': 20}])
+    assert net == 20 - 4 * hso.COST_PTS
+    assert dd == 5 + 5 + 2 * hso.COST_PTS
+    rows = [dict(win_rate=w, recent_pnl=1, total_pnl=p, total_trades=200, max_drawdown=d, net_rs=p,
+                 max_dd_rs=d, score=hso.balanced_score(p, d, w))
+            for w, p, d in ((15, 12000, 1000), (45, 9000, 1000), (60, 3000, 1000), (40, 8000, 400), (35, 500, 900))]
+    ordered, passed = hso.rank_rows(rows)
+    assert passed == 4                      # 15 % is under MIN_WIN (30); under 5 passing, all are ranked
+    assert [(r['win_rate'], r['total_pnl']) for r in ordered][:2] == [(40, 8000), (45, 9000)]

@@ -99,6 +99,25 @@ unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → 
 window ends the day, `_stale_signal_date`), TMF `_fire_entry` (`done` + reason), CPR `_act` fill (`missed`), TG
 `take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`
 points every test at an empty scratch file. Seeded: RBI 2026-12-04 and 2027-02-05 (RBI's FY27 MPC calendar).
+**Backtests too (same day)**: `Backtest/event_blackout_filter.py` drops every trade whose ENTRY is inside a window
+from the intraday option backtests AND their Find Best Params, reading the same file — which now also carries the
+past RBI meetings 2018-2026 (times by era: 14:30 in 2018, 11:45 in 2019-Feb 2020, 10:00 since, Aug 2020 12:00, the
+2022-05-04 off-cycle 14:00 — from memory, not RBI's pages; correct a row in 📅 Events). Where: `@excludes_events` on
+`simulate()` of StBbRsiEngine (Simple Trader 1-7, ALL Indicators, ST-BB-RSI), Hull Suite, MA+HTF, Hilega Milega,
+ST Touch Break, ST EMA RSI CCI and on `run()` of Candle Breakout / 30-Sec Option Breakout; their sweeps
+(`optimise_second_candle`, `rank_combos`) filter each combo; 3 SuperTrend intraday skips in `_walk_intraday` (the slot
+stays free, as live); OI Momentum in `run_all`. A post-filter elsewhere: a dropped trade may have kept a later one of
+that day out. The dropped trades ride the answer as `event_excluded`, **priced on the option like the kept ones** (`_ebf.carry` puts them
+through the route's own option pricing, `split` takes them out again by `event_blackout`; `rows` books ₹ = premium pts ×
+lot × lots − `brokerage_for`; Option Breakout / OI Momentum are option-native, `native=True`), so the popup shows strike,
+premiums, option points and net ₹ — a trade with no option candles shows index points marked INDEX; `static/js/backtest_event_blackout.js` watches
+the page's /api/backtest fetches and fills the **📅 RBI · N excluded** button beside BACKTEST. Every 🧩 Combined popup
+(`backtest_combined.js`, both the generic one and Candle Breakout's) has its own **📅 RBI · N** button: each
+strategy's `event_excluded` is kept on its state, the ticked ones listed with a Strategy column (`BtRbi.show`); the
+page button is muted (`BtRbi.quiet`) while a popup runs its backtests. Board caches carry
+`_ev<fingerprint>` (Candle Breakout, Option Breakout). Not covered: daily / stock / selling backtests, the /cpr-logic
+sheet, Expiry Breakout (multi-day).
+
 Tests: `tests/test_event_blackout.py`.
 
 ## Order Placement
@@ -1069,7 +1088,7 @@ the `pcLots` row).
   three Hull lengths × pullback lookback × break window × target = 432, then a one-box-at-a-time walk over the rest,
   ranked on return ÷ drawdown, best 15 re-priced on the option). No new URL: `strategy='hull_suite'` on
   `/backtest/st-bb-rsi/optimise`, the board is the shared Simple Trader one (prefix `hs`, names in
-  `SBR_PARAM_BY.hull_suite`). **The timeframe is swept since 2026-11-26** (`optimise_timeframes`, `TIMEFRAMES` = 3m / 5m / 15m): each chart is its own grid + walk and its own board (`tf_boards`, best `TF_ROWS` = 10, each with ★ = the page's settings on that chart), priced on the option on its own candles (`verify_timeframes`), and the page shows one collapsible grid per timeframe, Candle Breakout's layout (`renderHsTfBoards` → `_renderOptTfGrids`); USE sets the Timeframe box. `results` is every board's rows together (the 🧩 Combined popup reads it). ~2 min of CPU per timeframe for 2024-26 (727 combos each). **Since 2026-12-04 `simulate` builds its minute arrays once per engine (`_fine_arrays`) and walks the entry window and the trade with numpy** — it re-formatted all ~650k minute stamps as text on every combo; 0.7 s → 0.12 s a combo, 2020-26 3m board ~8 min → 82 s, trades and setup counts identical to the old loop on 48 random rows (3/5/15m, with and without minutes). **It overfits**:
+  `SBR_PARAM_BY.hull_suite`). **The timeframe is swept since 2026-11-26** (`optimise_timeframes`, `TIMEFRAMES` = 3m / 5m / 15m): each chart is its own grid + walk and its own board (`tf_boards`, best `TF_ROWS` = 10, each with ★ = the page's settings on that chart), priced on the option on its own candles (`verify_timeframes`), and the page shows one collapsible grid per timeframe, Candle Breakout's layout (`renderHsTfBoards` → `_renderOptTfGrids`); USE sets the Timeframe box. `results` is every board's rows together (the 🧩 Combined popup reads it). ~2 min of CPU per timeframe for 2024-26 (727 combos each). **Since 2026-12-04 `simulate` builds its minute arrays once per engine (`_fine_arrays`) and walks the entry window and the trade with numpy** — it re-formatted all ~650k minute stamps as text on every combo; 0.7 s → 0.12 s a combo, 2020-26 3m board ~8 min → 82 s, trades and setup counts identical to the old loop on 48 random rows (3/5/15m, with and without minutes). **Ranked on Score since 2026-12-04** (the user: "high win % and P&L, then less Max DD"): `balanced_score` = (net ÷ max DD) × (win % ÷ 50), after costs — on the option board ₹ net (after brokerage) ÷ ₹ DD; in the index sweep and walk `COST_PTS` (2.5) index points a trade with the DD read on that charged equity. Net ÷ DD alone had topped the board with 13-20 %-win no-target rows, and the page then re-sorted every grid by net ₹ (`defaultSort` is now `spec.defaultSortKey`, Hull = `score`, with a Score column); a percentile blend picked 70 %-win 0.5 R rows that net nothing after brokerage. The walk also tries breakeven 0.5 / 0.75 R. NIFTY 2020-01-01 → 2026-12-04, cache-priced, 1 lot: 3m best ₹83 k / DD ₹82 k / 39 % on 2,353 trades → ₹1.63 L / DD ₹41 k / 41 % on 871 (short only); 15m ₹2.80 L / DD ₹26 k / 44 % on 583 (300/50/20, no target); both positive in each half and every year (in-sample). 5m's best is weak (₹74 k, 39 %, losing years). Higher win % (rr 0.5-1) exists only at a loss after brokerage. **It overfits**:
   its 2024-26 top row (slow 300 / medium 100 / fast 20, pullback 24 bars, 2 R, breakeven at 1 R, 1 a day) read
   PF 1.53, +4,725 pts there, but PF 1.02, +316 pts on 2018-23, where the plain defaults made PF 1.17, +2,010.
   Check a row on a range it was not swept on before trusting it. A test holds every board row equal to a direct run.

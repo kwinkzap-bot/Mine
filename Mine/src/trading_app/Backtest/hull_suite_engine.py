@@ -53,6 +53,7 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import _parse_hhmm, _r, summarise
+from trading_app.Backtest.event_blackout_filter import excludes_events
 
 STOP_MODES = ('signal', 'two_bar')
 
@@ -221,6 +222,7 @@ class HullSuiteEngine:
         """'YYYY-MM-DD HH:MM:SS', as DatetimeIndex.strftime('%Y-%m-%d %H:%M:%S') gives it."""
         return str(np.datetime64(int(ns), 'ns').astype('datetime64[s]')).replace('T', ' ')
 
+    @excludes_events             # RBI-day windows: Backtest/event_blackout_filter.py
     def simulate(self) -> List[Dict[str, Any]]:
         df = self.df
         if len(df) < self.fast_len + 2:

@@ -2997,6 +2997,7 @@
 {% endblock %}
 {% block scripts %}
 <script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }};</script>
+<script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_combined.js') }}?v={{ sv('js/backtest_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/oi_indicators.js') }}?v={{ sv('js/oi_indicators.js') }}"></script>

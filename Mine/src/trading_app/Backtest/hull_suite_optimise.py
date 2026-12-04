@@ -28,8 +28,7 @@ import pandas as pd
 
 from trading_app.Backtest.hull_suite_engine import STOP_MODES, HullSuiteEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
-    MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card,
-    summarise)
+    MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, return_dd, rupee_card, summarise)
 
 GRID = [
     ('slow_len', (100, 200, 300)),
@@ -47,7 +46,7 @@ WALK = [
     ('stop_mode', STOP_MODES),
     ('stop_buffer', (0.0, 5.0, 10.0)),
     ('max_risk', (0.0, 40.0, 60.0)),
-    ('breakeven_rr', (0.0, 1.0)),
+    ('breakeven_rr', (0.0, 0.5, 0.75, 1.0)),
     ('direction', ('both', 'long', 'short')),
     ('entry_start', ('09:20', '09:30', '09:45')),
     ('entry_end', ('13:30', '14:30')),
@@ -66,7 +65,55 @@ WALK_SEEDS = 8          # best grid rows the walk starts from
 WALK_PASSES = 2         # most passes over the walk's fields per seed
 BOARD_ROWS = 15         # rows on the board, each re-priced on the option beside the current settings
 MIN_WIN = 30.0          # a 1:1.5-2 breakout wins ~35-45 % of the time
-RANK_BY = 'return_dd'   # profit for the drawdown taken; profit factor favours a rule that hardly trades
+RANK_BY = 'score'       # win % × net ÷ DD (`score`); see below
+# The ranking (2026-12-04, the user: "high win % and P&L, then less Max DD"): net ÷ max DD alone
+# topped the board with no-target rows winning 13-20 % of the time, and the page then re-sorted it
+# on net ₹ — rows that paid brokerage three times their net. A percentile blend of the three went
+# the other way (70 %-win rows at a 0.5 R target that net nearly nothing after costs). So:
+#     score = (net ÷ max DD) × (win % ÷ 50)          net and DD after costs
+# On the option board net is the ₹ after brokerage and DD the ₹ drawdown (the results cards'); the
+# index sweep charges COST_PTS index points a trade (~₹100 brokerage on a NIFTY lot at the ≈0.6
+# delta of a 250 premium) and reads its DD on that cost-charged equity, so a busy row pays for it.
+COST_PTS = 2.5
+WIN_PIVOT = 50.0
+
+
+def balanced_score(net: float, dd: float, win: float) -> float:
+    """(net ÷ max drawdown) × (win % ÷ WIN_PIVOT); a losing row keeps its plain (negative) net ÷ DD."""
+    dd = abs(dd or 0.0)
+    rdd = (net / dd) if dd > 0 else (999.0 if net > 0 else 0.0)
+    return round(rdd * (win or 0.0) / WIN_PIVOT if net > 0 else rdd, 3)
+
+
+def _costed(trades) -> tuple:
+    """(net, max drawdown) of the trades in index points with COST_PTS charged on each."""
+    eq = peak = dd = 0.0
+    for t in trades:
+        eq += float(t['pnl']) - COST_PTS
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    return round(eq, 2), round(dd, 2)
+
+
+def _passes(r: Dict[str, Any], min_board: int = MIN_BOARD_TRADES) -> bool:
+    return (r['win_rate'] >= MIN_WIN and r.get('recent_pnl', 0) > 0 and r.get('net_rs', r['total_pnl']) > 0
+            and r['total_trades'] >= min_board)
+
+
+def _rank_key(r: Dict[str, Any]):
+    return (-r['score'], -r.get('net_rs', r.get('net_cost', r['total_pnl'])), abs(r.get('max_dd_rs', r['max_drawdown'])))
+
+
+def rank_rows(rows: List[Dict[str, Any]], current: Optional[Dict[str, Any]] = None,
+              min_board: int = MIN_BOARD_TRADES):
+    """rank_quality's shape (rows that pass first; every row when fewer than 5 pass; the current
+    settings' `rank`), ordered on `score`."""
+    kept = [r for r in rows if _passes(r, min_board)]
+    pool = sorted(kept if len(kept) >= 5 else rows, key=_rank_key)
+    if current is not None:
+        current['rank'] = (1 + sum(1 for r in pool if _rank_key(r) < _rank_key(current))) if (
+            _passes(current, min_board) or len(kept) < 5) else None
+    return pool, len(kept)
 TIMEFRAMES = ('3minute', '5minute', '15minute')   # 1 / 2 minute cost 3-5x the simulation; the video's is 5
 
 
@@ -184,12 +231,8 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], minutes_per_bar: int, from_
     cut = days[int(len(days) * 0.7)] if days else ''
     held = _row_params(eng)                             # the page's own settings
 
-    def passes(r):
-        return (r['win_rate'] >= MIN_WIN and r['recent_pnl'] > 0 and r['total_pnl'] > 0
-                and r['total_trades'] >= MIN_BOARD_TRADES)
-
-    def rank_key(r):                                    # rank_quality's order, passing rows first
-        return (not passes(r), -r['ret_dd'], -r['total_pnl'], r['max_drawdown'])
+    def rank_key(r):                                    # rank_rows' order, passing rows first
+        return (not _passes(r),) + _rank_key(r)
 
     scored: Dict[tuple, Dict[str, Any]] = {}
 
@@ -203,6 +246,8 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], minutes_per_bar: int, from_
         sm.update(params)
         sm['recent_pnl'] = round(sum(t['pnl'] for t in trades if t['entry_time'][:10] >= cut), 2)
         sm['ret_dd'] = return_dd(sm)
+        sm['net_cost'], sm['dd_cost'] = _costed(trades)
+        sm['score'] = balanced_score(sm['net_cost'], sm['dd_cost'], sm['win_rate'])
         sm['_sig'] = _signature(trades)
         scored[key] = sm
         return sm
@@ -253,7 +298,7 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], minutes_per_bar: int, from_
         seen.add(r['_sig'])
         rows.append({k: v for k, v in r.items() if k != '_sig'})
     current.pop('_sig', None)
-    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN, min_board=MIN_BOARD_TRADES, by=RANK_BY)
+    ordered, passed = rank_rows(rows, current)
     swept = NAMES + [k for k, _ in WALK]
     return {'total_combos_tested': len(scored), 'qualified': len(rows), 'passed': passed,
             'min_win': MIN_WIN, 'results': ordered[:top], 'best': ordered[0] if ordered else None,
@@ -273,6 +318,8 @@ def score_current(df: pd.DataFrame, data: Dict[str, Any], minutes_per_bar: int, 
     out.update(_row_params(eng))
     out['recent_pnl'] = round(sum(t['pnl'] for t in trades if t['entry_time'][:10] >= cut), 2)
     out['ret_dd'] = return_dd(out)
+    out['net_cost'], out['dd_cost'] = _costed(trades)
+    out['score'] = balanced_score(out['net_cost'], out['dd_cost'], out['win_rate'])
     return out
 
 
@@ -487,13 +534,15 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any]
                    unpriced=info.get('unpriced', 0),
                    recent_pnl=round(sum(t['pnl'] for t in priced if t['entry_time'][:10] >= cut), 2))
         out['book'] = [book_entry(t) for t in priced if t.get('pnl_rupees') is not None]
+        out['ret_dd'] = return_dd(out)
+        out['score'] = balanced_score(out.get('net_rs', out['total_pnl']), out.get('max_dd_rs', out['max_drawdown']),
+                                      out['win_rate'])
         if row is cur:
             current = out
         else:
             rows.append(out)
     if progress:
         progress(len(todo), len(todo))
-    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN,
-                                   min_board=res.get('min_board_trades', MIN_BOARD_TRADES), by=RANK_BY)
+    ordered, passed = rank_rows(rows, current, min_board=res.get('min_board_trades', MIN_BOARD_TRADES))
     res.update(results=ordered, best=ordered[0] if ordered else None, current=current,
                passed=passed, basis='option', verified=len(todo))

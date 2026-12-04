@@ -465,7 +465,7 @@ window.BtCombinedReport = function (o) {
     // ── Running ─────────────────────────────────────────────────────────────────────────────
     async function runOne(def, from, to) {
         const st = state[def.id];
-        st.status = 'running'; st.trades = []; st.msg = ''; st.progress = null; st.warning = '';
+        st.status = 'running'; st.trades = []; st.msg = ''; st.progress = null; st.warning = ''; st.excluded = [];
         paintStatus();
         const start = def.minStart && from < def.minStart ? def.minStart : from;
         const payload = { symbol: def.symbol, interval: def.interval, start_date: start, end_date: to, ...def.build() };
@@ -487,6 +487,8 @@ window.BtCombinedReport = function (o) {
             }
             if (!data.success) throw new Error(data.error || 'Backtest failed');
             st.trades = (data.trades || []).filter(t => t.pnl != null).map(t => norm(def, t));
+            // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
+            st.excluded = (data.event_excluded || []).map(t => ({ ...t, strategy: def.name, color: def.color }));
             st.warning = data.warning || '';
             st.unpriced = !(data.option || (data.summary && data.summary.pnl_basis === 'option'));
             st.from = start;
@@ -501,11 +503,13 @@ window.BtCombinedReport = function (o) {
     async function runAll(list) {
         if (running) return false;
         running = true; cancelled = false;
+        if (window.BtRbi) window.BtRbi.quiet(true);
         const from = $(P + 'From').value || cfg.from || '2019-04-01', to = $(P + 'To').value || todayIso();
         $(P + 'Run').textContent = 'Stop'; $(P + 'Best').disabled = true;
         const todo = list || DEFS.filter(d => selected.has(d.id));
         for (const d of todo) { if (cancelled) break; await runOne(d, from, to); }
         running = false;
+        if (window.BtRbi) window.BtRbi.quiet(false);
         $(P + 'Run').textContent = 'Run again'; $(P + 'Best').disabled = false;
         paintStatus();
         return !cancelled;
@@ -540,6 +544,7 @@ window.BtCombinedReport = function (o) {
                 <label>From <input type="date" id="${P}From"></label>
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
+                <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search for the set whose combined book has the best net P&amp;L ÷ max drawdown, and tick only those">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
                 <button type="button" id="${P}Run" class="bc-run">Run combined</button>
@@ -579,6 +584,7 @@ window.BtCombinedReport = function (o) {
             report.resetPage(); paintStatus(); paintResults();
         });
         $(P + 'Best').addEventListener('click', findBest);
+        $(P + 'Rbi').addEventListener('click', () => window.BtRbi && window.BtRbi.show(rbiRows(), cfg.title));
         $(P + 'CapBtn').addEventListener('click', () => {
             capOpen = !capOpen;
             $(P + 'CapBtn').classList.toggle('on', capOpen);
@@ -608,8 +614,22 @@ window.BtCombinedReport = function (o) {
         document.body.style.overflow = '';
     }
 
+    // 📅 the ticked strategies' RBI-window trades, oldest first, and the header button's count
+    function rbiRows() {
+        const out = [];
+        DEFS.forEach(d => { if (selected.has(d.id)) (state[d.id].excluded || []).forEach(t => out.push(t)); });
+        return out.sort((a, b) => String(a.entry_time).localeCompare(String(b.entry_time)));
+    }
+    function rbiLabel() {
+        const b = $(P + 'Rbi');
+        if (!b) return;
+        const ran = DEFS.some(d => selected.has(d.id) && state[d.id].status === 'done');
+        b.textContent = ran ? `📅 RBI · ${rbiRows().length}` : '📅 RBI';
+    }
+
     function paintStatus() {
         if (!modal) return;
+        rbiLabel();
         $(P + 'Strats').innerHTML = DEFS.map(d => {
             const s = state[d.id];
             let tag = '';
@@ -961,7 +981,7 @@ window.BtCombinedCapital = function (box, list) {
     // ── Running ───────────────────────────────────────────────────────────────────────────
     async function runOne(def, from, to) {
         const st = state[def.id];
-        st.status = 'running'; st.trades = []; st.msg = ''; st.progress = null; st.warning = '';
+        st.status = 'running'; st.trades = []; st.msg = ''; st.progress = null; st.warning = ''; st.excluded = [];
         paintStatus();
         const exit = (window.BtScBoard && window.BtScBoard.exit || '15:25').split(':');
         const [el, es] = DIRS[def.dir] || DIRS.both;
@@ -986,6 +1006,8 @@ window.BtCombinedCapital = function (box, list) {
             }
             if (!data.success) throw new Error(data.error || 'Backtest failed');
             st.trades = (data.trades || []).filter(t => t.pnl != null).map(t => norm(def, t));
+            // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
+            st.excluded = (data.event_excluded || []).map(t => ({ ...t, strategy: def.name, color: def.color }));
             st.warning = data.warning || '';
             st.unpriced = optionPnl() && !(data.option || (data.summary && data.summary.pnl_basis === 'option'));
             st.range = from + '|' + to + '|' + optionPnl() + '|' + lots() + '|' + lotValue();
@@ -1000,6 +1022,7 @@ window.BtCombinedCapital = function (box, list) {
     async function runSet(list) {
         if (running) return false;
         running = true; cancelled = false;
+        if (window.BtRbi) window.BtRbi.quiet(true);
         const from = $('bccFrom').value, to = $('bccTo').value;
         const key = from + '|' + to + '|' + optionPnl() + '|' + lots() + '|' + lotValue();
         setButtons();
@@ -1009,6 +1032,7 @@ window.BtCombinedCapital = function (box, list) {
             await runOne(d, from, to);
         }
         running = false;
+        if (window.BtRbi) window.BtRbi.quiet(false);
         setButtons(); paintStatus();
         return !cancelled;
     }
@@ -1046,6 +1070,7 @@ window.BtCombinedCapital = function (box, list) {
                 <label>From <input type="date" id="bccFrom"></label>
                 <label>To <input type="date" id="bccTo"></label>
                 <label>P&amp;L <select id="bccBasis"><option value="net">Net of brokerage</option><option value="gross">Gross</option></select></label>
+                <button type="button" id="bccRbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="bccBest" class="bc-run" title="Backtest every row, then search for the set whose combined book has the best net P&amp;L ÷ max drawdown, and tick only those">⚡ Optimize</button>
                 <button type="button" id="bccCapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked rows live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
                 <button type="button" id="bccRun" class="bc-run">Run combined</button>
@@ -1084,6 +1109,7 @@ window.BtCombinedCapital = function (box, list) {
                 (optionPnl() ? ', each pricing its option legs on Breeze (cached after)' : '') + '. Carry on?')) return;
             findBest();
         });
+        $('bccRbi').addEventListener('click', () => window.BtRbi && window.BtRbi.show(rbiRows(), 'Combined — Candle Breakout'));
         $('bccCapBtn').addEventListener('click', () => {
             capOpen = !capOpen;
             $('bccCapBtn').classList.toggle('on', capOpen);
@@ -1108,8 +1134,21 @@ window.BtCombinedCapital = function (box, list) {
     }
     function paintResults() { if (report) report.paint(); paintCap(); }
 
+    function rbiRows() {
+        const out = [];
+        defs.forEach(d => { if (selected.has(d.id)) (state[d.id].excluded || []).forEach(t => out.push(t)); });
+        return out.sort((a, b) => String(a.entry_time).localeCompare(String(b.entry_time)));
+    }
+    function rbiLabel() {
+        const b = $('bccRbi');
+        if (!b) return;
+        const ran = defs.some(d => selected.has(d.id) && state[d.id].status === 'done');
+        b.textContent = ran ? `📅 RBI · ${rbiRows().length}` : '📅 RBI';
+    }
+
     function paintStatus() {
         if (!modal) return;
+        rbiLabel();
         const tfs = [...new Set(defs.map(d => d.tf))];
         $('bccStrats').innerHTML = tfs.map(tf => {
             const rows = defs.filter(d => d.tf === tf);
