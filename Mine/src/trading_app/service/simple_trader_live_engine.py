@@ -168,17 +168,20 @@ for _sp in (
 
 
 def _hull(n, tab, bar, slow, medium, fast, pullback_bars, max_wait, rr, slope_bars, slow_slope, pullback_pct,
-          stop_mode, stop_buffer, max_risk, breakeven_rr, direction, entry_start, entry_end, exit_cutoff, max_trades):
+          stop_mode, stop_buffer, max_risk, breakeven_rr, direction, entry_start, entry_end, exit_cutoff, max_trades,
+          lock_to_rr=0.0, trail_atr=0.0, sl_pct=0):
     """A Hull Suite row run live (kind 'hs', service/hull_suite_live_engine): the numbers of one Find Best Params
-    row the user ticked on the Backtest page's 🧩 Combined popup (2026-11-26) — the /backtest 🌀 Hull Suite ★
-    group's rows. Premium 250 and no premium SL / trail, as the board priced them; paper first."""
+    row the user ticked on the Backtest page's 🧩 Combined popup — the /backtest 🌀 Hull Suite ★ group's rows.
+    Premium 250; `lock_to_rr` / `trail_atr` are the index exits, `sl_pct` the premium stop the board priced with
+    (the chassis's ST<n>_SL_PCT, measured from the fill); paper first."""
     dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
     stop_txt = 'the signal candle\'s low (high)' if stop_mode == 'signal' else 'the lower low (higher high) of it and the candle before'
     return Spec(n, 'Hull Suite', HullSuiteEngine, 'hs', 'NIFTY', 'spot', bar,
-                'short' if direction == 'short' else 'long', 250, entry_start, 0, 0, 0, max_trades,
+                'short' if direction == 'short' else 'long', 250, entry_start, sl_pct, 0, 0, max_trades,
                 dict(slow_len=slow, medium_len=medium, fast_len=fast, pullback_bars=pullback_bars, max_wait=max_wait,
                      rr=float(rr), slope_bars=slope_bars, pullback_pct=float(pullback_pct), stop_buffer=float(stop_buffer),
-                     max_risk=float(max_risk), breakeven_rr=float(breakeven_rr)),
+                     max_risk=float(max_risk), breakeven_rr=float(breakeven_rr), lock_to_rr=float(lock_to_rr),
+                     trail_atr=float(trail_atr)),
                 fixed=dict(direction=direction, slow_slope=slow_slope, stop_mode=stop_mode, entry_end=entry_end,
                            exit_cutoff=exit_cutoff),
                 rule=f'NIFTY {bar}-min, signals {entry_start}-{entry_end}: HMA {slow} / {medium} / {fast} — the first candle to'
@@ -188,17 +191,26 @@ def _hull(n, tab, bar, slow, medium, fast, pullback_bars, max_wait, rr, slope_ba
                      + f' arms a stop at its high (low); bought (≈250 CE, PE for a sell; {dirs}) the moment the index'
                      f' trades through it within {max_wait} candle(s), dropped if it trades through the stop first.'
                      f' Stop {stop_txt}' + (f' ∓ {stop_buffer:g} pts' if stop_buffer else '')
-                     + (f', target {rr:g} R' if rr else ', no target') + (f', stop to cost at {breakeven_rr:g} R' if breakeven_rr else '')
+                     + (f', target {rr:g} R' if rr else ', no target')
+                     + ((f', stop to {min(lock_to_rr, breakeven_rr):g} R past the fill at {breakeven_rr:g} R' if lock_to_rr
+                         else f', stop to cost at {breakeven_rr:g} R') if breakeven_rr else '')
+                     + (f', then trailing {trail_atr:g} × ATR(14) behind the best price' if trail_atr and breakeven_rr else '')
+                     + (f', premium stop {sl_pct:g} % under the fill' if sl_pct else '')
                      + f', square-off {exit_cutoff}; up to {max_trades} a day, one at a time',
                 tab=tab)
 
 
-# The Hull Suite group (2026-11-26): the three rows of the /backtest 🌀 Hull Suite ★ group (Combined popup #14, #21, #29).
-#   n   tab                                     bar slow med fast pb wait rr slope slowup  near   stop       buf risk be  dir     from     until    sq-off  /day
+# The Hull Suite group (2026-12-05): the five rows the user ticked on the Hull Suite Find Best Params 🧩 Combined popup
+# (#11 #16 #21 #22 #23; NIFTY 2020-01-01 → 2026-12-05, ≈250, premium SL 25 %, 1 lot, net of brokerage — each re-run
+# equal to the board's trades and ₹). They replaced the 2026-11-26 rows #14 / #21 / #29 on 16-18 (files archived
+# *.removed-20261205.json); 67-68 are new. All: no target, a profit lock then a 4 × ATR trail, both directions.
+#   n   tab                                          bar slow med fast pb wait rr slope slowup near  stop       buf risk be    dir     from     until    sq-off  /day lock  trail sl%
 for _sp in (
-    _hull(16, '5m · 300/100/20 · 1:2 · BE 1R',          5,  300, 100, 20, 12, 5, 2, 1, True,  0.05, 'two_bar', 0, 0, 1, 'both', '09:45', '13:30', '15:15', 2),
-    _hull(17, '15m · 300/50/20 · no target · wait 2',   15, 300, 50,  20, 24, 2, 0, 1, False, 0.2,  'signal',  0, 0, 0, 'both', '09:45', '14:30', '15:15', 2),
-    _hull(18, '15m · 300/50/20 · no target · wait 5',   15, 300, 50,  20, 24, 5, 0, 1, False, 0.2,  'signal',  0, 0, 0, 'both', '09:45', '14:30', '15:15', 2),
+    _hull(16, 'NIFTY - Both - 5m - #11', 5,  300, 100, 20, 12, 5, 0, 2, True, 0.05, 'two_bar', 15, 0, 0.75, 'both', '09:45', '12:30', '15:15', 3, 0.25, 4, 25),
+    _hull(17, 'NIFTY - Both - 5m - #16', 5,  300, 100, 20, 12, 3, 0, 2, True, 0.05, 'two_bar', 15, 0, 1.5,  'both', '09:45', '12:30', '14:30', 2, 0,    4, 25),
+    _hull(18, 'NIFTY - Both - 15m - #21', 15, 300, 50, 20, 12, 5, 0, 1, True, 0.2,  'signal',  10, 0, 1,    'both', '09:45', '14:30', '14:30', 2, 0.5,  4, 25),
+    _hull(67, 'NIFTY - Both - 15m - #22', 15, 300, 50, 20, 12, 3, 0, 1, True, 0.1,  'signal',  10, 0, 1.5,  'both', '09:45', '13:30', '14:30', 2, 0.5,  4, 25),
+    _hull(68, 'NIFTY - Both - 15m - #23', 15, 300, 50, 20, 12, 5, 0, 1, True, 0.2,  'signal',  10, 0, 1.5,  'both', '09:45', '13:30', '14:30', 2, 0.5,  4, 25),
 ):
     SPECS[_sp.n] = _sp
 

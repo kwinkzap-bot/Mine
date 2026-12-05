@@ -584,18 +584,38 @@ backtest trades is armed live, and the same per row for 9-16).
 `⚡ LA` (Live Algo) to the option and names the tab in its tooltip; the 🧲 and 🌀 groups get `⚡`. A new live algo whose
 backtest has its own option must be added to `ON_ALGO` by hand.
 
-The /backtest 🌀 Hull Suite ★ group's three rows run live on NIFTY options — the **Hull Suite** top tab on /algo,
+The /backtest 🌀 Hull Suite ★ group's rows run live on NIFTY options — the **Hull Suite** top tab on /algo,
 one sub-tab each, like ST Touch Break. **Paper by default; the live order path has never been exercised.** They are
-**strategies 16-18 of the Simple Trader chassis** (`simple_trader_live_engine._hull`, kind `'hs'`, `HULL_TABS`; flags
-`ST16-18_*` / `BROKER_N_ST16-18_ACTIVE|LOTS`; routes `/api/algo/simple-trader-{16,17,18}/*`; files
-`simple_trader_1{6,7,8}_*.json`). 16 was the old Touch Break row whose flags were cleared and files archived on 2026-10-30.
+**strategies 16-18 and 67-68 of the Simple Trader chassis** (`simple_trader_live_engine._hull`, kind `'hs'`, `HULL_TABS`; flags
+`ST16-18_*` / `ST67-68_*`, `BROKER_N_ST<n>_ACTIVE|LOTS` (none set); routes `/api/algo/simple-trader-{16,17,18,67,68}/*`; files
+`simple_trader_{16,17,18,67,68}_*.json`).
+
+**Since 2026-12-05 they are the five rows the user ticked on the Hull Suite Find Best Params 🧩 Combined popup** (#11 #16 #21
+#22 #23; NIFTY 2020-01-01 → 2026-12-05, ≈250, premium SL 25 %, 1 lot, net of brokerage — each re-run equal to the board's trades
+and ₹ to the rupee). They replaced the 2026-11-26 rows #14 / #21 / #29 on 16-18, whose paper books were archived
+`simple_trader_1{6,7,8}_*.removed-20261205.json`; the /backtest 🌀 ★ group's 14T / 21T / 29T exit re-tunes went with them.
+The popup's chip label is the swept keys in order (timeframe, slow, medium, fast, pullback bars, wait, rr, slope, slow agrees,
+near %, stop, buffer, max risk, BE, lock, trail, direction, from, until, sq-off, /day).
 
 ```
-16  5m  300/100/20 · pullback 12 · wait 5 · 1:2 · slope 1 · slow agrees · 0.05 % · two_bar stop · BE 1R · 09:45-13:30
-17 15m  300/50/20  · pullback 24 · wait 2 · no target · slope 1 · slow free · 0.2 % · signal stop · 09:45-14:30
-18 15m  the same, wait 5                       all: both directions, sq-off 15:15, 2 a day, ≈250 premium, no premium SL
+spec tab                       tf  med wait slope near  stop    buf BE    lock  until sq-off /day   board
+16   NIFTY - Both - 5m - #11   5m  100  5   2    0.05  two_bar 15  0.75  0.25  12:30 15:15  3      656 · ₹2,97,136
+17   NIFTY - Both - 5m - #16   5m  100  3   2    0.05  two_bar 15  1.5   0     12:30 14:30  2      629 · ₹3,29,364
+18   NIFTY - Both - 15m - #21  15m 50   5   1    0.2   signal  10  1     0.5   14:30 14:30  2      575 · ₹3,11,601
+67   NIFTY - Both - 15m - #22  15m 50   3   1    0.1   signal  10  1.5   0.5   13:30 14:30  2      429 · ₹2,94,848
+68   NIFTY - Both - 15m - #23  15m 50   5   1    0.2   signal  10  1.5   0.5   13:30 14:30  2      456 · ₹2,91,913
+all: slow 300, fast 20, pullback 12, slow agrees, no target, 4 × ATR trail, premium SL 25 %, both, from 09:45, ≈250
 ```
 
+* **Lock, ATR trail and premium SL are live too (2026-12-05).** `hull_suite_live_engine` arms the breakeven stop at
+  `fill + min(lock_to_rr, breakeven_rr) × risk` (`cost_px`, reason `Profit lock` / `Breakeven`) and, with `trail_atr`, moves it
+  each read to `max(best price of the EARLIER reads since arming − trail_atr × ATR(14) of the signal candle, cost_px)` (reason
+  `ATR trail`) — the backtest's `simulate`, read for read. The premium stop is the chassis's `ST<n>_SL_PCT` (25), and for the
+  intrabar kinds (`_INTRA`) it is now measured **from the fill and walked from the minute after the entry minute**, as the
+  backtest's `legs_at` measures it from the path-read entry (the other kinds keep the minute-before close). Its SL-M rests at
+  the broker at that level when live. A trade entered on a closed minute is judged on that minute's own range at once (the
+  backtest's entry-bar stop). Replayed on real Fyers NIFTY minutes 2026-10-01 → 12-04: every trade of all five rows enters
+  and leaves at the backtest's minute for its reason (one busy day each set aside, below).
 * **The rule is the backtest's** (`service/hull_suite_live_engine.py`): `HullSuiteEngine.signals()` on the closed
   candles arms a stop at the signal candle's high (low); entered the moment the index trades through it inside
   `max_wait` candles (poll 1-5 s, 1 s near a level), `invalidated` if the stop goes first, `missed` if the read is
@@ -606,12 +626,13 @@ one sub-tab each, like ST Touch Break. **Paper by default; the live order path h
   were not (`on_bar`, marks them read). A minute opening past an armed level fills at that open, as the backtest.
 * **History**: HMA 300 on 15m is ~13 sessions of run-in — `warmup_days` of 1-minute bars, the days before today
   fetched once a day (`_hull_rows`). HMA is finite-window, so the lines are the backtest's exactly.
-* **Replayed on Fyers 1-minute NIFTY 2025-01 → 2026-11** (poll at the level): 17 = 262/262 trades, 18 = 266/266,
-  same entry minute, reason and exit minute; 16 = 295/298 — the rest are days two setups waited at once, where the
-  backtest books them in signal order (hindsight) and live takes the one that breaks first.
+* **Replayed on Fyers 1-minute NIFTY** (poll at the level) the old rows matched 262/262 and 266/266; where they can part is
+  a day two setups waited at once, where the backtest books them in signal order (hindsight) and live takes the one that
+  breaks first.
 * In ⚖ Compare (`live_vs_backtest.backtest_simple`'s `hs` branch: the live engine's construction + the 1-minute walk).
 
-Tests: `tests/test_hull_suite_live.py` (live = backtest on synthetic minutes, each decision, the paper thread end to end).
+Tests: `tests/test_hull_suite_live.py` (live = backtest on synthetic minutes for each row and for lock + trail, each decision,
+the paper thread end to end). Routes 614 → 624 (+10 for 67-68).
 
 ## 3 SuperTrend live algo (/algo 3 SuperTrend tab, 2026-12-02)
 
@@ -1192,7 +1213,7 @@ the `pcLots` row).
   Kaufman ER ≥ 0.2 / 0.3, RSI side + not stretched, body ≥ 40 / 60 %, daily 20-DMA side, India VIX floors / cap, 1-hour
   HMA 55 slope, distance from the fast Hull ≤ 1 / 1.5 ATR, ATR % floor, gap size, skipping a weekday; and a time stop
   (5/10/20 candles). Trails of 1-3 ATR, or with an earlier breakeven, lost.
-* **★ trail rows 14T / 21T / 29T (same day)**: the 🌀 ★ group's three rows kept their entries and had only their EXITS
+* **★ trail rows 14T / 21T / 29T (same day; REPLACED that evening by the five ticked rows, see the Hull Suite live algo)**: the 🌀 ★ group's three rows kept their entries and had only their EXITS
   re-tuned (stop buffer, breakeven → lock, 4 × ATR trail, square-off), added as rows 4-6 with `backtestOnly` (no ⚡ LA:
   /algo Hull tabs 1-3 still trade #14 / #21 / #29). Option-priced 2020-01-01 → 2026-12-05, 1 lot: #14 ₹1.04 L → ₹3.04 L
   (DD ₹74 k → ₹60 k), #21 ₹2.37 L → ₹3.29 L (₹62 k → ₹40 k), #29 ₹2.31 L → ₹3.41 L (₹71 k → ₹35 k), win % +4-12 points.
@@ -1214,7 +1235,7 @@ the `pcLots` row).
   book DD ₹1.56 L → ₹1.23 L; 1-3 rows unchanged. Its drawdowns are slow grinds (2022-23 for 15m, Mar-Sep 2026 for 3m), not
   one event. Tried per ROW and NOT kept (all lowered net ÷ DD): equity above its 5/10/20/40-trade average, pause while the
   row's own DD > ₹10-30 k, pause after 2-3 losses.
-* **🌀 Hull Suite ★ group (2026-11-26)**: a strategy-picker group of three rows the user ticked on the 🧩 Combined popup
+* **🌀 Hull Suite ★ group (2026-11-26; since 2026-12-05 the five rows of the live algo's table)**: a strategy-picker group of rows the user ticked on the 🧩 Combined popup
   (#14 5m 300/100/20 1:2 BE 1R; #21 / #29 15m 300/50/20 no target, break within 2 / 5). `HS_ROWS` in `backtest.js`,
   options value `hull_suite` told apart by `data-hs-row` (as the 🧲 group's `data-stb-row`); picking one fills the form
   (`hsApplyRow`: premium 250, options on, no compounding, start 2020-01-01). The group's status option is added from JS.

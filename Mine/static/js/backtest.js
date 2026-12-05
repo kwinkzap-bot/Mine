@@ -515,41 +515,30 @@ document.addEventListener('DOMContentLoaded', function() {
         if (lot) lot.value = lotValueForSymbol(sym);
     }
 
-    // The 🌀 Hull Suite ★ group: three rows the user ticked on the Hull Suite Find Best Params 🧩 Combined popup
-    // (2026-11-26, 2020-01-01 → 2026-11-26, option P&L net of brokerage). Each is the hull_suite strategy, told apart
+    // The 🌀 Hull Suite ★ group: the five rows the user ticked on the Hull Suite Find Best Params 🧩 Combined popup
+    // (2026-12-05, NIFTY 2020-01-01 → 2026-12-05, ≈250, premium SL 25 %, 1 lot, option P&L net of brokerage — each re-run
+    // equal to the board's trades and ₹: #11 656 · ₹2,97,136, #16 629 · ₹3,29,364, #21 575 · ₹3,11,601, #22 429 · ₹2,94,848,
+    // #23 456 · ₹2,91,913). They run live on /algo → Hull Suite 1-5 (specs 16, 17, 18, 67, 68). They replaced the
+    // 2026-11-26 rows #14 / #21 / #29 and their 14T / 21T / 29T exit re-tunes. Each is the hull_suite strategy, told apart
     // by data-hs-row; picking one fills the ordinary form (still editable) with that row's settings.
+    const HS_ROW_COMMON = { slow_len: 300, fast_len: 20, pullback_bars: 12, rr: 0, max_risk: 0, trail_atr: 4, sl_pct: 25,
+                            direction: 'both', entry_start: '09:45' };
     const HS_ROWS = [
-        { n: 14, tab: '5m · 300/100/20 · 1:2 · BE 1R', timeframe: '5minute', slow_len: 300, medium_len: 100, fast_len: 20,
-          pullback_bars: 12, max_wait: 5, rr: 2, slope_bars: 1, slow_slope: true, pullback_pct: 0.05, stop_mode: 'two_bar',
-          stop_buffer: 0, max_risk: 0, breakeven_rr: 1, direction: 'both', entry_start: '09:45', entry_end: '13:30',
-          exit_cutoff: '15:15', max_trades_per_day: 2 },
-        { n: 21, tab: '15m · 300/50/20 · no target · wait 2', timeframe: '15minute', slow_len: 300, medium_len: 50, fast_len: 20,
-          pullback_bars: 24, max_wait: 2, rr: 0, slope_bars: 1, slow_slope: false, pullback_pct: 0.2, stop_mode: 'signal',
-          stop_buffer: 0, max_risk: 0, breakeven_rr: 0, direction: 'both', entry_start: '09:45', entry_end: '14:30',
-          exit_cutoff: '15:15', max_trades_per_day: 2 },
-        { n: 29, tab: '15m · 300/50/20 · no target · wait 5', timeframe: '15minute', slow_len: 300, medium_len: 50, fast_len: 20,
-          pullback_bars: 24, max_wait: 5, rr: 0, slope_bars: 1, slow_slope: false, pullback_pct: 0.2, stop_mode: 'signal',
-          stop_buffer: 0, max_risk: 0, breakeven_rr: 0, direction: 'both', entry_start: '09:45', entry_end: '14:30',
-          exit_cutoff: '15:15', max_trades_per_day: 2 },
-        // The same three entries with re-tuned EXITS (2026-12-05: stop buffer, breakeven → profit lock, 4 × ATR trail,
-        // square-off), backtest only — /algo's Hull Suite tabs 1-3 still trade the rows above (`backtestOnly`: no ⚡ LA).
-        // Option-priced 2020-01-01 → 2026-12-05, 1 lot: #14 ₹1.04 L → ₹3.04 L (DD ₹74 k → ₹60 k), #21 ₹2.37 L → ₹3.29 L
-        // (₹62 k → ₹40 k), #29 ₹2.31 L → ₹3.41 L (₹71 k → ₹35 k); win % up 4-12 points each. Premium SL 25 % on top:
-        // #14 ₹3.19 L / DD ₹52 k / worst −₹4.5 k (was −₹8.3 k); #21 ₹3.43 L / worst −₹4.5 k (was −₹15.6 k);
-        // #29 ₹3.69 L / DD ₹35 k / worst −₹4.5 k (was −₹9.9 k).
-        { n: '14T', backtestOnly: true, tab: '5m · 300/100/20 · BE 1R · trail 4 ATR · sq 14:30', timeframe: '5minute',
-          slow_len: 300, medium_len: 100, fast_len: 20, pullback_bars: 12, max_wait: 5, rr: 0, slope_bars: 1, slow_slope: true,
-          pullback_pct: 0.05, stop_mode: 'two_bar', stop_buffer: 15, max_risk: 0, breakeven_rr: 1, lock_to_rr: 0, trail_atr: 4, sl_pct: 25,
-          direction: 'both', entry_start: '09:45', entry_end: '13:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
-        { n: '21T', backtestOnly: true, tab: '15m · 300/50/20 · wait 2 · BE 1R → lock 0.5R · trail 4 ATR', timeframe: '15minute',
-          slow_len: 300, medium_len: 50, fast_len: 20, pullback_bars: 24, max_wait: 2, rr: 0, slope_bars: 1, slow_slope: false,
-          pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, max_risk: 0, breakeven_rr: 1, lock_to_rr: 0.5, trail_atr: 4, sl_pct: 25,
-          direction: 'both', entry_start: '09:45', entry_end: '14:30', exit_cutoff: '15:15', max_trades_per_day: 2 },
-        { n: '29T', backtestOnly: true, tab: '15m · 300/50/20 · wait 5 · BE 1.5R → lock 0.5R · trail 4 ATR · sq 14:30',
-          timeframe: '15minute', slow_len: 300, medium_len: 50, fast_len: 20, pullback_bars: 24, max_wait: 5, rr: 0, slope_bars: 1,
-          slow_slope: false, pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, max_risk: 0, breakeven_rr: 1.5,
-          lock_to_rr: 0.5, trail_atr: 4, sl_pct: 25, direction: 'both', entry_start: '09:45', entry_end: '14:30', exit_cutoff: '14:30',
-          max_trades_per_day: 2 },
+        { ...HS_ROW_COMMON, n: 11, tab: 'NIFTY - Both - 5m - #11', timeframe: '5minute', medium_len: 100, max_wait: 5, slope_bars: 2,
+          slow_slope: true, pullback_pct: 0.05, stop_mode: 'two_bar', stop_buffer: 15, breakeven_rr: 0.75, lock_to_rr: 0.25,
+          entry_end: '12:30', exit_cutoff: '15:15', max_trades_per_day: 3 },
+        { ...HS_ROW_COMMON, n: 16, tab: 'NIFTY - Both - 5m - #16', timeframe: '5minute', medium_len: 100, max_wait: 3, slope_bars: 2,
+          slow_slope: true, pullback_pct: 0.05, stop_mode: 'two_bar', stop_buffer: 15, breakeven_rr: 1.5, lock_to_rr: 0,
+          entry_end: '12:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
+        { ...HS_ROW_COMMON, n: 21, tab: 'NIFTY - Both - 15m - #21', timeframe: '15minute', medium_len: 50, max_wait: 5, slope_bars: 1,
+          slow_slope: true, pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, breakeven_rr: 1, lock_to_rr: 0.5,
+          entry_end: '14:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
+        { ...HS_ROW_COMMON, n: 22, tab: 'NIFTY - Both - 15m - #22', timeframe: '15minute', medium_len: 50, max_wait: 3, slope_bars: 1,
+          slow_slope: true, pullback_pct: 0.1, stop_mode: 'signal', stop_buffer: 10, breakeven_rr: 1.5, lock_to_rr: 0.5,
+          entry_end: '13:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
+        { ...HS_ROW_COMMON, n: 23, tab: 'NIFTY - Both - 15m - #23', timeframe: '15minute', medium_len: 50, max_wait: 5, slope_bars: 1,
+          slow_slope: true, pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, breakeven_rr: 1.5, lock_to_rr: 0.5,
+          entry_end: '13:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
     ];
     const HS_ROW_IDS = { slow_len: 'hsSlow', medium_len: 'hsMedium', fast_len: 'hsFast', pullback_bars: 'hsPbBars',
         max_wait: 'hsMaxWait', rr: 'hsRr', slope_bars: 'hsSlope', slow_slope: 'hsSlowSlope', pullback_pct: 'hsPbPct',
@@ -1163,7 +1152,7 @@ document.addEventListener('DOMContentLoaded', function() {
             strategySelect.appendChild(opt);
         });
         HS_ROWS.forEach((t, i) => {
-            const opt = new Option(`🌀 ${i + 1}. Hull #${t.n} · ${t.tab}`, 'hull_suite');
+            const opt = new Option(`🌀 ${i + 1}. ${t.tab}`, 'hull_suite');
             opt.dataset.hsRow = t.n;
             strategySelect.appendChild(opt);
         });

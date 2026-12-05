@@ -754,7 +754,7 @@ window.BtCombinedReport = function (o) {
     // DOMContentLoaded, after this file runs, so each popup is built on its first click. The payload is what picking the
     // row (hsApplyRow / tstApplyRow) + BACKTEST send; only OPT P&L and Lots are the page's.
     const hsDefs = () => (window.BT_HS_ROWS || []).map((t, i) => ({
-        id: 'hs_' + t.n, name: `${i + 1}. Hull #${t.n} · ${t.tab}`, ep: 'hull-suite', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
+        id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
         side: t.direction === 'long' ? 'CE' : t.direction === 'short' ? 'PE' : null,
         build: () => ({
             premium: 250, price_options: chk('hsPriceOptions', true), direction: t.direction,

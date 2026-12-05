@@ -349,7 +349,10 @@ class SimpleTraderAlgo(StBbRsiAlgo):
                 self._note(f"#{t['n']} {t['type']}: {t.get('error') or 'setup dropped'}")
                 return
             if kind == 'breakeven':
-                self._note(f"#{t['n']} {t['type']}: {t['be_rr']:g} R reached — stop moved to cost {t['cur_stop']:,.1f}")
+                lock = min(float(t.get('lock_rr') or 0), float(t['be_rr']))
+                self._note(f"#{t['n']} {t['type']}: {t['be_rr']:g} R reached — stop moved to "
+                           + (f"{lock:g} R past the fill (profit lock)" if lock else 'cost') + f" {t['cur_stop']:,.1f}"
+                           + (f"; from here it trails {t['trail_gap']:,.1f} pts behind the best price" if t.get('trail_gap') else ''))
                 return
             if kind == 'entry' and ev.get('stale'):
                 t.update(status='missed', legs={}, error='the level was crossed while the algo was not watching — not chased')
@@ -408,7 +411,14 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         # 13 % step, not two: the backtest's trail at 264.60 took it out at 11:43, live rode to the
         # SuperTrend exit at 255.25. So the same candles are read here, as the backtest reads them.
         bars = self._option_minutes(t)
-        if t.get('ref_entry') is None and bars:
+        intra = self.spec.kind in _INTRA
+        if t.get('ref_entry') is None and intra:
+            # An intrabar entry (Hull Suite): the backtest's premium stop is measured from the leg's entry — the
+            # option read where the index crossed inside the entry minute, i.e. the fill — and walked from the
+            # minute AFTER it (cpr_option_service.legs_at → _premium_stop(bars, leg['entry'], t_in, …)).
+            t['ref_entry'] = round(float(fill), 2)
+            changed = True
+        elif t.get('ref_entry') is None and bars:
             before = _minute_before(t.get('entry_time'))
             ref = next((b['close'] for b in bars if b['time'] == before), None)
             if ref:
@@ -503,7 +513,8 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         exactly as the backtest walks them: hit is the first candle whose low reached the stop
         the earlier candles' highs had set, else None."""
         base_st = sim.stop_level(entry, entry, s['sl_pct'], s['tsl_x'], s['tsl_y'])
-        before = _minute_before(t.get('entry_time'))
+        # intrabar kinds walk from the minute after the entry minute, the rest from the entry minute (after the one before)
+        before = (str(t.get('entry_time') or '')[:5] or None) if self.spec.kind in _INTRA else _minute_before(t.get('entry_time'))
         if not bars or not before:
             return base_st, None
         from trading_app.service.cpr_option_service import _premium_stop

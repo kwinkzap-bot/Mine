@@ -15,8 +15,11 @@ between, and a clock. The backtest's ``simulate`` in live terms:
   ``invalidated``; if the window passes, ``expired``. A level the index is already more than
   ``MAX_CHASE_RISK_FRAC`` × risk past when it is read is ``missed`` — not chased.
 * an open trade ends at the index stop, at the target (``rr`` × risk from the entry; 0 = none), at cost
-  once it has gone ``breakeven_rr`` R (the stop moves to the entry, from the next read), or at the
-  square-off. Exits are on the index price, sold at market.
+  once it has gone ``breakeven_rr`` R (the stop moves to the entry, from the next read — or, with
+  ``lock_to_rr``, that many R past it: a profit lock), or at the square-off. With ``trail_atr`` the armed
+  stop then also trails the best index price since it armed, ``trail_atr`` × ATR(14) of the signal
+  candle behind it, never back past the cost / lock level (the backtest's ``ATR trail``, 2026-12-05).
+  Exits are on the index price, sold at market. A premium stop (``ST<n>_SL_PCT``) is the chassis's.
 * one trade at a time (a signal closing while a trade is open is ``busy``, as the backtest's
   ``busy_until``), at most ``max_trades`` a day.
 
@@ -35,14 +38,14 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
+from trading_app.Backtest.hull_suite_engine import HullSuiteEngine, atr
 
 MAX_CHASE_RISK_FRAC = 0.5
 
 # The engine's own arguments, as a spec's ``params`` / ``fixed`` and the settings carry them.
 ENGINE_KEYS = ('slow_len', 'medium_len', 'fast_len', 'slope_bars', 'slow_slope', 'pullback_bars', 'pullback_pct',
-               'max_wait', 'stop_mode', 'stop_buffer', 'max_risk', 'rr', 'breakeven_rr', 'direction',
-               'entry_start', 'entry_end', 'exit_cutoff')
+               'max_wait', 'stop_mode', 'stop_buffer', 'max_risk', 'rr', 'breakeven_rr', 'lock_to_rr', 'trail_atr',
+               'direction', 'entry_start', 'entry_end', 'exit_cutoff')
 
 
 def warmup_days(s: Dict[str, Any], bar_minutes: int) -> int:
@@ -115,6 +118,7 @@ def _walk(day, hi: float, lo: float, last: float, now_min: int, cutoff: int, how
     the breakeven lift (it counts from the next read, as the backtest's `cur_stop = entry` does)."""
     for t in list(day['trades']):
         long = t['type'] == 'Long'
+        entered = False
         if t['status'] == 'armed':
             if not t['break_start'] <= now_min < t['break_end'] or now_min >= cutoff:
                 continue
@@ -126,11 +130,14 @@ def _walk(day, hi: float, lo: float, last: float, now_min: int, cutoff: int, how
                 # a minute that OPENS past a level still armed went through it in the gap: the backtest's fill at the open
                 gap = gap_open is not None and ((gap_open > t['level']) if long else (gap_open < t['level']))
                 _enter(day, t, last, gap_open if gap else t['level'], how, events, now_min)
+                entered = True
             elif (lo <= t['stop']) if long else (hi >= t['stop']):
                 t.update(status='invalidated', error=f"the index traded through the {t['stop']:,.1f} stop "
                                                      f"before the {t['level']:,.1f} level — setup dropped")
                 events.append({'event': 'expired', 'trade': t})
-        elif t['status'] == 'open' and t.get('cur_stop') is not None:
+        # A trade entered on a closed MINUTE is judged on that minute's own range at once, as the backtest checks the
+        # entry minute (its stop / target / breakeven from bar `e`); entered on a poll or a candle, from the next read.
+        if t['status'] == 'open' and t.get('cur_stop') is not None and (not entered or how == 'minute'):
             # a candle is judged only if the trade was open from its start; a minute from the entry minute on
             # (the backtest checks the entry minute's own range too)
             if how != 'poll' and now_min < t['entry_bar_start']:
@@ -145,9 +152,19 @@ def _walk(day, hi: float, lo: float, last: float, now_min: int, cutoff: int, how
                     t['index_level_fill'] = float(gap_open)
                     if t['rr'] > 0:
                         t['target'] = gap_open + sign * t['rr'] * t['risk']
+            gap = float(t.get('trail_gap') or 0)
+            if t.get('be_done') and gap > 0 and t.get('best') is not None:
+                # the ATR trail: the best price of the reads BEFORE this one, `gap` behind, never past the cost stop
+                cost = t['cost_px']
+                t['cur_stop'] = max(t['best'] - gap, cost) if long else min(t['best'] + gap, cost)
             stop = t['cur_stop']
             if (lo <= stop) if long else (hi >= stop):
-                reason = 'Breakeven' if t.get('be_done') else 'Stop Loss'
+                if not t.get('be_done'):
+                    reason = 'Stop Loss'
+                elif gap > 0 and stop != t.get('cost_px'):
+                    reason = 'ATR trail'
+                else:
+                    reason = 'Breakeven' if stop == t['index_level_fill'] else 'Profit lock'
                 events.append({'event': 'exit', 'trade': t, 'bar': None, 'index_close': float(last), 'reason': reason,
                                'level': stop})
                 t['cur_stop'] = None                      # decided: no second exit from a later read
@@ -160,8 +177,16 @@ def _walk(day, hi: float, lo: float, last: float, now_min: int, cutoff: int, how
                 continue
             be = t.get('be_at')
             if be is not None and not t.get('be_done') and ((hi >= be) if long else (lo <= be)):
-                t.update(cur_stop=t['index_level_fill'], be_done=True)
+                # cost, or `lock_to_rr` R past the fill (capped at the breakeven R), as the backtest's cost_px
+                sign = 1.0 if long else -1.0
+                lock_r = min(float(t.get('lock_rr') or 0), float(t['be_rr']))
+                cost = t['index_level_fill'] + sign * lock_r * t['risk']
+                t.update(cur_stop=cost, cost_px=cost, be_done=True)
+                if gap > 0:
+                    t['best'] = float(hi) if long else float(lo)    # the arming read counts toward the best price
                 events.append({'event': 'breakeven', 'trade': t})
+            elif t.get('be_done') and gap > 0 and t.get('best') is not None:
+                t['best'] = max(t['best'], float(hi)) if long else min(t['best'], float(lo))
 
 
 def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minutes: int = 5) -> List[Dict[str, Any]]:
@@ -217,7 +242,11 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
     t = {'n': len(day['trades']) + 1, 'type': 'Long' if long else 'Short', 'status': 'armed',
          'signal_bar': ts_s, 'break_start': bar_end, 'break_end': bar_end + eng.max_wait * bar_minutes,
          'level': float(level), 'stop': float(stop), 'risk': float(risk),
-         'rr': eng.rr, 'be_rr': eng.breakeven_rr,
+         'rr': eng.rr, 'be_rr': eng.breakeven_rr, 'lock_rr': eng.lock_to_rr,
+         # the trail's distance: `trail_atr` × ATR(14) of the signal candle (the backtest's `a['atr'][i]`); it needs a breakeven
+         'trail_gap': (eng.trail_atr * float(atr(df['high'].to_numpy(dtype=float), df['low'].to_numpy(dtype=float),
+                                                   df['close'].to_numpy(dtype=float))[i])
+                       if eng.trail_atr > 0 and eng.breakeven_rr > 0 else 0.0),
          'signal': {'rsi': None, 'close': round(c, 2), 'level': round(level, 2), 'stop': round(stop, 2),
                     'slow': _r(sg['slow'][i]), 'medium': _r(sg['medium'][i]), 'fast': _r(sg['fast'][i])}}
     day['trades'].append(t)

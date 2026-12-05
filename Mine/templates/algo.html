@@ -262,7 +262,7 @@
     {% for m in mine_tabs %}{% with key=m.key, p=m.p, n=m.n, group='mine', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
 
-    {# The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows, one sub-tab each (simple_trader_live_engine.HULL_TABS, specs 16-18). #}
+    {# The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows, one sub-tab each (simple_trader_live_engine.HULL_TABS, specs 16-18 + 67-68). #}
     {% for m in hull_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='hull', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol='NIFTY', pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
 

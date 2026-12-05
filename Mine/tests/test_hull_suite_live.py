@@ -1,4 +1,4 @@
-"""Hull Suite live (specs 16-18 of the Simple Trader chassis, the /algo Hull Suite tab): the live engine
+"""Hull Suite live (specs 16-18, 67-68 of the Simple Trader chassis, the /algo Hull Suite tab): the live engine
 takes the backtest's trades when it is fed the same minutes, and its single decisions are the backtest's."""
 import numpy as np
 import pandas as pd
@@ -72,7 +72,7 @@ def _replay(m, bars, s, bar, start):
     return live, busy_days
 
 
-@pytest.mark.parametrize('n', [16, 17, 18])
+@pytest.mark.parametrize('n', [16, 17, 18, 67, 68])
 def test_live_takes_the_backtests_trades_on_the_same_minutes(n):
     """Each row's own rule (shorter lines so 30 synthetic sessions trade): every backtest trade is entered live
     at the same minute and side and leaves for the same reason at the same minute. The one place they may part
@@ -98,13 +98,13 @@ def test_live_takes_the_backtests_trades_on_the_same_minutes(n):
         assert bk[k]['exit_time'][:16] == lk[k]['exit_min'][:16], k
 
 
-def _day_with_signal(rr=2.0, be=0.0, max_wait=3):
+def _day_with_signal(rr=2.0, be=0.0, max_wait=3, lock=0.0, gap=0.0):
     s = {'slow_len': 60, 'medium_len': 30, 'fast_len': 12, 'max_wait': max_wait, 'rr': rr, 'breakeven_rr': be,
          'exit_cutoff': '15:15', 'max_trades': 2, 'stop_mode': 'signal', 'direction': 'both'}
     day = hsl.new_day('2026-03-02')
     t = {'n': 1, 'type': 'Long', 'status': 'armed', 'signal_bar': '2026-03-02 10:00:00', 'break_start': 605,
          'break_end': 605 + 5 * max_wait, 'level': 100.0, 'stop': 90.0, 'risk': 10.0, 'rr': rr, 'be_rr': be,
-         'signal': {}}
+         'lock_rr': lock, 'trail_gap': gap, 'signal': {}}
     day['trades'].append(t)
     return day, t, s
 
@@ -135,6 +135,47 @@ def test_breakeven_lifts_the_stop_to_the_fill_and_books_breakeven():
     assert ev[0]['reason'] == 'Breakeven'
 
 
+def test_a_profit_lock_moves_the_stop_past_the_fill_and_books_profit_lock():
+    day, t, s = _day_with_signal(rr=0, be=1.0, lock=0.5)
+    hsl.on_price(day, 100.0, '10:06', s)
+    hsl.on_price(day, 110.0, '10:20', s)
+    assert t['cur_stop'] == 105.0                          # 0.5 R past the 100 fill
+    ev = hsl.on_price(day, 104.0, '10:40', s)
+    assert ev[0]['reason'] == 'Profit lock' and ev[0]['level'] == 105.0
+
+
+def test_the_atr_trail_follows_the_best_earlier_price_and_never_falls_back_past_the_lock():
+    day, t, s = _day_with_signal(rr=0, be=1.0, lock=0.5, gap=8.0)
+    hsl.on_price(day, 100.0, '10:06', s)
+    m = lambda hh, o, h, l, c: {'ts': f'2026-03-02 {hh}:00', 'open': o, 'high': h, 'low': l, 'close': c}   # noqa: E731
+    hsl.on_minute(day, m('10:20', 108, 111, 107, 110), s)   # arms at 110 (1 R): cost 105, best 111
+    assert t['be_done'] and t['best'] == 111.0
+    assert hsl.on_minute(day, m('10:21', 110, 125, 109, 124), s) == []   # line max(111 − 8, 105) = 105: holds; best 125
+    ev = hsl.on_minute(day, m('10:22', 124, 124, 116, 117), s)            # line 125 − 8 = 117: low 116 trades through
+    assert ev[0]['reason'] == 'ATR trail' and ev[0]['level'] == 117.0
+
+
+def test_live_exits_equal_the_backtest_with_a_lock_and_a_trail():
+    """The backtest engine on the same minutes, lock 0.5 R + 4 × ATR trail: the live replay leaves each trade
+    for the same reason at the same minute (the 5 Dec rows' exits)."""
+    s = {'slow_len': 60, 'medium_len': 30, 'fast_len': 12, 'pullback_bars': 12, 'pullback_pct': 0.2, 'slope_bars': 1,
+         'slow_slope': True, 'max_wait': 5, 'rr': 0.0, 'breakeven_rr': 1.0, 'lock_to_rr': 0.5, 'trail_atr': 1.5,
+         'stop_mode': 'signal', 'stop_buffer': 2.0, 'max_risk': 0.0, 'direction': 'both', 'entry_start': '09:30',
+         'entry_end': '14:30', 'exit_cutoff': '15:00', 'max_trades': 3}
+    m = _minutes(seed=11)
+    bars = _bars(m, 5)
+    eng = hsl.engine_for(bars, s, 5)
+    eng.minutes = eng._frame(m)
+    bt = [t for t in eng.simulate() if t['entry_time'] >= '2026-03-12']
+    assert {'ATR trail'} <= {t['exit_reason'] for t in bt}
+    live, busy = _replay(m, bars, s, 5, '2026-03-12')
+    bk = {(t['entry_time'][:16], t['type']): t for t in bt if t['entry_time'][:10] not in busy}
+    lk = {(t['entry_min'][:16], t['type']): t for t in live if t['entry_min'][:10] not in busy}
+    assert set(bk) == set(lk)
+    for k in bk:
+        assert (bk[k]['exit_reason'], bk[k]['exit_time'][:16]) == (lk[k]['result'], lk[k]['exit_min'][:16]), k
+
+
 def test_a_minute_that_opens_past_the_level_fills_at_its_open():
     day, t, s = _day_with_signal(rr=2.0)
     hsl.on_minute(day, {'ts': '2026-03-02 10:07:00', 'open': 102.0, 'high': 103, 'low': 101.5, 'close': 102.5}, s)
@@ -147,14 +188,20 @@ def test_the_window_runs_out():
     assert t['status'] == 'armed'
 
 
-def test_specs_16_to_18_are_the_three_backtest_rows():
-    assert [n for n, _, _ in sim.HULL_TABS] == [16, 17, 18]
-    a, b, c = (sim.SPECS[n] for n in (16, 17, 18))
-    assert (a.bar, a.params['slow_len'], a.params['medium_len'], a.params['fast_len'], a.params['rr'],
-            a.params['breakeven_rr'], a.fixed['stop_mode'], a.fixed['entry_end']) == (5, 300, 100, 20, 2.0, 1.0, 'two_bar', '13:30')
-    assert (b.bar, b.params['medium_len'], b.params['max_wait'], b.params['rr'], b.fixed['slow_slope']) == (15, 50, 2, 0.0, False)
-    assert c.params['max_wait'] == 5 and c.params['pullback_bars'] == 24 and c.entry_start == '09:45'
-    assert all(sp.sl_pct == 0 and sp.premium == 250 and sp.fixed['direction'] == 'both' for sp in (a, b, c))
+def test_the_hull_tabs_are_the_five_ticked_rows_of_5_dec():
+    assert [n for n, _, _ in sim.HULL_TABS] == [16, 17, 18, 67, 68]
+    a, b, c, d, e = (sim.SPECS[n] for n in (16, 17, 18, 67, 68))
+    assert (a.bar, a.params['medium_len'], a.params['max_wait'], a.params['slope_bars'], a.params['stop_buffer'],
+            a.params['breakeven_rr'], a.params['lock_to_rr'], a.fixed['stop_mode'], a.fixed['entry_end'],
+            a.fixed['exit_cutoff'], a.max_trades) == (5, 100, 5, 2, 15.0, 0.75, 0.25, 'two_bar', '12:30', '15:15', 3)
+    assert (b.params['max_wait'], b.params['breakeven_rr'], b.params['lock_to_rr'], b.fixed['exit_cutoff']) == (3, 1.5, 0.0, '14:30')
+    assert (c.bar, c.params['medium_len'], c.params['pullback_bars'], c.params['pullback_pct'], c.params['breakeven_rr'],
+            c.params['lock_to_rr'], c.fixed['entry_end'], c.fixed['exit_cutoff']) == (15, 50, 12, 0.2, 1.0, 0.5, '14:30', '14:30')
+    assert (d.params['max_wait'], d.params['pullback_pct'], d.fixed['entry_end']) == (3, 0.1, '13:30')
+    assert (e.params['max_wait'], e.params['pullback_pct'], e.params['breakeven_rr']) == (5, 0.2, 1.5)
+    for sp in (a, b, c, d, e):
+        assert (sp.sl_pct, sp.premium, sp.params['rr'], sp.params['trail_atr'], sp.fixed['direction'],
+                sp.fixed['slow_slope'], sp.entry_start) == (25, 250, 0.0, 4.0, 'both', True, '09:45')
     # the slow HMA's run-in: 300 fifteen-minute candles is ~13 sessions
     assert hsl.warmup_days({'slow_len': 300}, 15) >= 20
 
@@ -164,9 +211,11 @@ def test_the_settings_and_label_of_a_hull_tab(monkeypatch):
     monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': {'ST17_DIRECTION': 'short'}.get(name, default))
     monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': default)
     s = algo.settings('u', algo.PROFILES[17])
-    assert s['mode'] == 'paper' and s['direction'] == 'short' and s['bar'] == 15 and s['slow_slope'] is False
+    assert s['mode'] == 'paper' and s['direction'] == 'short' and s['bar'] == 5 and s['slow_slope'] is True
     assert s['slow_len'] == 300 and isinstance(s['slow_len'], int) and s['rr'] == 0
-    assert algo.PROFILES[16].label == 'Hull Suite · 1. 5m · 300/100/20 · 1:2 · BE 1R'
+    assert s['sl_pct'] == 25 and s['trail_atr'] == 4 and s['breakeven_rr'] == 1.5
+    assert algo.PROFILES[16].label == 'Hull Suite · 1. NIFTY - Both - 5m - #11'
+    assert algo.PROFILES[68].label == 'Hull Suite · 5. NIFTY - Both - 15m - #23'
 
 
 # ── the thread, in paper mode (Simple Trader chassis, profile 16) ─────────────────────────────

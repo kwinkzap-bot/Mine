@@ -16,7 +16,7 @@ for (let n = 1; n <= 7; n++) {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym, pfx: 'ST' + m.n, simple: true,
                      group: 'mine-' + sym, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab}`, touch: true };
 });
-// The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows (strategies 16-18 of the same chassis), window.HULL_TABS.
+// The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows (strategies 16-18 and 67-68 of the same chassis), window.HULL_TABS.
 (window.HULL_TABS || []).forEach((m, i) => {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: 'hull', label: `Hull Suite · ${i + 1}. ${m.tab}`, hull: true };
