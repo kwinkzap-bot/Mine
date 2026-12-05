@@ -7304,6 +7304,8 @@ def run_hull_suite_backtest_api():
             attach_option_legs, summarise, apply_compounding)
 
         minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 5)
+        # Premium stop-loss % on the option leg (0 = none): caps the loss of a wide index stop (2026-12-05).
+        hs_sl_pct = max(0.0, min(90.0, float(data.get('sl_pct', 0) or 0)))
         slow_len = int(data.get('slow_len', 200) or 200)
         # The slow Hull needs ~slow_len + √slow_len candles of run-in (200 × 5 min ≈ 3 sessions).
         need_days = slow_len * 1.2 * minutes_per_bar / 375.0 * 1.6 + 10
@@ -7330,6 +7332,7 @@ def run_hull_suite_backtest_api():
             rr=float(data.get('rr', 1.5) or 0),
             breakeven_rr=float(data.get('breakeven_rr', 0) or 0),
             lock_to_rr=float(data.get('lock_to_rr', 0) or 0),
+            trail_atr=float(data.get('trail_atr', 0) or 0),
             direction=str(data.get('direction', 'both')),
             entry_start=data.get('entry_start', '09:20'),
             entry_end=data.get('entry_end', '14:30'),
@@ -7356,8 +7359,8 @@ def run_hull_suite_backtest_api():
                            pullback_bars=engine.pullback_bars, pullback_pct=engine.pullback_pct,
                            max_wait=engine.max_wait, stop_mode=engine.stop_mode,
                            stop_buffer=engine.stop_buffer, max_risk=engine.max_risk, rr=engine.rr,
-                           breakeven_rr=engine.breakeven_rr, lock_to_rr=engine.lock_to_rr, direction=engine.direction,
-                           premium=premium, price_options=price_options, compounding=compounding),
+                           breakeven_rr=engine.breakeven_rr, lock_to_rr=engine.lock_to_rr, trail_atr=engine.trail_atr, direction=engine.direction,
+                           premium=premium, price_options=price_options, compounding=compounding, sl_pct=hs_sl_pct),
             'setups': getattr(engine, 'setups', {}),
             'index_signals': len(trades),
             'strategy': 'hull_suite',          # backtest.js words the run banner by it
@@ -7403,7 +7406,7 @@ def run_hull_suite_backtest_api():
                 task['progress'] = {'done': done, 'total': total}
             try:
                 priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, _progress,
-                                                   calendar=sessions, index_minutes=minutes)
+                                                   calendar=sessions, index_minutes=minutes, sl_pct=hs_sl_pct)
                 warn = None
                 if info.get('cache_only'):
                     warn = (f"ICICI Breeze is not connected, so premiums came from the option cache on disk "

@@ -1182,6 +1182,38 @@ the `pcLots` row).
   kept (every one lowered the score on the old leaders): VWAP side, ADX 20/25, day-open / prev-close side, slow-line distance,
   one loss a day, and a trail on a candle close beyond the fast / medium Hull (lost money on every timeframe). The live Hull
   algo (specs 16-18) does not read `lock_to_rr`.
+* **ATR trail (2026-12-05, the user: "check deeply and online or use any indicator")**: `trail_atr` (box `hsTrail`, "ATR
+  trail (×)", needs Breakeven at): once breakeven arms, the stop also follows the best price since then, `trail_atr` ×
+  ATR(14) of the signal candle behind it, never back past the cost / lock level (exit `ATR trail`); walk (0, 4, 6). Option
+  board #1, 5m: ₹2.61 L / 49.1 % / DD ₹24.5 k → **₹2.98 L / 55.0 % / DD ₹21.6 k** (BE 0.75 → lock 0.25, trail 4, square-off
+  15:00, 3 a day; every year positive, both halves up); 15m ≈ unchanged (₹3.40 L), 3m unchanged (the trail lost there).
+  On the old leaders a 4 × ATR trail raised the score on 24 of 25 5m rows. Tried as signal-candle FILTERS on each board's
+  top 10 and NOT kept (none raised both halves on any timeframe): Choppiness(14) < 50 / 55 / 61.8, no BB-in-KC squeeze,
+  Kaufman ER ≥ 0.2 / 0.3, RSI side + not stretched, body ≥ 40 / 60 %, daily 20-DMA side, India VIX floors / cap, 1-hour
+  HMA 55 slope, distance from the fast Hull ≤ 1 / 1.5 ATR, ATR % floor, gap size, skipping a weekday; and a time stop
+  (5/10/20 candles). Trails of 1-3 ATR, or with an earlier breakeven, lost.
+* **★ trail rows 14T / 21T / 29T (same day)**: the 🌀 ★ group's three rows kept their entries and had only their EXITS
+  re-tuned (stop buffer, breakeven → lock, 4 × ATR trail, square-off), added as rows 4-6 with `backtestOnly` (no ⚡ LA:
+  /algo Hull tabs 1-3 still trade #14 / #21 / #29). Option-priced 2020-01-01 → 2026-12-05, 1 lot: #14 ₹1.04 L → ₹3.04 L
+  (DD ₹74 k → ₹60 k), #21 ₹2.37 L → ₹3.29 L (₹62 k → ₹40 k), #29 ₹2.31 L → ₹3.41 L (₹71 k → ₹35 k), win % +4-12 points.
+  The 🧩 Combined popup now sends each row's `lock_to_rr` / `trail_atr`; picking an old row sets both boxes to 0.
+* **Premium SL % (`hsSlPct`, `sl_pct`, default 25; the same evening, the user: "max DD and worst trade are high")**: the
+  run and Find Best Params' option pricing (`verify_on_option`) pass it to `attach_option_legs`, which sells the leg once its
+  premium is that % under the fill. Why: every worst trade was a 100-260-point index stop on 15m/5m candles that cost 40-60 %
+  of the premium (−₹9,943 on 2025-06-05, −₹15,555 on 2020-03-19). At 25 %: 15m #1 ₹3.40 L → ₹3.70 L, worst −₹9.9 k → −₹4.5 k,
+  DD flat; 5m #1 net up, worst −₹7.9 k → −₹4.4 k; 3m loses (DD ₹57 k → ₹67 k — set 0 there). The ★ T rows carry 25, the
+  original ★ rows 0 (as live). Capping index risk (60/80/100 pts) cut net 20-65 %: not kept. **A Combined book's DD is mostly
+  row overlap**: six rows that are 15m look-alikes = ₹21 L / DD ₹1.93 L; one row per timeframe ₹12.4 L / DD ₹82 k (net ÷ DD
+  11 → 15). A book-wide daily loss cap helped a varied set (₹8 k: 14.7 → 20) but hurt the look-alikes; not built.
+* **🛡 Book rules on every 🧩 Combined popup (same evening, the user: "max drawdown is very high")**: `BtCombinedReport`
+  (shared by every Combined popup, Find Best Params' included) takes **Pause a row after N losses** and **Max open**
+  (localStorage `bt_combined_rules_v1`, 0 = off, the default) and filters the merged book before every card, chart, panel
+  and the CSV, using only trades closed before each entry; a paused row's trades are followed on paper and it resumes after
+  one would have won. The ⚡ Optimize combo search and 💰 Capital still read the unfiltered book. Hull Suite 2020-26, 25 %
+  premium SL: a 5-row book (3m/5m/15m leaders + 14T + 21T) ₹18.99 L / DD ₹1.29 L → pause 4: ₹18.10 L / DD ₹99 k; a 6-row
+  book DD ₹1.56 L → ₹1.23 L; 1-3 rows unchanged. Its drawdowns are slow grinds (2022-23 for 15m, Mar-Sep 2026 for 3m), not
+  one event. Tried per ROW and NOT kept (all lowered net ÷ DD): equity above its 5/10/20/40-trade average, pause while the
+  row's own DD > ₹10-30 k, pause after 2-3 losses.
 * **🌀 Hull Suite ★ group (2026-11-26)**: a strategy-picker group of three rows the user ticked on the 🧩 Combined popup
   (#14 5m 300/100/20 1:2 BE 1R; #21 / #29 15m 300/50/20 no target, break within 2 / 5). `HS_ROWS` in `backtest.js`,
   options value `hull_suite` told apart by `data-hs-row` (as the 🧲 group's `data-stb-row`); picking one fills the form

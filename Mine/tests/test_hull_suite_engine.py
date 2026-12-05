@@ -170,6 +170,25 @@ def test_profit_lock_moves_the_armed_stop_past_cost_and_never_past_the_trigger()
     assert t['exit_reason'] == 'EOD Exit'          # cost 110 is never traded again
 
 
+def test_atr_trail_follows_the_best_price_once_armed_and_never_falls_back_past_cost():
+    # long 110, risk 10: 09:50 reaches 121 (1 R, armed), 09:55 runs to 141 (low 120, above the
+    # first trail line 121 − ATR), 10:00 falls to 125 through 141 − ATR
+    rows = [(100, 101, 99, 100)] * 4 + [(100, 110, 100, 108), (108, 112, 107, 111),
+                                         (111, 121, 110, 120), (120, 141, 120, 140), (140, 140, 125, 126)]
+    eng = _pinned(_ohlc(rows), 4, rr=0, breakeven_rr=1, trail_atr=1)
+    gap = float(eng._fine_arrays()['atr'][4])
+    t = eng.simulate()[0]
+    line = 141 - gap
+    assert 125 < line < 140
+    assert (t['exit_reason'], t['exit_price']) == ('ATR trail', round(line, 2))
+    # a trail wider than the move stays on the cost stop (never below it)
+    t = _pinned(_ohlc(rows), 4, rr=0, breakeven_rr=1, trail_atr=100).simulate()[0]
+    assert t['exit_reason'] == 'EOD Exit'
+    # without breakeven the trail never arms
+    t = _pinned(_ohlc(rows), 4, rr=0, trail_atr=1).simulate()[0]
+    assert t['exit_reason'] == 'EOD Exit'
+
+
 def test_max_risk_skips_a_wide_candle_and_two_bar_stop_uses_the_lower_low():
     df = _ohlc([(100, 101, 99, 100)] * 3 + [(100, 101, 95, 100), (100, 110, 100, 108),
                                              (108, 112, 107, 111)] + [(111, 112, 110, 111)] * 3)
@@ -345,3 +364,26 @@ def test_board_ranks_on_win_rate_times_net_over_drawdown_after_costs():
     ordered, passed = hso.rank_rows(rows)
     assert passed == 4                      # 15 % is under MIN_WIN (30); under 5 passing, all are ranked
     assert [(r['win_rate'], r['total_pnl']) for r in ordered][:2] == [(40, 8000), (45, 9000)]
+
+
+def test_board_rows_are_priced_with_the_pages_premium_stop(monkeypatch):
+    # verify_on_option prices the board as the run does, so the page's Premium SL % reaches attach_option_legs.
+    from trading_app.Backtest import hull_suite_optimise as hso
+    seen = []
+
+    def fake_attach(symbol, trades, premium, mpb, progress, **kw):
+        seen.append(kw.get('sl_pct'))
+        return [], {'unpriced': 0, 'lot': 65}
+
+    monkeypatch.setattr('trading_app.Backtest.st_bb_rsi_engine.attach_option_legs', fake_attach)
+    monkeypatch.setattr(hso, 'attach_option_legs', fake_attach, raising=False)
+    mins = _wave_days(3)
+    df = _five(mins)
+    row = {'slow_len': 40, 'medium_len': 20, 'fast_len': 10, 'pullback_bars': 0, 'total_pnl': 0, 'profit_factor': 0}
+    res = {'results': [dict(row)], 'current': None, 'swept': list(row), 'recent_from': ''}
+    try:
+        hso.verify_on_option(res, df, {'premium': 250, 'sl_pct': 25}, 5, 'NIFTY', [], '', minutes=mins,
+                             shortlist=1, cache_only=True)
+    except Exception:
+        pass                                   # an empty priced book may not summarise; only the call matters
+    assert seen and all(v == 25 for v in seen)

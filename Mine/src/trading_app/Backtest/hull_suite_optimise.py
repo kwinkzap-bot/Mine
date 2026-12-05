@@ -49,6 +49,7 @@ WALK = [
     ('rr', (1.0, 1.5, 2.0, 2.5, 3.0, 0.0)),
     ('breakeven_rr', (0.0, 0.5, 0.75, 1.0, 1.5)),
     ('lock_to_rr', (0.0, 0.25, 0.5, 1.0)),
+    ('trail_atr', (0.0, 4.0, 6.0)),
     ('direction', ('both', 'long', 'short')),
     ('entry_start', ('09:20', '09:30', '09:45')),
     ('entry_end', ('12:30', '13:30', '14:30')),
@@ -156,6 +157,7 @@ def build(df: pd.DataFrame, d: Dict[str, Any], minutes_per_bar: int,
         rr=float(d.get('rr', 1.5) or 0),
         breakeven_rr=float(d.get('breakeven_rr', 0) or 0),
         lock_to_rr=float(d.get('lock_to_rr', 0) or 0),
+        trail_atr=float(d.get('trail_atr', 0) or 0),
         direction=str(d.get('direction', 'both')),
         entry_start=d.get('entry_start', '09:20'),
         entry_end=d.get('entry_end', '14:30'),
@@ -510,6 +512,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any]
         return engines[tf], (tf_minutes(tf) if tf else minutes_per_bar)
 
     premium = float(data.get('premium') or 0)       # 0 = a stock, bought ATM intraday (as the run)
+    sl_pct = max(0.0, min(90.0, float(data.get('sl_pct') or 0)))   # the page's Premium SL %, as the run prices
     cut = res.get('recent_from') or ''
     names = res['swept']
 
@@ -528,7 +531,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any]
         if progress:
             progress(n - 1, len(todo))
         priced, info = attach_option_legs(symbol, trades, premium or None, engine_for(row)[1], None,
-                                          calendar=calendar, index_minutes=minutes,
+                                          calendar=calendar, index_minutes=minutes, sl_pct=sl_pct,
                                           **({'cache_only': True} if cache_only else {}))
         out = {k: row[k] for k in names if k in row}
         out.update(summarise(priced))

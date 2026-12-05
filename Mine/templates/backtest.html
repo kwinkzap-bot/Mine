@@ -975,6 +975,14 @@
                     <label for="hsLock">Lock at (R)</label>
                     <input type="number" id="hsLock" value="0" min="0" step="0.25" title="With Breakeven at set: the stop moves to this many R of profit instead of to cost (a profit lock, never past the Breakeven level). 0 = cost.">
                 </div>
+                <div class="form-group">
+                    <label for="hsSlPct">Premium SL %</label>
+                    <input type="number" id="hsSlPct" value="25" min="0" max="90" step="5" title="Stop-loss on the OPTION: the leg is sold once its premium falls this % below the entry fill (filled at the level, or the open on a gap) — caps the loss of a wide index stop. 0 = off (the index stop only). Find Best Params prices its rows with it too.">
+                </div>
+                <div class="form-group">
+                    <label for="hsTrail">ATR trail (×)</label>
+                    <input type="number" id="hsTrail" value="0" min="0" step="0.5" title="With Breakeven at set: once it arms, the stop also follows the best price since then, this many × ATR(14) of the signal candle behind it — never back past the cost / lock level. 0 = off.">
+                </div>
                 </fieldset>
                 <fieldset class="ind-block"><legend>Session</legend>
                 <div class="form-group">

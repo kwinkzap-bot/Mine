@@ -531,10 +531,29 @@ document.addEventListener('DOMContentLoaded', function() {
           pullback_bars: 24, max_wait: 5, rr: 0, slope_bars: 1, slow_slope: false, pullback_pct: 0.2, stop_mode: 'signal',
           stop_buffer: 0, max_risk: 0, breakeven_rr: 0, direction: 'both', entry_start: '09:45', entry_end: '14:30',
           exit_cutoff: '15:15', max_trades_per_day: 2 },
+        // The same three entries with re-tuned EXITS (2026-12-05: stop buffer, breakeven → profit lock, 4 × ATR trail,
+        // square-off), backtest only — /algo's Hull Suite tabs 1-3 still trade the rows above (`backtestOnly`: no ⚡ LA).
+        // Option-priced 2020-01-01 → 2026-12-05, 1 lot: #14 ₹1.04 L → ₹3.04 L (DD ₹74 k → ₹60 k), #21 ₹2.37 L → ₹3.29 L
+        // (₹62 k → ₹40 k), #29 ₹2.31 L → ₹3.41 L (₹71 k → ₹35 k); win % up 4-12 points each. Premium SL 25 % on top:
+        // #14 ₹3.19 L / DD ₹52 k / worst −₹4.5 k (was −₹8.3 k); #21 ₹3.43 L / worst −₹4.5 k (was −₹15.6 k);
+        // #29 ₹3.69 L / DD ₹35 k / worst −₹4.5 k (was −₹9.9 k).
+        { n: '14T', backtestOnly: true, tab: '5m · 300/100/20 · BE 1R · trail 4 ATR · sq 14:30', timeframe: '5minute',
+          slow_len: 300, medium_len: 100, fast_len: 20, pullback_bars: 12, max_wait: 5, rr: 0, slope_bars: 1, slow_slope: true,
+          pullback_pct: 0.05, stop_mode: 'two_bar', stop_buffer: 15, max_risk: 0, breakeven_rr: 1, lock_to_rr: 0, trail_atr: 4, sl_pct: 25,
+          direction: 'both', entry_start: '09:45', entry_end: '13:30', exit_cutoff: '14:30', max_trades_per_day: 2 },
+        { n: '21T', backtestOnly: true, tab: '15m · 300/50/20 · wait 2 · BE 1R → lock 0.5R · trail 4 ATR', timeframe: '15minute',
+          slow_len: 300, medium_len: 50, fast_len: 20, pullback_bars: 24, max_wait: 2, rr: 0, slope_bars: 1, slow_slope: false,
+          pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, max_risk: 0, breakeven_rr: 1, lock_to_rr: 0.5, trail_atr: 4, sl_pct: 25,
+          direction: 'both', entry_start: '09:45', entry_end: '14:30', exit_cutoff: '15:15', max_trades_per_day: 2 },
+        { n: '29T', backtestOnly: true, tab: '15m · 300/50/20 · wait 5 · BE 1.5R → lock 0.5R · trail 4 ATR · sq 14:30',
+          timeframe: '15minute', slow_len: 300, medium_len: 50, fast_len: 20, pullback_bars: 24, max_wait: 5, rr: 0, slope_bars: 1,
+          slow_slope: false, pullback_pct: 0.2, stop_mode: 'signal', stop_buffer: 10, max_risk: 0, breakeven_rr: 1.5,
+          lock_to_rr: 0.5, trail_atr: 4, sl_pct: 25, direction: 'both', entry_start: '09:45', entry_end: '14:30', exit_cutoff: '14:30',
+          max_trades_per_day: 2 },
     ];
     const HS_ROW_IDS = { slow_len: 'hsSlow', medium_len: 'hsMedium', fast_len: 'hsFast', pullback_bars: 'hsPbBars',
         max_wait: 'hsMaxWait', rr: 'hsRr', slope_bars: 'hsSlope', slow_slope: 'hsSlowSlope', pullback_pct: 'hsPbPct',
-        stop_mode: 'hsStopMode', stop_buffer: 'hsStopBuf', max_risk: 'hsMaxRisk', breakeven_rr: 'hsBe', lock_to_rr: 'hsLock',
+        stop_mode: 'hsStopMode', stop_buffer: 'hsStopBuf', max_risk: 'hsMaxRisk', breakeven_rr: 'hsBe', lock_to_rr: 'hsLock', trail_atr: 'hsTrail', sl_pct: 'hsSlPct',
         direction: 'hsDirection', entry_start: 'hsEntryStart', entry_end: 'hsEntryEnd', exit_cutoff: 'hsExitCutoff',
         max_trades_per_day: 'hsMaxTrades' };
     function hsSelectedRow() {
@@ -545,7 +564,7 @@ document.addEventListener('DOMContentLoaded', function() {
         Object.entries(HS_ROW_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
             if (!el) return;
-            if (el.type === 'checkbox') el.checked = !!t[k]; else el.value = t[k];
+            if (el.type === 'checkbox') el.checked = !!t[k]; else el.value = t[k] ?? 0;   // a row without lock / trail = off
         });
         const set = (id, v) => { const el = document.getElementById(id); if (!el) return;
                                  if (el.type === 'checkbox') el.checked = v; else el.value = v; };
@@ -1185,7 +1204,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 tab = `ST Touch Break · ${(mine[i] || {}).serial || i + 1}. ${(mine[i] || {}).tab || ''}`;
             } else if (opt.dataset.hsRow) {
                 const i = HS_ROWS.findIndex(t => String(t.n) === opt.dataset.hsRow);
-                tab = `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
+                tab = HS_ROWS[i].backtestOnly ? null : `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
             } else if (opt.dataset.tstRow) {
                 const i = TST_ROWS.findIndex(t => String(t.n) === opt.dataset.tstRow);
                 tab = `3 SuperTrend · ${tstSerial(TST_ROWS[i])}. ${TST_ROWS[i].tab}`;
@@ -2462,6 +2481,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.rr             = hsn('hsRr', 1.5);
                 payload.breakeven_rr   = hsn('hsBe', 0);
                 payload.lock_to_rr     = hsn('hsLock', 0);
+                payload.trail_atr      = hsn('hsTrail', 0);
+                payload.sl_pct         = hsn('hsSlPct', 0);
                 payload.entry_start    = hsv('hsEntryStart', '09:20');
                 payload.entry_end      = hsv('hsEntryEnd', '14:30');
                 payload.exit_cutoff    = hsv('hsExitCutoff', '15:15');
@@ -5771,7 +5792,7 @@ document.addEventListener('DOMContentLoaded', function() {
                       max_wait: ['Break within', 'MaxWait'], rr: ['Target R', 'Rr'],
                       slope_bars: ['Slope', 'Slope'], slow_slope: ['Slow agrees', 'SlowSlope'],
                       stop_buffer: ['Stop buf', 'StopBuf'], max_risk: ['Max risk', 'MaxRisk'],
-                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'] } };
+                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] } };
     // ALL Indicators' boards search the timeframe too; the values are the Timeframe dropdown's own.
     const SBR_TF_LABEL = { minute: '1m', '2minute': '2m', '3minute': '3m', '5minute': '5m', '15minute': '15m',
                            '60minute': '1h', day: '1d' };
@@ -6555,7 +6576,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const lab = document.createElement('label');
             lab.title = 'Which of the qualifying combinations Optimize ticks';
             lab.innerHTML = 'Pick <select id="sbrCombPick"><option value="balanced">Balanced</option><option value="net">Highest net</option>'
-                + '<option value="ratio">Best net ÷ DD</option><option value="dd">Lowest DD</option>'
+                + '<option value="ratio">Best score</option><option value="dd">Lowest DD</option>'
                 + '<option value="win">Highest win %</option></select>';
             optBtn.before(lab);
             pickSel = lab.querySelector('select');
@@ -6563,9 +6584,14 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!maxDDIn && optBtn) {
             const lab = document.createElement('label');
             lab.title = 'Only combinations whose max drawdown is at most this many ₹ (empty = any)';
-            lab.innerHTML = 'Max DD ≤ ₹<input type="number" id="sbrCombMaxDD" min="0" step="1000" placeholder="any" style="width:80px">';
+            lab.innerHTML = 'Max DD ≤ ₹<input type="number" id="sbrCombMaxDD" min="0" step="1000" placeholder="any" style="width:90px">';
             optBtn.before(lab);
             maxDDIn = lab.querySelector('input');
+            // A drawdown budget by default (₹1 L): net ÷ DD alone grows with every row added, so without
+            // a cap the best ratio is always a big book with a lakhs-deep drawdown. Remembered per browser.
+            const savedDD = localStorage.getItem('bt_comb_max_dd');
+            maxDDIn.value = savedDD === null ? '100000' : savedDD;
+            maxDDIn.addEventListener('change', () => localStorage.setItem('bt_comb_max_dd', maxDDIn.value || ''));
         }
         let optRunning = false, optFront = [];
         const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
@@ -6613,11 +6639,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
             const ratio = (c) => c.dd > 0 ? c.net / c.dd : Infinity;
-            const best = optFront.reduce((a, c) => ratio(c) > ratio(a) ? c : a);
-            const lowDD = optFront[0], hiNet = optFront.reduce((a, c) => c.net > a.net ? c : a);
+            // Score = recovery factor (net ÷ max DD) × (win % ÷ 50) — the Find Best Params board's own
+            // ranking: win rate and net up, drawdown down, in one number.
+            const score = (c) => ratio(c) * (c.wins / c.n * 100) / 50;
             const capDD = parseFloat(maxDDIn && maxDDIn.value);
             const mode = (pickSel && pickSel.value) || 'balanced';
             const pool = optFront.filter(c => !(capDD > 0) || c.dd <= capDD);
+            // Every mark is read inside the Max DD budget (the lowest DD is the front's first either way).
+            const marks = pool.length ? pool : optFront;
+            const best = marks.reduce((a, c) => score(c) > score(a) ? c : a);
+            const lowDD = optFront[0], hiNet = marks.reduce((a, c) => c.net > a.net ? c : a);
             // Balance (0-100): each aim scaled 0 → 1 across the qualifying combinations — net (more is
             // better), max DD (less is better), win % (more is better) — and averaged with equal weight.
             const span = (f) => { const v = pool.map(f); return [Math.min(...v), Math.max(...v)]; };
@@ -6628,17 +6659,18 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             const top = (f) => pool.reduce((a, c) => f(c) > f(a) ? c : a);
             const chosen = !pool.length ? null
-                : mode === 'ratio' ? top(ratio)
+                : mode === 'ratio' ? top(score)
                 : mode === 'dd' ? pool[0]
                 : mode === 'win' ? top(c => c.win + c.net / 1e12)
                 : mode === 'net' ? top(c => c.net)
                 : top(c => c.bal);
             const balTop = pool.length ? top(c => c.bal) : null;
-            const hiWin = optFront.reduce((a, c) => c.win > a.win ? c : a);
+            const hiWin = marks.reduce((a, c) => c.win > a.win ? c : a);
             const modeTxt = { balanced: 'the best balance of net, drawdown and win rate', net: 'the highest net',
-                              ratio: 'the best net ÷ DD', dd: 'the lowest drawdown', win: 'the highest win rate' }[mode];
+                              ratio: 'the best score (net ÷ DD × win % ÷ 50)', dd: 'the lowest drawdown', win: 'the highest win rate' }[mode];
             note.textContent = `⚡ Optimize ${how}. ${optFront.length} combination${optFront.length > 1 ? 's' : ''} win ≥ ${minWin} % `
-                + `and are not beaten on net, drawdown AND win rate together by another — listed below, lowest drawdown first. `
+                + `and are not beaten on net, drawdown AND win rate together by another — listed below, lowest drawdown first`
+                + (capDD > 0 ? `; ${pool.length} of them have max DD ≤ ${inr0(capDD)} and every mark is chosen among those. ` : '. ')
                 + (chosen ? `Ticked: ${modeTxt}${capDD > 0 ? ` with max DD ≤ ${inr0(capDD)}` : ''} — net ${inr0(chosen.net)}, `
                             + `DD ${inr0(chosen.dd)}, win ${(chosen.wins / chosen.n * 100).toFixed(1)} %.`
                           : `None has a max DD ≤ ${inr0(capDD)} (the lowest is ${inr0(lowDD.dd)}) — raise the Max DD box. Nothing was re-ticked.`);
@@ -6654,15 +6686,15 @@ document.addEventListener('DOMContentLoaded', function() {
             const multi = boards.length > 1;
             const tagOf = (it) => esc(multi ? it.name : it.tag);
             if (optOut) optOut.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
-                <thead><tr><th></th><th>Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th>Net ÷ DD</th><th title="Net, max drawdown and win % each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
+                <thead><tr><th></th><th>Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th>Net ÷ DD</th><th title="Net ÷ max DD × win % ÷ 50 — the ⭐ mark">Score</th><th title="Net, max drawdown and win % each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
                 <tbody>${show.map(c => `<tr${c === chosen ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
                     <td>${[c === chosen ? '✔ ticked' : '', c === balTop ? '🎯 balanced' : '', c === lowDD ? '🛡 lowest DD' : '',
-                           c === best ? '⭐ best net ÷ DD' : '', c === hiNet ? '💰 highest net' : '',
+                           c === best ? '⭐ best score' : '', c === hiNet ? '💰 highest net' : '',
                            c === hiWin ? '🏹 highest win %' : ''].filter(Boolean).join('<br>')}</td>
                     <td title="${c.list.map(it => esc(it.name + ' · ' + it.label)).join('\n')}">${c.list.map(tagOf).join(', ')}</td>
                     <td>${c.n}</td><td>${(c.wins / c.n * 100).toFixed(1)}</td>
                     <td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
-                    <td>${ratio(c) === Infinity ? '∞' : ratio(c).toFixed(2)}</td><td>${c.bal.toFixed(0)}</td>
+                    <td>${ratio(c) === Infinity ? '∞' : ratio(c).toFixed(2)}</td><td>${score(c) === Infinity ? '∞' : score(c).toFixed(2)}</td><td>${c.bal.toFixed(0)}</td>
                     <td><button type="button" class="bc-run" data-front="${optFront.indexOf(c)}">Tick these</button></td></tr>`).join('')}</tbody>
                 </table></div>`;
             if (chosen) picks = new Set(chosen.list.map(it => it.r));

@@ -25,6 +25,48 @@ window.BtCombinedReport = function (o) {
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const cls = (v) => v > 0 ? 'bc-pos' : (v < 0 ? 'bc-neg' : '');
 
+    // ── Book rules (2026-12-05): drawdown controls on the merged book, saved in this browser for every Combined popup.
+    // pause:   a row that has lost `pause` trades in a row sits out until one of its own trades — counted on paper
+    //          while it sits out, using only trades already closed at that entry — would have won.
+    // maxOpen: a trade is skipped while `maxOpen` taken trades (any row) are still open at its entry.
+    // Both use only what was known at each entry. 0 = off. On the Hull Suite boards (2020-26) a 4-loss pause cut a
+    // 5-6 row book's max DD ~20 % for ~5 % of net; on 1-3 rows it did nothing. Max open trims DD and net alike.
+    const RULES_KEY = 'bt_combined_rules_v1';
+    const rules = (() => { let r = {}; try { r = JSON.parse(localStorage.getItem(RULES_KEY) || '{}') || {}; } catch (e) { r = {}; }
+                           return { pause: Math.max(0, parseInt(r.pause, 10) || 0), maxOpen: Math.max(0, parseInt(r.maxOpen, 10) || 0) }; })();
+    function applyRules(all) {
+        if (!rules.pause && !rules.maxOpen) return all;
+        const kept = [], seen = {};
+        all.forEach(r => {
+            const mine = seen[r.sid] || (seen[r.sid] = []);
+            let ok = true;
+            if (rules.pause) {
+                let k = 0;
+                for (let i = mine.length - 1; i >= 0; i--) {
+                    if (mine[i].exit > r.entry) continue;          // still open at this entry: not known yet
+                    if (mine[i].net < 0) k++; else break;
+                }
+                ok = k < rules.pause;
+            }
+            if (ok && rules.maxOpen && kept.filter(t => t.exit > r.entry).length >= rules.maxOpen) ok = false;
+            if (ok) kept.push(r);
+            mine.push(r);
+        });
+        return kept;
+    }
+    const allRows = () => applyRules(o.rows());
+    function rulesBar(total, kept) {
+        const skipped = total - kept;
+        return `<div class="bc-meta bc-rules" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+            <span title="Drawdown controls on this merged book; saved in this browser for every Combined popup">🛡 Book rules</span>
+            <label title="A row that has lost this many trades in a row sits out until one of its own trades (followed on paper) would have won. 0 = off. 4 cut a 5-6 row Hull Suite book's max DD ~20 % for ~5 % of net.">Pause a row after
+              <input type="number" data-rule="pause" value="${rules.pause}" min="0" max="20" step="1" style="width:52px"> losses</label>
+            <label title="Skip a trade while this many trades (any row) are already open. 0 = no cap. Lowers drawdown and net roughly alike.">Max open
+              <input type="number" data-rule="maxOpen" value="${rules.maxOpen}" min="0" max="50" step="1" style="width:52px"></label>
+            ${skipped ? `<span>${skipped} of ${total} trades skipped by the rules</span>` : ''}
+          </div>`;
+    }
+
     function stats(rows) {
         const s = { n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, gp: 0, gl: 0,
                     peak: 0, dd: 0, ddDays: 0, winStreak: 0, lossStreak: 0, best: null, worst: null };
@@ -144,7 +186,8 @@ window.BtCombinedReport = function (o) {
     }
 
     function paint() {
-        const rows = o.rows();
+        const raw = o.rows();
+        const rows = applyRules(raw);
         if (!rows.length) {
             if (equityChart) { equityChart.destroy(); equityChart = null; }
             box.innerHTML = `<div class="bc-empty">${o.empty()}</div>`;
@@ -170,6 +213,7 @@ window.BtCombinedReport = function (o) {
         const hist = sortRows('hist', HIST_COLS, rows, HIST_DEFAULT).slice(page * PAGE, page * PAGE + PAGE);
 
         box.innerHTML = `
+          ${rulesBar(raw.length, rows.length)}
           <div class="bc-meta">${esc(first)} → ${esc(last)} · ${esc(o.meta())}</div>
           <div class="bc-cards">
             ${card(basis() === 'gross' ? 'Gross P&amp;L' : 'Net P&amp;L', inr(s.net, true), basis() === 'gross' ? 'before brokerage (as Quantman)' : 'after brokerage', cls(s.net))}
@@ -261,7 +305,7 @@ window.BtCombinedReport = function (o) {
     }
 
     function downloadCsv() {
-        const rows = o.rows();
+        const rows = allRows();
         const head = [o.groupLabel, 'Instrument', 'Type', 'Strike', 'Entry', 'Exit', 'Entry premium', 'Exit premium', 'Lots', 'Exit reason', 'Gross', 'Brokerage', 'Net'];
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const csv = [head.map(q).join(',')].concat(rows.map(r => [r.sname, r.symbol, r.side, r.strike, r.entry, r.exit, r.ep, r.xp, r.lots,
@@ -273,6 +317,16 @@ window.BtCombinedReport = function (o) {
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
 
+    box.addEventListener('change', (e) => {
+        const el = e.target.closest('[data-rule]');
+        if (!el) return;
+        rules[el.dataset.rule] = Math.max(0, parseInt(el.value, 10) || 0);
+        try { localStorage.setItem(RULES_KEY, JSON.stringify(rules)); } catch (err) { /* private mode */ }
+        page = 0;
+        const sc = box.closest('.bt-modal-body') || box, top = sc.scrollTop;
+        paint();
+        sc.scrollTop = top;
+    });
     box.addEventListener('click', (e) => {
         const pg = e.target.closest('[data-page]');
         if (pg) { page = parseInt(pg.dataset.page, 10); paint(); return; }
@@ -707,6 +761,7 @@ window.BtCombinedReport = function (o) {
             slow_len: t.slow_len, medium_len: t.medium_len, fast_len: t.fast_len, slope_bars: t.slope_bars,
             slow_slope: t.slow_slope, pullback_bars: t.pullback_bars, pullback_pct: t.pullback_pct, max_wait: t.max_wait,
             stop_mode: t.stop_mode, stop_buffer: t.stop_buffer, max_risk: t.max_risk, rr: t.rr, breakeven_rr: t.breakeven_rr,
+            lock_to_rr: t.lock_to_rr || 0, trail_atr: t.trail_atr || 0, sl_pct: t.sl_pct || 0,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
             lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 25000,

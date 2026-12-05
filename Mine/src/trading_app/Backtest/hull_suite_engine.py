@@ -37,6 +37,9 @@ What the video says, and how it is read here (anything the video leaves open is 
   `breakeven_rr` > 0 moves the stop to cost once the trade is that many R in profit (the
   video's "cost-to-cost exit is possible"); with `lock_to_rr` > 0 it moves to that many R past
   the fill instead (a profit lock, capped at `breakeven_rr`; exit reason `Profit lock`).
+  `trail_atr` > 0 (needs `breakeven_rr`) also trails that armed stop behind the trade's best
+  price since it armed, `trail_atr` × ATR(14) of the signal candle away — never back past the
+  cost / lock level; exit reason `ATR trail`.
 * Square-off at `exit_cutoff` (15:15). One trade at a time, `max_trades_per_day`.
 
 Fills are walked on 1-MINUTE bars when the caller passes them (`minutes`), so the order of the
@@ -83,6 +86,13 @@ def hma(values: np.ndarray, period: int) -> np.ndarray:
     return wma(raw, max(1, int(np.floor(np.sqrt(n)))))
 
 
+def atr(h: np.ndarray, l: np.ndarray, c: np.ndarray, period: int = 14) -> np.ndarray:
+    """Wilder's ATR (TradingView ta.atr) on the chart's candles."""
+    pc = np.r_[np.nan, c[:-1]]
+    tr = np.fmax(h - l, np.fmax(np.abs(h - pc), np.abs(l - pc)))
+    return pd.Series(tr).ewm(alpha=1.0 / period, adjust=False).mean().to_numpy()
+
+
 class HullSuiteEngine:
     def __init__(self, df: pd.DataFrame, minutes: Optional[pd.DataFrame] = None,
                  slow_len: int = 200, medium_len: int = 100, fast_len: int = 50,
@@ -90,7 +100,7 @@ class HullSuiteEngine:
                  pullback_bars: int = 12, pullback_pct: float = 0.1,
                  max_wait: int = 3, stop_mode: str = 'signal', stop_buffer: float = 0.0,
                  max_risk: float = 0.0, rr: float = 1.5, breakeven_rr: float = 0.0,
-                 lock_to_rr: float = 0.0,
+                 lock_to_rr: float = 0.0, trail_atr: float = 0.0,
                  direction: str = 'both', entry_start: str = '09:20', entry_end: str = '14:30',
                  exit_cutoff: str = '15:15', max_trades_per_day: int = 2,
                  bar_minutes: Optional[int] = None):
@@ -110,6 +120,7 @@ class HullSuiteEngine:
         self.rr = max(0.0, float(rr or 0))
         self.breakeven_rr = max(0.0, float(breakeven_rr or 0))
         self.lock_to_rr = max(0.0, float(lock_to_rr or 0))
+        self.trail_atr = max(0.0, float(trail_atr or 0))
         self.direction = direction if direction in ('long', 'short', 'both') else 'both'
         self.entry_start = _parse_hhmm(entry_start, 9 * 60 + 20)
         self.entry_end = _parse_hhmm(entry_end, 14 * 60 + 30)
@@ -216,6 +227,8 @@ class HullSuiteEngine:
             'ends': np.concatenate((np.flatnonzero(np.diff(fday)), [len(fine) - 1])),
             'ins': idx.asi8, 'iday': (idx.year * 10000 + idx.month * 100 + idx.day).to_numpy(),
             'h': self.df['high'].to_numpy(dtype=float), 'l': self.df['low'].to_numpy(dtype=float),
+            'atr': atr(self.df['high'].to_numpy(dtype=float), self.df['low'].to_numpy(dtype=float),
+                       self.df['close'].to_numpy(dtype=float)),
         }
         self._fine_cache = cached
         return cached
@@ -342,6 +355,24 @@ class HullSuiteEngine:
                     t_cost = first(sl_[rel:] <= cost_px, b0) if is_long else first(sh[rel:] >= cost_px, b0)
                 if t_stop > t_be:
                     t_stop = nf + 1                   # the original stop is behind the cost one now
+            # The ATR trail: from the arming bar on, the stop follows the best price since then
+            # (`trail_atr` × the signal candle's ATR behind it), never back past the cost stop.
+            trail = None
+            if self.trail_atr > 0 and t_be <= day_end and t_be < min(t_cut, t_stop, t_tgt):
+                end = min(t_cut, t_tgt, day_end)
+                if t_be + 1 <= end:
+                    gap = self.trail_atr * float(a['atr'][i])
+                    if is_long:
+                        line = np.maximum(np.maximum.accumulate(fh[t_be:end + 1])[:-1] - gap, cost_px)
+                        hit = fl[t_be + 1:end + 1] <= line
+                    else:
+                        line = np.minimum(np.minimum.accumulate(fl[t_be:end + 1])[:-1] + gap, cost_px)
+                        hit = fh[t_be + 1:end + 1] >= line
+                    j = int(np.argmax(hit)) if len(hit) else 0
+                    if len(hit) and hit[j]:
+                        t_cost, trail = t_be + 1 + j, float(line[j])
+                    else:
+                        t_cost = nf + 1
             t_stop_any = min(t_stop, t_cost)
             exit_k, exit_px, reason, intra_x = day_end, fc[day_end], 'EOD Exit', False
             k = min(t_cut, t_stop_any, t_tgt)
@@ -349,13 +380,18 @@ class HullSuiteEngine:
                 if k == t_cut:
                     exit_k, exit_px, reason, intra_x = k, fo[k], 'Time Exit', False
                 elif k == t_stop_any:
-                    cur_stop = cost_px if k == t_cost and t_cost < t_stop else stop
+                    cur_stop = (trail if trail is not None else cost_px) if k == t_cost and t_cost < t_stop else stop
                     if k > e:
                         px = min(fo[k], cur_stop) if is_long else max(fo[k], cur_stop)
                     else:
                         px = cur_stop
                     exit_k, exit_px, intra_x = k, px, True
-                    reason = ('Breakeven' if cur_stop == entry else 'Profit lock') if cur_stop != stop else 'Stop Loss'
+                    if cur_stop == stop:
+                        reason = 'Stop Loss'
+                    elif trail is not None and cur_stop == trail and trail != cost_px:
+                        reason = 'ATR trail'
+                    else:
+                        reason = 'Breakeven' if cur_stop == entry else 'Profit lock'
                 else:
                     px = (max(fo[k], target) if is_long else min(fo[k], target)) if k > e else target
                     exit_k, exit_px, reason, intra_x = k, px, 'Target', True
