@@ -575,6 +575,26 @@ Break too, and both lists show the same serial, 1-8** (the row's place in `MINE_
 display only: flags, routes, files and page keys keep the spec number (`ST8_*`, `mine-nifty`). Bell and Telegram alerts carry the same title (`ST Touch Break · 1. NIFTY - Both - 3m`).
 The api blueprint is at 274 rules (`tests/route_inventory.txt`; 289 since the Hull Suite live algo's 15 on 2026-11-26): `/algo/compare-today/<key>` (the Active Trade tab's ⚖ Compare, below) added one, the ATM Straddle live algo added six (above), the Bi-weekly Iron Condor backtest three, the Monthly RSI Breakout four, the Smart Wheel four and the Sunshine Straddle three (all four backtests removed 2026-11-27, 275 since); the Value screener three (below).
 
+**ST Touch Break backtest — Score ranking, trend filter, exits in R (2026-12-05, the user: "high P&L and win rate, then
+less max DD and worst trade")**. The Find Best Params boards (Both / BUY / SELL) rank on Hull Suite's Score =
+(net ÷ max DD) × (win % ÷ 50) after costs (`score_of` in `st_bb_rsi_engine`, `rank_quality(by='score')`; the index sweep
+charges `COST_PTS` 2.5 a trade), with Score and Worst trade (`worst_rs`) columns. New engine options, all off by default
+(so the live algos and saved rows are unchanged — **the live Touch Break engine does not read them**): VWAP side + Min ADX on
+the touch candle, and Target / Breakeven / Lock in R / ATR trail (R = entry to the touch candle's line). The sweep walks
+`vwap_side`, `breakeven_rr` (0/1/1.5) and `lock_to_rr` (0/0.25/0.5). Option-priced 2020-26 on each board's leaders: SELL
+5m 14/2 bounce, BE 1 R + lock 0.5 R → score 10.9 → 16.3, win 35 → 46 %, DD ₹17.8 k → ₹13.6 k, net ₹2.78 L → ₹2.40 L;
+BUY 3m 14/3 through, VWAP side → score 9.2 → 10.6, DD ₹20 k → ₹12.4 k, net ₹1.94 L → ₹1.29 L. Not swept (lost on every
+board): a target in R (2 R: net ₹1.77 L → ₹31 k on Both), ATR trail, ADX 20. Premium SL 30 % cuts the worst trade
+−₹6.25 k → −₹5.15 k at the same net on Both (25 % → −₹4.3 k, but hurts BUY net) — the page's premium SL box, not swept.
+**Worst trade inside a budget, in Find Best Params itself (that evening; the user: "worst trade −₹12 k, keep it below
+5 k")**: `verify_on_option` prices each shortlisted row with the page's Stop-loss box and, if its worst trade (at the
+page's lots) loses more than **Max loss / trade ₹** (`stbMaxLoss` → `max_loss`, default `MAX_LOSS` 5,000, 0 = off),
+re-prices it at the loosest of `SL_TRIES` (30/25/20/15 %) that fits; the row carries `sl_pct` (column Prem SL %, added
+to `swept`, so USE sets the box) and its book is priced with it. ★ Default keeps the page's own. Both board 2020-26
+(cache-priced): every row's worst ≤ −₹4,698, all at 25 %. A trailing premium stop (TSL X/Y) on top lowered score and net in
+all seven settings tried on 15 leading rows (25 % alone 8.46 → 6.5-8.1) and never the worst trade — not tried. A gap
+past the stop still fills at the open. The 🧲 live rows and their Combined are unchanged (no premium stop, as /algo).
+
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
 

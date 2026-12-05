@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import (
-    MIN_BOARD_TRADES, MIN_TRADES, attach_option_legs, rank_quality, rupee_card, summarise)
+    MIN_BOARD_TRADES, MIN_TRADES, attach_option_legs, rank_quality, rupee_card, score_of, summarise)
 from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine, _parse_hhmm
 
 ST_PERIOD = (7, 10, 14)
@@ -46,7 +46,15 @@ EXTRA_AXES: Dict[str, Tuple[Any, ...]] = {
     'entry_end': ('11:30', '13:00', '14:30', '15:14'),
     'exit_cutoff': ('15:00', '15:14'),
     'max_trades_per_day': (1, 2, 3, 5),
+    # 2026-12-05 (the user: "high P&L and win rate, then less max DD and worst trade"). Priced on the option
+    # 2020-26, breakeven 1 R → stop to +0.5 R lifted the SELL leader's score 10.9 → 16.3 (win 35 → 46 %, DD ₹17.8 k →
+    # ₹13.6 k, net −14 %); VWAP side lifted the BUY leader 9.2 → 10.6 (DD ₹20 k → ₹12.4 k, net −33 %). A target in R,
+    # an ATR trail and ADX lost on every board, so they are boxes only, not swept.
+    'vwap_side': (False, True),
+    'breakeven_rr': (0.0, 1.0, 1.5),
+    'lock_to_rr': (0.0, 0.25, 0.5),
 }
+EXITS = ('vwap_side', 'min_adx', 'target_rr', 'breakeven_rr', 'lock_to_rr', 'trail_atr')
 TIMEFRAMES = ('3minute', '5minute', '15minute')   # 1 and 2 minute cost 2-3x the simulation for little extra
 DIRECTIONS = ('both', 'long', 'short')   # one board each: Both / BUY (CE) / SELL (PE)
 CORE = ['st_period', 'st_mult', 'modes', 'stop_mode', 'min_wick_pct']
@@ -56,6 +64,22 @@ SHORTLIST = 10                     # index rows per timeframe re-priced on the o
 SEEDS = 4                          # best core rows the extra options are walked from
 PASSES = 2                         # most walks over the extra axes per seed
 TF_MIN = {'minute': 1, '2minute': 2, '3minute': 3, '5minute': 5, '15minute': 15}
+# The ranking (2026-12-05, the user: "high P&L and win rate, then less max DD and worst trade"), as Hull Suite's:
+#     score = (net ÷ max DD) × (win % ÷ 50), after costs
+# Until then the board ranked on profit factor, which favours a row that hardly trades. The index sweep charges
+# COST_PTS index points a trade (~₹100 brokerage on a lot at a 250 premium's ≈0.6 delta) and reads its DD on that
+# cost-charged equity; an option-priced row reads its ₹ net after brokerage and ₹ DD.
+RANK_BY = 'score'
+COST_PTS = 2.5
+# The worst trade (2026-12-05, the user: "worst trade is −₹12 k, keep it below 5 k — in Find Best Params itself").
+# Each priced row is given the LOOSEST premium stop (% under the entry fill) that keeps its worst trade inside
+# `max_loss` ₹ (the page's Max loss / trade box, 0 = off), and carries it as `sl_pct`, so USE sets the box.
+# Loosest, because on the 15 leading rows 2020-26 a looser stop scored higher (none 9.06 · 30 % ≈ · 25 % 8.46 ·
+# 20 % 7.54) while 25 % already held every trade under ₹5 k at a ≈250 premium (worst −₹4,315). A trailing stop
+# (TSL X/Y) on top lowered net and score in every setting tried and never the worst trade, so it is not tried.
+# A row no stop brings inside the budget keeps the tightest one and shows its worst trade as it is.
+MAX_LOSS = 5000.0
+SL_TRIES = (30.0, 25.0, 20.0, 15.0)
 
 
 def grid_size() -> int:
@@ -84,6 +108,10 @@ def build(df: pd.DataFrame, data: Dict[str, Any], minutes: Optional[pd.DataFrame
         entry_start=data.get('entry_start', '09:15'), entry_end=data.get('entry_end', '15:14'),
         exit_cutoff=data.get('exit_cutoff', '15:15'),
         max_trades_per_day=int(_f(data, 'max_trades_per_day', 5)),
+        vwap_side=str(data.get('vwap_side', '')).lower() in ('1', 'true', 'on', 'yes'),
+        min_adx=_f(data, 'min_adx', 0), target_rr=_f(data, 'target_rr', 0),
+        breakeven_rr=_f(data, 'breakeven_rr', 0), lock_to_rr=_f(data, 'lock_to_rr', 0),
+        trail_atr=_f(data, 'trail_atr', 0),
         minutes=minutes, bar_minutes=bar_minutes)
 
 
@@ -112,6 +140,11 @@ def _apply(eng: StTouchBreakEngine, row: Dict[str, Any]) -> None:
     if g('max_trades_per_day') is not None:
         n = int(row['max_trades_per_day'])
         eng.max_trades_per_day = n if n > 0 else 999
+    if g('vwap_side') is not None:
+        eng.vwap_side = str(row['vwap_side']).lower() in ('1', 'true', 'on', 'yes')
+    for k in EXITS[1:]:
+        if g(k) is not None:
+            setattr(eng, k, max(0.0, float(row[k] or 0)))
 
 
 def _params(eng: StTouchBreakEngine) -> Dict[str, Any]:
@@ -120,7 +153,8 @@ def _params(eng: StTouchBreakEngine) -> Dict[str, Any]:
                 touch_tol_pct=round(eng.touch_tol * 100, 4), min_body_pct=round(eng.min_body * 100, 2),
                 outside_bar=eng.outside_bar, entry_start=_hhmm(eng.entry_start),
                 entry_end=_hhmm(eng.entry_end), exit_cutoff=_hhmm(eng.exit_cutoff),
-                max_trades_per_day=eng.max_trades_per_day if eng.max_trades_per_day < 999 else 0)
+                max_trades_per_day=eng.max_trades_per_day if eng.max_trades_per_day < 999 else 0,
+                **{k: getattr(eng, k) for k in EXITS})
 
 
 def _trades(eng: StTouchBreakEngine, from_date: str) -> List[Dict[str, Any]]:
@@ -131,11 +165,21 @@ def _key(p: Dict[str, Any]) -> tuple:
     return tuple(str(p[k]) for k in CORE + list(EXTRA_AXES))
 
 
+def costed_score(trades: List[Dict[str, Any]], win: float) -> float:
+    """The board's score on index points, COST_PTS charged a trade and the DD read on that equity."""
+    eq = peak = dd = 0.0
+    for t in trades:
+        eq += float(t['pnl']) - COST_PTS
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    return score_of(eq, dd, win)
+
+
 def _score(sm: Dict[str, Any], recent: float) -> tuple:
     """What the extra-option walk climbs: a row the board would keep beats one it would not,
-    then profit factor — the board's own first two sort keys."""
+    then the board's score."""
     ok = sm['win_rate'] >= MIN_WIN and recent > 0 and sm['total_trades'] >= MIN_BOARD_TRADES
-    return (ok, sm['profit_factor'])
+    return (ok, sm['score'])
 
 
 def optimise(df: pd.DataFrame, data: Dict[str, Any], from_date: str = '', progress: Optional[Callable] = None,
@@ -157,6 +201,8 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], from_date: str = '', progre
     def run(params: Dict[str, Any]) -> tuple:
         """Simulate one full combination once; record it if it traded enough."""
         nonlocal done
+        if not float(params.get('breakeven_rr') or 0):
+            params = dict(params, lock_to_rr=0.0)     # a lock needs a breakeven to arm it: same trades
         k = _key(params)
         if k in seen:
             return seen[k]
@@ -164,6 +210,7 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], from_date: str = '', progre
         trades = _trades(eng, from_date)
         done += 1
         sm = summarise(trades)
+        sm['score'] = costed_score(trades, sm['win_rate'])
         rec = recent(trades)
         score = _score(sm, rec) if len(trades) >= MIN_TRADES else (False, 0.0)
         seen[k] = score
@@ -180,7 +227,7 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], from_date: str = '', progre
             run(dict(extras0, st_period=st_period, st_mult=st_mult, modes=modes, stop_mode=stop_mode,
                      min_wick_pct=wick))
     # Stage 2: from the best core rows (and the page's own point), one extra option at a time.
-    core_rows, _ = rank_quality(list(rows), None, min_win=MIN_WIN)
+    core_rows, _ = rank_quality(list(rows), None, min_win=MIN_WIN, by=RANK_BY)
     seeds = [{k: r[k] for k in CORE + list(EXTRA_AXES)} for r in core_rows[:SEEDS]]
     seeds.append({k: page[k] for k in CORE + list(EXTRA_AXES)})
     for seed in seeds:
@@ -198,8 +245,8 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], from_date: str = '', progre
             if not moved:
                 break
     _apply(eng, page)
-    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN)
-    return {'total_combos_tested': len(seen), 'qualified': len(rows), 'passed': passed,
+    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN, by=RANK_BY)
+    return {'rank_by': RANK_BY, 'total_combos_tested': len(seen), 'qualified': len(rows), 'passed': passed,
             'min_win': MIN_WIN, 'results': ordered[:top], 'best': ordered[0] if ordered else None,
             'recent_from': cut, 'min_trades': MIN_TRADES, 'mode': 'strategy',
             'strategy': 'st_touch_break', 'swept': list(SWEPT), 'current': current}
@@ -233,8 +280,8 @@ def optimise_timeframes(bars_for: Callable[[str], Optional[pd.DataFrame]], data:
     if current is None and page_tf not in tfs and bars_for(page_tf) is not None:
         only = optimise_current(bars_for(page_tf), dict(data, interval=page_tf), from_date, TF_MIN.get(page_tf, 3))
         current = dict(only, timeframe=page_tf)
-    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN)
-    return {'total_combos_tested': tested, 'qualified': qualified, 'passed': passed, 'min_win': MIN_WIN,
+    ordered, passed = rank_quality(rows, current, min_win=MIN_WIN, by=RANK_BY)
+    return {'rank_by': RANK_BY, 'total_combos_tested': tested, 'qualified': qualified, 'passed': passed, 'min_win': MIN_WIN,
             'results': ordered[:top], 'best': ordered[0] if ordered else None,
             'recent_from': meta.get('recent_from', ''), 'min_trades': MIN_TRADES, 'mode': 'strategy',
             'strategy': 'st_touch_break', 'swept': list(SWEPT), 'current': current, 'timeframes': tfs}
@@ -247,6 +294,7 @@ def optimise_current(df: pd.DataFrame, data: Dict[str, Any], from_date: str, bar
     cut = days[int(len(days) * 0.7)] if days else ''
     trades = _trades(eng, from_date)
     out = summarise(trades)
+    out['score'] = costed_score(trades, out['win_rate'])
     out.update(_params(eng), recent_pnl=round(sum(t['pnl'] for t in trades if t['entry_time'][:10] >= cut), 2))
     return out
 
@@ -274,6 +322,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
     eng = build(df, data, minutes=minutes, bar_minutes=mpb)     # with minutes: entries at the crossing minute
     premium = float(_f(data, 'premium', 250)) or None
     sl_pct, tsl_x, tsl_y = (max(0.0, _f(data, k, 0.0)) for k in ('sl_pct', 'tsl_x', 'tsl_y'))
+    max_loss = max(0.0, _f(data, 'max_loss', MAX_LOSS))
     cut = res.get('recent_from') or ''
     cur = res.get('current')
 
@@ -298,12 +347,27 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
         # loader sits on 0 / N until the whole first row is priced.
         legs = ((lambda dn, tot, n=n: progress(n - 1, len(todo), legs_done=dn, legs_total=tot))
                 if progress else None)
-        priced, info = price_with_reentries(
-            eng, trades,
-            lambda batch, prog: attach_option_legs(symbol, batch, premium, mpb, prog, calendar=calendar,
-                                                   sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y),
-            progress=legs)
+        def price(sl: float, tx: float, ty: float):
+            p, inf = price_with_reentries(
+                eng, list(trades),
+                lambda batch, prog: attach_option_legs(symbol, batch, premium, mpb, prog, calendar=calendar,
+                                                       sl_pct=sl, tsl_x=tx, tsl_y=ty),
+                progress=legs)
+            rupee_card(p, data, inf.get('lot'))      # puts pnl_rupees on each trade
+            worst = min((float(t['pnl_rupees']) for t in p if t.get('pnl_rupees') is not None), default=0.0)
+            return p, inf, worst
+
+        row_sl, row_tx, row_ty = sl_pct, tsl_x, tsl_y
+        priced, info, worst = price(sl_pct, tsl_x, tsl_y)
+        if row is not cur and max_loss > 0 and worst < -max_loss:
+            # the page's stop lets a trade lose more than the budget: the loosest stop that does not
+            for sl in (s for s in SL_TRIES if not sl_pct or s < sl_pct):
+                p2, i2, w2 = price(sl, 0.0, 0.0)
+                priced, info, worst, row_sl, row_tx, row_ty = p2, i2, w2, sl, 0.0, 0.0
+                if w2 >= -max_loss:
+                    break
         out = {k: row[k] for k in SWEPT if k in row}
+        out.update(sl_pct=row_sl, tsl_x=row_tx, tsl_y=row_ty)
         out.update(summarise(priced))
         out.update(rupee_card(priced, data, info.get('lot')))
         out.update(index_pnl=row['total_pnl'], index_pf=row['profit_factor'],
@@ -313,6 +377,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
         # lots, exit reason, gross ₹, net ₹] (BOOK_FIELDS): the 🧩 Combined popup merges the ticked
         # rows on them into one book — cards, equity curve, breakdowns and trade history.
         out['book'] = [book_entry(t) for t in priced if t.get('pnl_rupees') is not None]
+        out['worst_rs'] = round(worst, 0)
         if row is cur:
             current = out
         else:
@@ -320,9 +385,10 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
     if progress:
         progress(len(todo), len(todo))
     ordered, passed = rank_quality(rows, current, min_win=MIN_WIN,
-                                   min_board=res.get('min_board_trades', MIN_BOARD_TRADES))
+                                   min_board=res.get('min_board_trades', MIN_BOARD_TRADES), by=RANK_BY)
     res.update(results=ordered, best=ordered[0] if ordered else None, current=current,
-               passed=passed, basis='option', verified=len(todo))
+               passed=passed, basis='option', verified=len(todo), max_loss=max_loss,
+               swept=list(dict.fromkeys(list(res.get('swept') or SWEPT) + ['sl_pct'])))
 
 
 def verify_timeframes(board: Dict[str, Any], bars_for: Callable[[str], Optional[pd.DataFrame]],
@@ -360,6 +426,8 @@ def verify_timeframes(board: Dict[str, Any], bars_for: Callable[[str], Optional[
     except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
         board.update(option_error=str(e), results=rows[:25])
         return
-    ordered, passed = rank_quality(priced, current, min_win=MIN_WIN)
-    board.update(results=ordered, best=ordered[0] if ordered else None, current=current,
-                 passed=passed, basis='option', verified=verified)
+    ordered, passed = rank_quality(priced, current, min_win=MIN_WIN, by=RANK_BY)
+    board.update(rank_by=RANK_BY, results=ordered, best=ordered[0] if ordered else None, current=current,
+                 passed=passed, basis='option', verified=verified,
+                 max_loss=max(0.0, _f(data, 'max_loss', MAX_LOSS)),
+                 swept=list(dict.fromkeys(list(board.get('swept') or SWEPT) + ['sl_pct'])))

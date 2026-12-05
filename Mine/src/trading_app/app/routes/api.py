@@ -6728,6 +6728,10 @@ def run_st_touch_break_backtest_api():
             exit_cutoff=data.get('exit_cutoff', '15:15'),
             max_trades_per_day=int(_f('max_trades_per_day', 5)),
             minutes=minutes, bar_minutes=minutes_per_bar,
+            # 2026-12-05 boxes, all off by default: trend filter on the touch candle, exits in R
+            vwap_side=str(data.get('vwap_side', '')).lower() in ('1', 'true', 'on', 'yes'),
+            min_adx=_f('min_adx', 0), target_rr=_f('target_rr', 0), breakeven_rr=_f('breakeven_rr', 0),
+            lock_to_rr=_f('lock_to_rr', 0), trail_atr=_f('trail_atr', 0),
         )
         trades, _ = engine.run()
         trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
@@ -6870,7 +6874,10 @@ def st_touch_break_chart_api():
             outside_bar=str(data.get('outside_bar', 'close')),
             entry_start=data.get('entry_start', '09:15'), entry_end=data.get('entry_end', '15:14'),
             exit_cutoff=data.get('exit_cutoff', '15:15'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)), minutes=minutes, bar_minutes=step)
+            max_trades_per_day=int(_f('max_trades_per_day', 5)), minutes=minutes, bar_minutes=step,
+            vwap_side=str(data.get('vwap_side', '')).lower() in ('1', 'true', 'on', 'yes'),
+            min_adx=_f('min_adx', 0), target_rr=_f('target_rr', 0), breakeven_rr=_f('breakeven_rr', 0),
+            lock_to_rr=_f('lock_to_rr', 0), trail_atr=_f('trail_atr', 0))
         trades, _ = engine.run()
         trades = [t for t in trades if t['entry_time'][:10] >= start_str]
         trade_days = sorted({t['entry_time'][:10] for t in trades}, reverse=True)

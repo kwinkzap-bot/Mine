@@ -548,6 +548,10 @@
                     <input type="number" id="stbSlPct" value="0" min="0" max="100" step="0.5" title="Premium stop-loss, % under the entry premium. 0 = none (the SuperTrend is the stop).">
                 </div>
                 <div class="form-group">
+                    <label for="stbMaxLoss">Max loss / trade ₹</label>
+                    <input type="number" id="stbMaxLoss" value="5000" min="0" step="500" title="Find Best Params: a row whose worst trade (at these Lots) loses more than this gets the loosest premium stop-loss — 30, 25, 20 or 15 % — that keeps it inside, shown in its Prem SL % column; USE sets the Stop-loss box to it. 0 = off (every row is priced with the Stop-loss box as it is).">
+                </div>
+                <div class="form-group">
                     <label for="stbTslX">TSL X %</label>
                     <input type="number" id="stbTslX" value="0" min="0" max="100" step="0.5" title="For every X % the premium rises from entry ...">
                 </div>
@@ -638,6 +642,34 @@
                 <div class="form-group">
                     <label for="stbMaxTrades">Max Trades / Day</label>
                     <input type="number" id="stbMaxTrades" value="5" min="0" max="50" step="1">
+                </div>
+                </fieldset>
+                <fieldset class="ind-block"><legend>Trend filter (0 = off)</legend>
+                <div class="form-group">
+                    <label for="stbVwap">VWAP side</label>
+                    <input type="checkbox" id="stbVwap" title="Only take a touch whose candle closed on the trade's side of the session VWAP (equal-weight: the index has no usable volume).">
+                </div>
+                <div class="form-group">
+                    <label for="stbMinAdx">Min ADX</label>
+                    <input type="number" id="stbMinAdx" value="0" min="0" max="60" step="1" title="Only take a touch while ADX(14) of the chart is above this (a trend behind it). 0 = off.">
+                </div>
+                </fieldset>
+                <fieldset class="ind-block"><legend>Exits in R (0 = off)</legend>
+                <div class="form-group">
+                    <label for="stbTargetRr">Target (R)</label>
+                    <input type="number" id="stbTargetRr" value="0" min="0" max="10" step="0.25" title="R = entry to the touch candle's SuperTrend line. Sell at this many R. 0 = ride the SuperTrend.">
+                </div>
+                <div class="form-group">
+                    <label for="stbBe">Breakeven at (R)</label>
+                    <input type="number" id="stbBe" value="0" min="0" max="10" step="0.25" title="Once the index has gone this many R, the stop moves to the entry (from the next candle).">
+                </div>
+                <div class="form-group">
+                    <label for="stbLock">Lock at (R)</label>
+                    <input type="number" id="stbLock" value="0" min="0" max="10" step="0.25" title="With Breakeven at: the stop goes this many R past the entry instead of to it (a profit lock, capped at the breakeven R).">
+                </div>
+                <div class="form-group">
+                    <label for="stbTrail">ATR trail (×)</label>
+                    <input type="number" id="stbTrail" value="0" min="0" max="20" step="0.5" title="With Breakeven at: from then the stop also trails the best price, this many × ATR(14) of the touch candle behind it, never below the breakeven / lock level.">
                 </div>
                 </fieldset>
             </div>

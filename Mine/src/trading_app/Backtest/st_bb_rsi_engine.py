@@ -599,6 +599,13 @@ def return_dd(r: Dict[str, Any]) -> float:
     return round(net / dd, 2) if dd > 0 else (999.0 if net > 0 else 0.0)
 
 
+def score_of(net: float, dd: float, win: float) -> float:
+    """(net ÷ max drawdown) × (win % ÷ 50); a losing row keeps its plain (negative) net ÷ DD."""
+    dd = abs(dd or 0.0)
+    rdd = (net / dd) if dd > 0 else (999.0 if net > 0 else 0.0)
+    return round(rdd * (win or 0.0) / 50.0 if net > 0 else rdd, 3)
+
+
 def rank_quality(rows: List[Dict[str, Any]], current: Optional[Dict[str, Any]] = None,
                  min_win: float = MIN_WIN_RATE, min_board: int = MIN_BOARD_TRADES,
                  by: str = 'pf') -> Tuple[List[Dict[str, Any]], int]:
@@ -613,6 +620,8 @@ def rank_quality(rows: List[Dict[str, Any]], current: Optional[Dict[str, Any]] =
     # An option-priced row carries the results cards' own rupee figures: drawdown and net P&L are
     # read from those (the numbers BACKTEST shows); an index row falls back to its points.
     def key(r):
+        if by == 'score':
+            return (-r['score'], -r.get('net_rs', r['total_pnl']), r.get('max_dd_rs', r['max_drawdown']))
         if by == 'return_dd':
             return (-r['ret_dd'], -r.get('net_rs', r['total_pnl']), r.get('max_dd_rs', r['max_drawdown']))
         return (-r['profit_factor'], r.get('max_dd_rs', r['max_drawdown']), -r.get('net_rs', r['total_pnl']))
@@ -620,6 +629,14 @@ def rank_quality(rows: List[Dict[str, Any]], current: Optional[Dict[str, Any]] =
     if by == 'return_dd':
         for r in rows + ([current] if current is not None else []):
             r['ret_dd'] = return_dd(r)
+    if by == 'score':
+        # (net ÷ max DD) × (win % ÷ 50), after costs — Hull Suite's board ranking (the user, 2026-12-04/05: "high
+        # P&L and win rate, then less max DD"). A row priced on the option reads its ₹ net (after brokerage) and ₹
+        # DD; an index row keeps the cost-charged `score` its sweep stamped.
+        for r in rows + ([current] if current is not None else []):
+            if 'net_rs' in r or 'score' not in r:
+                r['score'] = score_of(r.get('net_rs', r['total_pnl']), r.get('max_dd_rs', r['max_drawdown']),
+                                      r['win_rate'])
 
     def passes(r):
         return (r['win_rate'] >= min_win and r.get('recent_pnl', 0) > 0 and r.get('net_rs', 1) > 0

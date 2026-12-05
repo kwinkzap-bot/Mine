@@ -68,8 +68,22 @@ class StTouchBreakEngine:
                  entry_start: str = '09:15', entry_end: str = '15:14',
                  exit_cutoff: str = '15:15', max_trades_per_day: int = 5,
                  minutes: Optional[pd.DataFrame] = None, bar_minutes: int = 3,
-                 outside_bar: str = 'close'):
+                 outside_bar: str = 'close', vwap_side: bool = False, min_adx: float = 0.0,
+                 target_rr: float = 0.0, breakeven_rr: float = 0.0, lock_to_rr: float = 0.0,
+                 trail_atr: float = 0.0):
         self.df = df.copy()
+        # 2026-12-05 (all off by default — the live tabs and saved rows are unchanged): a trend filter on the
+        # TOUCH candle (its close on the trade's side of the session VWAP; ADX(14) above `min_adx`), and exits
+        # in R of the trade's risk (entry to the touch candle's SuperTrend line): a target, a stop lifted to
+        # cost (or `lock_to_rr` R past the fill) once `breakeven_rr` R is reached, and from then a trail
+        # `trail_atr` × ATR(14) behind the best price — Hull Suite's, read on the candles from the one after
+        # the entry candle.
+        self.vwap_side = bool(vwap_side)
+        self.min_adx = max(0.0, float(min_adx or 0))
+        self.target_rr = max(0.0, float(target_rr or 0))
+        self.breakeven_rr = max(0.0, float(breakeven_rr or 0))
+        self.lock_to_rr = max(0.0, float(lock_to_rr or 0))
+        self.trail_atr = max(0.0, float(trail_atr or 0))
         self.bar_minutes = max(1, int(bar_minutes or 1))
         self.outside_bar = outside_bar if outside_bar in ('close', 'first') else 'close'
         self._minutes = minutes
@@ -114,6 +128,11 @@ class StTouchBreakEngine:
             cols = {k: df[k].to_numpy(dtype=float) for k in ('open', 'high', 'low', 'close')}
             cols['day'] = (idx.year * 10000 + idx.month * 100 + idx.day).to_numpy(dtype=np.int64)
             cols['tmin'] = (idx.hour * 60 + idx.minute).to_numpy(dtype=np.int64)
+            from trading_app.Backtest.hull_suite_engine import atr
+            from trading_app.Backtest.triple_supertrend_engine import adx, session_vwap
+            cols['atr'] = atr(cols['high'], cols['low'], cols['close'])
+            cols['adx'] = adx(cols['high'], cols['low'], cols['close'])
+            cols['vwap'] = session_vwap(df)
             self._cols = (df, cols)
         return self._cols[1]
 
@@ -253,6 +272,10 @@ class StTouchBreakEngine:
                     up_break = (t_up < t_dn) if t_up != t_dn else abs(h[t] - o[e]) <= abs(o[e] - l[t])
                 dn_break = not up_break
             is_long = up_break
+            if self.vwap_side and ((c[t] > cols['vwap'][t]) != is_long):
+                continue                                   # the touch candle closed on the wrong side of VWAP
+            if self.min_adx and not cols['adx'][t] > self.min_adx:
+                continue                                   # no trend behind the touch
             bounce = (touch[t] == 1) == is_long            # break AWAY from the line vs through it
             if (self.direction == 'long' and not is_long) or (self.direction == 'short' and is_long):
                 continue
@@ -277,13 +300,47 @@ class StTouchBreakEngine:
                 continue
             exit_ts = None
             wick_exit = False
+            r_exit = False
             exit_k, exit_px, reason = n - 1, c[n - 1], 'Still Open'
+            # the R exits (off unless a box is set): risk = entry to the touch candle's line
+            r0 = abs(entry - line[t]) if np.isfinite(line[t]) else 0.0
+            tgt = entry + side * self.target_rr * r0 if self.target_rr > 0 and r0 > 0 else None
+            be_at = entry + side * self.breakeven_rr * r0 if self.breakeven_rr > 0 and r0 > 0 else None
+            cost = entry + side * min(self.lock_to_rr, self.breakeven_rr) * r0
+            gap_r = self.trail_atr * float(cols['atr'][t]) if self.trail_atr > 0 and be_at is not None else 0.0
+            armed, best = False, None
             for k in range(e, n):
                 if day_arr[k] != day_arr[e] or tmin[k] >= self.exit_cutoff:
                     exit_k, exit_px, reason = k - 1, c[k - 1], 'Square-off'
                     exit_ts = idx[k - 1] + bar
                     break
                 prev = line[k - 1]
+                if k > e and (armed or tgt is not None):
+                    # The armed stop (cost / lock, trailed) before the SuperTrend stop when it is the tighter one,
+                    # then the target; both fill at the level (the open on a gap) at the minute they were crossed.
+                    rs = None
+                    if armed:
+                        rs = cost if not gap_r else (max(best - gap_r, cost) if is_long else min(best + gap_r, cost))
+                    hit_r = rs is not None and ((l[k] <= rs) if is_long else (h[k] >= rs))
+                    tighter = not (self.stop_mode == 'touch' and np.isfinite(prev)) or (
+                        (rs is not None) and ((rs >= prev) if is_long else (rs <= prev)))
+                    if hit_r and tighter:
+                        exit_k = k
+                        exit_px = min(o[k], rs) if is_long else max(o[k], rs)
+                        reason = ('ATR trail' if gap_r and rs != cost
+                                  else ('Breakeven' if self.lock_to_rr <= 0 else 'Profit lock'))
+                        exit_ts = idx[k] if exit_px == o[k] and o[k] != rs else self._cross_minute(idx[k], rs, not is_long)
+                        r_exit = True
+                        break
+                    if tgt is not None and ((h[k] >= tgt) if is_long else (l[k] <= tgt)) and not (
+                            self.stop_mode == 'touch' and trend[k - 1] == side and np.isfinite(prev)
+                            and ((l[k] <= prev) if is_long else (h[k] >= prev))):
+                        exit_k = k
+                        exit_px = max(o[k], tgt) if is_long else min(o[k], tgt)
+                        reason = 'Target'
+                        exit_ts = idx[k] if exit_px == o[k] and o[k] != tgt else self._cross_minute(idx[k], tgt, is_long)
+                        r_exit = True
+                        break
                 if (self.stop_mode == 'touch' and k > e and trend[k - 1] == side and np.isfinite(prev)
                         and ((l[k] <= prev) if is_long else (h[k] >= prev))):
                     exit_k, exit_px, reason = k, (min(o[k], prev) if is_long else max(o[k], prev)), 'SuperTrend stop'
@@ -302,6 +359,13 @@ class StTouchBreakEngine:
                     exit_k, exit_px, reason = k, c[k], 'SuperTrend flip'
                     exit_ts = idx[k] + bar                 # known at the close: the next bar's first minute
                     break
+                if be_at is not None and k > e:
+                    # breakeven arms on this candle's extreme and counts from the next one; the trail's best
+                    # price is every candle's extreme from the arming one on
+                    if not armed and ((h[k] >= be_at) if is_long else (l[k] <= be_at)):
+                        armed, best = True, (h[k] if is_long else l[k])
+                    elif armed:
+                        best = max(best, h[k]) if is_long else min(best, l[k])
             else:
                 exit_k, exit_px, reason = n - 1, c[n - 1], 'Still Open'
             if exit_k < e:                                 # square-off before the entry bar: never filled
@@ -332,7 +396,8 @@ class StTouchBreakEngine:
                 # of the minute before — see attach_option_legs. A close entry is that minute-before close.
                 # A wick exit is sold at its minute's close: priced like any close exit (the minute
                 # before its stamp), not mid-minute.
-                'intrabar_entry': not confirm, 'intrabar_exit': reason == 'SuperTrend stop' and not wick_exit,
+                'intrabar_entry': not confirm,
+                'intrabar_exit': (reason == 'SuperTrend stop' and not wick_exit) or r_exit,
             })
         return trades
 

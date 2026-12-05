@@ -466,11 +466,14 @@ document.addEventListener('DOMContentLoaded', function() {
                               touch_tol_pct: 'stbTouchTol', min_body_pct: 'stbMinBody', outside_bar: 'stbOutside',
                               entry_start: 'stbEntryStart', entry_end: 'stbEntryEnd', exit_cutoff: 'stbExitCutoff',
                               max_trades_per_day: 'stbMaxTrades',
+                              vwap_side: 'stbVwap', min_adx: 'stbMinAdx', target_rr: 'stbTargetRr',
+                              breakeven_rr: 'stbBe', lock_to_rr: 'stbLock', trail_atr: 'stbTrail',
                               premium: 'stbPremium', sl_pct: 'stbSlPct', tsl_x: 'stbTslX', tsl_y: 'stbTslY' };
     function stbFactory(id) {                      // the value the page markup ships with
         const el = document.getElementById(id);
         if (!el) return undefined;
         if (el.tagName === 'SELECT') { const o = el.querySelector('option[selected]'); return o ? o.value : el.options[0]?.value; }
+        if (el.type === 'checkbox') return el.defaultChecked;
         return el.defaultValue;
     }
     function stbAllDefaults() {
@@ -480,7 +483,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function stbApplyDefaults(vals) {
         Object.entries(STB_DEFAULT_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
-            if (el && vals && vals[k] !== undefined && vals[k] !== null) el.value = vals[k];
+            if (!el || !vals || vals[k] === undefined || vals[k] === null) return;
+            if (el.type === 'checkbox') el.checked = vals[k] === true || vals[k] === 'true'; else el.value = vals[k];
         });
     }
     // Put `sym`'s defaults on the form: factory values first, its symbol-specific lot / premium, then what was saved.
@@ -1573,7 +1577,10 @@ document.addEventListener('DOMContentLoaded', function() {
             st_period: num('stbStLen', 10), st_mult: num('stbStFactor', 2),
             touch_tol_pct: num('stbTouchTol', 0), min_wick_pct: num('stbMinWick', 0), min_body_pct: num('stbMinBody', 0),
             entry_start: val('stbEntryStart', '09:15'), entry_end: val('stbEntryEnd', '15:14'),
-            exit_cutoff: val('stbExitCutoff', '15:15'), max_trades_per_day: num('stbMaxTrades', 5) };
+            exit_cutoff: val('stbExitCutoff', '15:15'), max_trades_per_day: num('stbMaxTrades', 5),
+            vwap_side: document.getElementById('stbVwap')?.checked ?? false, min_adx: num('stbMinAdx', 0),
+            target_rr: num('stbTargetRr', 0), breakeven_rr: num('stbBe', 0), lock_to_rr: num('stbLock', 0),
+            trail_atr: num('stbTrail', 0) };
         if (date) body.date = date;
         if (info) info.textContent = 'Loading ' + sym + ' candles…';
         let j;
@@ -2384,9 +2391,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.entry_end      = tbv('stbEntryEnd', '15:14');
                 payload.exit_cutoff    = tbv('stbExitCutoff', '15:15');
                 payload.max_trades_per_day = tbn('stbMaxTrades', 5);
+                payload.vwap_side      = document.getElementById('stbVwap')?.checked ?? false;
+                payload.min_adx        = tbn('stbMinAdx', 0);
+                payload.target_rr      = tbn('stbTargetRr', 0);
+                payload.breakeven_rr   = tbn('stbBe', 0);
+                payload.lock_to_rr     = tbn('stbLock', 0);
+                payload.trail_atr      = tbn('stbTrail', 0);
                 payload.premium        = parseFloat(tbv('stbPremium', 250));
                 payload.price_options  = document.getElementById('stbPriceOptions')?.checked ?? true;
                 payload.sl_pct         = tbn('stbSlPct', 0);
+                payload.max_loss       = tbn('stbMaxLoss', 5000);
                 payload.tsl_x          = tbn('stbTslX', 0);
                 payload.tsl_y          = tbn('stbTslY', 0);
                 payload.compounding    = document.getElementById('stbCompound')?.checked ?? false;
@@ -5781,7 +5795,10 @@ document.addEventListener('DOMContentLoaded', function() {
                       max_wait: ['Break within', 'MaxWait'], rr: ['Target R', 'Rr'],
                       slope_bars: ['Slope', 'Slope'], slow_slope: ['Slow agrees', 'SlowSlope'],
                       stop_buffer: ['Stop buf', 'StopBuf'], max_risk: ['Max risk', 'MaxRisk'],
-                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] } };
+                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] },
+        // ST Touch Break's 2026-12-05 boxes (prefix 'stb'): trend filter and exits in R
+        st_touch_break: { sl_pct: ['Prem SL %', 'SlPct'], vwap_side: ['VWAP side', 'Vwap'], min_adx: ['Min ADX', 'MinAdx'], target_rr: ['Target R', 'TargetRr'],
+                          breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] } };
     // ALL Indicators' boards search the timeframe too; the values are the Timeframe dropdown's own.
     const SBR_TF_LABEL = { minute: '1m', '2minute': '2m', '3minute': '3m', '5minute': '5m', '15minute': '15m',
                            '60minute': '1h', day: '1d' };
@@ -5796,7 +5813,12 @@ document.addEventListener('DOMContentLoaded', function() {
     function sbrStrategyCols(swept, rankBy, strategy) {
         const pnl = (v) => `<span class="${v >= 0 ? 'pnl-positive' : 'pnl-negative'}">${v >= 0 ? '+' : ''}${(v ?? 0).toFixed(0)}</span>`;
         // ALL Indicators ranks on net P&L ÷ max drawdown: shown beside the figures it is sorted on.
-        const retDd = rankBy !== 'return_dd' ? [] : [{ label: 'Return / DD', key: 'ret_dd',
+        const retDd = rankBy === 'score'
+            ? [{ label: 'Score', key: 'score',
+                 fmt: r => `<b title="(net ÷ max DD) × (win % ÷ 50), after brokerage — the board's ranking">${(r.score ?? 0).toFixed(2)}</b>` },
+               { label: 'Worst trade', key: 'worst_rs',
+                 fmt: r => r.worst_rs != null ? `<span class="pnl-negative">₹${Math.round(r.worst_rs).toLocaleString('en-IN')}</span>` : '' }]
+            : rankBy !== 'return_dd' ? [] : [{ label: 'Return / DD', key: 'ret_dd',
             fmt: r => `<b title="Net P&L ÷ max drawdown — the board's ranking">${(r.ret_dd ?? 0).toFixed(1)}</b>` }];
         return [
             { label: '#', key: null, fmt: (r, i) => r._current ? '★ Default' : i + 1 },
@@ -6054,6 +6076,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (gridEl) gridEl._board = data;           // the 🧩 Combined popup's chips and cards read it
         const rankText = data.rank_by === 'return_dd'
             ? 'ranked on net P&L ÷ max drawdown (most profit for the drawdown taken), then net P&L'
+            : data.rank_by === 'score' ? 'ranked on Score = (net ÷ max DD) × (win % ÷ 50), after brokerage'
             : 'ranked on profit factor, then lowest drawdown';
         if (data.timeframes && !data.timeframes.length) {
             if (metaEl) metaEl.textContent = 'No candles for these timeframes in the range.';
@@ -6134,7 +6157,8 @@ document.addEventListener('DOMContentLoaded', function() {
         _mountSingleOptGrid(gridId, rows,
                             withRs(strat ? sbrStrategyCols((data.swept || []).filter(k => k !== 'timeframe'
                                 || (data.timeframes || []).length !== 1), data.rank_by, data.strategy) : SBR_SIMPLE_COLS),
-                            strat && data.rank_by === 'return_dd' ? 'ret_dd' : ((simple || strat) ? 'profit_factor' : 'total_pnl'),
+                            strat && data.rank_by === 'return_dd' ? 'ret_dd'
+                                : strat && data.rank_by === 'score' ? 'score' : ((simple || strat) ? 'profit_factor' : 'total_pnl'),
                             strat ? withDirection(applySbrStrategyResult(data.strategy, data.swept || []), data.direction)
                                   : applySbrSimpleResult,
                             { timeframe: r => SBR_TF_MIN[r.timeframe] ?? 0 },
