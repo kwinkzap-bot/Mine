@@ -109,3 +109,14 @@
 .bc-grp { margin-bottom: 10px; }
 .bc-grp-h { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 2px 0 6px; cursor: pointer; }
 .bc-grp-h span { color: var(--oip-text-muted, #6b7280); font-size: 11px; }
+.bc-sub { margin: 0 0 8px 18px; padding-left: 10px; border-left: 2px solid var(--oip-border, #e5e7eb); }
+.bc-sub-h { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 2px 0 5px; cursor: pointer; }
+.bc-sub-h b { letter-spacing: .3px; }
+.bc-sub-h span { color: var(--oip-text-muted, #6b7280); font-size: 11px; }
+
+/* Index sub-sections (NIFTY / BANKNIFTY / SENSEX) in every Combined popup's row list */
+.bc-sub-top { margin-left: 0; }
+.bc-sym-wrap { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bc-group.bc-sym { border-top: 0; padding-top: 0; }
+.bc-group.bc-sym + .bc-group.bc-sym { border-top: 1px dotted var(--oip-border); padding-top: 4px; }
+.bc-sym-hd { flex-basis: 120px; font-weight: 600; }

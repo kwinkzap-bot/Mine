@@ -193,8 +193,8 @@
         $('bcRun').addEventListener('click', loadAll);
         $('bcStrats').addEventListener('change', (e) => {
             const ds = e.target.dataset || {};
-            if (ds.group != null) {           // a group heading ticks / unticks its whole group
-                DEFS.filter(d => (d.group || '') === ds.group).forEach(d =>
+            if (ds.group != null || ds.sym != null) {   // a group / index heading ticks / unticks its rows
+                DEFS.filter(d => (ds.group == null || (d.group || '') === ds.group) && (ds.sym == null || (d.symbol || '') === ds.sym)).forEach(d =>
                     e.target.checked ? selected.add(d.id) : selected.delete(d.id));
                 page = 0; paintStatus(); paintResults();
                 return;
@@ -261,16 +261,31 @@
         };
         const picks = `<div class="bc-picks"><b>${selected.size} of ${DEFS.length} selected</b>
             <button type="button" data-pick="all">Select all</button><button type="button" data-pick="none">Clear</button></div>`;
+        // Chips are split by index (NIFTY → BANKNIFTY → SENSEX, any other after), under a group heading when the
+        // defs carry one (the all-algos popup); each heading ticks / unticks its own rows.
+        const SYM_ORDER = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+        const symRank = s => { const i = SYM_ORDER.indexOf(s); return i < 0 ? SYM_ORDER.length : i; };
+        const box = (ds, attrs, label, cls) => {
+            const on = ds.filter(d => selected.has(d.id)).length;
+            return `<label class="${cls}"><input type="checkbox" ${attrs}
+                ${on === ds.length ? 'checked' : ''} ${on && on < ds.length ? 'data-mixed="1"' : ''}>${esc(label)}
+                <span>${on}/${ds.length}</span></label>`;
+        };
+        const bySymbol = (ds, g) => [...new Set(ds.map(d => d.symbol || ''))]
+            .sort((a, b) => symRank(a) - symRank(b) || a.localeCompare(b))
+            .map(sym => {
+                const ss = ds.filter(d => (d.symbol || '') === sym);
+                return `<div class="bc-group bc-sym">${box(ss, `${g == null ? '' : `data-group="${esc(g)}" `}data-sym="${esc(sym)}"`, sym || 'Other', 'bc-group-hd bc-sym-hd')}
+                    <div class="bc-group-chips">${ss.map(chip).join('')}</div></div>`;
+            }).join('');
         const groups = [...new Set(DEFS.map(d => d.group || ''))];
         $('bcStrats').innerHTML = picks + (groups.length > 1 || groups[0]
             ? groups.map(g => {
                 const ds = DEFS.filter(d => (d.group || '') === g);
-                const on = ds.filter(d => selected.has(d.id)).length;
-                return `<div class="bc-group"><label class="bc-group-hd"><input type="checkbox" data-group="${esc(g)}"
-                    ${on === ds.length ? 'checked' : ''} ${on && on < ds.length ? 'data-mixed="1"' : ''}>${esc(g || 'Other')}
-                    <span>${on}/${ds.length}</span></label><div class="bc-group-chips">${ds.map(chip).join('')}</div></div>`;
+                return `<div class="bc-group">${box(ds, `data-group="${esc(g)}"`, g || 'Other', 'bc-group-hd')}
+                    <div class="bc-sym-wrap">${bySymbol(ds, g)}</div></div>`;
             }).join('')
-            : DEFS.map(chip).join(''));
+            : bySymbol(DEFS));
         $('bcStrats').querySelectorAll('[data-mixed]').forEach(el => { el.indeterminate = true; });
         const notes = DEFS.filter(d => state[d.id].status === 'error').map(d => `<b>${esc(d.name)}</b>: ${esc(state[d.id].msg)}`);
         notes.push('A trade appears here once it is booked (closed and its fills settled); an open position is not counted until then.');

@@ -638,7 +638,8 @@ window.BtCombinedReport = function (o) {
         $(P + 'Strats').addEventListener('change', (e) => {
             const grp = e.target.dataset && e.target.dataset.grp;
             const id = e.target.dataset && e.target.dataset.sid;
-            if (grp) DEFS.filter(d => d.group === grp).forEach(d => e.target.checked ? selected.add(d.id) : selected.delete(d.id));
+            const sym = e.target.dataset && e.target.dataset.sym;
+            if (grp || sym) DEFS.filter(d => (!grp || d.group === grp) && (!sym || d.symbol === sym)).forEach(d => e.target.checked ? selected.add(d.id) : selected.delete(d.id));
             else if (!id) return;
             else e.target.checked ? selected.add(id) : selected.delete(id);
             bestNote = '';
@@ -702,21 +703,34 @@ window.BtCombinedReport = function (o) {
                 <input type="checkbox" data-sid="${d.id}" ${selected.has(d.id) ? 'checked' : ''}>
                 <i style="background:${d.color}"></i><b>${esc(d.name)}</b><span>${esc(tag)}</span></label>`;
         };
-        if (!cfg.grouped) $(P + 'Strats').innerHTML = DEFS.map(chip).join('');
+        // One sub-section per index (NIFTY → BANKNIFTY → SENSEX, any other after), each with its own tick box (all /
+        // none) and how many of its rows are ticked / run. The 🧩 All groups popup nests them under one section per
+        // backtest group, which has its own tick box too.
+        const SYM_ORDER = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+        const symRank = s => { const i = SYM_ORDER.indexOf(s); return i < 0 ? SYM_ORDER.length : i; };
+        const head = (ds, attrs, label, cls) => {
+            const on = ds.filter(d => selected.has(d.id)).length;
+            const done = ds.filter(d => state[d.id].status === 'done');
+            const trades = done.reduce((a, d) => a + state[d.id].trades.length, 0);
+            return `<label class="${cls}"><input type="checkbox" ${attrs} ${on === ds.length ? 'checked' : ''}${on && on < ds.length ? ' data-mixed="1"' : ''}>
+                <b>${esc(label)}</b><span>${on} of ${ds.length} ticked · ${done.length} run${done.length ? ' · ' + trades + ' trades' : ''}</span></label>`;
+        };
+        const bySymbol = (ds, g) => [...new Set(ds.map(d => d.symbol))]
+            .sort((a, b) => symRank(a) - symRank(b) || a.localeCompare(b))
+            .map(sym => {
+                const ss = ds.filter(d => d.symbol === sym);
+                return `<div class="bc-sub${g == null ? ' bc-sub-top' : ''}">${head(ss, `${g == null ? '' : `data-grp="${esc(g)}" `}data-sym="${esc(sym)}"`, sym, 'bc-sub-h')}
+                    <div class="bc-strats">${ss.map(chip).join('')}</div></div>`;
+            }).join('');
+        if (!cfg.grouped) $(P + 'Strats').innerHTML = bySymbol(DEFS);
         else {
-            // One section per backtest group: its own tick box (all / none) and how many of its rows are ticked / run.
             const groups = [...new Set(DEFS.map(d => d.group))];
             $(P + 'Strats').innerHTML = groups.map(g => {
                 const ds = DEFS.filter(d => d.group === g);
-                const on = ds.filter(d => selected.has(d.id)).length;
-                const done = ds.filter(d => state[d.id].status === 'done');
-                const trades = done.reduce((a, d) => a + state[d.id].trades.length, 0);
-                return `<div class="bc-grp"><label class="bc-grp-h"><input type="checkbox" data-grp="${esc(g)}" ${on === ds.length ? 'checked' : ''}${on && on < ds.length ? ' data-mixed="1"' : ''}>
-                    <b>${esc(g)}</b><span>${on} of ${ds.length} ticked · ${done.length} run${done.length ? ' · ' + trades + ' trades' : ''}</span></label>
-                    <div class="bc-strats">${ds.map(chip).join('')}</div></div>`;
+                return `<div class="bc-grp">${head(ds, `data-grp="${esc(g)}"`, g, 'bc-grp-h')}${bySymbol(ds, g)}</div>`;
             }).join('');
-            $(P + 'Strats').querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
         }
+        $(P + 'Strats').querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
         const notes = [];
         if (bestNote) notes.push(`<b>${esc(bestNote)}</b>`);
         DEFS.forEach(d => {
