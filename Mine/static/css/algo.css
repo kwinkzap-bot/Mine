@@ -2325,12 +2325,14 @@ body.ocean-theme .sm-gl-overlay {
 }
 .ag-strike-mode:focus { outline: 2px solid var(--ag-accent, #2563eb); outline-offset: 1px; }
 
-/* ── 30-Min Fakeout Live/Paper toggle (TMF_MODE) ─────────────────────────── */
-/* Same segmented look as the period tabs; the LIVE side goes red when it is
-   the active one so the header reads at a glance which book new entries go to. */
-#tmfModeToggle .rtp-period-tab.active[data-mode="live"] {
-    background: var(--ag-neg);
-    border-color: var(--ag-neg);
+/* ── Live/Paper toggle on every live algo (SC, TMF, CPR, Straddle, Simple Trader
+   chassis tabs: ST Touch Break, Hull Suite, 3 SuperTrend) ─────────────────── */
+/* The LIVE side goes green when it is the active one so the header reads at a
+   glance which book new entries go to. */
+[id$="ModeToggle"] .rtp-period-tab.active[data-mode="live"] {
+    background: var(--ag-pos);
+    border-color: var(--ag-pos);
+    color: #fff;
 }
 
 /* ── CPR Logic tab ─────────────────────────────────────────── */

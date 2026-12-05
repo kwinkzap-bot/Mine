@@ -152,6 +152,24 @@ def test_breakeven_then_square_off():
     assert t['exit_price'] == 111
 
 
+def test_profit_lock_moves_the_armed_stop_past_cost_and_never_past_the_trigger():
+    # long 110, risk 10: 09:50 reaches 120 (1 R) → from 09:55 the stop is at 110 + 0.5 R = 115
+    rows = [(100, 101, 99, 100)] * 4 + [(100, 110, 100, 108), (108, 112, 107, 111),
+                                         (111, 121, 110, 118), (118, 119, 113, 114)]
+    t = _pinned(_ohlc(rows), 4, rr=0, breakeven_rr=1, lock_to_rr=0.5).simulate()[0]
+    assert (t['exit_reason'], t['exit_price'], t['pnl']) == ('Profit lock', 115, 5)
+    # a candle opening under the lock fills at its open
+    gap = rows[:-1] + [(113, 114, 112, 113)]
+    t = _pinned(_ohlc(gap), 4, rr=0, breakeven_rr=1, lock_to_rr=0.5).simulate()[0]
+    assert (t['exit_reason'], t['exit_price']) == ('Profit lock', 113)
+    # a lock asked past the trigger is held at the trigger (1 R = 120)
+    t = _pinned(_ohlc(rows), 4, rr=0, breakeven_rr=1, lock_to_rr=3).simulate()[0]
+    assert (t['exit_reason'], t['exit_price']) == ('Profit lock', 118)
+    # lock 0 is the plain breakeven: the stop at cost
+    t = _pinned(_ohlc(rows), 4, rr=0, breakeven_rr=1, lock_to_rr=0).simulate()[0]
+    assert t['exit_reason'] == 'EOD Exit'          # cost 110 is never traded again
+
+
 def test_max_risk_skips_a_wide_candle_and_two_bar_stop_uses_the_lower_low():
     df = _ohlc([(100, 101, 99, 100)] * 3 + [(100, 101, 95, 100), (100, 110, 100, 108),
                                              (108, 112, 107, 111)] + [(111, 112, 110, 111)] * 3)

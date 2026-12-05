@@ -35,7 +35,8 @@ What the video says, and how it is read here (anything the video leaves open is 
   (`'two_bar'`), minus `stop_buffer` points; target = `rr` × risk (0 = none, ride to the
   square-off). `max_risk` > 0 skips a setup whose risk is wider than that many points.
   `breakeven_rr` > 0 moves the stop to cost once the trade is that many R in profit (the
-  video's "cost-to-cost exit is possible").
+  video's "cost-to-cost exit is possible"); with `lock_to_rr` > 0 it moves to that many R past
+  the fill instead (a profit lock, capped at `breakeven_rr`; exit reason `Profit lock`).
 * Square-off at `exit_cutoff` (15:15). One trade at a time, `max_trades_per_day`.
 
 Fills are walked on 1-MINUTE bars when the caller passes them (`minutes`), so the order of the
@@ -89,6 +90,7 @@ class HullSuiteEngine:
                  pullback_bars: int = 12, pullback_pct: float = 0.1,
                  max_wait: int = 3, stop_mode: str = 'signal', stop_buffer: float = 0.0,
                  max_risk: float = 0.0, rr: float = 1.5, breakeven_rr: float = 0.0,
+                 lock_to_rr: float = 0.0,
                  direction: str = 'both', entry_start: str = '09:20', entry_end: str = '14:30',
                  exit_cutoff: str = '15:15', max_trades_per_day: int = 2,
                  bar_minutes: Optional[int] = None):
@@ -107,6 +109,7 @@ class HullSuiteEngine:
         self.max_risk = max(0.0, float(max_risk or 0))
         self.rr = max(0.0, float(rr or 0))
         self.breakeven_rr = max(0.0, float(breakeven_rr or 0))
+        self.lock_to_rr = max(0.0, float(lock_to_rr or 0))
         self.direction = direction if direction in ('long', 'short', 'both') else 'both'
         self.entry_start = _parse_hhmm(entry_start, 9 * 60 + 20)
         self.entry_end = _parse_hhmm(entry_end, 14 * 60 + 30)
@@ -310,6 +313,9 @@ class HullSuiteEngine:
             # stay where the signal candle put them (the risk taken is the larger one).
             target = entry + sign * self.rr * risk if self.rr > 0 else None
             be_at = level + sign * self.breakeven_rr * risk if self.breakeven_rr > 0 else None
+            # Where the armed stop goes: cost, or `lock_to_rr` R past the fill (never past be_at).
+            lock_r = min(self.lock_to_rr, self.breakeven_rr) if be_at is not None else 0.0
+            cost_px = entry + sign * lock_r * risk
 
             # The trade, bar by bar from the fill, in the order the loop used to check them:
             # the cut-off (not on the fill bar), the stop, the target, then breakeven arming
@@ -333,7 +339,7 @@ class HullSuiteEngine:
                 b0 = t_be + 1
                 if b0 <= day_end:
                     rel = b0 - e
-                    t_cost = first(sl_[rel:] <= entry, b0) if is_long else first(sh[rel:] >= entry, b0)
+                    t_cost = first(sl_[rel:] <= cost_px, b0) if is_long else first(sh[rel:] >= cost_px, b0)
                 if t_stop > t_be:
                     t_stop = nf + 1                   # the original stop is behind the cost one now
             t_stop_any = min(t_stop, t_cost)
@@ -343,13 +349,13 @@ class HullSuiteEngine:
                 if k == t_cut:
                     exit_k, exit_px, reason, intra_x = k, fo[k], 'Time Exit', False
                 elif k == t_stop_any:
-                    cur_stop = entry if k == t_cost and t_cost < t_stop else stop
+                    cur_stop = cost_px if k == t_cost and t_cost < t_stop else stop
                     if k > e:
                         px = min(fo[k], cur_stop) if is_long else max(fo[k], cur_stop)
                     else:
                         px = cur_stop
                     exit_k, exit_px, intra_x = k, px, True
-                    reason = 'Breakeven' if cur_stop != stop else 'Stop Loss'
+                    reason = ('Breakeven' if cur_stop == entry else 'Profit lock') if cur_stop != stop else 'Stop Loss'
                 else:
                     px = (max(fo[k], target) if is_long else min(fo[k], target)) if k > e else target
                     exit_k, exit_px, reason, intra_x = k, px, 'Target', True

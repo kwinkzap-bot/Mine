@@ -534,7 +534,7 @@ document.addEventListener('DOMContentLoaded', function() {
     ];
     const HS_ROW_IDS = { slow_len: 'hsSlow', medium_len: 'hsMedium', fast_len: 'hsFast', pullback_bars: 'hsPbBars',
         max_wait: 'hsMaxWait', rr: 'hsRr', slope_bars: 'hsSlope', slow_slope: 'hsSlowSlope', pullback_pct: 'hsPbPct',
-        stop_mode: 'hsStopMode', stop_buffer: 'hsStopBuf', max_risk: 'hsMaxRisk', breakeven_rr: 'hsBe',
+        stop_mode: 'hsStopMode', stop_buffer: 'hsStopBuf', max_risk: 'hsMaxRisk', breakeven_rr: 'hsBe', lock_to_rr: 'hsLock',
         direction: 'hsDirection', entry_start: 'hsEntryStart', entry_end: 'hsEntryEnd', exit_cutoff: 'hsExitCutoff',
         max_trades_per_day: 'hsMaxTrades' };
     function hsSelectedRow() {
@@ -2461,6 +2461,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.max_risk       = hsn('hsMaxRisk', 0);
                 payload.rr             = hsn('hsRr', 1.5);
                 payload.breakeven_rr   = hsn('hsBe', 0);
+                payload.lock_to_rr     = hsn('hsLock', 0);
                 payload.entry_start    = hsv('hsEntryStart', '09:20');
                 payload.entry_end      = hsv('hsEntryEnd', '14:30');
                 payload.exit_cutoff    = hsv('hsExitCutoff', '15:15');
@@ -5770,7 +5771,7 @@ document.addEventListener('DOMContentLoaded', function() {
                       max_wait: ['Break within', 'MaxWait'], rr: ['Target R', 'Rr'],
                       slope_bars: ['Slope', 'Slope'], slow_slope: ['Slow agrees', 'SlowSlope'],
                       stop_buffer: ['Stop buf', 'StopBuf'], max_risk: ['Max risk', 'MaxRisk'],
-                      breakeven_rr: ['BE at R', 'Be'] } };
+                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'] } };
     // ALL Indicators' boards search the timeframe too; the values are the Timeframe dropdown's own.
     const SBR_TF_LABEL = { minute: '1m', '2minute': '2m', '3minute': '3m', '5minute': '5m', '15minute': '15m',
                            '60minute': '1h', day: '1d' };

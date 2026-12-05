@@ -36,7 +36,7 @@ GRID = [
     ('fast_len', (20, 50)),
     ('pullback_bars', (0, 12, 24)),
     ('max_wait', (2, 3, 5)),
-    ('rr', (1.0, 1.5, 2.0, 0.0)),
+    ('rr', (1.0, 1.5, 2.0, 3.0, 0.0)),
 ]
 NAMES = [n for n, _ in GRID]
 WALK = [
@@ -44,13 +44,15 @@ WALK = [
     ('slow_slope', (True, False)),
     ('pullback_pct', (0.05, 0.1, 0.2)),
     ('stop_mode', STOP_MODES),
-    ('stop_buffer', (0.0, 5.0, 10.0)),
-    ('max_risk', (0.0, 40.0, 60.0)),
-    ('breakeven_rr', (0.0, 0.5, 0.75, 1.0)),
+    ('stop_buffer', (0.0, 5.0, 10.0, 15.0, 20.0)),
+    ('max_risk', (0.0, 40.0, 60.0, 80.0)),
+    ('rr', (1.0, 1.5, 2.0, 2.5, 3.0, 0.0)),
+    ('breakeven_rr', (0.0, 0.5, 0.75, 1.0, 1.5)),
+    ('lock_to_rr', (0.0, 0.25, 0.5, 1.0)),
     ('direction', ('both', 'long', 'short')),
     ('entry_start', ('09:20', '09:30', '09:45')),
-    ('entry_end', ('13:30', '14:30')),
-    ('exit_cutoff', ('15:00', '15:15')),
+    ('entry_end', ('12:30', '13:30', '14:30')),
+    ('exit_cutoff', ('14:00', '14:30', '15:00', '15:15')),
     ('max_trades_per_day', (1, 2, 3)),
 ]
 _CLOCK = {'entry_start', 'entry_end', 'exit_cutoff'}
@@ -153,6 +155,7 @@ def build(df: pd.DataFrame, d: Dict[str, Any], minutes_per_bar: int,
         max_risk=float(d.get('max_risk', 0) or 0),
         rr=float(d.get('rr', 1.5) or 0),
         breakeven_rr=float(d.get('breakeven_rr', 0) or 0),
+        lock_to_rr=float(d.get('lock_to_rr', 0) or 0),
         direction=str(d.get('direction', 'both')),
         entry_start=d.get('entry_start', '09:20'),
         entry_end=d.get('entry_end', '14:30'),
@@ -299,7 +302,7 @@ def optimise(df: pd.DataFrame, data: Dict[str, Any], minutes_per_bar: int, from_
         rows.append({k: v for k, v in r.items() if k != '_sig'})
     current.pop('_sig', None)
     ordered, passed = rank_rows(rows, current)
-    swept = NAMES + [k for k, _ in WALK]
+    swept = list(dict.fromkeys(NAMES + [k for k, _ in WALK]))
     return {'total_combos_tested': len(scored), 'qualified': len(rows), 'passed': passed,
             'min_win': MIN_WIN, 'results': ordered[:top], 'best': ordered[0] if ordered else None,
             'recent_from': cut, 'min_trades': MIN_TRADES, 'min_board_trades': MIN_BOARD_TRADES,
@@ -367,7 +370,7 @@ def _combined(boards: List[Dict[str, Any]], current: Optional[Dict[str, Any]], p
             'recent_from': boards[-1]['recent_from'] if boards else '', 'min_trades': MIN_TRADES,
             'min_board_trades': MIN_BOARD_TRADES, 'positional': False, 'rank_by': RANK_BY,
             'mode': 'strategy', 'strategy': 'hull_suite',
-            'swept': ['timeframe'] + NAMES + [k for k, _ in WALK], 'current': current,
+            'swept': list(dict.fromkeys(['timeframe'] + NAMES + [k for k, _ in WALK])), 'current': current,
             'page_timeframe': page_tf, 'timeframes': [b['timeframe'] for b in boards], 'tf_boards': boards}
 
 

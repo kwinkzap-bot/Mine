@@ -1171,6 +1171,17 @@ the `pcLots` row).
   meta line says how many are still unpriced; a re-run carries on. Before, each row priced its own trades live —
   BANKNIFTY (nothing cached) sat at "0 / …" for 20 min on the first row. BANKNIFTY is priced on its MONTHLY expiry
   throughout (`EXPIRY_CADENCE`), SENSEX on weeklies from 2023-05-15; Breeze has little SENSEX option data before mid-2024.
+* **Profit lock + wider sweep (2026-12-05, the user: "increase P&L and win rate, then less max DD")**: the top rows sat on
+  the walk's edges (stop buffer 10, square-off 15:00, max risk 60, target ≤ 2 R). New `lock_to_rr` (box `hsLock`, "Lock at
+  (R)"): once `breakeven_rr` is reached the stop goes to that many R past the fill instead of cost (capped at the trigger;
+  exit `Profit lock`). Walk widened: target 2.5/3 R (grid has 3), stop buffer 15/20, max risk 80, BE 1.5, lock 0/0.25/0.5/1,
+  entry until 12:30, square-off 14:00/14:30. Option-priced (cache, 2020-01-01 → 2026-12-05, 1 lot), board #1 old → new:
+  3m ₹1.52 L / 46.3 % / DD ₹35.7 k → ₹5.68 L / 53.5 % / DD ₹42.4 k (no target, buffer 20, BE 1 → lock 0.25, entries to 12:30);
+  5m ₹1.28 L / 47.3 % / ₹30.0 k → ₹2.61 L / 49.1 % / ₹24.5 k; 15m ₹2.89 L / 44.4 % / ₹39.3 k → ₹3.38 L / 49.5 % / ₹35.6 k
+  (square-off 14:30). Every year positive on each new leader (index pts), both halves up — still in-sample. Tried and NOT
+  kept (every one lowered the score on the old leaders): VWAP side, ADX 20/25, day-open / prev-close side, slow-line distance,
+  one loss a day, and a trail on a candle close beyond the fast / medium Hull (lost money on every timeframe). The live Hull
+  algo (specs 16-18) does not read `lock_to_rr`.
 * **🌀 Hull Suite ★ group (2026-11-26)**: a strategy-picker group of three rows the user ticked on the 🧩 Combined popup
   (#14 5m 300/100/20 1:2 BE 1R; #21 / #29 15m 300/50/20 no target, break within 2 / 5). `HS_ROWS` in `backtest.js`,
   options value `hull_suite` told apart by `data-hs-row` (as the 🧲 group's `data-stb-row`); picking one fills the form
