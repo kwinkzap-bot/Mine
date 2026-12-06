@@ -230,29 +230,36 @@ HULL_TABS = [(n, f'hull-{n}', f'hl{n}') for n, sp in SPECS.items() if sp.kind ==
 
 
 
-# The ST Touch Break SENSEX sub-tab (2026-11-29): the 13 rows the user ticked on the /backtest 🧩 Combined — Best
-# Params popup of a SENSEX ST Touch Break sweep priced at ≈500 (Both #1 #2 #3 #5 #7 #8 #9 #10 #12 #18, BUY #1,
-# SELL #1 #2). Specs 19-31 had never been used (no ST19-31 flags, no simple_trader_19-31 files), so they start
-# paper with empty books. "#n" is the row's place on its board.
-def _sensex(*a):
-    return _touch_break(*a, symbol='SENSEX', premium=500)
+# The ST Touch Break SENSEX sub-tab (since the afternoon of 2026-12-06): 14 rows of a SENSEX sweep priced on the minute's
+# PATH (as BACKTEST and live price an intrabar fill — the boards before read it mid-minute and overstated), ≈500, from
+# 2024-05-27, picked greedily for the Combined book's Score (net ÷ DD × win % ÷ 50): ₹15.45 L / 39.4 % win / DD ₹44 k on
+# 2,697 trades, 1 lot, net of brokerage, cache-priced, in-sample. "#n" is the row's rank on its direction's board. They replaced
+# the 14 rows ticked that morning (Combined ₹12.49 L / 36.6 % / DD ₹82.7 k once priced on the path). 19-31 keep their
+# BROKER_1_ST19-31_* flags (no ST<n>_MODE, so paper — a tab switched to Live orders at Broker 1); 69 has no broker flag.
+# Replaced books are archived as simple_trader_<n>_*.removed-20261206*.json. Board figures (trades · net ₹):
+# Both - 5m - #3 228 · ₹165,225; Both - 5m - #5 151 · ₹128,705; Both - 5m - #7 243 · ₹174,848; Buy - 3m - #2 158 · ₹63,262; Buy - 3m - #6 165 · ₹50,472;
+# Buy - 5m - #7 305 · ₹69,110; Sell - 5m - #1 178 · ₹118,544; Sell - 5m - #2 223 · ₹118,654; Sell - 5m - #3 196 · ₹109,000; Sell - 3m - #4 182 · ₹149,913;
+# Sell - 3m - #6 171 · ₹121,247; Sell - 5m - #13 166 · ₹98,237; Sell - 5m - #14 167 · ₹85,979; Sell - 3m - #16 164 · ₹91,799.
+def _sensex(*a, **k):
+    return _touch_break(*a, symbol='SENSEX', premium=500, **k)
 
 
-#   n   tab                            bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir
+#   n   tab                              bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir      vwap / BE / lock / SL %
 for _sp in (
-    _sensex(19, 'SENSEX - Both - 3m - #1',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 1, 'both'),
-    _sensex(20, 'SENSEX - Both - 15m - #2', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
-    _sensex(21, 'SENSEX - Both - 3m - #3',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 2, 'both'),
-    _sensex(22, 'SENSEX - Both - 3m - #5',  3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 3, 'both'),
-    _sensex(23, 'SENSEX - Both - 15m - #7', 15, 10, 2,   'through', 0, 40, 0.02, 0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
-    _sensex(24, 'SENSEX - Both - 3m - #8',  3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 1, 'both'),
-    _sensex(25, 'SENSEX - Both - 15m - #9', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '14:30', '15:15', 5, 'both'),
-    _sensex(26, 'SENSEX - Both - 3m - #10', 3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 2, 'both'),
-    _sensex(27, 'SENSEX - Both - 15m - #12', 15, 10, 2,  'through', 0, 40, 0,    0,  'first', '10:00', '15:14', '15:15', 5, 'both'),
-    _sensex(28, 'SENSEX - Both - 5m - #18', 5,  10, 3,   'through', 1, 0,  0,    50, 'close', '10:30', '15:14', '15:15', 1, 'both'),
-    _sensex(29, 'SENSEX - Buy - 3m - #1',   3,  7,  2,   'bounce',  1, 40, 0,    0,  'first', '09:30', '13:00', '15:15', 1, 'long'),
-    _sensex(30, 'SENSEX - Sell - 5m - #1',  5,  14, 2.5, 'through', 0, 0,  0,    0,  'first', '09:15', '14:30', '15:00', 1, 'short'),
-    _sensex(31, 'SENSEX - Sell - 3m - #2',  3,  10, 2.5, 'bounce',  1, 25, 0,    0,  'first', '10:30', '13:00', '15:00', 5, 'short'),
+    _sensex(19, 'SENSEX - Both - 5m - #3', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'first', '10:30', '13:00', '15:00', 1, 'both', sl_pct=30),
+    _sensex(20, 'SENSEX - Both - 5m - #5', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'close', '10:30', '13:00', '15:00', 5, 'both', vwap_side=True, sl_pct=25),
+    _sensex(21, 'SENSEX - Both - 5m - #7', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'close', '10:30', '13:00', '15:00', 1, 'both', sl_pct=35),
+    _sensex(22, 'SENSEX - Buy - 3m - #2', 3, 14, 1.5, 'bounce', 0, 40, 0, 50, 'close', '10:30', '15:14', '15:00', 2, 'long', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=20),
+    _sensex(23, 'SENSEX - Buy - 3m - #6', 3, 7, 1.5, 'bounce', 1, 40, 0, 50, 'first', '10:30', '15:14', '15:00', 2, 'long'),
+    _sensex(24, 'SENSEX - Buy - 5m - #7', 5, 14, 1.5, 'bounce', 0, 0, 0.05, 50, 'first', '10:30', '15:14', '15:00', 1, 'long', vwap_side=True, breakeven_rr=2, lock_to_rr=1, sl_pct=20),
+    _sensex(25, 'SENSEX - Sell - 5m - #1', 5, 14, 2, 'both', 1, 0, 0, 50, 'first', '10:30', '14:30', '15:15', 5, 'short', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    _sensex(26, 'SENSEX - Sell - 5m - #2', 5, 14, 2, 'both', 1, 0, 0, 50, 'first', '10:30', '15:14', '15:15', 5, 'short', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    _sensex(27, 'SENSEX - Sell - 5m - #3', 5, 14, 2, 'both', 1, 0, 0, 50, 'close', '10:30', '14:30', '15:15', 5, 'short', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    _sensex(28, 'SENSEX - Sell - 3m - #4', 3, 10, 3, 'both', 1, 25, 0, 50, 'first', '09:30', '14:30', '15:15', 2, 'short', sl_pct=20),
+    _sensex(29, 'SENSEX - Sell - 3m - #6', 3, 14, 2, 'through', 0, 25, 0, 50, 'close', '10:00', '15:14', '15:15', 5, 'short', sl_pct=25),
+    _sensex(30, 'SENSEX - Sell - 5m - #13', 5, 14, 2, 'both', 0, 0, 0, 50, 'first', '10:30', '14:30', '15:00', 5, 'short', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    _sensex(31, 'SENSEX - Sell - 5m - #14', 5, 14, 2, 'both', 1, 0, 0, 50, 'close', '10:30', '14:30', '15:15', 1, 'short', breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    _sensex(69, 'SENSEX - Sell - 3m - #16', 3, 14, 2, 'both', 0, 0, 0, 50, 'close', '10:00', '14:30', '15:00', 1, 'short', vwap_side=True, sl_pct=20),
 ):
     SPECS[_sp.n] = _sp
 
@@ -294,7 +301,7 @@ MINE_SYMBOLS = list(dict.fromkeys(SPECS[n].symbol for n, _k, _p in MINE_TABS))
 
 def mine_serial(n: int) -> int:
     """The number /algo, /backtest and the alerts show for ST Touch Break spec `n`: its place among the
-    tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-13 = specs 19-31, BANKNIFTY 1-9 = specs 32-40)."""
+    tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-14 = specs 19-31 + 69, BANKNIFTY 1-9 = specs 32-40)."""
     sym = SPECS[n].symbol
     return [m for m, _k, _p in MINE_TABS if SPECS[m].symbol == sym].index(n) + 1
 

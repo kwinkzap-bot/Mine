@@ -80,6 +80,20 @@ COST_PTS = 2.5
 # A row no stop brings inside the budget keeps the tightest one and shows its worst trade as it is.
 MAX_LOSS = 5000.0
 SL_TRIES = (30.0, 25.0, 20.0, 15.0)
+# Option-priced exit polish (2026-12-06, the user on a SENSEX board: "increase the P&L and win rate, then
+# decrease the max DD and worst trade"). The search walks VWAP side / breakeven / lock on INDEX points,
+# where a lock that banks +0.5 R of index looks like nothing, and the stop above was the loosest that fit
+# the budget. Re-priced on the option (SENSEX 2024-06 → 2026-12, ≈500, cache), the leaders gained from
+# both: SELL #1 at a 20 % stop instead of 30 % — net ₹1.49 L → ₹1.56 L, DD ₹8.8 k → ₹7.6 k, worst −₹3.3 k →
+# −₹2.3 k; Both #1 with VWAP side — win 43 → 50 %, DD ₹11.0 k → ₹8.7 k, score 13.1 → 16.3 (net −15 %);
+# SELL #3 with BE 1.5 R → lock 0.5 R — win 40 → 49 %, DD ₹9.3 k → ₹7.1 k, score 11.3 → 17.4. So each
+# shortlisted row now tries these stops and exits on the option and keeps the one with the best score
+# among those whose worst trade fits Max loss / trade (any, if none does). A row only ever moves up.
+POLISH_SL = (0.0, 20.0, 25.0, 30.0, 35.0)
+POLISH_WORSE_GAIN = 0.05      # a worse worst trade is kept only for ≥ 5 % more score
+POLISH_EXITS = ({'vwap_side': True}, {'vwap_side': False},
+                {'breakeven_rr': 1.5, 'lock_to_rr': 0.5}, {'breakeven_rr': 2.0, 'lock_to_rr': 1.0},
+                {'breakeven_rr': 1.0, 'lock_to_rr': 0.25})
 
 
 def grid_size() -> int:
@@ -314,7 +328,8 @@ def book_entry(t: Dict[str, Any]) -> list:
 
 def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFrame, data: Dict[str, Any],
                      symbol: str, interval: str, calendar, start_date: str,
-                     progress: Optional[Callable] = None, shortlist: int = SHORTLIST) -> None:
+                     progress: Optional[Callable] = None, shortlist: int = SHORTLIST,
+                     polish: bool = True) -> None:
     """Re-price the current settings and the best index rows on the option as the run does, and
     replace res['results'] / res['current'] with those figures, ranked by `rank_quality`."""
     from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
@@ -343,15 +358,20 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
         if progress:
             progress(n - 1, len(todo))
         _apply(eng, row)                         # trade_after() re-reads the engine's numbers
+        trades_now = trades
         # A row is hundreds of legs and a cold one takes minutes: report the legs too, or the
         # loader sits on 0 / N until the whole first row is priced.
         legs = ((lambda dn, tot, n=n: progress(n - 1, len(todo), legs_done=dn, legs_total=tot))
                 if progress else None)
         def price(sl: float, tx: float, ty: float):
             p, inf = price_with_reentries(
-                eng, list(trades),
+                eng, list(trades_now),
+                # index_minutes: an intrabar fill is read where the index crossed on the minute's path, as
+                # BACKTEST and live read it. Without it the board read those legs mid-minute — kinder: on
+                # 2026-12-06 its 14 ticked SENSEX rows booked ₹15.7 L / 40 % win / DD ₹39 k where BACKTEST of
+                # the same rows (and live) booked ₹12.5 L / 36.6 % / DD ₹83 k.
                 lambda batch, prog: attach_option_legs(symbol, batch, premium, mpb, prog, calendar=calendar,
-                                                       sl_pct=sl, tsl_x=tx, tsl_y=ty),
+                                                       sl_pct=sl, tsl_x=tx, tsl_y=ty, index_minutes=minutes),
                 progress=legs)
             rupee_card(p, data, inf.get('lot'))      # puts pnl_rupees on each trade
             worst = min((float(t['pnl_rupees']) for t in p if t.get('pnl_rupees') is not None), default=0.0)
@@ -359,7 +379,47 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
 
         row_sl, row_tx, row_ty = sl_pct, tsl_x, tsl_y
         priced, info, worst = price(sl_pct, tsl_x, tsl_y)
-        if row is not cur and max_loss > 0 and worst < -max_loss:
+        if row is not cur and polish:
+            # Option-priced exit polish (2026-12-06): pick each row's premium stop and exits on the
+            # OPTION's score, not on index points (see POLISH_* above).
+            def fit(p, i, w):
+                card = rupee_card(p, data, i.get('lot')) if p else {'net_rs': 0.0, 'max_dd_rs': 0.0}
+                sm = summarise(p)
+                ok = not max_loss or w >= -max_loss
+                # still on the board's quality gate (win %, trades) — a polish must not push a row off it
+                board_ok = sm['win_rate'] >= MIN_WIN and sm['total_trades'] >= res.get('min_board_trades', MIN_BOARD_TRADES)
+                return (board_ok, ok, score_of(card['net_rs'], card['max_dd_rs'], sm['win_rate']))
+
+            def better(f2, w2):
+                # a looser stop (a worse worst trade) has to buy a real gain, not a rounding one
+                if w2 < best[6] and f2[:2] == best[0][:2]:
+                    return f2[2] > best[0][2] * (1 + POLISH_WORSE_GAIN)
+                return f2 > best[0]
+            best = (fit(priced, info, worst), row_sl, row_tx, row_ty, priced, info, worst, {}, trades)
+            for sl in POLISH_SL:
+                if sl == sl_pct and not (tsl_x or tsl_y):
+                    continue
+                p2, i2, w2 = price(sl, 0.0, 0.0)
+                f2 = fit(p2, i2, w2)
+                if better(f2, w2):
+                    best = (f2, sl, 0.0, 0.0, p2, i2, w2, {}, trades)
+            for ch in POLISH_EXITS:       # each builds on what was kept before it
+                cand = {**best[7], **ch}
+                if all(str(dict(row, **best[7]).get(k)) == str(v) for k, v in ch.items()):
+                    continue
+                _apply(eng, dict(row, **cand))
+                t2 = _trades(eng, start_date)
+                if len(t2) < MIN_TRADES:
+                    continue
+                trades_now = t2
+                p2, i2, w2 = price(best[1], best[2], best[3])
+                f2 = fit(p2, i2, w2)
+                if better(f2, w2):
+                    best = (f2, best[1], best[2], best[3], p2, i2, w2, cand, t2)
+            _apply(eng, dict(row, **best[7]))
+            _, row_sl, row_tx, row_ty, priced, info, worst, chosen, trades = best
+            row = dict(row, **chosen)
+        elif row is not cur and max_loss > 0 and worst < -max_loss:
             # the page's stop lets a trade lose more than the budget: the loosest stop that does not
             for sl in (s for s in SL_TRIES if not sl_pct or s < sl_pct):
                 p2, i2, w2 = price(sl, 0.0, 0.0)

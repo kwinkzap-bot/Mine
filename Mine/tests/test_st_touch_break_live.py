@@ -448,21 +448,22 @@ MINE_ROWS = {
     14: ('NIFTY - Buy - 3m - #8',   3, 14, 3,   'through', 0, 25, 0, 0,  'first', '10:30', '15:14', '15:15', 1, 'long'),
     15: ('NIFTY - Buy - 5m - #2',   5, 10, 2,   'bounce',  1, 40, 0, 50, 'first', '09:30', '15:14', '15:15', 1, 'long'),
 }
-# The SENSEX sub-tab (2026-11-29): the 13 rows ticked on a SENSEX sweep's 🧩 Combined — Best Params popup, ≈500 premium.
+# The SENSEX sub-tab (since the afternoon of 2026-12-06): 14 rows of a path-priced SENSEX sweep, ≈500.
 SENSEX_ROWS = {
-    19: ('SENSEX - Both - 3m - #1',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 1, 'both'),
-    20: ('SENSEX - Both - 15m - #2',  15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
-    21: ('SENSEX - Both - 3m - #3',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 2, 'both'),
-    22: ('SENSEX - Both - 3m - #5',   3,  14, 3,   'through', 1, 25, 0,    0,  'first', '09:30', '11:30', '15:15', 3, 'both'),
-    23: ('SENSEX - Both - 15m - #7',  15, 10, 2,   'through', 0, 40, 0.02, 0,  'first', '10:30', '14:30', '15:15', 5, 'both'),
-    24: ('SENSEX - Both - 3m - #8',   3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 1, 'both'),
-    25: ('SENSEX - Both - 15m - #9',  15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '14:30', '15:15', 5, 'both'),
-    26: ('SENSEX - Both - 3m - #10',  3,  14, 3,   'through', 1, 25, 0,    0,  'close', '09:30', '11:30', '15:15', 2, 'both'),
-    27: ('SENSEX - Both - 15m - #12', 15, 10, 2,   'through', 0, 40, 0,    0,  'first', '10:00', '15:14', '15:15', 5, 'both'),
-    28: ('SENSEX - Both - 5m - #18',  5,  10, 3,   'through', 1, 0,  0,    50, 'close', '10:30', '15:14', '15:15', 1, 'both'),
-    29: ('SENSEX - Buy - 3m - #1',    3,  7,  2,   'bounce',  1, 40, 0,    0,  'first', '09:30', '13:00', '15:15', 1, 'long'),
-    30: ('SENSEX - Sell - 5m - #1',   5,  14, 2.5, 'through', 0, 0,  0,    0,  'first', '09:15', '14:30', '15:00', 1, 'short'),
-    31: ('SENSEX - Sell - 3m - #2',   3,  10, 2.5, 'bounce',  1, 25, 0,    0,  'first', '10:30', '13:00', '15:00', 5, 'short'),
+    19: ('SENSEX - Both - 5m - #3', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'first', '10:30', '13:00', '15:00', 1, 'both'),
+    20: ('SENSEX - Both - 5m - #5', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'close', '10:30', '13:00', '15:00', 5, 'both'),
+    21: ('SENSEX - Both - 5m - #7', 5, 14, 2.5, 'both', 1, 0, 0.02, 50, 'close', '10:30', '13:00', '15:00', 1, 'both'),
+    22: ('SENSEX - Buy - 3m - #2', 3, 14, 1.5, 'bounce', 0, 40, 0, 50, 'close', '10:30', '15:14', '15:00', 2, 'long'),
+    23: ('SENSEX - Buy - 3m - #6', 3, 7, 1.5, 'bounce', 1, 40, 0, 50, 'first', '10:30', '15:14', '15:00', 2, 'long'),
+    24: ('SENSEX - Buy - 5m - #7', 5, 14, 1.5, 'bounce', 0, 0, 0.05, 50, 'first', '10:30', '15:14', '15:00', 1, 'long'),
+    25: ('SENSEX - Sell - 5m - #1', 5, 14, 2, 'both', 1, 0, 0, 50, 'first', '10:30', '14:30', '15:15', 5, 'short'),
+    26: ('SENSEX - Sell - 5m - #2', 5, 14, 2, 'both', 1, 0, 0, 50, 'first', '10:30', '15:14', '15:15', 5, 'short'),
+    27: ('SENSEX - Sell - 5m - #3', 5, 14, 2, 'both', 1, 0, 0, 50, 'close', '10:30', '14:30', '15:15', 5, 'short'),
+    28: ('SENSEX - Sell - 3m - #4', 3, 10, 3, 'both', 1, 25, 0, 50, 'first', '09:30', '14:30', '15:15', 2, 'short'),
+    29: ('SENSEX - Sell - 3m - #6', 3, 14, 2, 'through', 0, 25, 0, 50, 'close', '10:00', '15:14', '15:15', 5, 'short'),
+    30: ('SENSEX - Sell - 5m - #13', 5, 14, 2, 'both', 0, 0, 0, 50, 'first', '10:30', '14:30', '15:00', 5, 'short'),
+    31: ('SENSEX - Sell - 5m - #14', 5, 14, 2, 'both', 1, 0, 0, 50, 'close', '10:30', '14:30', '15:15', 1, 'short'),
+    69: ('SENSEX - Sell - 3m - #16', 3, 14, 2, 'both', 0, 0, 0, 50, 'close', '10:00', '14:30', '15:00', 1, 'short'),
 }
 # The BANKNIFTY sub-tab (since 2026-12-06): the 9 rows ticked on a BANKNIFTY sweep's Combined popup, ≈500 premium.
 BANKNIFTY_ROWS = {
@@ -481,6 +482,19 @@ ROW_EXTRAS = {
     32: dict(vwap_side=True), 34: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
     35: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25), 36: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
     37: dict(vwap_side=True, sl_pct=30), 39: dict(vwap_side=True), 40: dict(vwap_side=True),
+    19: dict(sl_pct=30),
+    20: dict(vwap_side=True, sl_pct=25),
+    21: dict(sl_pct=35),
+    22: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=20),
+    24: dict(vwap_side=True, breakeven_rr=2, lock_to_rr=1, sl_pct=20),
+    25: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    26: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    27: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    28: dict(sl_pct=20),
+    29: dict(sl_pct=25),
+    30: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    31: dict(breakeven_rr=1.5, lock_to_rr=0.5, sl_pct=25),
+    69: dict(vwap_side=True, sl_pct=20),
 }
 ALL_ROWS = {**MINE_ROWS, **SENSEX_ROWS, **BANKNIFTY_ROWS}
 
@@ -488,7 +502,7 @@ ALL_ROWS = {**MINE_ROWS, **SENSEX_ROWS, **BANKNIFTY_ROWS}
 @pytest.mark.parametrize('n', sorted(ALL_ROWS))
 def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, monkeypatch):
     tab, bar, stp, stm, modes, stop, wick, tol, body, outside, start, end, cutoff, mx, direction = ALL_ROWS[n]
-    sym, premium, serial = (('SENSEX', 500, n - 18) if n in SENSEX_ROWS else ('BANKNIFTY', 500, n - 31)
+    sym, premium, serial = (('SENSEX', 500, sorted(SENSEX_ROWS).index(n) + 1) if n in SENSEX_ROWS else ('BANKNIFTY', 500, n - 31)
                             if n in BANKNIFTY_ROWS else ('NIFTY', 250, n - 7))
     monkeypatch.setattr(algo, '_DIR', str(tmp_path))
     fake = lambda u, name, default='': default                               # noqa: E731 — an empty env file
@@ -518,15 +532,15 @@ def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, 
 
 
 def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex():
-    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16)) + list(range(32, 41)) + list(range(19, 32))
+    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16)) + list(range(32, 41)) + list(range(19, 32)) + [69]
     assert not any(n in sim.SPECS for n in range(41, 54))         # the 2026-11-29 BANKNIFTY rows 41-53 are gone
     assert sim.MINE_TABS[0] == (8, 'mine-nifty', 'mnn')
     assert sim.MINE_SYMBOLS == ['NIFTY', 'BANKNIFTY', 'SENSEX']
     assert sim.SPECS[16].kind == 'hs'                       # the 2026-10-29 rows are gone; 16-18 are Hull Suite now
-    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 30
+    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 31
     assert sim.SPECS[9].tab == 'NIFTY - Sell - 5m - #15' and sim.SPECS[15].tab == 'NIFTY - Buy - 5m - #2'
-    assert len({k for _, k, _ in sim.MINE_TABS}) == 30 and len({p for _, _, p in sim.MINE_TABS}) == 30
-    assert [sim.mine_serial(n) for n in (8, 15, 19, 31, 32, 40)] == [1, 8, 1, 13, 1, 9]    # each index numbers its own
+    assert len({k for _, k, _ in sim.MINE_TABS}) == 31 and len({p for _, _, p in sim.MINE_TABS}) == 31
+    assert [sim.mine_serial(n) for n in (8, 15, 19, 31, 69, 32, 40)] == [1, 8, 1, 13, 14, 1, 9]    # each index numbers its own
     assert all(sim.SPECS[n].symbol == 'BANKNIFTY' and sim.SPECS[n].premium == 500 for n in BANKNIFTY_ROWS)
     assert all(sim.SPECS[n].symbol == 'SENSEX' and sim.SPECS[n].premium == 500 for n in SENSEX_ROWS)
 
@@ -563,7 +577,12 @@ def test_each_mine_row_enters_live_on_the_candles_its_backtest_trades(n, monkeyp
     s = dict(sim.SPECS[n].fixed, **sim.SPECS[n].params)
     s.update(max_trades=99, entry_start=sim.SPECS[n].entry_start)              # as settings() adds it
     confirm = tb.confirm_at_close(s)
-    want = {(tr['entry_time'][:16], tr['entry_price'] if confirm else tr['type']) for tr in trades}
+    # live arms nothing until it holds st_period + 3 candles (on_bar); the backtest's frame has no such floor, so a
+    # touch inside the first session's run-in (15m, length 7: before 11:45) is not a live trade. Live always has
+    # days of history, so only this synthetic first session is affected.
+    warm = df.index[min(len(df) - 1, stp + 2)]
+    want = {(tr['entry_time'][:16], tr['entry_price'] if confirm else tr['type']) for tr in trades
+            if pd.Timestamp(tr['entry_time']) > warm + pd.Timedelta(minutes=bar)}
     got, day, nxt = set(), None, 0
     bar_starts = list(df.index)
     for ts, m in mins.iterrows():

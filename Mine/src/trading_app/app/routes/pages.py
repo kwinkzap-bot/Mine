@@ -139,7 +139,7 @@ def backtest():
 
 
 def _mine_live_tabs():
-    """The ST Touch Break sub-tabs (NIFTY 8-15, SENSEX 19-31, BANKNIFTY 32-40) as the numbers a Backtest row carries, so 🔖 Saved
+    """The ST Touch Break sub-tabs (NIFTY 8-15, SENSEX 19-31 + 69, BANKNIFTY 32-40) as the numbers a Backtest row carries, so 🔖 Saved
     can name the live tab a saved row runs as. These are the specs' numbers, not ST<n>_* overrides. A row without VWAP side /
     breakeven / lock / premium SL carries them off, so picking it clears what an earlier row set."""
     from trading_app.service.simple_trader_live_engine import MINE_TABS, SPECS, mine_serial

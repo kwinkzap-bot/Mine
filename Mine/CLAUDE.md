@@ -555,12 +555,32 @@ setups are fixed in the spec (`fixed['modes'|'entry_end'|'exit_cutoff']`), not s
   look-ahead worth half to two-thirds of every such row's points; boards and saved rows from before then
   overstate them.
 **ST Touch Break → NIFTY / SENSEX (2026-11-29, paper).** The /algo top tab now has an index row: NIFTY holds 1-8
-(specs 8-15) and SENSEX 1-13 = **specs 19-31**, the 13 rows ticked on a SENSEX sweep's 🧩 Combined — Best Params popup
+(specs 8-15) and SENSEX 1-13 = **specs 19-31** (replaced 2026-12-06, below: 1-14 = 19-31 + 69), the 13 rows ticked on a SENSEX sweep's 🧩 Combined — Best Params popup
 (Both #1 #2 #3 #5 #7 #8 #9 #10 #12 #18, BUY #1, SELL #1 #2), ≈500 premium, BFO, flags `ST19-31_*` /
 `BROKER_N_ST19-31_ACTIVE|LOTS` (none set: all paper, no account). `_sensex()` rows in `simple_trader_live_engine`;
 `MINE_TABS` is NIFTY then SENSEX, and **each index numbers its own** (`mine_serial`) — tab labels, alerts, Active
 Trade, ⚖ Compare and the /backtest 🧲 group all read it. Picking a SENSEX 🧲 row sets SENSEX, premium 500, lot 20.
 Three rows are 15-minute (20, 23, 25) — the first 15m Touch Break rows live.
+**SENSEX replaced (2026-12-06): specs 19-31 + 69**, the 14 rows ticked on a newer SENSEX sweep's Combined popup (≈500,
+priced from 2024-05-27, Score-ranked, exits polished on the option): Both #1 (5m) #6 #9 (15m), BUY #6 (3m) #16 (5m), SELL
+#3 #4 #13 #21 #22 (15m) #5 (3m, VWAP) #11 #12 #23 (5m). Most carry breakeven → lock and a premium SL (`_sensex(..., vwap_side=,
+breakeven_rr=, lock_to_rr=, sl_pct=)`). 19-31 reuse the numbers and keep their `BROKER_1_ST19-31_ACTIVE|LOTS` flags (no MODE,
+so paper; **a tab switched to Live orders at Broker 1**); **69 is new with no broker flag** (SENSEX serial 14; routes 559 →
+564). Old paper books archived `simple_trader_19-31_*.removed-20261206.json`. Each row re-run (cache-priced, from 2024-05-27)
+within 1-4 trades and ~2 % ₹ of its chip (BUY #16 ₹99.7 k vs ₹1.06 L). `OPTION_DATA_FROM['SENSEX']` is now 2024-05-27, the
+Combined popup's `SENSEX_OPTIONS_FROM`. Next free spec 70.
+**Find Best Params read intrabar fills mid-minute (fixed the same day)**: `verify_on_option` never passed `index_minutes`
+to `attach_option_legs`, so every intrabar leg on a Touch Break board was read mid-minute while BACKTEST and live read it
+on the minute's path. The 14 ticked SENSEX rows' Combined read ₹15.74 L / 40.3 % / DD ₹39 k on the board and ₹12.49 L /
+36.6 % / DD ₹82.7 k in the 🧲 group's BACKTEST (Both #1 alone ₹2.07 L → ₹1.46 L, 47 → 40 % win). The board now prices
+as BACKTEST does (test `test_the_board_prices_on_the_index_path_as_backtest_does`); boards built before this overstate.
+Re-swept path-priced, a greedy 14-row Combined of the new SENSEX boards reads ₹15.45 L / 39.4 % / DD ₹44 k (cache-priced).
+Hilega Milega, MA + HTF and Simple Trader's boards also omit `index_minutes` — not checked.
+**SENSEX replaced again that afternoon (the user: "Yes, replace them")**: specs 19-31 + 69 are now that greedy 14-row set
+(Both 5m #3 #5 #7; BUY 3m #2 #6, 5m #7; SELL 5m #1 #2 #3 #13 #14, 3m #4 #6 #16 — "#n" = rank on the path-priced board, not
+the page's). Each spec, sent as the 🧲 group sends it, re-runs to its board row to the rupee (Σ ₹15,44,996). The morning's
+14 rows' books are archived `*.removed-20261206b.json` if any were written. BACKTEST (`run()`) also drops RBI-day entries,
+so the 🧲 Combined reads a little under the board. Flags unchanged (19-31 Broker 1, 69 none), paper.
 **BANKNIFTY (same evening): specs 32-53**, the 22 rows ticked on a BANKNIFTY sweep's Combined popup (Both #2 #4 #7 #17,
 BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13 #16), ≈500, lot 30, monthly contract (nearest listed), `_banknifty()`.
 Page order NIFTY → BANKNIFTY → SENSEX. Both #2 / #4 are Both direction + Bounce AND Through, so **a touch now arms both
@@ -607,6 +627,26 @@ to `swept`, so USE sets the box) and its book is priced with it. ★ Default kee
 (cache-priced): every row's worst ≤ −₹4,698, all at 25 %. A trailing premium stop (TSL X/Y) on top lowered score and net in
 all seven settings tried on 15 leading rows (25 % alone 8.46 → 6.5-8.1) and never the worst trade — not tried. A gap
 past the stop still fills at the open. The 🧲 live rows and their Combined are unchanged (no premium stop, as /algo).
+
+**SENSEX boards were not one backtest (2026-12-06, the user: "not proper backtest logic" on a SENSEX 2020 → 2026 board)**:
+Breeze has no SENSEX option candles before mid-2024, so a 2020-26 run priced 0 of ~2,350 earlier trades and dropped them
+silently. The index search and its "recent 30 %" ran on 2020-26 while every ₹ column covered only 2024-26 trades.
+`cpr_option_service.OPTION_DATA_FROM` (`SENSEX` 2024-06-01) + `option_priced_from()`: priced on the option, the Touch Break run
+AND its Find Best Params start there (the run's warning and the board's meta line say so, `option_from` / `asked_start`).
+**Option-priced exit polish** (`POLISH_SL` 0/20/25/30/35 %, `POLISH_EXITS` VWAP side on/off, BE 1.5 → lock 0.5, BE 2 → lock 1,
+BE 1 → lock 0.25): each shortlisted row then tries these on the OPTION and keeps the best Score that stays on the board's gate
+(win %, 150 trades) with its worst trade inside Max loss / trade; a looser stop (worse worst trade) needs ≥ 5 % more Score
+(`POLISH_WORSE_GAIN`). The index walk had judged VWAP / BE / lock on index points, and the stop was the loosest that fit
+₹5 k. SENSEX 2024-06-01 → 2026-12-04, ≈500, 1 lot, cache-priced, board #1 before → after: Both 43.2 → 47.0 % win, ₹1.67 L →
+₹1.57 L, DD ₹11.0 k → ₹10.6 k, worst −₹3,278 → −₹2,800; BUY 35.5 → 42.9 %, ₹61 k → ₹65 k, DD ₹10.1 k → ₹8.4 k, worst −₹4,065 →
+−₹2,243; SELL 34.8 → 48.6 %, ₹1.49 L → ₹1.28 L, DD ₹8.8 k → ₹6.6 k, worst −₹3,336 → −₹2,802 (Score 4.3 → 6.7 / 11.8 → 18.8).
+In-sample. The live Touch Break specs 19-31 (SENSEX) were picked on the old boards and are unchanged.
+**Indicator filters tried and NOT kept (same day, the user: "check online or use any indicators")**: the usual SuperTrend
+add-ons (TradingView scripts / broker blogs — rules of thumb, none with published results) on the touch candle, priced on the
+option on the top 3 rows of each SENSEX board: EMA 50 / 200 side, RSI(14) side of 50, Choppiness(14) < 61.8 / 55, the 15m /
+60m SuperTrend(10, 3) agreeing, the day-open side, ADX > 20 / 25. On 8 of 9 rows every one lowered Score and net (BUY #1:
+EMA 50 → net −₹1 k; SELL #1 best was ADX 20, 18.8 → 13.3); the 9th (Both, VWAP off) rose with EMA 50 / RSI 50 (13.6 →
+19.2, DD ₹11 k → ₹7 k) but fell to 134 trades and is VWAP side by another name, which the polish already tries. Code removed.
 
 **⚖ vs Live rows (2026-12-05, the user: "compare the new Find Best Params rows with the existing ones … all data")**: a
 button on the 🧩 Combined — Best Params popup (Touch Break, Hull Suite and 3 SuperTrend boards) that opens its own popup,

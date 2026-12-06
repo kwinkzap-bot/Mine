@@ -5772,6 +5772,12 @@ def _run_st_touch_break_optimise(data):
     if provider is None:
         return jsonify({'success': False,
                         'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    # Priced on the option, the whole search starts where the option can be priced: an index row
+    # ranked on 2020-26 and re-priced on only its 2024-26 trades is two different backtests.
+    asked_start = start_date_str
+    if bool(data.get('price_options', True)):
+        start_date_str = _cos.option_priced_from(symbol, start_date_str)
+        data = dict(data, start_date=start_date_str)
     token = _sp_instrument_token(provider, symbol)
     task_id = uuid.uuid4().hex
     task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0}}
@@ -5822,6 +5828,11 @@ def _run_st_touch_break_optimise(data):
                 boards[d] = res
             res = {'strategy': 'st_touch_break', 'mode': 'strategy', 'boards': boards,
                    'direction_boards': list(dirs)}
+            if start_date_str != asked_start:
+                res['option_from'] = start_date_str
+                res['asked_start'] = asked_start
+                for b in boards.values():
+                    b.update(option_from=start_date_str, asked_start=asked_start)
             task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
                                'start_date': start_date_str, 'end_date': end_date_str,
                                'bars': n_bars, **res}
@@ -6698,6 +6709,15 @@ def run_st_touch_break_backtest_api():
             return jsonify({'success': False,
                             'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
 
+        # Before the first session its options can be priced (SENSEX: mid-2024) every leg is
+        # unpriced and dropped; start there, and say so, rather than total a different range.
+        asked_start = start_date_str
+        if price_options:
+            start_date_str = _cos.option_priced_from(symbol, start_date_str)
+        start_note = (f"{symbol} options can only be priced from {start_date_str} (no option candles "
+                      f"before it), so the run starts there, not {asked_start}."
+                      if start_date_str != asked_start else None)
+
         instrument_token = _sp_instrument_token(current_kite, symbol)
         import pandas as pd
         from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
@@ -6757,6 +6777,7 @@ def run_st_touch_break_backtest_api():
             'index_signals': len(trades),
             'strategy': 'st_touch_break',            # backtest.js words the run banner by it
         }
+        data_warning = ' '.join(w for w in (start_note, data_warning) if w) or None
 
         # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
         trades = trades + _ebf.carry(engine, start_date_str)

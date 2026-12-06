@@ -6092,7 +6092,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? `the best index rows were re-priced on the option with your SL / TSL (${data.verified} checked) — these are the numbers BACKTEST shows; ${rankText}, `
                 : (data.mode === 'simple' || data.mode === 'strategy'
                     ? `${rankText}, on index points, ` : 'ranked on index points, '))
-            + `"recent" = since ${data.recent_from}`;
+            + `"recent" = since ${data.recent_from}`
+            + (data.option_from ? ` · ${data.symbol} options are only priceable from ${data.option_from}, so the search ran from there, not ${data.asked_start}` : '');
         const simple = data.mode === 'simple';
         const strat  = data.mode === 'strategy';
         // Option-priced boards carry the results cards' own figures (same books as the run).

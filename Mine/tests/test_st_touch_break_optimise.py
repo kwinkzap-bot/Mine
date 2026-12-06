@@ -107,3 +107,21 @@ def test_priced_rows_carry_their_book_for_the_combined_popup(monkeypatch):
         assert all(len(e) == len(stbo.BOOK_FIELDS) and len(e[0]) == 16 for e in row['book'])
         net = stbo.BOOK_FIELDS.index('net')
         assert abs(sum(e[net] for e in row['book']) - row['net_rs']) <= len(row['book'])   # ₹1 rounding per trade
+
+
+def test_the_board_prices_on_the_index_path_as_backtest_does(monkeypatch):
+    """Every leg the board prices is handed the 1-minute index frame, as the BACKTEST route hands it, so an intrabar
+    fill is read where the index crossed. Without it the board read mid-minute and overstated (2026-12-06: 14 SENSEX
+    rows ₹15.7 L on the board vs ₹12.5 L in BACKTEST)."""
+    df = _bars()
+    mins = df.set_index('date')
+    res = stbo.optimise(df, {'st_period': 10, 'st_mult': 2}, from_date='2026-01-01', top=5)
+    seen = []
+
+    def fake(sym, batch, *a, **k):
+        seen.append(k.get('index_minutes'))
+        return batch, {'lot': 65}
+    monkeypatch.setattr(stbo, 'attach_option_legs', fake)
+    stbo.verify_on_option(res, df, mins, {'st_period': 10, 'st_mult': 2}, 'NIFTY', '3minute', [],
+                          '2026-01-01', shortlist=2)
+    assert seen and all(m is mins for m in seen)

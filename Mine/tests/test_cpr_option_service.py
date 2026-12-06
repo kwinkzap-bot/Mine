@@ -397,3 +397,12 @@ def test_index_minutes_are_read_through_a_store_that_stops_mid_session(monkeypat
 def test_index_minutes_cost_no_request_when_the_store_holds_the_close(monkeypatch):
     calls, bars = _spot_from_store(monkeypatch, '15:29')
     assert calls == [] and bars[-1]['time'] == '15:29'
+
+
+def test_option_priced_from_moves_sensex_to_its_first_priceable_session():
+    """SENSEX options have no Breeze candles before mid-2024: a 2020 start would rank a board on
+    2020-26 index trades and price only the 2024-26 ones (2026-12-06)."""
+    from trading_app.service import cpr_option_service as cos
+    assert cos.option_priced_from('SENSEX', '2020-01-01') == '2024-05-27'
+    assert cos.option_priced_from('sensex', '2025-03-01') == '2025-03-01'
+    assert cos.option_priced_from('NIFTY', '2020-01-01') == '2020-01-01'

@@ -140,6 +140,20 @@ def stock_spec(symbol: str) -> Optional[Dict[str, Any]]:
     return spec
 
 
+# The first session an index's options can be priced from (Breeze serves an expired contract only
+# from here; before it every leg comes back unpriced). SENSEX weeklies were relisted 2023-05-15 but
+# Breeze holds next to nothing until mid-2024: on 2026-12-06 a 2020-26 SENSEX 3m Touch Break run priced
+# 0 of 2,357 trades before May 2024, 13 of 46 in May and 31 of 36 in June, then ~96 % — so a "2020 → 2026"
+# board was really ranked on 2024-26 trades while its index sweep and its "recent 30 %" ran on 2020-26.
+OPTION_DATA_FROM = {'SENSEX': date(2024, 5, 27)}   # the 🧩 Combined popup's SENSEX_OPTIONS_FROM too
+
+
+def option_priced_from(symbol: str, start: str) -> str:
+    """`start` ('YYYY-MM-DD'), moved up to the first session `symbol`'s options can be priced from."""
+    since = OPTION_DATA_FROM.get((symbol or '').upper())
+    return max(str(start), since.isoformat()) if since else str(start)
+
+
 def is_index(symbol: str) -> bool:
     return (symbol or '').upper() in STRIKE_STEP
 
