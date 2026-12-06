@@ -498,8 +498,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // The 🧲 ST Touch Break group's rows (pages._mine_live_tabs: the /algo sub-tabs — NIFTY 8-15, SENSEX 19-31,
-    // BANKNIFTY 32-53 — and the rows they came from). Picking one fills the ordinary form, still editable: the row's
-    // index, its premium (≈250 NIFTY, ≈500 SENSEX / BANKNIFTY), no premium stop, as the rows were run. It wins over the symbol's saved default,
+    // BANKNIFTY 32-40 — and the rows they came from). Picking one fills the ordinary form, still editable: the row's
+    // index, its premium (≈250 NIFTY, ≈500 SENSEX / BANKNIFTY), its VWAP side / breakeven / lock and the premium stop it
+    // was priced with (none on the older rows), no trail. It wins over the symbol's saved default,
     // which syncStbSymbol would otherwise lay on top.
     function stbSelectedRow() {
         const n = strategySelect?.selectedOptions[0]?.dataset.stbRow;
@@ -510,7 +511,7 @@ document.addEventListener('DOMContentLoaded', function() {
         selectedSymbol = sym;
         symbolSearch.value = sym;
         _stbKey = sym;
-        stbApplyDefaults({ ...t, premium: t.premium || 250, sl_pct: 0, tsl_x: 0, tsl_y: 0 });
+        stbApplyDefaults({ ...t, premium: t.premium || 250, sl_pct: t.sl_pct || 0, tsl_x: 0, tsl_y: 0 });
         const tf = document.getElementById('interval');
         if (tf) tf.value = t.timeframe;
         const start = document.getElementById('startDate');
@@ -7209,7 +7210,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const p = x.params || {};
             return (window.MINE_LIVE_TABS || []).find(t => (x.direction || 'both') === t.direction
                 && (x.symbol || 'NIFTY') === (t.symbol || 'NIFTY')
-                && MINE_KEYS.every(k => p[k] != null && same(p[k], t[k]))) || null;
+                && MINE_KEYS.every(k => p[k] != null && same(p[k], t[k]))
+                // the keys swept since 2026-12-05: compared when the saved row has them
+                && ['vwap_side', 'breakeven_rr', 'lock_to_rr'].every(k => p[k] == null || same(p[k], t[k] ?? 0))) || null;
         };
         function paint() {
             const all = load();

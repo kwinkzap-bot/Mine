@@ -465,7 +465,8 @@ window.BtCombinedReport = function (o) {
             min_wick_pct: t.min_wick_pct, min_body_pct: t.min_body_pct,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
-            premium: t.premium || 250, price_options: chk('stbPriceOptions', true), sl_pct: 0, tsl_x: 0, tsl_y: 0,
+            vwap_side: !!t.vwap_side, breakeven_rr: t.breakeven_rr || 0, lock_to_rr: t.lock_to_rr || 0,
+            premium: t.premium || 250, price_options: chk('stbPriceOptions', true), sl_pct: t.sl_pct || 0, tsl_x: 0, tsl_y: 0,
             lots: lots(), lot_value: lot, compounding: false, start_capital: 25000, per_lot: 0,
         }),
       };

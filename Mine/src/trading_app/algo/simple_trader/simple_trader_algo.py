@@ -125,7 +125,10 @@ def settings(username, p: SimpleProfile) -> Dict[str, Any]:
         s['outside_bar'] = v if v in ('close', 'first') else sp.fixed.get('outside_bar', 'first')
         # what the tab's rule line shows: candles and the entry window are the row's, not settings
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '15:14'),
-                 exit_cutoff=sp.fixed.get('exit_cutoff', '15:14'), modes=sp.fixed.get('modes', 'bounce'), tab=sp.tab)
+                 exit_cutoff=sp.fixed.get('exit_cutoff', '15:14'), modes=sp.fixed.get('modes', 'bounce'), tab=sp.tab,
+                 # the touch candle on the trade's side of the session VWAP (ST<n>_VWAP_SIDE true/false)
+                 vwap_side=_uvar(username, f'{p.pfx}_VWAP_SIDE', str(sp.fixed.get('vwap_side', False))).lower()
+                 in ('1', 'true', 'yes'))
     if sp.kind == 'hs':                        # Hull Suite: the row's candles, window and its two non-numeric settings
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '14:30'),
                  exit_cutoff=sp.fixed.get('exit_cutoff', '15:15'), slow_slope=sp.fixed.get('slow_slope', True),
@@ -247,7 +250,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         if hull:
             if not mod.watching(day, _hhmm(now), s, self.spec.bar):
                 return []
-        elif not s.get('stop_touch') or not any(t['status'] == 'open' and t.get('stop_line') for t in day['trades']):
+        elif not tb.minute_watch(day, s):           # the touch stop's line, or an armed breakeven / lock
             return []
         n = now.replace(tzinfo=None)
         want = (n - timedelta(minutes=1, seconds=base._FEED_SECS)).replace(second=0, microsecond=0)
@@ -309,9 +312,9 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             near = any(abs(float(spot) - float(v)) <= _NEAR_PCT / 100.0 * float(spot) for v in levels)
             return min(wait, 1.0) if near else wait
         for t in self.state['day']['trades']:
-            lvl = t.get('stop_line') if t['status'] == 'open' else (
-                t.get('level') if t['status'] == 'armed' and not t.get('confirm') else None)
-            if lvl and abs(float(spot) - float(lvl)) <= _NEAR_PCT / 100.0 * float(spot):
+            lvls = [t.get('stop_line'), t.get('lock_stop')] if t['status'] == 'open' else (
+                [t.get('level')] if t['status'] == 'armed' and not t.get('confirm') else [])
+            if any(v and abs(float(spot) - float(v)) <= _NEAR_PCT / 100.0 * float(spot) for v in lvls):
                 return min(wait, 1.0)
         return wait
 
@@ -361,6 +364,10 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             if kind == 'exit' and ev.get('level') is not None:
                 self._note(f"#{t['n']} {t['type']}: index through the {ev['reason'].lower()} at {ev['level']:,.1f}")
             super()._act(ev, now, s)
+            return
+        if self.spec.kind == 'tb' and kind == 'lock':
+            self._note(f"#{t['n']} {t['type']}: the index reached {t['be_at']:,.1f} — {t.get('lock_reason', 'Breakeven').lower()}"
+                       f" stop at {t['lock_stop']:,.1f} from the next candle")
             return
         if self.spec.kind == 'tb' and kind in ('armed', 'expired', 'missed'):
             sg = t.get('signal') or {}

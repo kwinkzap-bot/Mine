@@ -152,7 +152,8 @@ def backtest_simple(spec, s: Dict[str, Any], minutes, candles_df, date_str: str,
             min_body_pct=float(m.get('min_body_pct', 0)), outside_bar=live.outside_bar, modes=live.modes,
             direction=live.direction, stop_mode=live.stop_mode,
             entry_start=m['entry_start'], entry_end=m['entry_end'], exit_cutoff=m['exit_cutoff'],
-            max_trades_per_day=live.max_trades_per_day, minutes=minutes, bar_minutes=spec.bar)
+            max_trades_per_day=live.max_trades_per_day, minutes=minutes, bar_minutes=spec.bar,
+            vwap_side=live.vwap_side, breakeven_rr=live.breakeven_rr, lock_to_rr=live.lock_to_rr)
     elif spec.kind == 'hs':
         # Hull Suite: the live engine's own construction (hull_suite_live_engine.engine_for) with the 1-minute
         # frame the backtest walks inside each candle — the /backtest/hull-suite run's.

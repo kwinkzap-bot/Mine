@@ -139,8 +139,9 @@ def backtest():
 
 
 def _mine_live_tabs():
-    """The ST Touch Break sub-tabs (NIFTY 8-15, SENSEX 19-31, BANKNIFTY 32-53) as the numbers a Backtest row carries, so 🔖 Saved
-    can name the live tab a saved row runs as. These are the specs' numbers, not ST<n>_* overrides."""
+    """The ST Touch Break sub-tabs (NIFTY 8-15, SENSEX 19-31, BANKNIFTY 32-40) as the numbers a Backtest row carries, so 🔖 Saved
+    can name the live tab a saved row runs as. These are the specs' numbers, not ST<n>_* overrides. A row without VWAP side /
+    breakeven / lock / premium SL carries them off, so picking it clears what an earlier row set."""
     from trading_app.service.simple_trader_live_engine import MINE_TABS, SPECS, mine_serial
     out = []
     for n, key, _p in MINE_TABS:
@@ -153,7 +154,10 @@ def _mine_live_tabs():
                     'min_wick_pct': pr['min_wick_pct'], 'touch_tol_pct': pr['touch_tol_pct'],
                     'min_body_pct': pr['min_body_pct'], 'outside_bar': fx.get('outside_bar', 'close'),
                     'entry_start': sp.entry_start, 'entry_end': fx.get('entry_end', '15:14'),
-                    'exit_cutoff': fx.get('exit_cutoff', '15:14'), 'max_trades_per_day': sp.max_trades})
+                    'exit_cutoff': fx.get('exit_cutoff', '15:14'), 'max_trades_per_day': sp.max_trades,
+                    'vwap_side': bool(fx.get('vwap_side', False)), 'min_adx': 0, 'target_rr': 0, 'trail_atr': 0,
+                    'breakeven_rr': pr.get('breakeven_rr', 0), 'lock_to_rr': pr.get('lock_to_rr', 0),
+                    'sl_pct': sp.sl_pct})
     return out
 
 @pages_bp.route('/contracts')

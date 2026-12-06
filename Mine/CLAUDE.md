@@ -566,6 +566,19 @@ BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13 #16), ≈500, lot 30, m
 Page order NIFTY → BANKNIFTY → SENSEX. Both #2 / #4 are Both direction + Bounce AND Through, so **a touch now arms both
 sides** when a row allows both (`st_touch_break_live_engine.on_bar`); at the close `_confirm` leaves at most one, intrabar
 the first crossed enters and the other expires. Before, live armed the bounce side alone. The api blueprint is at 450 rules (489 since the 3 SuperTrend live algo's 35 on 2026-12-02).
+**BANKNIFTY replaced (2026-12-06): specs 32-40**, the 9 rows ticked on a newer BANKNIFTY sweep's Combined popup (Score-ranked,
+VWAP side / breakeven / lock swept, premium SL fitted per row): Both #1 (3m) #7 (5m), BUY #1 #2 #3 (15m, BE 1.5 R → lock
+0.25 R, premium SL 25 %) #10 (3m, VWAP, SL 30 %) #13 (5m), SELL #1 #2 (3m, VWAP) — all outside bar `close`, so close-confirmed.
+Decoded from the chip label = `SWEPT` order + `sl_pct` (timeframe · len · factor · setups · stop · wick · tol · body · outside
+· from · until · sq-off · /day · vwap · BE · lock · SL %). 41-53 are gone (routes 624 → 559) with their `BROKER_1_ST41-53_*`
+flags (backup `scratch/Mine.env.bak-20261206-stb-bn`); 32-40 keep `BROKER_1_ST32-40_ACTIVE|LOTS`, no MODE, so paper — **a tab
+switched to Live orders at Broker 1**. Old books `simple_trader_32-53_*.removed-20261206.json`. **The live Touch Break engine
+now reads VWAP side, breakeven and lock** (`_touch_break(..., vwap_side=, breakeven_rr=, lock_to_rr=, sl_pct=)`): a side is
+armed only when the touch candle closed on its side of the session VWAP; R = entry (level, or the close when confirmed) to the
+touch candle's line; a closed candle after the entry candle reaching `breakeven_rr` R arms a stop at `entry ± min(lock, BE) × R`
+from the next candle (`lock` event), watched like the touch stop (poll, each closed minute, the candle) — the tighter of the
+two is the stop. Premium SL is the chassis's `ST<n>_SL_PCT`. The 🧲 rows / Combined / ⚖ Compare carry the same settings.
+Not checked: each row re-run against its board's trades and ₹ (needs a restart to serve; use ⚖ vs Live rows).
 
 **The 🧲 ST Touch Break group on /backtest (2026-11-05)** lists those eight rows (`MINE_LIVE_TABS` from
 `pages._mine_live_tabs`, so a new `MINE_TABS` row appears by itself). Every option's value is `st_touch_break`, told apart

@@ -464,30 +464,23 @@ SENSEX_ROWS = {
     30: ('SENSEX - Sell - 5m - #1',   5,  14, 2.5, 'through', 0, 0,  0,    0,  'first', '09:15', '14:30', '15:00', 1, 'short'),
     31: ('SENSEX - Sell - 3m - #2',   3,  10, 2.5, 'bounce',  1, 25, 0,    0,  'first', '10:30', '13:00', '15:00', 5, 'short'),
 }
-# The BANKNIFTY sub-tab (2026-11-29 evening): the 22 rows ticked on a BANKNIFTY sweep's Combined popup, ≈500 premium.
+# The BANKNIFTY sub-tab (since 2026-12-06): the 9 rows ticked on a BANKNIFTY sweep's Combined popup, ≈500 premium.
 BANKNIFTY_ROWS = {
-    32: ('BANKNIFTY - Both - 5m - #2',  5,  14, 3,   'both',    1, 25, 0,    0,  'close', '10:30', '11:30', '15:15', 2, 'both'),
-    33: ('BANKNIFTY - Both - 5m - #4',  5,  14, 2,   'both',    1, 40, 0,    50, 'first', '10:00', '11:30', '15:00', 1, 'both'),
-    34: ('BANKNIFTY - Both - 15m - #7', 15, 7,  2,   'through', 0, 40, 0,    0,  'first', '09:15', '15:14', '15:15', 5, 'both'),
-    35: ('BANKNIFTY - Both - 3m - #17', 3,  14, 2,   'through', 1, 40, 0.02, 50, 'first', '10:30', '13:00', '15:15', 5, 'both'),
-    36: ('BANKNIFTY - Buy - 3m - #7',   3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 1, 'long'),
-    37: ('BANKNIFTY - Buy - 3m - #8',   3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 5, 'long'),
-    38: ('BANKNIFTY - Buy - 15m - #9',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '15:14', '15:00', 3, 'long'),
-    39: ('BANKNIFTY - Buy - 15m - #10', 15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 3, 'long'),
-    40: ('BANKNIFTY - Buy - 15m - #12', 15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 2, 'long'),
-    41: ('BANKNIFTY - Buy - 3m - #14',  3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 1, 'long'),
-    42: ('BANKNIFTY - Buy - 5m - #15',  5,  14, 2,   'through', 1, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 5, 'long'),
-    43: ('BANKNIFTY - Buy - 3m - #16',  3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 5, 'long'),
-    44: ('BANKNIFTY - Buy - 5m - #17',  5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
-    45: ('BANKNIFTY - Buy - 15m - #18', 15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 1, 'long'),
-    46: ('BANKNIFTY - Buy - 15m - #20', 15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 5, 'long'),
-    47: ('BANKNIFTY - Buy - 5m - #21',  5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 1, 'long'),
-    48: ('BANKNIFTY - Buy - 5m - #22',  5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 2, 'long'),
-    49: ('BANKNIFTY - Sell - 3m - #1',  3,  10, 2.5, 'through', 1, 25, 0,    0,  'first', '10:00', '11:30', '15:00', 2, 'short'),
-    50: ('BANKNIFTY - Sell - 5m - #7',  5,  10, 2.5, 'bounce',  1, 40, 0,    50, 'close', '09:15', '14:30', '15:00', 5, 'short'),
-    51: ('BANKNIFTY - Sell - 3m - #10', 3,  7,  2.5, 'through', 0, 0,  0,    0,  'close', '10:00', '11:30', '15:00', 2, 'short'),
-    52: ('BANKNIFTY - Sell - 3m - #13', 3,  7,  2.5, 'through', 0, 40, 0,    0,  'close', '09:30', '13:00', '15:00', 2, 'short'),
-    53: ('BANKNIFTY - Sell - 5m - #16', 5,  14, 3,   'through', 0, 0,  0,    50, 'first', '09:15', '15:14', '15:00', 1, 'short'),
+    32: ('BANKNIFTY - Both - 3m - #1',  3,  14, 2,   'through', 1, 0,  0.02, 50, 'close', '10:30', '15:14', '15:15', 1, 'both'),
+    33: ('BANKNIFTY - Both - 5m - #7',  5,  14, 3,   'through', 1, 0,  0,    0,  'close', '09:15', '11:30', '15:15', 5, 'both'),
+    34: ('BANKNIFTY - Buy - 15m - #1',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:15', 3, 'long'),
+    35: ('BANKNIFTY - Buy - 15m - #2',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:15', 5, 'long'),
+    36: ('BANKNIFTY - Buy - 15m - #3',  15, 14, 3,   'bounce',  1, 0,  0.05, 0,  'close', '09:15', '14:30', '15:15', 3, 'long'),
+    37: ('BANKNIFTY - Buy - 3m - #10',  3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '15:14', '15:00', 5, 'long'),
+    38: ('BANKNIFTY - Buy - 5m - #13',  5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
+    39: ('BANKNIFTY - Sell - 3m - #1',  3,  7,  2.5, 'through', 1, 0,  0,    0,  'close', '09:30', '11:30', '15:15', 5, 'short'),
+    40: ('BANKNIFTY - Sell - 3m - #2',  3,  7,  2.5, 'through', 1, 0,  0,    25, 'close', '09:15', '11:30', '15:15', 5, 'short'),
+}
+# What those rows carry beyond the older ones' numbers: VWAP side, breakeven / lock in R, the premium SL % priced with.
+ROW_EXTRAS = {
+    32: dict(vwap_side=True), 34: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
+    35: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25), 36: dict(breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
+    37: dict(vwap_side=True, sl_pct=30), 39: dict(vwap_side=True), 40: dict(vwap_side=True),
 }
 ALL_ROWS = {**MINE_ROWS, **SENSEX_ROWS, **BANKNIFTY_ROWS}
 
@@ -509,7 +502,15 @@ def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, 
     assert s['mode'] == 'paper'                                               # nothing live until the tab says so
     assert (s['bar'], s['st_period'], s['st_mult'], s['stop_touch'], s['min_wick_pct']) == (bar, stp, stm, stop, wick)
     assert (s['touch_tol_pct'], s['min_body_pct'], s['outside_bar'], s['max_trades']) == (tol, body, outside, mx)
-    assert (s['direction'], s['modes'], s['premium'], s['sl_pct'], s['tsl_x'], s['tsl_y']) == (direction, modes, premium, 0, 0, 0)
+    ex = ROW_EXTRAS.get(n, {})
+    assert (s['direction'], s['modes'], s['premium'], s['sl_pct'], s['tsl_x'], s['tsl_y']) == (
+        direction, modes, premium, ex.get('sl_pct', 0), 0, 0)
+    assert (s['vwap_side'], s.get('breakeven_rr', 0), s.get('lock_to_rr', 0)) == (
+        ex.get('vwap_side', False), ex.get('breakeven_rr', 0), ex.get('lock_to_rr', 0))
+    live = tb.engine_for(pd.DataFrame({'open': [1.0], 'high': [1.0], 'low': [1.0], 'close': [1.0]},
+                                      index=pd.DatetimeIndex(['2026-12-07 09:15'])), s, bar)
+    assert (live.vwap_side, live.breakeven_rr, live.lock_to_rr) == (
+        ex.get('vwap_side', False), ex.get('breakeven_rr', 0), ex.get('lock_to_rr', 0))
     assert algo.SimpleTraderAlgo._window(SimpleNamespace(spec=pr.spec)) == {
         'entry_start': start, 'entry_end': end, 'exit_cutoff': cutoff}
     from trading_app.app.routes import api
@@ -517,14 +518,15 @@ def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, 
 
 
 def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex():
-    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16)) + list(range(32, 54)) + list(range(19, 32))
+    assert [n for n, _, _ in sim.MINE_TABS] == list(range(8, 16)) + list(range(32, 41)) + list(range(19, 32))
+    assert not any(n in sim.SPECS for n in range(41, 54))         # the 2026-11-29 BANKNIFTY rows 41-53 are gone
     assert sim.MINE_TABS[0] == (8, 'mine-nifty', 'mnn')
     assert sim.MINE_SYMBOLS == ['NIFTY', 'BANKNIFTY', 'SENSEX']
     assert sim.SPECS[16].kind == 'hs'                       # the 2026-10-29 rows are gone; 16-18 are Hull Suite now
-    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 43
+    assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 30
     assert sim.SPECS[9].tab == 'NIFTY - Sell - 5m - #15' and sim.SPECS[15].tab == 'NIFTY - Buy - 5m - #2'
-    assert len({k for _, k, _ in sim.MINE_TABS}) == 43 and len({p for _, _, p in sim.MINE_TABS}) == 43
-    assert [sim.mine_serial(n) for n in (8, 15, 19, 31, 32, 53)] == [1, 8, 1, 13, 1, 22]    # each index numbers its own
+    assert len({k for _, k, _ in sim.MINE_TABS}) == 30 and len({p for _, _, p in sim.MINE_TABS}) == 30
+    assert [sim.mine_serial(n) for n in (8, 15, 19, 31, 32, 40)] == [1, 8, 1, 13, 1, 9]    # each index numbers its own
     assert all(sim.SPECS[n].symbol == 'BANKNIFTY' and sim.SPECS[n].premium == 500 for n in BANKNIFTY_ROWS)
     assert all(sim.SPECS[n].symbol == 'SENSEX' and sim.SPECS[n].premium == 500 for n in SENSEX_ROWS)
 
@@ -554,7 +556,7 @@ def test_each_mine_row_enters_live_on_the_candles_its_backtest_trades(n, monkeyp
                                  direction=direction, min_wick_pct=wick, touch_tol_pct=tol, min_body_pct=body,
                                  outside_bar=outside, stop_mode='touch' if stop else 'close', entry_start=start,
                                  entry_end=end, exit_cutoff=cutoff, max_trades_per_day=99, minutes=mins,
-                                 bar_minutes=bar)
+                                 bar_minutes=bar, vwap_side=ROW_EXTRAS.get(n, {}).get('vwap_side', False))
         trades = eng.simulate()
         if trades and (modes == 'bounce' or any(tr['setup'] == 'Through' for tr in trades)):
             break
@@ -671,3 +673,92 @@ def test_a_both_direction_bounce_and_through_row_arms_both_sides_and_the_first_b
     assert [(e['event'], e['trade']['type']) for e in ev] == [('entry', 'Short'), ('expired', 'Long')]
     assert armed[0]['status'] == 'expired' and armed[1]['status'] == 'open'
     assert tb.on_price(day, armed[0]['level'] + 1, hhmm, s) == []             # the dropped side never enters
+
+
+def _walk_live(mins, df, bar, s):
+    """Every candle close (on_bar), each closed minute (on_minute) and the minute's two extremes (on_price),
+    one trade at a time as the thread runs it: {entry minute: (exit minute, reason)} and the lock events."""
+    out, locks, day, nxt = {}, [], None, 0
+    starts = list(df.index)
+    for ts, m in mins.iterrows():
+        date_str = str(ts.date())
+        if day is None or day['date'] != date_str:
+            day = tb.new_day(date_str)
+        while nxt < len(starts) and starts[nxt] + pd.Timedelta(minutes=bar) <= ts:
+            for ev in tb.on_bar(day, df.iloc[:nxt + 1], s, bar_minutes=bar):
+                t = ev['trade']
+                if ev['event'] == 'entry':
+                    t['entered'] = (pd.Timestamp(ev['bar']) + pd.Timedelta(minutes=bar)).strftime('%Y-%m-%d %H:%M')
+                elif ev['event'] == 'lock':
+                    locks.append(t['entered'])
+                elif ev['event'] == 'exit' and t['status'] == 'open':
+                    t['status'] = 'closed'
+                    out[t['entered']] = (ts.strftime('%Y-%m-%d %H:%M'), ev['reason'])
+            nxt += 1
+        prev = ts - pd.Timedelta(minutes=1)
+        if prev in mins.index and str(prev.date()) == date_str:
+            pm = mins.loc[prev]
+            for ev in tb.on_minute(day, {'ts': prev.strftime('%Y-%m-%d %H:%M:%S'), 'high': pm['high'],
+                                         'low': pm['low'], 'close': pm['close']}, s, bar_minutes=bar):
+                if ev['trade']['status'] == 'open':
+                    ev['trade']['status'] = 'closed'
+                    out[ev['trade']['entered']] = (prev.strftime('%Y-%m-%d %H:%M'), ev['reason'] + ' (minute)')
+        for px in ((m['high'], m['low']) if m['close'] >= m['open'] else (m['low'], m['high'])):
+            for ev in tb.on_price(day, px, ts.strftime('%H:%M'), s, bar_minutes=bar):
+                t = ev['trade']
+                if ev['event'] == 'exit' and t['status'] == 'open':
+                    t['status'] = 'closed'
+                    out[t['entered']] = (ts.strftime('%Y-%m-%d %H:%M'), ev['reason'])
+    return out, locks
+
+
+@pytest.mark.parametrize('n', [34, 35, 36])
+def test_a_breakeven_lock_row_moves_its_stop_and_exits_where_its_backtest_does(n):
+    """The rows priced with breakeven 1.5 R → stop 0.25 R past the fill: on synthetic sessions every trade the
+    backtest closes at 'Profit lock' is closed live by the same lock, in the minute the backtest books it."""
+    sp = sim.SPECS[n]
+    s = dict(sp.fixed, **sp.params)
+    s.update(max_trades=sp.max_trades, entry_start=sp.entry_start)
+    anchor = pd.Timedelta(hours=9, minutes=15)
+    for seed in range(200):
+        rng = np.random.default_rng(seed)
+        rows, stamps, price = [], [], 50000.0
+        for d in pd.bdate_range('2026-09-01', periods=20):
+            for k in range(375):
+                o = price
+                price += rng.normal(0, 9) + (1.5 if (d.day // 3) % 2 else -1.5)
+                rows.append((o, max(o, price) + abs(rng.normal(0, 2)), min(o, price) - abs(rng.normal(0, 2)), price))
+                stamps.append(pd.Timestamp(f'{d.date()} 09:15') + pd.Timedelta(minutes=k))
+        mins = pd.DataFrame(rows, columns=['open', 'high', 'low', 'close'], index=pd.DatetimeIndex(stamps))
+        key = (mins.index - anchor).floor(f'{sp.bar}min') + anchor
+        df = mins.groupby(key).agg(open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
+        trades = StTouchBreakEngine(
+                        df, st_period=s['st_period'], st_mult=s['st_mult'], touch_tol_pct=s['touch_tol_pct'],
+                        min_wick_pct=s['min_wick_pct'], min_body_pct=s['min_body_pct'], modes=s['modes'],
+                        direction=s['direction'], stop_mode='touch', entry_start=sp.entry_start, entry_end=s['entry_end'],
+                        exit_cutoff=s['exit_cutoff'], max_trades_per_day=sp.max_trades, minutes=mins, bar_minutes=sp.bar,
+                        outside_bar=s['outside_bar'], breakeven_rr=s['breakeven_rr'], lock_to_rr=s['lock_to_rr'])
+        trades = trades.simulate()
+        if any(t['exit_reason'] == 'Profit lock' for t in trades):
+            break
+    locked = [t for t in trades if t['exit_reason'] == 'Profit lock']
+    assert locked, 'the synthetic sessions gave no profit-lock exit'
+    live, locks = _walk_live(mins, df, sp.bar, s)
+    for t in locked:
+        e = t['entry_time'][:16]
+        assert e in live and e in locks, (e, live.get(e))
+        assert live[e][1].startswith('Profit lock') and live[e][0] == t['exit_time'][:16], (t, live[e])
+
+
+def test_vwap_side_arms_only_the_side_the_touch_candle_closed_on():
+    """A touch candle closing below the session VWAP arms no long (and a long-only row nothing) with VWAP side on."""
+    rows, _, _ = _touch_setup()
+    bars = _bars(rows)
+    s = dict(S, direction='both', modes='both', outside_bar='first')
+    day = tb.new_day(DAY)
+    base = [e['trade']['type'] for e in tb.on_bar(day, bars, s) if e['event'] == 'armed']
+    vw = tb.engine_for(bars, s, 3)._columns()['vwap'][-1]
+    above = float(bars['close'].iloc[-1]) > vw
+    day = tb.new_day(DAY)
+    got = [e['trade']['type'] for e in tb.on_bar(day, bars, dict(s, vwap_side=True)) if e['event'] == 'armed']
+    assert got == [x for x in base if (x == 'Long') == above] and len(got) < len(base)

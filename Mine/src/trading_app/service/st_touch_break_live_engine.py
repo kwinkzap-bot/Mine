@@ -41,6 +41,14 @@ at the same close (it used to fill at the level with the close already known, a 
 tab could never earn). With both off (``min_body_pct`` 0, ``outside_bar`` 'first')
 the intrabar entry above is unchanged.
 
+**VWAP side and the R exits** (2026-12-06, the BANKNIFTY rows ticked on the Find Best Params 🧩 Combined popup).
+``vwap_side``: a side is armed only when the touch candle closed on that side of the session VWAP (equal-weight,
+the backtest's ``session_vwap``). ``breakeven_rr`` / ``lock_to_rr``: risk R = the entry (the break level, or the
+close for a close-confirmed entry) to the touch candle's SuperTrend line; once a closed candle after the entry
+candle reaches ``breakeven_rr`` R, a stop rests at cost (``lock_to_rr`` R past the fill when set, capped at the
+breakeven R) from the next candle on — the backtest's ``armed`` stop. It is watched like the touch stop (the
+poll, each closed minute, the closed candle as the net), and when both are live the tighter one is the stop.
+
 Everything takes plain dicts and a DataFrame of CLOSED candles, so it is tested without a broker.
 """
 from __future__ import annotations
@@ -88,7 +96,46 @@ def engine_for(bars: pd.DataFrame, s: Dict[str, Any], bar_minutes: int) -> StTou
         stop_mode='touch' if s.get('stop_touch') else 'close',
         entry_start=s.get('entry_start', '09:15'), entry_end=s.get('entry_end', '15:14'),
         exit_cutoff=s.get('exit_cutoff', '15:14'), max_trades_per_day=int(s.get('max_trades', 5)),
-        bar_minutes=bar_minutes)
+        bar_minutes=bar_minutes, vwap_side=bool(s.get('vwap_side')),
+        breakeven_rr=float(s.get('breakeven_rr') or 0), lock_to_rr=float(s.get('lock_to_rr') or 0))
+
+
+def _set_r_exits(t: Dict[str, Any], s: Dict[str, Any]) -> None:
+    """On entry: the breakeven trigger and the cost / lock level in index points, as the backtest's
+    ``be_at`` / ``cost`` — R from the entry (the level intrabar, the close when confirmed) to the touch
+    candle's line."""
+    be, lock = float(s.get('breakeven_rr') or 0), float(s.get('lock_to_rr') or 0)
+    line = t.get('line')
+    if be <= 0 or line is None:
+        return
+    entry = float(t['index_cross'] if t.get('confirm') else t['level'])
+    r0 = abs(entry - float(line))
+    if r0 <= 0:
+        return
+    side = 1 if t['type'] == 'Long' else -1
+    t['be_at'] = round(entry + side * be * r0, 2)
+    t['cost_px'] = round(entry + side * min(lock, be) * r0, 2)
+    t['lock_reason'] = 'Breakeven' if lock <= 0 else 'Profit lock'
+
+
+def _stop_hit(t: Dict[str, Any], s: Dict[str, Any], lo: Optional[float], hi: Optional[float]) -> Optional[str]:
+    """Which stop a price range [lo, hi] went through, the tighter one first (the backtest's ``tighter``):
+    the armed cost / lock stop or, with the touch stop, the candle-before SuperTrend line. None if neither."""
+    long = t['type'] == 'Long'
+    stops = []
+    if t.get('lock_stop') is not None:
+        stops.append((float(t['lock_stop']), t.get('lock_reason') or 'Breakeven'))
+    if s.get('stop_touch') and t.get('stop_line'):
+        stops.append((float(t['stop_line']), 'SuperTrend stop'))
+    if not stops:
+        return None
+    # the tighter stop is nearer the market (higher for a long); a tie goes to the lock, as the backtest
+    lvl, why = (max if long else min)(stops, key=lambda x: (x[0], x[1] != 'SuperTrend stop') if long
+                                      else (x[0], x[1] == 'SuperTrend stop'))
+    px = lo if long else hi
+    if px is None:
+        return None
+    return why if ((px <= lvl) if long else (px >= lvl)) else None
 
 
 def confirm_at_close(s: Dict[str, Any]) -> bool:
@@ -155,6 +202,7 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
             why = _confirm(t, eng, df, i, trend)
             if why is None:
                 t.update(status='open', index_cross=round(close, 2))
+                _set_r_exits(t, s)
                 events.append({'event': 'entry', 'trade': t, 'bar': ts_s})
             else:
                 t.update(status='expired', error=why)
@@ -169,20 +217,25 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
     if open_t is not None:
         side = 1 if open_t['type'] == 'Long' else -1
         if tmin >= open_t['entry_bar_start']:
-            sl = open_t.get('stop_line')
             hi, lo = float(df['high'].iloc[i]), float(df['low'].iloc[i])
-            if (s.get('stop_touch') and sl and tmin >= open_t['entry_bar_start'] + bar_minutes
-                    and ((lo <= sl) if side == 1 else (hi >= sl))):
-                # the backtest exits on this candle's low/high (`stop_mode='touch'`); a spike shorter than
-                # the poll went unseen, so the trade is out now, at market, a few seconds after the close
-                events.append({'event': 'exit', 'trade': open_t, 'bar': ts_s, 'index_close': close,
-                               'reason': 'SuperTrend stop'})
+            after_entry = tmin >= open_t['entry_bar_start'] + bar_minutes       # the backtest's `k > e`
+            hit = _stop_hit(open_t, s, lo, hi) if after_entry else None
+            if hit:
+                # the backtest exits on this candle's low/high (the touch stop, or the armed cost / lock stop); a
+                # spike shorter than the poll went unseen, so the trade is out now, at market, a few seconds after the close
+                events.append({'event': 'exit', 'trade': open_t, 'bar': ts_s, 'index_close': close, 'reason': hit})
             elif int(trend[i]) == -side:
                 events.append({'event': 'exit', 'trade': open_t, 'bar': ts_s, 'index_close': close,
                                'reason': 'SuperTrend Down' if side == 1 else 'SuperTrend Up'})
             else:
                 # the line a 'touch' stop reads on the next candle: this one's, while it is still with the trade
                 open_t['stop_line'] = _r(line[i]) if int(trend[i]) == side and np.isfinite(line[i]) else None
+                # breakeven arms on this candle's extreme and counts from the next one (the backtest's `armed`)
+                be_at = open_t.get('be_at')
+                if (after_entry and be_at is not None and open_t.get('lock_stop') is None
+                        and ((hi >= be_at) if side == 1 else (lo <= be_at))):
+                    open_t['lock_stop'] = open_t['cost_px']
+                    events.append({'event': 'lock', 'trade': open_t, 'bar': ts_s})
         return events
 
     # 3. a touch candle that has just closed arms the next candle's break
@@ -199,6 +252,13 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
             or bar_end >= eng.exit_cutoff):
         return events
     h, l = float(df['high'].iloc[i]), float(df['low'].iloc[i])
+    vwap = None
+    if s.get('vwap_side'):
+        vwap = float(eng._columns()['vwap'][i])
+        # the backtest's filter: a long needs the touch candle to close above the session VWAP, a short not
+        sides = [lg for lg in sides if (close > vwap) == lg]
+        if not sides:
+            return events
     for long in sides:                         # one side, or both on a Both-direction Bounce + Through row
         setup = 'Bounce' if long == up_touch else 'Through'
         level = h if long else l
@@ -210,7 +270,7 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
              'signal_bar': ts_s, 'break_start': bar_end, 'entry_bar_start': bar_end, 'level': round(level, 2),
              'line': _r(line[i]), 'confirm': confirm_at_close(s),
              'signal': {'rsi': None, 'close': round(close, 2), 'level': round(level, 2), 'touch_high': round(h, 2),
-                        'touch_low': round(l, 2), 'supertrend': _r(line[i])}}
+                        'touch_low': round(l, 2), 'supertrend': _r(line[i]), 'vwap': _r(vwap)}}
         day['trades'].append(t)
         events.append({'event': 'armed', 'trade': t, 'bar': ts_s})
     return events
@@ -242,16 +302,17 @@ def on_price(day: Dict[str, Any], ltp: Optional[float], hhmm: str, s: Dict[str, 
                 continue
             t['status'] = 'open'
             t['index_cross'] = round(float(ltp), 2)
+            _set_r_exits(t, s)
             events.append({'event': 'entry', 'trade': t, 'bar': t['signal_bar'], 'stale': False})
             for o in day['trades']:            # the other side of the same touch: one trade at a time
                 if o is not t and o['status'] == 'armed' and o['signal_bar'] == t['signal_bar']:
                     o.update(status='expired', error='the other side broke first')
                     events.append({'event': 'expired', 'trade': o})
-        elif t['status'] == 'open' and s.get('stop_touch') and t.get('stop_line'):
+        elif t['status'] == 'open' and _stops_live(t, s):
             # not on the entry candle itself — the backtest's `k > e`
-            if now >= t['entry_bar_start'] + bar_minutes and ((ltp <= t['stop_line']) if long else (ltp >= t['stop_line'])):
-                events.append({'event': 'exit', 'trade': t, 'bar': None, 'index_close': float(ltp),
-                               'reason': 'SuperTrend stop'})
+            hit = _stop_hit(t, s, float(ltp), float(ltp)) if now >= t['entry_bar_start'] + bar_minutes else None
+            if hit:
+                events.append({'event': 'exit', 'trade': t, 'bar': None, 'index_close': float(ltp), 'reason': hit})
     return events
 
 
@@ -267,7 +328,8 @@ def on_minute(day: Dict[str, Any], minute: Dict[str, Any], s: Dict[str, Any],
     minutes of the candle still forming are read: a closed candle was judged whole by `on_bar`.
     Mutates `day`."""
     ts = str(minute.get('ts') or '')[:19]
-    if not s.get('stop_touch') or ts[:10] != day['date'] or ts <= (day.get('last_minute') or ''):
+    if not any(t['status'] == 'open' and _stops_live(t, s) for t in day['trades']) \
+            or ts[:10] != day['date'] or ts <= (day.get('last_minute') or ''):
         return []
     day['last_minute'] = ts
     m = _hm(ts[11:16])
@@ -277,13 +339,13 @@ def on_minute(day: Dict[str, Any], minute: Dict[str, Any], s: Dict[str, Any],
     lo, hi, cl = minute.get('low'), minute.get('high'), minute.get('close')
     events: List[Dict[str, Any]] = []
     for t in day['trades']:
-        sl = t.get('stop_line')
-        if t['status'] != 'open' or not sl or m < t['entry_bar_start'] + bar_minutes:
+        if t['status'] != 'open' or not _stops_live(t, s) or m < t['entry_bar_start'] + bar_minutes:
             continue
-        long = t['type'] == 'Long'
-        if (lo is not None and lo <= sl) if long else (hi is not None and hi >= sl):
-            events.append({'event': 'exit', 'trade': t, 'bar': None, 'index_close': float(cl if cl else sl),
-                           'reason': 'SuperTrend stop'})
+        hit = _stop_hit(t, s, None if lo is None else float(lo), None if hi is None else float(hi))
+        if hit:
+            events.append({'event': 'exit', 'trade': t, 'bar': None,
+                           'index_close': float(cl if cl else (t.get('stop_line') or t.get('lock_stop'))),
+                           'reason': hit})
     return events
 
 
@@ -294,10 +356,21 @@ def watching(day: Dict[str, Any], hhmm: str, s: Dict[str, Any], bar_minutes: int
     for t in day['trades']:
         if t['status'] == 'armed' and not t.get('confirm') and t['break_start'] <= now < t['break_start'] + bar_minutes:
             return True
-        if t['status'] == 'open' and s.get('stop_touch') and t.get('stop_line'):
+        if t['status'] == 'open' and _stops_live(t, s):
             return True
     return False
 
 
-__all__ = ['new_day', 'option_type', 'on_bar', 'on_price', 'on_minute', 'watching', 'engine_for', 'confirm_at_close',
+def _stops_live(t: Dict[str, Any], s: Dict[str, Any]) -> bool:
+    """An open trade has an index stop to watch between candles: the touch stop's line, or an armed cost / lock."""
+    return bool((s.get('stop_touch') and t.get('stop_line')) or t.get('lock_stop') is not None)
+
+
+def minute_watch(day: Dict[str, Any], s: Dict[str, Any]) -> bool:
+    """Are closed 1-minute bars worth reading: an open trade with a stop between candles."""
+    return any(t['status'] == 'open' and _stops_live(t, s) for t in day['trades'])
+
+
+__all__ = ['new_day', 'option_type', 'on_bar', 'on_price', 'on_minute', 'watching', 'minute_watch', 'engine_for',
+           'confirm_at_close',
            'MAX_CHASE_RISK_FRAC']

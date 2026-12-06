@@ -125,27 +125,38 @@ SPECS: Dict[int, Spec] = {s.n: s for s in (
 
 
 def _touch_break(n, tab, bar, st_period, st_mult, modes, stop_touch, min_wick, touch_tol, min_body, outside_bar,
-                 entry_start, entry_end, exit_cutoff, max_trades, direction, symbol='NIFTY', premium=250):
+                 entry_start, entry_end, exit_cutoff, max_trades, direction, symbol='NIFTY', premium=250,
+                 vwap_side=False, breakeven_rr=0.0, lock_to_rr=0.0, sl_pct=0):
     """One more Mine sub-tab: ST Touch Break with the numbers of one saved Find Best Params row (the
     Backtest page's ★ Saved list of 2026-10-30, in its order: timeframe · ST len / factor · setups ·
     stop · wick / tol / body · outside bar · entry from / until · square-off · trades a day). Premium
     250 (≈500 on SENSEX / BANKNIFTY) and no premium SL / trail, as the run priced them. Each is its own thread, flags
-    (ST<n>_*) and files, paper first."""
+    (ST<n>_*) and files, paper first. The rows swept after 2026-12-05 also carry VWAP side, breakeven / lock in R
+    and the premium SL % Find Best Params priced them with (`sl_pct`, the chassis's ST<n>_SL_PCT, from the fill's
+    minute-before close as the backtest's close-priced entry)."""
+    params = dict(st_period=st_period, st_mult=st_mult, stop_touch=stop_touch, min_wick_pct=float(min_wick),
+                  min_body_pct=float(min_body), touch_tol_pct=float(touch_tol))
+    if breakeven_rr:
+        params.update(breakeven_rr=float(breakeven_rr), lock_to_rr=float(lock_to_rr))
+    fixed = dict(direction=direction, outside_bar=outside_bar, modes=modes, entry_end=entry_end, exit_cutoff=exit_cutoff)
+    if vwap_side:
+        fixed['vwap_side'] = True
     side = {'both': 'CE (PE)', 'long': 'CE', 'short': 'PE'}[direction]
     dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
     kind = {'bounce': 'Bounce', 'through': 'Through', 'both': 'Bounce + Through'}[modes]
     return Spec(n, 'ST Touch Break', StTouchBreakEngine, 'tb', symbol, 'spot', bar,
-                'short' if direction == 'short' else 'long', premium, entry_start, 0, 0, 0, max_trades,
-                dict(st_period=st_period, st_mult=st_mult, stop_touch=stop_touch, min_wick_pct=float(min_wick),
-                     min_body_pct=float(min_body), touch_tol_pct=float(touch_tol)),
-                fixed=dict(direction=direction, outside_bar=outside_bar, modes=modes, entry_end=entry_end,
-                           exit_cutoff=exit_cutoff),
+                'short' if direction == 'short' else 'long', premium, entry_start, sl_pct, 0, 0, max_trades,
+                params, fixed=fixed,
                 rule=f'{symbol} {bar}-min, entries {entry_start}-{entry_end}: a wick (≥ {min_wick:g} % of the range) touching'
                      f' SuperTrend({st_period},{st_mult:g}) arms the next candle; a {kind} break of the touch high (low)'
-                     + (f' with a body ≥ {min_body:g} %' if min_body else '') +
+                     + (f' with a body ≥ {min_body:g} %' if min_body else '')
+                     + (' (the touch candle closed on the trade\'s side of the session VWAP)' if vwap_side else '') +
                      f' buys the ≈{premium:g} {side} ({dirs}, outside bar → {outside_bar}); exit when the index'
-                     f' {"trades through" if stop_touch else "closes beyond"} the previous candle\'s SuperTrend line,'
-                     f' square-off {exit_cutoff}; up to {max_trades} a day',
+                     f' {"trades through" if stop_touch else "closes beyond"} the previous candle\'s SuperTrend line'
+                     + ((f', stop to {min(lock_to_rr, breakeven_rr):g} R past the fill' if lock_to_rr else ', stop to cost')
+                        + f' once {breakeven_rr:g} R is reached' if breakeven_rr else '')
+                     + (f', premium stop {sl_pct:g} % under the fill' if sl_pct else '') +
+                     f', square-off {exit_cutoff}; up to {max_trades} a day',
                 tab=tab)
 
 
@@ -245,39 +256,30 @@ for _sp in (
 ):
     SPECS[_sp.n] = _sp
 
-# The ST Touch Break BANKNIFTY sub-tab (2026-11-29, evening): the 22 rows ticked on a BANKNIFTY sweep's 🧩 Combined —
-# Best Params popup (2020-01-01 →, ≈500): Both #2 #4 #7 #17, BUY #7 #8 #9 #10 #12 #14-#18 #20-#22, SELL #1 #7 #10 #13
-# #16. Specs 32-53 had never been used, so they start paper with empty books. BANKNIFTY lists monthly options only:
-# the contract is the nearest listed expiry, as every BANKNIFTY order path takes it. Both #2 and #4 take Bounce AND
-# Through in both directions — a touch arms both sides (st_touch_break_live_engine).
-def _banknifty(*a):
-    return _touch_break(*a, symbol='BANKNIFTY', premium=500)
+# The ST Touch Break BANKNIFTY sub-tab (since 2026-12-06): the 9 rows ticked on a BANKNIFTY sweep's 🧩 Combined — Best
+# Params popup (≈500, Score-ranked boards with VWAP side / breakeven / lock swept and a premium SL fitted per row):
+# Both #1 #7, BUY #1 #2 #3 #10 #13, SELL #1 #2. They replaced the 22 rows of 2026-11-29 on 32-53: 32-40 reuse
+# the numbers (their BROKER_1_ST32-40_* flags kept, no ST<n>_MODE so paper), 41-53 are gone with their
+# BROKER_1_ST41-53_* flags (env backup scratch/Mine.env.bak-20261206-stb-bn); the old books are archived as
+# simple_trader_<n>_*.removed-20261206.json. BANKNIFTY lists monthly options only: the contract is the nearest
+# listed expiry, as every BANKNIFTY order path takes it. Board figures (2020 →, 1 lot, net of brokerage): Both #1
+# 810 · ₹3,11,851, #7 212 · ₹1,68,899; BUY #1 168 · ₹1,16,979, #2 169 · ₹1,16,114, #3 257 · ₹1,27,206, #10 165 ·
+# ₹67,671, #13 168 · ₹67,268; SELL #1 175 · ₹1,40,665, #2 191 · ₹1,53,991.
+def _banknifty(*a, **k):
+    return _touch_break(*a, symbol='BANKNIFTY', premium=500, **k)
 
 
-#   n   tab                                 bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir
+#   n   tab                                 bar len fac  setups     stop wick tol   body outside from     until    sq-off  /day dir      vwap / BE / lock / SL %
 for _sp in (
-    _banknifty(32, 'BANKNIFTY - Both - 5m - #2',   5,  14, 3,   'both',    1, 25, 0,    0,  'close', '10:30', '11:30', '15:15', 2, 'both'),
-    _banknifty(33, 'BANKNIFTY - Both - 5m - #4',   5,  14, 2,   'both',    1, 40, 0,    50, 'first', '10:00', '11:30', '15:00', 1, 'both'),
-    _banknifty(34, 'BANKNIFTY - Both - 15m - #7',  15, 7,  2,   'through', 0, 40, 0,    0,  'first', '09:15', '15:14', '15:15', 5, 'both'),
-    _banknifty(35, 'BANKNIFTY - Both - 3m - #17',  3,  14, 2,   'through', 1, 40, 0.02, 50, 'first', '10:30', '13:00', '15:15', 5, 'both'),
-    _banknifty(36, 'BANKNIFTY - Buy - 3m - #7',    3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 1, 'long'),
-    _banknifty(37, 'BANKNIFTY - Buy - 3m - #8',    3,  7,  2,   'through', 1, 40, 0,    50, 'first', '10:30', '15:14', '15:15', 5, 'long'),
-    _banknifty(38, 'BANKNIFTY - Buy - 15m - #9',   15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '15:14', '15:00', 3, 'long'),
-    _banknifty(39, 'BANKNIFTY - Buy - 15m - #10',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 3, 'long'),
-    _banknifty(40, 'BANKNIFTY - Buy - 15m - #12',  15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:00', 2, 'long'),
-    _banknifty(41, 'BANKNIFTY - Buy - 3m - #14',   3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 1, 'long'),
-    _banknifty(42, 'BANKNIFTY - Buy - 5m - #15',   5,  14, 2,   'through', 1, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 5, 'long'),
-    _banknifty(43, 'BANKNIFTY - Buy - 3m - #16',   3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '13:00', '15:00', 5, 'long'),
-    _banknifty(44, 'BANKNIFTY - Buy - 5m - #17',   5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
-    _banknifty(45, 'BANKNIFTY - Buy - 15m - #18',  15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 1, 'long'),
-    _banknifty(46, 'BANKNIFTY - Buy - 15m - #20',  15, 7,  2,   'both',    1, 40, 0,    50, 'close', '09:15', '15:14', '15:15', 5, 'long'),
-    _banknifty(47, 'BANKNIFTY - Buy - 5m - #21',   5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 1, 'long'),
-    _banknifty(48, 'BANKNIFTY - Buy - 5m - #22',   5,  10, 2,   'through', 0, 40, 0,    25, 'close', '10:30', '15:14', '15:15', 2, 'long'),
-    _banknifty(49, 'BANKNIFTY - Sell - 3m - #1',   3,  10, 2.5, 'through', 1, 25, 0,    0,  'first', '10:00', '11:30', '15:00', 2, 'short'),
-    _banknifty(50, 'BANKNIFTY - Sell - 5m - #7',   5,  10, 2.5, 'bounce',  1, 40, 0,    50, 'close', '09:15', '14:30', '15:00', 5, 'short'),
-    _banknifty(51, 'BANKNIFTY - Sell - 3m - #10',  3,  7,  2.5, 'through', 0, 0,  0,    0,  'close', '10:00', '11:30', '15:00', 2, 'short'),
-    _banknifty(52, 'BANKNIFTY - Sell - 3m - #13',  3,  7,  2.5, 'through', 0, 40, 0,    0,  'close', '09:30', '13:00', '15:00', 2, 'short'),
-    _banknifty(53, 'BANKNIFTY - Sell - 5m - #16',  5,  14, 3,   'through', 0, 0,  0,    50, 'first', '09:15', '15:14', '15:00', 1, 'short'),
+    _banknifty(32, 'BANKNIFTY - Both - 3m - #1',   3,  14, 2,   'through', 1, 0,  0.02, 50, 'close', '10:30', '15:14', '15:15', 1, 'both',  vwap_side=True),
+    _banknifty(33, 'BANKNIFTY - Both - 5m - #7',   5,  14, 3,   'through', 1, 0,  0,    0,  'close', '09:15', '11:30', '15:15', 5, 'both'),
+    _banknifty(34, 'BANKNIFTY - Buy - 15m - #1',   15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:15', 3, 'long',  breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
+    _banknifty(35, 'BANKNIFTY - Buy - 15m - #2',   15, 14, 3,   'bounce',  1, 0,  0.05, 25, 'close', '09:15', '14:30', '15:15', 5, 'long',  breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
+    _banknifty(36, 'BANKNIFTY - Buy - 15m - #3',   15, 14, 3,   'bounce',  1, 0,  0.05, 0,  'close', '09:15', '14:30', '15:15', 3, 'long',  breakeven_rr=1.5, lock_to_rr=0.25, sl_pct=25),
+    _banknifty(37, 'BANKNIFTY - Buy - 3m - #10',   3,  7,  3,   'through', 0, 40, 0.1,  0,  'close', '10:30', '15:14', '15:00', 5, 'long',  vwap_side=True, sl_pct=30),
+    _banknifty(38, 'BANKNIFTY - Buy - 5m - #13',   5,  14, 2,   'through', 1, 40, 0,    0,  'close', '10:30', '15:14', '15:15', 5, 'long'),
+    _banknifty(39, 'BANKNIFTY - Sell - 3m - #1',   3,  7,  2.5, 'through', 1, 0,  0,    0,  'close', '09:30', '11:30', '15:15', 5, 'short', vwap_side=True),
+    _banknifty(40, 'BANKNIFTY - Sell - 3m - #2',   3,  7,  2.5, 'through', 1, 0,  0,    25, 'close', '09:15', '11:30', '15:15', 5, 'short', vwap_side=True),
 ):
     SPECS[_sp.n] = _sp
 
@@ -292,7 +294,7 @@ MINE_SYMBOLS = list(dict.fromkeys(SPECS[n].symbol for n, _k, _p in MINE_TABS))
 
 def mine_serial(n: int) -> int:
     """The number /algo, /backtest and the alerts show for ST Touch Break spec `n`: its place among the
-    tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-13 = specs 19-31, BANKNIFTY 1-22 = specs 32-53)."""
+    tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-13 = specs 19-31, BANKNIFTY 1-9 = specs 32-40)."""
     sym = SPECS[n].symbol
     return [m for m, _k, _p in MINE_TABS if SPECS[m].symbol == sym].index(n) + 1
 
