@@ -595,6 +595,17 @@ to `swept`, so USE sets the box) and its book is priced with it. ★ Default kee
 all seven settings tried on 15 leading rows (25 % alone 8.46 → 6.5-8.1) and never the worst trade — not tried. A gap
 past the stop still fills at the open. The 🧲 live rows and their Combined are unchanged (no premium stop, as /algo).
 
+**⚖ vs Live rows (2026-12-05, the user: "compare the new Find Best Params rows with the existing ones … all data")**: a
+button on the 🧩 Combined — Best Params popup (Touch Break, Hull Suite and 3 SuperTrend boards) that opens its own popup,
+**⚖ Existing vs New**. `window.BtLiveRows(strategy, symbol)` → the group popup's `fetchRows` backtests that group's live rows
+for the board's index on the board's dates (as live: no premium stop) and they are added to Best Params as one more board
+(`liveBoard`, no 🔖), so ⚡ Optimize can search old and new together. Existing = all live rows or their ⚡ best set; New = the
+rows ticked in Best Params, the new rows' ⚡ best set or the live + new ⚡ best set (`candidates` + `BtCombSearch` + `pickFrom`
+under Win % / Pick / Max DD; a set needs ≥ 30 trades, or a quarter of the rows' trades when they have under 120 — a one-trade
+row with no drawdown once read as "best" at ∞). Every Combined-report card plus worst day / month, positive days / months /
+years and 💰 Capital needed, side by side with the change and ✓ better side; verdict on Score; both equity curves; Existing /
+New / change by year and month. Checked headless on fake boards (`node`), not yet in the page.
+
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
 

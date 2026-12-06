@@ -6273,6 +6273,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const B = { entry: 0, exit: 1, side: 2, strike: 3, ep: 4, xp: 5, lots: 6, reason: 7, gross: 8, net: 9 };
         const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         let boards = [], items = [], picks = new Set(), runKey = null;
+        // ⚖ vs Live rows: the board's own group's live rows for its index, backtested on the board's dates and
+        // shown as one more board — { for: the first board's data, board, failed }. Dropped when a new sweep lands.
+        let liveBoard = null;
+        const LIVE_STRATS = ['st_touch_break', 'hull_suite', 'triple_st'];
 
         // The board's name is its heading's first line, without the panel's "… Best Params · " prefix.
         const nameOf = (titleId, i) => {
@@ -6289,8 +6293,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!wrap || !grid || wrap.style.display === 'none' || !grid._board) return null;
                 return { data: grid._board, color: BOARD_COLORS[i % BOARD_COLORS.length], name: nameOf(titleId, i) };
             }).filter(Boolean);
+            const own = boards.slice();
+            if (liveBoard && !(own.length && liveBoard.for === own[0].data)) liveBoard = null;
+            if (liveBoard) boards.push(liveBoard.board);
             items = [];
             boards.forEach(b => {
+                if (b.live) {
+                    b.data.results.forEach(r => items.push({ r, b, tag: r._tag, label: r._label, title: r._label }));
+                    return;
+                }
                 // Strategy 1 (no `strategy` on its payload) sweeps fixed knobs and sends no `swept`.
                 const swept = b.data.swept || (b.data.strategy ? [] : SBR_SIMPLE_SWEPT);
                 const label = (r) => swept.filter(k => r[k] !== undefined)
@@ -6310,7 +6321,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             items.forEach((it, i) => { it.id = 'r' + i; it.name = `${it.b.name} ${it.tag}`; });
             // A new sweep starts over on its best row: the first board's leader.
-            const key = boards.map(b => b.data);
+            const key = own.map(b => b.data);
             if (runKey === null || key.length !== runKey.length || key.some((d, i) => d !== runKey[i])) {
                 runKey = key;
                 picks = new Set(items.length ? [items[0].r] : []);
@@ -6374,8 +6385,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     <a href="#" data-all="${esc(b.name)}">all</a><a href="#" data-none="${esc(b.name)}">none</a></div>
                     <div class="bc-strats">${mine.map(it => `<label class="bc-chip done" title="${esc(it.title)}">
                         <input type="checkbox" data-item="${it.id}" ${picks.has(it.r) ? 'checked' : ''}>
-                        <button type="button" class="bc-save${saved(it) ? ' on' : ''}" data-save="${it.id}"
-                                title="${saved(it) ? 'Saved — click to remove from 🔖 Saved' : 'Save this row to 🔖 Saved'}">${saved(it) ? '★' : '☆'}</button>
+                        ${it.b.live ? '' : `<button type="button" class="bc-save${saved(it) ? ' on' : ''}" data-save="${it.id}"
+                                title="${saved(it) ? 'Saved — click to remove from 🔖 Saved' : 'Save this row to 🔖 Saved'}">${saved(it) ? '★' : '☆'}</button>`}
                         ${picks.has(it.r) ? `<i style="background:${it.color}"></i>` : ''}<b>${esc(it.tag)} · ${esc(it.label)}</b>
                         <span>${it.r.total_trades} trades · ₹${Math.round(it.r.net_rs || 0).toLocaleString('en-IN')}</span></label>`).join('')}</div>`;
             }).join('');
@@ -6608,17 +6619,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let optRunning = false, optFront = [];
         const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
-        async function optimize() {
-            if (optRunning) return;
-            if (optOut) optOut.innerHTML = '';
-            if (!items.length) { note.textContent = 'No row of this run carries its trades — run Find Best Params again.'; return; }
-            const gross = basisSel && basisSel.value === 'gross';
-            const minWin = Math.max(0, Math.min(100, parseFloat(minWinIn && minWinIn.value) || 0));
-            // Rows with the same trades (a ★ Default that is also a ranked row, two settings that never
-            // differ) are one candidate; a row that lost money on its own is left out.
+        // Rows with the same trades (a ★ Default that is also a ranked row, two settings that never
+        // differ) are one candidate; a row that lost money on its own is left out.
+        function candidates(list, gross) {
             const sig = new Set(), cand = [];
             let twins = 0, losers = 0;
-            items.forEach(it => {
+            list.forEach(it => {
                 const trades = it.r.book.map(e => [e[B.entry], Number(gross ? e[B.gross] : e[B.net]) || 0]);
                 const net = trades.reduce((s, x) => s + x[1], 0);
                 const k = trades.length + '|' + trades[0][0] + '|' + trades[trades.length - 1][0] + '|' + net.toFixed(2);
@@ -6627,6 +6633,45 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!(net > 0)) { losers++; return; }
                 cand.push({ it, trades });
             });
+            return { cand, twins, losers };
+        }
+        // Score = recovery factor (net ÷ max DD) × (win % ÷ 50) — the Find Best Params board's own
+        // ranking: win rate and net up, drawdown down, in one number.
+        const ratioOf = (c) => c.dd > 0 ? c.net / c.dd : Infinity;
+        const scoreOf = (c) => ratioOf(c) * (c.wins / c.n * 100) / 50;
+        // The marks on a front (lowest DD first) and the combination the Pick box ticks, inside the Max DD box.
+        function pickFrom(front, capDD, mode) {
+            const pool = front.filter(c => !(capDD > 0) || c.dd <= capDD);
+            // Every mark is read inside the Max DD budget (the lowest DD is the front's first either way).
+            const marks = pool.length ? pool : front;
+            const best = marks.reduce((a, c) => scoreOf(c) > scoreOf(a) ? c : a);
+            const lowDD = front[0], hiNet = marks.reduce((a, c) => c.net > a.net ? c : a);
+            // Balance (0-100): each aim scaled 0 → 1 across the qualifying combinations — net (more is
+            // better), max DD (less is better), win % (more is better) — and averaged with equal weight.
+            const span = (f) => { const v = pool.map(f); return [Math.min(...v), Math.max(...v)]; };
+            const [n0, n1] = span(c => c.net), [d0, d1] = span(c => c.dd), [w0, w1] = span(c => c.win);
+            const part = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 1;
+            front.forEach(c => {
+                c.bal = (part(c.net, n0, n1) + (1 - part(c.dd, d0, d1)) + part(c.win, w0, w1)) / 3 * 100;
+            });
+            const top = (f) => pool.reduce((a, c) => f(c) > f(a) ? c : a);
+            const chosen = !pool.length ? null
+                : mode === 'ratio' ? top(scoreOf)
+                : mode === 'dd' ? pool[0]
+                : mode === 'win' ? top(c => c.win + c.net / 1e12)
+                : mode === 'net' ? top(c => c.net)
+                : top(c => c.bal);
+            const balTop = pool.length ? top(c => c.bal) : null;
+            const hiWin = marks.reduce((a, c) => c.win > a.win ? c : a);
+            return { pool, chosen, best, lowDD, hiNet, hiWin, balTop };
+        }
+        async function optimize() {
+            if (optRunning) return;
+            if (optOut) optOut.innerHTML = '';
+            if (!items.length) { note.textContent = 'No row of this run carries its trades — run Find Best Params again.'; return; }
+            const gross = basisSel && basisSel.value === 'gross';
+            const minWin = Math.max(0, Math.min(100, parseFloat(minWinIn && minWinIn.value) || 0));
+            const { cand, twins, losers } = candidates(items, gross);
             if (!cand.length) { note.textContent = 'No row made a net profit — nothing to combine.'; return; }
             optRunning = true;
             if (optBtn) optBtn.disabled = true;
@@ -6651,34 +6696,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     + `Lower the Win % box to ${Math.floor(res.maxWin)} or below. Nothing was re-ticked.`;
                 return;
             }
-            const ratio = (c) => c.dd > 0 ? c.net / c.dd : Infinity;
-            // Score = recovery factor (net ÷ max DD) × (win % ÷ 50) — the Find Best Params board's own
-            // ranking: win rate and net up, drawdown down, in one number.
-            const score = (c) => ratio(c) * (c.wins / c.n * 100) / 50;
+            const ratio = ratioOf, score = scoreOf;
             const capDD = parseFloat(maxDDIn && maxDDIn.value);
             const mode = (pickSel && pickSel.value) || 'balanced';
-            const pool = optFront.filter(c => !(capDD > 0) || c.dd <= capDD);
-            // Every mark is read inside the Max DD budget (the lowest DD is the front's first either way).
-            const marks = pool.length ? pool : optFront;
-            const best = marks.reduce((a, c) => score(c) > score(a) ? c : a);
-            const lowDD = optFront[0], hiNet = marks.reduce((a, c) => c.net > a.net ? c : a);
-            // Balance (0-100): each aim scaled 0 → 1 across the qualifying combinations — net (more is
-            // better), max DD (less is better), win % (more is better) — and averaged with equal weight.
-            const span = (f) => { const v = pool.map(f); return [Math.min(...v), Math.max(...v)]; };
-            const [n0, n1] = span(c => c.net), [d0, d1] = span(c => c.dd), [w0, w1] = span(c => c.win);
-            const part = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 1;
-            optFront.forEach(c => {
-                c.bal = (part(c.net, n0, n1) + (1 - part(c.dd, d0, d1)) + part(c.win, w0, w1)) / 3 * 100;
-            });
-            const top = (f) => pool.reduce((a, c) => f(c) > f(a) ? c : a);
-            const chosen = !pool.length ? null
-                : mode === 'ratio' ? top(score)
-                : mode === 'dd' ? pool[0]
-                : mode === 'win' ? top(c => c.win + c.net / 1e12)
-                : mode === 'net' ? top(c => c.net)
-                : top(c => c.bal);
-            const balTop = pool.length ? top(c => c.bal) : null;
-            const hiWin = marks.reduce((a, c) => c.win > a.win ? c : a);
+            const { pool, chosen, best, lowDD, hiNet, hiWin, balTop } = pickFrom(optFront, capDD, mode);
             const modeTxt = { balanced: 'the best balance of net, drawdown and win rate', net: 'the highest net',
                               ratio: 'the best score (net ÷ DD × win % ÷ 50)', dd: 'the lowest drawdown', win: 'the highest win rate' }[mode];
             note.textContent = `⚡ Optimize ${how}. ${optFront.length} combination${optFront.length > 1 ? 's' : ''} win ≥ ${minWin} % `
@@ -6721,13 +6742,390 @@ document.addEventListener('DOMContentLoaded', function() {
             paint();
         });
 
+        // ⚖ vs Live rows — a popup of its own: EXISTING (the rows already live on /algo for this board's index — its group's
+        // 🧲 / 🌀 / 🟢 rows, backtested on the board's dates exactly as they trade live, no premium stop) against NEW (the rows
+        // ticked here, or a ⚡ best set). Every figure of the Combined report and of 💰 Capital needed side by side, the
+        // change, which side is better, both equity curves, by year and month by month. The live rows are also added to this
+        // popup as one more board, so ⚡ Optimize can search old and new together.
+        let cmpBtn = document.getElementById('sbrCombCompare');
+        if (!cmpBtn && optBtn) {
+            cmpBtn = document.createElement('button');
+            cmpBtn.type = 'button';
+            cmpBtn.id = 'sbrCombCompare';
+            cmpBtn.className = 'bc-run bc-run-alt';
+            cmpBtn.textContent = '⚖ vs Live rows';
+            cmpBtn.title = 'Compare the rows already live on /algo for this index (Existing) with the rows ticked here (New), '
+                + 'figure by figure, on the board\'s dates';
+            optBtn.after(cmpBtn);
+        }
+        let cmpRunning = false, cmpModal = null, cmpChart = null, cmpSrc = null;
+        const cmpCache = new Map();        // the ⚡ best sets, by the boxes they were searched under
+        const mainBoard = () => boards.find(b => !b.live);
+        const liveItems = () => items.filter(it => it.b.live), newItems = () => items.filter(it => !it.b.live);
+        function syncCmpBtn() {
+            const d = mainBoard() && mainBoard().data;
+            if (cmpBtn) cmpBtn.style.display = d && LIVE_STRATS.includes(d.strategy) && window.BtLiveRows ? '' : 'none';
+        }
+        const itName = (it) => it.b.live ? `Live ${it.tag}` : (boards.filter(b => !b.live).length > 1 ? it.name : it.tag);
+
+        // Every figure of one side's merged book: the Combined report's cards (same definitions), its capital need,
+        // and the book by year and by month.
+        function cmpStats(list, gross, lot) {
+            const rows = [];
+            list.forEach(it => it.r.book.forEach(e => {
+                const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0;
+                rows.push({ entry: String(e[B.entry] || ''), net: gross ? g : nb, gross: g, nb, brok: g - nb, who: itName(it) });
+            }));
+            rows.sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
+            const s = { rows: list.length, n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, gp: 0, gl: 0,
+                        peak: 0, dd: 0, ddDays: 0, winStreak: 0, lossStreak: 0, best: null, worst: null,
+                        months: new Map(), years: new Map(), days: new Map() };
+            let w = 0, l = 0, cum = 0, peakIdx = -1;
+            rows.forEach((r, i) => {
+                s.net += r.net; s.gross += r.gross; s.brok += r.brok;
+                if (r.net > 0) { s.wins++; s.gp += r.net; w++; l = 0; }
+                else if (r.net < 0) { s.losses++; s.gl += -r.net; l++; w = 0; }
+                else { w = l = 0; }
+                s.winStreak = Math.max(s.winStreak, w); s.lossStreak = Math.max(s.lossStreak, l);
+                cum += r.net;
+                if (cum > s.peak) { s.peak = cum; peakIdx = i; }
+                if (s.peak - cum > s.dd) {
+                    s.dd = s.peak - cum;
+                    s.ddDays = new Set(rows.slice(peakIdx + 1, i + 1).map(x => x.entry.slice(0, 10))).size;
+                }
+                if (!s.best || r.net > s.best.net) s.best = r;
+                if (!s.worst || r.net < s.worst.net) s.worst = r;
+                const add = (m, k) => { const v = m.get(k) || { net: 0, n: 0, wins: 0 }; v.net += r.net; v.n++; if (r.net > 0) v.wins++; m.set(k, v); };
+                add(s.months, r.entry.slice(0, 7)); add(s.years, r.entry.slice(0, 4)); add(s.days, r.entry.slice(0, 10));
+            });
+            s.winRate = s.n ? s.wins / s.n * 100 : 0;
+            s.pf = s.gl > 0 ? s.gp / s.gl : (s.gp > 0 ? Infinity : 0);
+            s.avgWin = s.wins ? s.gp / s.wins : 0;
+            s.avgLoss = s.losses ? -s.gl / s.losses : 0;
+            s.ret = s.dd > 0 ? s.net / s.dd : null;
+            s.score = s.dd > 0 ? s.net / s.dd * s.winRate / 50 : null;
+            const pos = (m) => [...m.values()].filter(v => v.net > 0).length;
+            s.upMonths = pos(s.months); s.upYears = pos(s.years); s.upDays = pos(s.days);
+            s.worstMonth = Math.min(0, ...[...s.months.values()].map(v => v.net));
+            s.worstDay = Math.min(0, ...[...s.days.values()].map(v => v.net));
+            const c = list.length ? capitalNeeded(list, lot) : null;
+            if (c) {
+                s.capPeak = c.peak; s.capDD = c.dd; s.capTotal = c.peak + c.dd;
+                s.capRet = s.capTotal > 0 ? c.net / s.capTotal * 100 : null;
+                s.maxOpen = c.maxOpen; s.busy = c.perDay.busy; s.multiDays = c.perDay.multi;
+            }
+            s.curve = rows;
+            return s;
+        }
+
+        // ⚡ best set of `list` under the popup's Win % / Pick / Max DD boxes. A set needs a real sample: at least 30
+        // trades, or a quarter of all the rows' trades when they have fewer than 120 — else a single one-trade row with
+        // no drawdown is "best" at an infinite score.
+        async function bestSet(list, label, say) {
+            const gross = basisSel && basisSel.value === 'gross';
+            const minWin = Math.max(0, Math.min(100, parseFloat(minWinIn && minWinIn.value) || 0));
+            const capDD = parseFloat(maxDDIn && maxDDIn.value);
+            const mode = (pickSel && pickSel.value) || 'balanced';
+            const key = [label, gross, minWin, capDD, mode, list.length, liveBoard && liveBoard.for === (mainBoard() || {}).data].join('|');
+            if (cmpCache.has(key)) return cmpCache.get(key);
+            const { cand } = candidates(list, gross);
+            if (!cand.length) return { none: 'no row made a net profit' };
+            const allN = cand.reduce((a, c) => a + c.trades.length, 0);
+            const minN = Math.min(30, Math.ceil(allN / 4));
+            const res = await window.BtCombSearch(cand, { minWin, onProgress: (k, of) =>
+                say(`⚡ Searching the best set of ${esc(label)} (${cand.length} rows)… ${Math.round(k / of * 100)} %`) });
+            const front = res.front.filter(c => c.n >= minN).map(c => ({ ...c, list: c.idx.map(j => cand[j].it) }));
+            let out;
+            if (!front.length) out = { none: `no set of ${minN}+ trades wins ${minWin} % (best single row ${res.maxWin.toFixed(1)} %)` };
+            else {
+                const { chosen } = pickFrom(front, capDD, mode);
+                out = chosen ? { list: chosen.list } : { none: `no set has max DD ≤ ${inr0(capDD)}` };
+            }
+            cmpCache.set(key, out);
+            return out;
+        }
+
+        function buildCmp() {
+            cmpModal = document.createElement('div');
+            cmpModal.className = 'bt-modal-overlay bc-overlay';
+            cmpModal.style.display = 'none';
+            cmpModal.innerHTML = `<div class="bt-modal-box bc-box">
+                <div class="bt-modal-hdr">
+                  <div class="bt-modal-hdr-text">
+                    <div class="bt-modal-title">⚖ Existing vs New</div>
+                    <div class="bt-modal-subtitle" id="sbrCmpSub"></div>
+                  </div>
+                  <div class="bc-dates">
+                    <label title="The rows already live on /algo for this index">Existing <select id="sbrCmpOld">
+                      <option value="all">All live rows</option><option value="best">Live rows · ⚡ best set</option></select></label>
+                    <label title="What to compare them with">New <select id="sbrCmpNew">
+                      <option value="ticked">Rows ticked in Best Params</option><option value="best">New rows · ⚡ best set</option>
+                      <option value="mix">Live + new rows · ⚡ best set</option></select></label>
+                  </div>
+                  <button class="bt-modal-close" type="button" data-cmp-close>✕</button>
+                </div>
+                <div class="bt-modal-body bc-body" id="sbrCmpBody"></div>
+              </div>`;
+            document.body.appendChild(cmpModal);
+            const close = () => {
+                cmpModal.style.display = 'none';
+                if (modal.style.display === 'none') document.body.style.overflow = '';
+            };
+            cmpModal.addEventListener('click', (e) => {
+                if (e.target === cmpModal || e.target.closest('[data-cmp-close]')) close();
+                const t = e.target.closest('[data-cmp-tick]');
+                if (t && cmpModal._sides) {
+                    const side = cmpModal._sides[t.dataset.cmpTick];
+                    if (side && side.list) { picks = new Set(side.list.map(it => it.r)); paint(); close(); }
+                }
+            });
+            // Esc closes this popup only, not the Best Params one underneath.
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && cmpModal.style.display !== 'none') { e.stopPropagation(); close(); }
+            }, true);
+            cmpModal.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => paintCmp()));
+        }
+
+        async function compareLive() {
+            if (cmpRunning) return;
+            const main = mainBoard(), d = main && main.data;
+            if (!cmpModal) buildCmp();
+            const body = document.getElementById('sbrCmpBody');
+            const say = (html) => { body.innerHTML = `<div class="bc-note" style="padding:14px">${html}</div>`; };
+            cmpModal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            const src = d && window.BtLiveRows && window.BtLiveRows(d.strategy, d.symbol || 'NIFTY');
+            if (!src) { say('This board\'s strategy has no rows live on /algo to compare with.'); return; }
+            const sym = d.symbol || 'NIFTY', from = d.start_date, to = d.end_date;
+            if (!from || !to) { say('This board carries no date range — run Find Best Params again.'); return; }
+            cmpRunning = true;
+            if (cmpBtn) { cmpBtn.disabled = true; cmpBtn.textContent = '⚖ Working…'; }
+            try {
+                if (!liveBoard || liveBoard.for !== d) {
+                    say(`Backtesting the live ${esc(src.name)} ${esc(sym)} rows on ${esc(from)} → ${esc(to)}…`);
+                    const got = await src.fetch(from, to, (i, n, def, prog) => say(`Backtesting the live ${esc(src.name)} `
+                        + `${esc(sym)} rows on ${esc(from)} → ${esc(to)}: <b>${i + 1} of ${n}</b> · ${esc(def.name)}`
+                        + (prog && prog.total ? ` · pricing ${prog.done}/${prog.total}` : '')
+                        + '…<br><small>Each row is a full backtest, as on its own Combined popup; the next ⚖ reuses them.</small>'));
+                    if (!got.length) { say(`${esc(src.name)} has no ${esc(sym)} rows live on /algo — nothing to compare with.`); return; }
+                    const results = got.filter(g => g.status === 'done' && g.rows.length).map((g, i) => {
+                        const book = g.rows.map(t => [t.entry, t.exit, t.side, t.strike, t.ep, t.xp, t.lots, t.reason, t.gross, t.nb]);
+                        return { book, total_trades: book.length, net_rs: book.reduce((a, e) => a + (Number(e[9]) || 0), 0),
+                                 _tag: '#' + ((g.name.match(/^(\d+)\./) || [])[1] || i + 1),
+                                 _label: g.name.replace(/^\d+\.\s*/, ''), _from: g.from };
+                    });
+                    liveBoard = { for: d, failed: got.filter(g => g.status !== 'done'),
+                                  board: { live: true, color: '#475569', name: `${src.name} live · ${sym}`,
+                                           data: { strategy: d.strategy, symbol: sym, live: true, results } } };
+                    cmpSrc = src;
+                    const before = new Set(picks);
+                    collect();
+                    picks = before;                 // loading the live rows ticks nothing by itself
+                    paint();
+                }
+                await paintCmp();
+            } catch (e) {
+                say(`⚖ Failed: ${esc(e.message || String(e))}`);
+                console.error(e);
+            } finally {
+                cmpRunning = false;
+                if (cmpBtn) { cmpBtn.disabled = false; cmpBtn.textContent = '⚖ vs Live rows'; }
+            }
+        }
+
+        async function paintCmp() {
+            if (!cmpModal || !liveBoard) return;
+            const body = document.getElementById('sbrCmpBody');
+            const say = (html) => { body.innerHTML = `<div class="bc-note" style="padding:14px">${html}</div>`; };
+            const gross = basisSel && basisSel.value === 'gross';
+            const lot = Math.max(1, parseFloat(document.getElementById('pcLotValue')?.value) || 65);
+            const oldMode = document.getElementById('sbrCmpOld').value, newMode = document.getElementById('sbrCmpNew').value;
+            const lv = liveItems(), nw = newItems();
+            const O = oldMode === 'best' ? await bestSet(lv, 'live rows', say) : { list: lv };
+            const N = newMode === 'ticked' ? { list: picked().filter(it => !it.b.live), none: 'nothing is ticked in Best Params — tick rows (or ⚡ Optimize), or pick a ⚡ best set above' }
+                    : newMode === 'best' ? await bestSet(nw, 'new rows', say) : await bestSet(items, 'live + new rows', say);
+            const d = liveBoard.for;
+            document.getElementById('sbrCmpSub').textContent = `${liveBoard.board.name} · ${d.start_date} → ${d.end_date} · `
+                + `${gross ? 'gross' : 'net of brokerage'} · ₹ at the lots each trade was booked × lot ${lot}`;
+            const so = O.list && O.list.length ? cmpStats(O.list, gross, lot) : null;
+            const sn = N.list && N.list.length ? cmpStats(N.list, gross, lot) : null;
+            cmpModal._sides = { old: O, new: N };
+            if (cmpChart) { cmpChart.destroy(); cmpChart = null; }
+            if (!so || !sn) {
+                say(`${!so ? `Existing: ${esc(O.none || 'no live row ran')}. ` : ''}${!sn ? `New: ${esc(N.none || 'no rows')}.` : ''}`);
+                return;
+            }
+            const inr = (v, sign) => v == null ? '—' : (v < 0 ? '−₹' : (sign && v > 0 ? '+₹' : '₹')) + Math.abs(Math.round(v)).toLocaleString('en-IN');
+            const num = (v, dp = 2) => v == null ? '—' : v === Infinity ? '∞' : v.toFixed(dp);
+            const pct = (v) => v == null ? '—' : v.toFixed(1) + ' %';
+            const of = (a, b) => `${a} / ${b}`;
+            // [label, value(s), shown(s), better: +1 more is better, −1 less is better, 0 = not judged, delta(o, n) → text]
+            const M = [
+                ['Rows', s => s.rows, s => s.rows, 0],
+                [gross ? 'Gross P&L' : 'Net P&L', s => s.net, s => inr(s.net, true), 1, 'inr'],
+                [gross ? 'Net P&L' : 'Gross P&L', s => gross ? s.gross - s.brok : s.gross, s => inr(gross ? s.gross - s.brok : s.gross, true), 1, 'inr'],
+                ['Brokerage', s => s.brok, s => inr(-s.brok), -1, 'inr'],
+                ['Trades', s => s.n, s => s.n, 0, 'n'],
+                ['Wins · losses', s => s.wins, s => `${s.wins} · ${s.losses}`, 0],
+                ['Win rate', s => s.winRate, s => pct(s.winRate), 1, 'pp'],
+                ['Profit factor', s => s.pf, s => num(s.pf), 1, 'x'],
+                ['Max drawdown', s => s.dd, s => inr(-s.dd), -1, 'inr'],
+                ['Drawdown days', s => s.ddDays, s => s.ddDays, -1, 'n'],
+                ['Return ÷ drawdown', s => s.ret, s => num(s.ret), 1, 'x'],
+                ['Score (net ÷ DD × win % ÷ 50)', s => s.score, s => num(s.score), 1, 'x'],
+                ['Avg win', s => s.avgWin, s => inr(s.avgWin, true), 1, 'inr'],
+                ['Avg loss', s => s.avgLoss, s => inr(s.avgLoss), 1, 'inr'],
+                ['Avg per trade', s => s.n ? s.net / s.n : 0, s => inr(s.n ? s.net / s.n : 0, true), 1, 'inr'],
+                ['Best trade', s => s.best.net, s => `${inr(s.best.net, true)}<br><small>${esc(s.best.entry.slice(0, 10))} · ${esc(s.best.who)}</small>`, 1, 'inr'],
+                ['Worst trade', s => s.worst.net, s => `${inr(s.worst.net)}<br><small>${esc(s.worst.entry.slice(0, 10))} · ${esc(s.worst.who)}</small>`, 1, 'inr'],
+                ['Worst day', s => s.worstDay, s => inr(s.worstDay), 1, 'inr'],
+                ['Worst month', s => s.worstMonth, s => inr(s.worstMonth), 1, 'inr'],
+                ['Win streak (best)', s => s.winStreak, s => s.winStreak, 1, 'n'],
+                ['Loss streak (worst)', s => s.lossStreak, s => s.lossStreak, -1, 'n'],
+                ['Positive days', s => s.days.size ? s.upDays / s.days.size * 100 : 0, s => `${of(s.upDays, s.days.size)} <small>(${pct(s.days.size ? s.upDays / s.days.size * 100 : 0)})</small>`, 1, 'pp'],
+                ['Positive months', s => s.months.size ? s.upMonths / s.months.size * 100 : 0, s => `${of(s.upMonths, s.months.size)} <small>(${pct(s.months.size ? s.upMonths / s.months.size * 100 : 0)})</small>`, 1, 'pp'],
+                ['Positive years', s => s.years.size ? s.upYears / s.years.size * 100 : 0, s => of(s.upYears, s.years.size), 1, 'pp'],
+                ['💰 Total capital needed', s => s.capTotal, s => inr(s.capTotal), -1, 'inr'],
+                ['① Premium open at once (peak)', s => s.capPeak, s => inr(s.capPeak), -1, 'inr'],
+                ['② Drawdown buffer', s => s.capDD, s => inr(s.capDD), -1, 'inr'],
+                ['Return on capital needed', s => s.capRet, s => pct(s.capRet), 1, 'pp'],
+                ['Days with a trade', s => s.days.size, s => s.days.size, 0, 'n'],
+                ['Busiest day', s => s.busy ? s.busy.n : 0, s => s.busy ? `${s.busy.n} trades<br><small>${esc(s.busy.day)}</small>` : '—', 0, 'n'],
+                ['Most open at once', s => s.maxOpen, s => s.maxOpen, -1, 'n'],
+            ];
+            let oWins = 0, nWins = 0;
+            const rowsHtml = M.map(([label, val, show, better, kind]) => {
+                const a = val(so), b = val(sn);
+                let dTxt = '', verdict = '', cls = '';
+                if (kind && a != null && b != null && isFinite(a) && isFinite(b)) {
+                    const dv = b - a;
+                    if (Math.abs(dv) > 1e-9) {
+                        dTxt = kind === 'inr' ? inr(dv, true) : kind === 'pp' ? `${dv > 0 ? '+' : '−'}${Math.abs(dv).toFixed(1)}`
+                             : kind === 'x' ? `${dv > 0 ? '+' : '−'}${Math.abs(dv).toFixed(2)}` : `${dv > 0 ? '+' : ''}${dv}`;
+                        if (better) {
+                            const nb = better > 0 ? dv > 0 : dv < 0;
+                            if (nb) nWins++; else oWins++;
+                            verdict = nb ? '✓ New' : '✓ Existing';
+                            cls = nb ? 'bc-pos' : 'bc-neg';
+                        }
+                    } else if (better) verdict = '=';
+                } else if (better && (a === Infinity) !== (b === Infinity)) {
+                    const nb = b === Infinity ? better > 0 : better < 0;
+                    if (nb) nWins++; else oWins++;
+                    verdict = nb ? '✓ New' : '✓ Existing'; cls = nb ? 'bc-pos' : 'bc-neg';
+                }
+                const bold = (label.startsWith('Score') || label.startsWith('Net P&L') || label === 'Max drawdown' || label === 'Win rate'
+                              || label === 'Worst trade' || label.startsWith('💰')) ? ' style="font-weight:600"' : '';
+                return `<tr${bold}><td>${label}</td><td class="r">${show(so)}</td><td class="r">${show(sn)}</td>`
+                    + `<td class="r ${cls}">${dTxt}</td><td class="${cls}">${verdict}</td></tr>`;
+            }).join('');
+
+            // Verdict: the board's own ranking (Score), then the four the user ranks on.
+            const sc = (s) => s.score == null ? (s.net > 0 ? Infinity : 0) : s.score;
+            const newBetter = sc(sn) > sc(so);
+            const why = [];
+            const cmpTxt = (lab, a, b, f, hi) => why.push(`${lab} ${f(a)} → ${f(b)} ${(hi ? b > a : b < a) ? '✓' : (a === b ? '=' : '✗')}`);
+            cmpTxt('net', so.net, sn.net, v => inr(v), true);
+            cmpTxt('win', so.winRate, sn.winRate, v => v.toFixed(1) + ' %', true);
+            cmpTxt('max DD', so.dd, sn.dd, v => inr(v), false);
+            cmpTxt('worst trade', so.worst.net, sn.worst.net, v => inr(v), true);
+            const verdict = `<div class="bc-note" style="font-size:14px;padding:8px 10px;border-radius:8px;background:${newBetter ? 'rgba(22,163,74,.10)' : 'rgba(37,99,235,.08)'}">`
+                + (newBetter ? `<b>New is better</b> — Score ${num(sc(sn))} against ${num(sc(so))} for Existing`
+                             : `<b>Existing is better</b> — Score ${num(sc(so))} against ${num(sc(sn))} for New: keep /algo as it is`)
+                + ` · better on ${newBetter ? nWins : oWins} of ${nWins + oWins} measures (${newBetter ? 'Existing' : 'New'} on ${newBetter ? oWins : nWins}).`
+                + `<br><small>${why.join(' · ')}</small></div>`;
+
+            const warn = [];
+            const lotsOf = (list) => [...new Set([].concat(...list.map(it => it.r.book.map(e => Number(e[B.lots]) || 1))))].sort().join('/');
+            if (lotsOf(O.list) !== lotsOf(N.list)) warn.push(`Lots differ — Existing at ${lotsOf(O.list)}, New at ${lotsOf(N.list)} `
+                + '(the Lots box changed since the sweep): compare Score, Win % and Profit factor, not rupees.');
+            const late = O.list.filter(it => it.r._from && it.r._from > d.start_date);
+            if (late.length) warn.push(`${late.length} live row${late.length > 1 ? 's start' : ' starts'} after ${esc(d.start_date)} (no option data before ${esc(late[0].r._from)}).`);
+            if (liveBoard.failed.length) warn.push(`${liveBoard.failed.length} live row${liveBoard.failed.length > 1 ? 's' : ''} did not run and `
+                + `${liveBoard.failed.length > 1 ? 'are' : 'is'} left out: ${liveBoard.failed.map(g => esc(g.name + (g.msg ? ' — ' + g.msg : ''))).join('; ')}`);
+            if (N.list.some(it => !it.b.live && Number(it.r.sl_pct) > 0))
+                warn.push('New rows carry a premium stop (Prem SL %); the live tabs run without one — trading a New row live needs that stop set on its /algo tab too.');
+            warn.push('Both sides are in-sample for the sweep\'s dates: check a switch on dates the sweep did not use before changing /algo.');
+
+            const sideList = (lab, x, mode) => `<div class="bc-panel" style="flex:1;min-width:280px"><h4>${lab}
+                <small>${x.list.length} row${x.list.length > 1 ? 's' : ''}</small>
+                <button type="button" class="bc-run bc-run-alt" style="float:right;padding:2px 8px" data-cmp-tick="${mode}" title="Tick exactly these rows in the Best Params popup">Tick these</button></h4>
+                <div style="font-size:12px;line-height:1.6">${x.list.map(it => `<div><b>${esc(itName(it))}</b> · ${esc(it.label)} `
+                    + `<small>${it.r.total_trades} trades · ${inr(it.r.net_rs)}</small></div>`).join('')}</div></div>`;
+
+            // By year and month by month: Existing, New and the change on one grid.
+            const ym = [...new Set([...so.months.keys(), ...sn.months.keys()])].sort();
+            const years = [...new Set(ym.map(k => k.slice(0, 4)))];
+            const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const maxAbs = Math.max(1, ...ym.map(k => Math.max(Math.abs((so.months.get(k) || {}).net || 0), Math.abs((sn.months.get(k) || {}).net || 0))));
+            const cellOf = (v, n) => {
+                if (v == null) return '<td></td>';
+                const a = 0.12 + 0.7 * Math.min(1, Math.abs(v) / maxAbs);
+                return `<td style="background:${v >= 0 ? `rgba(22,163,74,${a})` : `rgba(220,38,38,${a})`}" title="${inr(v, true)}${n != null ? ` · ${n} trades` : ''}">`
+                    + `${Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v)}</td>`;
+            };
+            const dCell = (v) => v == null || Math.abs(v) < 0.5 ? '<td></td>'
+                : `<td class="${v > 0 ? 'bc-pos' : 'bc-neg'}" title="New − Existing">${v > 0 ? '+' : '−'}${Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(1) + 'k' : Math.round(Math.abs(v))}</td>`;
+            let heat = '<table class="bc-heat"><thead><tr><th></th><th></th>' + mon.map(m => `<th>${m}</th>`).join('') + '<th>Year</th><th>Trades</th><th>Win %</th></tr></thead><tbody>';
+            years.forEach(y => {
+                const line = (lab, s) => {
+                    const yv = s.years.get(y);
+                    let h = `<tr><th>${lab === 'Existing' ? y : ''}</th><td><small>${lab}</small></td>`;
+                    for (let m = 1; m <= 12; m++) { const v = s.months.get(`${y}-${String(m).padStart(2, '0')}`); h += cellOf(v ? v.net : null, v && v.n); }
+                    return h + `<td class="${yv && yv.net >= 0 ? 'bc-pos' : 'bc-neg'}"><b>${yv ? inr(yv.net, true) : '—'}</b></td>`
+                        + `<td>${yv ? yv.n : 0}</td><td>${yv && yv.n ? (yv.wins / yv.n * 100).toFixed(1) : '—'}</td></tr>`;
+                };
+                heat += line('Existing', so) + line('New', sn);
+                let dl = `<tr style="border-bottom:2px solid var(--oip-border,#e5e7eb)"><th></th><td><small>Change</small></td>`;
+                for (let m = 1; m <= 12; m++) {
+                    const k = `${y}-${String(m).padStart(2, '0')}`, a = so.months.get(k), b = sn.months.get(k);
+                    dl += a || b ? dCell(((b || {}).net || 0) - ((a || {}).net || 0)) : '<td></td>';
+                }
+                const ya = (so.years.get(y) || {}).net || 0, yb = (sn.years.get(y) || {}).net || 0;
+                heat += dl + `<td class="${yb - ya >= 0 ? 'bc-pos' : 'bc-neg'}"><b>${inr(yb - ya, true)}</b></td><td></td><td></td></tr>`;
+            });
+            heat += '</tbody></table>';
+
+            body.innerHTML = `${verdict}
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0">
+                  ${sideList('🧲 Existing — ' + (oldMode === 'best' ? 'live rows, ⚡ best set' : 'all live rows'), O, 'old')}
+                  ${sideList('🆕 New — ' + ({ ticked: 'rows ticked in Best Params', best: 'new rows, ⚡ best set', mix: 'live + new, ⚡ best set' }[newMode]), N, 'new')}
+                </div>
+                ${warn.length ? `<div class="bc-note bc-warn">${warn.join('<br>')}</div>` : ''}
+                <div class="bc-sec">Every figure <small>change = New − Existing; ✓ marks the better side</small></div>
+                <div class="bc-scroll"><table class="bc-tbl">
+                  <thead><tr><th>Measure</th><th class="r">🧲 Existing</th><th class="r">🆕 New</th><th class="r">Change</th><th>Better</th></tr></thead>
+                  <tbody>${rowsHtml}</tbody></table></div>
+                <div class="bc-sec">Equity curve <small>${gross ? 'gross' : 'net'} ₹ by trade date</small></div>
+                <div class="bc-chart"><canvas id="sbrCmpEquity"></canvas></div>
+                <section class="bc-panel bc-wide"><h4>By year and month by month <small>Existing, New and the change (New − Existing)</small></h4>
+                  <div class="bc-scroll">${heat}</div></section>`;
+
+            const cv = document.getElementById('sbrCmpEquity');
+            if (cv && typeof Chart !== 'undefined') {
+                const days = [...new Set([...so.days.keys(), ...sn.days.keys()])].sort();
+                const series = (s) => { let c = 0; return days.map(dd => { c += (s.days.get(dd) || {}).net || 0; return Math.round(c); }); };
+                cmpChart = new Chart(cv, {
+                    type: 'line',
+                    data: { labels: days, datasets: [
+                        { label: '🧲 Existing', data: series(so), borderColor: '#475569', backgroundColor: 'rgba(71,85,105,.08)', fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15 },
+                        { label: '🆕 New', data: series(sn), borderColor: '#16a34a', backgroundColor: 'rgba(22,163,74,.10)', fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15 }] },
+                    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+                        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${inr(c.parsed.y, true)}` } } },
+                        scales: { x: { ticks: { maxTicksLimit: 10, font: { size: 10 } }, grid: { display: false } },
+                                  y: { ticks: { callback: v => inr(v), font: { size: 10 } } } } },
+                });
+            }
+        }
+        cmpBtn?.addEventListener('click', compareLive);
+
         const close = () => {
             if (modal.style.display === 'none') return;
             modal.style.display = 'none';
             document.body.style.overflow = '';
         };
         btn.addEventListener('click', () => {
-            collect(); paint();
+            collect(); paint(); syncCmpBtn();
             modal.style.display = 'flex';
             document.body.style.overflow = 'hidden';
         });

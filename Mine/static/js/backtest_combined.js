@@ -488,6 +488,8 @@ window.BtCombinedReport = function (o) {
     let basis = cfg.basis || 'gross';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     let modal = null, report = null;
+    // fetchRows (the Best Params popup's ⚖ vs Live rows) runs rows on ITS dates; the date boxes follow them.
+    let rangeOverride = null, progressHook = null;
 
     const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
@@ -533,6 +535,7 @@ window.BtCombinedReport = function (o) {
                     const p = await (await fetch('/api/backtest/' + (def.statusEp || 'st-bb-rsi/status') + '/' + data.task_id)).json();
                     if (p.status === 'running') {
                         st.progress = p.progress || null; paintStatus();
+                        if (progressHook) progressHook(def, st.progress);
                         continue;
                     }
                     data = p; break;
@@ -618,8 +621,8 @@ window.BtCombinedReport = function (o) {
             </div>
           </div>`;
         document.body.appendChild(modal);
-        $(P + 'From').value = cfg.from || '2019-04-01';
-        $(P + 'To').value = todayIso();
+        $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2019-04-01');
+        $(P + 'To').value = rangeOverride ? rangeOverride[1] : todayIso();
         $(P + 'Close').addEventListener('click', close);
         report = window.BtCombinedReport({
             box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName,
@@ -750,7 +753,29 @@ window.BtCombinedReport = function (o) {
         $(P + 'Note').innerHTML = notes.join('<br>');
     }
 
-    return { open };
+    // ⚖ The Best Params popup's comparison: backtest the rows `pred` keeps on from → to (a row already run on those
+    // dates is reused) and hand back their trades. onStatus(i, n, def, progress) while it runs.
+    async function fetchRows(pred, from, to, onStatus) {
+        if (running) throw new Error(`${cfg.title} is already running — let it finish or press Stop there first`);
+        const defs = DEFS.filter(pred);
+        running = true; cancelled = false;
+        rangeOverride = [from, to];
+        if (modal) { $(P + 'From').value = from; $(P + 'To').value = to; }
+        const key = from + '|' + to;
+        try {
+            for (let i = 0; i < defs.length; i++) {
+                const d = defs[i];
+                if (state[d.id].status === 'done' && state[d.id].range === key) continue;
+                if (onStatus) onStatus(i, defs.length, d, null);
+                progressHook = (def, prog) => { if (onStatus) onStatus(i, defs.length, def, prog); };
+                await runOne(d, from, to);
+            }
+        } finally { running = false; progressHook = null; paintStatus(); }
+        return defs.map(d => ({ id: d.id, name: d.name, symbol: d.symbol, status: state[d.id].status,
+                                msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
+    }
+
+    return { open, fetchRows };
     }
 
     const simple = groupCombined({
@@ -817,6 +842,16 @@ window.BtCombinedReport = function (o) {
     // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★ — in one popup, one section (with its own tick box) per group. The defs
     // are copies (groupCombined colours them), so the group popups keep their own colours and runs. Nothing runs on
     // open: Run combined backtests the ticked rows not yet run for the dates, then all of them again once every one has.
+    // ⚖ vs Live rows (backtest.js, the Best Params popup): the live rows of a board's own group and index, backtested
+    // on the board's dates. strategy = the board's (st_touch_break · hull_suite · triple_st); null = no live group.
+    window.BtLiveRows = function (strategy, symbol) {
+        const g = strategy === 'st_touch_break' ? stb : strategy === 'hull_suite' ? hsGroup()
+                : strategy === 'triple_st' ? tstGroup() : null;
+        if (!g) return null;
+        const name = { st_touch_break: '🧲 ST Touch Break', hull_suite: '🌀 Hull Suite ★', triple_st: '🟢 3 SuperTrend ★' }[strategy];
+        return { name, fetch: (from, to, onStatus) => g.fetchRows(d => d.symbol === symbol, from, to, onStatus) };
+    };
+
     let all = null;
     const allGroup = () => all || (all = (() => {
         const sets = [['🎓 Simple Trader', SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()]];
