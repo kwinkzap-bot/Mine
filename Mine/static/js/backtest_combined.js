@@ -1426,8 +1426,10 @@ window.BtFoldH4 = (function () {
 // ⚡ The Combined popup's Optimize search. `rows` = [{ trades: [[entryIso, pnl], …] }, …] (one per
 // candidate row); `minWin` = the Win % box. A merged book is every picked row's trades in entry order —
 // the same book BtCombinedReport draws — and a trade wins when its pnl > 0, as the report counts it.
-// Returns the Pareto front of the combinations that reach minWin: none of them is beaten on BOTH
-// net (higher) and max drawdown (lower) by another qualifying combination.
+// Returns the Pareto front of the combinations that reach minWin: none of them is beaten on net (higher), max
+// drawdown (lower), win rate AND the share of positive months (higher; 2026-12-07, the user: "find the best score
+// that contains max month should be in positive") together by another qualifying combination. A month counts when
+// the book has a trade in it (as the Month by month table), positive when its net > 0: `up` of `mo` months.
 //   Every combination is checked when 2^rows × trades is small enough (`exhaustive: true`); past that
 //   it is a beam search (all singles, then the best `beam` sets each grown by every other row).
 window.BtCombSearch = async function (rows, opts = {}) {
@@ -1439,6 +1441,12 @@ window.BtCombSearch = async function (rows, opts = {}) {
     ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
     const T = ev.length, ri = new Uint16Array(T), val = new Float64Array(T);
     ev.forEach((e, k) => { ri[k] = e[1]; val[k] = e[2]; });
+    // Month of each trade (its entry's YYYY-MM), as an index, for the positive-months count.
+    const monthKeys = [...new Set(ev.map(e => String(e[0]).slice(0, 7)))].sort();
+    const mIdx = new Map(monthKeys.map((k, i) => [k, i]));
+    const mo = new Uint16Array(T), M = monthKeys.length;
+    ev.forEach((e, k) => { mo[k] = mIdx.get(String(e[0]).slice(0, 7)); });
+    const mNet = new Float64Array(M), mHit = new Uint8Array(M);
     const nT = rows.map(r => r.trades.length);
     const nW = rows.map(r => r.trades.filter(x => Number(x[1]) > 0).length);
     const sel = new Uint8Array(m);
@@ -1446,23 +1454,29 @@ window.BtCombSearch = async function (rows, opts = {}) {
     const ddOf = () => {
         evals++;
         let cum = 0, peak = 0, dd = 0;
+        mNet.fill(0); mHit.fill(0);
         for (let k = 0; k < T; k++) {
             if (!sel[ri[k]]) continue;
             cum += val[k];
+            mNet[mo[k]] += val[k]; mHit[mo[k]] = 1;
             if (cum > peak) peak = cum; else if (peak - cum > dd) dd = peak - cum;
         }
-        return { net: cum, dd };
+        let up = 0, months = 0;
+        for (let j = 0; j < M; j++) if (mHit[j]) { months++; if (mNet[j] > 1e-9) up++; }
+        return { net: cum, dd, up, mo: months };
     };
     const ok = (w, n) => n > 0 && w * 100 >= minWin * n - 1e-9;
     const front = [];
     const offer = (c) => {
-        // Three aims: more net, less drawdown, a higher win rate. Kept unless another combination is
-        // at least as good on all three.
+        // Four aims: more net, less drawdown, a higher win rate, more of its months positive. Kept unless another
+        // combination is at least as good on all four.
         if (!(c.net > 0)) return;
         c.win = c.n ? c.wins / c.n * 100 : 0;
-        for (const a of front) if (a.net >= c.net - 1e-6 && a.dd <= c.dd + 1e-6 && a.win >= c.win - 1e-9) return;
+        c.upPct = c.mo ? c.up / c.mo * 100 : 0;
+        for (const a of front)
+            if (a.net >= c.net - 1e-6 && a.dd <= c.dd + 1e-6 && a.win >= c.win - 1e-9 && a.upPct >= c.upPct - 1e-9) return;
         for (let i = front.length - 1; i >= 0; i--)
-            if (c.net >= front[i].net && c.dd <= front[i].dd && c.win >= front[i].win) front.splice(i, 1);
+            if (c.net >= front[i].net && c.dd <= front[i].dd && c.win >= front[i].win && c.upPct >= front[i].upPct) front.splice(i, 1);
         front.push(c);
     };
     let tick = performance.now();
@@ -1488,7 +1502,7 @@ window.BtCombSearch = async function (rows, opts = {}) {
                 if (r.net > 0) {
                     const idx = [];
                     for (let j = 0; j < m; j++) if (sel[j]) idx.push(j);
-                    offer({ idx, net: r.net, dd: r.dd, n, wins: w });
+                    offer({ idx, net: r.net, dd: r.dd, up: r.up, mo: r.mo, n, wins: w });
                 }
             }
             if ((g & 1023) === 0) await breathe(g, N);
@@ -1500,17 +1514,18 @@ window.BtCombSearch = async function (rows, opts = {}) {
             sel.fill(0); idx.forEach(j => { sel[j] = 1; });
             let w = 0, n = 0;
             idx.forEach(j => { w += nW[j]; n += nT[j]; });
-            const r = ddOf(), c = { idx, net: r.net, dd: r.dd, n, wins: w, ok: ok(w, n) };
+            const r = ddOf(), c = { idx, net: r.net, dd: r.dd, up: r.up, mo: r.mo, n, wins: w, ok: ok(w, n) };
             if (c.ok) offer(c);
             return c;
         };
-        // A third of the beam is the best net ÷ DD, a third the highest net…
+        // A quarter of the beam is the best net ÷ DD, a quarter the highest net…
         const byNet = (c) => c.ok ? 1e12 + c.net : c.wins / c.n * 1e6 + c.net / 1e6;
-        // …and a third the highest win rate, so all three aims are grown.
+        // …a quarter the highest win rate, and a quarter the most positive months (then net ÷ DD), so every aim is grown.
         const byWin = (c) => (c.ok ? 1e12 : 0) + c.wins / c.n * 1e6 + c.net / 1e6;
+        const byUp = (c) => (c.ok ? 1e12 : 0) + (c.mo ? c.up / c.mo : 0) * 1e6 + (c.dd > 0 ? Math.min(c.net / c.dd, 999) : 999);
         const keep = (list) => {
-            const out = [], inOut = new Set(), third = Math.ceil(W / 3);
-            [score, byNet, byWin].forEach(f => {
+            const out = [], inOut = new Set(), third = Math.ceil(W / 4);
+            [score, byNet, byWin, byUp].forEach(f => {
                 [...list].sort((x, y) => f(y) - f(x)).filter(c => !inOut.has(c)).slice(0, third)
                     .forEach(c => { inOut.add(c); out.push(c); });
             });

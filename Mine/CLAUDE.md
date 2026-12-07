@@ -659,6 +659,14 @@ row with no drawdown once read as "best" at ∞). Every Combined-report card plu
 years and 💰 Capital needed, side by side with the change and ✓ better side; verdict on Score; both equity curves; Existing /
 New / change by year and month. Checked headless on fake boards (`node`), not yet in the page.
 
+**⚡ Optimize counts positive months (2026-12-07, the user: "find the best score that contains max month should be in
+positive")**: `BtCombSearch` (every 🧩 Combined — Best Params popup) reads each combination's months — those with a trade,
+positive when their net > 0, as the Month by month table — and keeps `up` / `mo` / `upPct` on it. The front is now
+non-dominated on four aims (net, DD, win %, positive months); the beam keeps a quarter by each of score, net, win % and
+positive months. Pick gained **Most months positive** (highest share, ties by Score) and **Balanced** averages all four
+aims; the result table has a Months + column and a 🗓 most months + mark. Checked in `node`: every front row's count equals
+a brute recount, none dominated. Not yet seen in the page.
+
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
 

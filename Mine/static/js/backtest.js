@@ -6681,7 +6681,7 @@ document.addEventListener('DOMContentLoaded', function() {
             lab.title = 'Which of the qualifying combinations Optimize ticks';
             lab.innerHTML = 'Pick <select id="sbrCombPick"><option value="balanced">Balanced</option><option value="net">Highest net</option>'
                 + '<option value="ratio">Best score</option><option value="dd">Lowest DD</option>'
-                + '<option value="win">Highest win %</option></select>';
+                + '<option value="win">Highest win %</option><option value="months">Most months positive</option></select>';
             optBtn.before(lab);
             pickSel = lab.querySelector('select');
         }
@@ -6727,12 +6727,14 @@ document.addEventListener('DOMContentLoaded', function() {
             const best = marks.reduce((a, c) => scoreOf(c) > scoreOf(a) ? c : a);
             const lowDD = front[0], hiNet = marks.reduce((a, c) => c.net > a.net ? c : a);
             // Balance (0-100): each aim scaled 0 → 1 across the qualifying combinations — net (more is
-            // better), max DD (less is better), win % (more is better) — and averaged with equal weight.
-            const span = (f) => { const v = pool.map(f); return [Math.min(...v), Math.max(...v)]; };
-            const [n0, n1] = span(c => c.net), [d0, d1] = span(c => c.dd), [w0, w1] = span(c => c.win);
+            // better), max DD (less is better), win % (more is better), share of months positive (more is better,
+            // since 2026-12-07) — and averaged with equal weight.
+            const span = (f) => { const v = (pool.length ? pool : front).map(f); return [Math.min(...v), Math.max(...v)]; };
+            const [n0, n1] = span(c => c.net), [d0, d1] = span(c => c.dd), [w0, w1] = span(c => c.win),
+                  [u0, u1] = span(c => c.upPct || 0);
             const part = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 1;
             front.forEach(c => {
-                c.bal = (part(c.net, n0, n1) + (1 - part(c.dd, d0, d1)) + part(c.win, w0, w1)) / 3 * 100;
+                c.bal = (part(c.net, n0, n1) + (1 - part(c.dd, d0, d1)) + part(c.win, w0, w1) + part(c.upPct || 0, u0, u1)) / 4 * 100;
             });
             const top = (f) => pool.reduce((a, c) => f(c) > f(a) ? c : a);
             const chosen = !pool.length ? null
@@ -6740,10 +6742,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 : mode === 'dd' ? pool[0]
                 : mode === 'win' ? top(c => c.win + c.net / 1e12)
                 : mode === 'net' ? top(c => c.net)
+                // most months positive; among equals the best score (net ÷ DD × win % ÷ 50)
+                : mode === 'months' ? top(c => (c.upPct || 0) * 1e6 + Math.min(scoreOf(c), 1e5))
                 : top(c => c.bal);
             const balTop = pool.length ? top(c => c.bal) : null;
             const hiWin = marks.reduce((a, c) => c.win > a.win ? c : a);
-            return { pool, chosen, best, lowDD, hiNet, hiWin, balTop };
+            const hiUp = marks.reduce((a, c) => (c.upPct || 0) * 1e6 + Math.min(scoreOf(c), 1e5)
+                                              > (a.upPct || 0) * 1e6 + Math.min(scoreOf(a), 1e5) ? c : a);
+            return { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop };
         }
         async function optimize() {
             if (optRunning) return;
@@ -6779,19 +6785,21 @@ document.addEventListener('DOMContentLoaded', function() {
             const ratio = ratioOf, score = scoreOf;
             const capDD = parseFloat(maxDDIn && maxDDIn.value);
             const mode = (pickSel && pickSel.value) || 'balanced';
-            const { pool, chosen, best, lowDD, hiNet, hiWin, balTop } = pickFrom(optFront, capDD, mode);
-            const modeTxt = { balanced: 'the best balance of net, drawdown and win rate', net: 'the highest net',
-                              ratio: 'the best score (net ÷ DD × win % ÷ 50)', dd: 'the lowest drawdown', win: 'the highest win rate' }[mode];
+            const { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop } = pickFrom(optFront, capDD, mode);
+            const modeTxt = { balanced: 'the best balance of net, drawdown, win rate and positive months', net: 'the highest net',
+                              ratio: 'the best score (net ÷ DD × win % ÷ 50)', dd: 'the lowest drawdown', win: 'the highest win rate',
+                              months: 'the most months positive (then the best score)' }[mode];
+            const upTxt = (c) => `${c.up}/${c.mo} months positive`;
             note.textContent = `⚡ Optimize ${how}. ${optFront.length} combination${optFront.length > 1 ? 's' : ''} win ≥ ${minWin} % `
-                + `and are not beaten on net, drawdown AND win rate together by another — listed below, lowest drawdown first`
+                + `and are not beaten on net, drawdown, win rate AND positive months together by another — listed below, lowest drawdown first`
                 + (capDD > 0 ? `; ${pool.length} of them have max DD ≤ ${inr0(capDD)} and every mark is chosen among those. ` : '. ')
                 + (chosen ? `Ticked: ${modeTxt}${capDD > 0 ? ` with max DD ≤ ${inr0(capDD)}` : ''} — net ${inr0(chosen.net)}, `
-                            + `DD ${inr0(chosen.dd)}, win ${(chosen.wins / chosen.n * 100).toFixed(1)} %.`
+                            + `DD ${inr0(chosen.dd)}, win ${(chosen.wins / chosen.n * 100).toFixed(1)} %, ${upTxt(chosen)}.`
                           : `None has a max DD ≤ ${inr0(capDD)} (the lowest is ${inr0(lowDD.dd)}) — raise the Max DD box. Nothing was re-ticked.`);
             // A long front is thinned for the table; the marked ones always stay.
             let show = optFront;
             if (show.length > 15) {
-                const keep = new Set([best, lowDD, hiNet, hiWin, chosen].filter(Boolean));
+                const keep = new Set([best, lowDD, hiNet, hiWin, hiUp, chosen].filter(Boolean));
                 [...optFront].sort((a, b) => b.bal - a.bal).slice(0, 5).forEach(c => keep.add(c));
                 const step = (show.length - 1) / 11;
                 for (let i = 0; i < 12; i++) keep.add(show[Math.round(i * step)]);
@@ -6800,15 +6808,15 @@ document.addEventListener('DOMContentLoaded', function() {
             const multi = boards.length > 1;
             const tagOf = (it) => esc(multi ? it.name : it.tag);
             if (optOut) optOut.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
-                <thead><tr><th></th><th>Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th>Net ÷ DD</th><th title="Net ÷ max DD × win % ÷ 50 — the ⭐ mark">Score</th><th title="Net, max drawdown and win % each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
+                <thead><tr><th></th><th>Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th>Net ÷ DD</th><th title="Net ÷ max DD × win % ÷ 50 — the ⭐ mark">Score</th><th title="Months with a positive net, of the months the book traded in (the Month by month table)">Months +</th><th title="Net, max drawdown, win % and months positive each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
                 <tbody>${show.map(c => `<tr${c === chosen ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
                     <td>${[c === chosen ? '✔ ticked' : '', c === balTop ? '🎯 balanced' : '', c === lowDD ? '🛡 lowest DD' : '',
                            c === best ? '⭐ best score' : '', c === hiNet ? '💰 highest net' : '',
-                           c === hiWin ? '🏹 highest win %' : ''].filter(Boolean).join('<br>')}</td>
+                           c === hiWin ? '🏹 highest win %' : '', c === hiUp ? '🗓 most months +' : ''].filter(Boolean).join('<br>')}</td>
                     <td title="${c.list.map(it => esc(it.name + ' · ' + it.label)).join('\n')}">${c.list.map(tagOf).join(', ')}</td>
                     <td>${c.n}</td><td>${(c.wins / c.n * 100).toFixed(1)}</td>
                     <td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
-                    <td>${ratio(c) === Infinity ? '∞' : ratio(c).toFixed(2)}</td><td>${score(c) === Infinity ? '∞' : score(c).toFixed(2)}</td><td>${c.bal.toFixed(0)}</td>
+                    <td>${ratio(c) === Infinity ? '∞' : ratio(c).toFixed(2)}</td><td>${score(c) === Infinity ? '∞' : score(c).toFixed(2)}</td><td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
                     <td><button type="button" class="bc-run" data-front="${optFront.indexOf(c)}">Tick these</button></td></tr>`).join('')}</tbody>
                 </table></div>`;
             if (chosen) picks = new Set(chosen.list.map(it => it.r));
