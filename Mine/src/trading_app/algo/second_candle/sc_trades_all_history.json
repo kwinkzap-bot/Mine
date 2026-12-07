@@ -1,5 +1,45 @@
 [
   {
+    "date": "2026-12-07",
+    "direction": "SELL",
+    "entry_spot": 25739.25,
+    "exit_spot": 25772.1,
+    "pnl_pts": -32.85,
+    "reason": "SL",
+    "entry_time": "2026-12-07T09:17:08.894249",
+    "entry_spot_live": 25733.9,
+    "exit_time": "2026-12-07T09:19:19.796662",
+    "strike": 25950,
+    "option_type": "PE",
+    "lot_size": 65,
+    "sl_level": 25772.1,
+    "target_level": 25657.13,
+    "opt_entry_price": 245.7,
+    "opt_exit_price": 212.75,
+    "opt_pnl_pts": -32.95,
+    "opt_pnl_inr": -2141.75,
+    "broker_entries": [],
+    "paper": false,
+    "mode": "live",
+    "legs": {
+      "1": {
+        "name": "Saranya (Kite)",
+        "lots": 1,
+        "qty": 65,
+        "entry": 245.7,
+        "exit": 212.75,
+        "exit_reason": null,
+        "error": null,
+        "entry_confirmed": true,
+        "exit_confirmed": true
+      }
+    },
+    "unconfirmed": null,
+    "live_error": null,
+    "quoted_entry": 243.45,
+    "quoted_exit": 210.85
+  },
+  {
     "date": "2026-12-04",
     "direction": "BUY",
     "entry_spot": 25621.5,

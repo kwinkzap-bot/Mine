@@ -24,6 +24,9 @@
         {% elif group == 'hull' %}{% for m in hull_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="Hull Suite · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
         {% endfor %}
         <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='hullCombinedOpen({{ hull_tabs|tojson }})' title="All the live Hull Suite algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+        {% elif group == 'sai' %}{% for m in sai_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ALL Indicators · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
+        {% endfor %}
+        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='saiCombinedOpen({{ sai_tabs|tojson }})' title="All the live ALL Indicators algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
         {% elif group == 'tst' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="3 SuperTrend · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
         {% endfor %}
         <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='tstCombinedOpen({{ idx_tabs|tojson }})' title="All the live 3 SuperTrend {{ symbol }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
@@ -33,7 +36,7 @@
     </div>
 
     <div class="ag-header">
-        <span class="ag-title">{% if group == 'mine' %}ST Touch Break · {{ names[n] }}{% elif group == 'hull' %}Hull Suite · {{ names[n] }}{% elif group == 'tst' %}3 SuperTrend · {{ names[n] }}{% else %}{{ names[n] }} · {{ symbol }}{% endif %}</span>
+        <span class="ag-title">{% if group == 'mine' %}ST Touch Break · {{ names[n] }}{% elif group == 'hull' %}Hull Suite · {{ names[n] }}{% elif group == 'tst' %}3 SuperTrend · {{ names[n] }}{% elif group == 'sai' %}ALL Indicators · {{ names[n] }}{% else %}{{ names[n] }} · {{ symbol }}{% endif %}</span>
         <span id="{{ p }}ModeBadge" class="dg-badge dg-badge--warn">PAPER</span>
         <!-- {{ pfx }}_MODE, read at every entry: Paper records the option leg at its real
              premium and sends nothing; Live buys it at every account with
@@ -49,7 +52,7 @@
         </span>
         <button class="ag-btn ag-btn-strikes" onclick="_stbbStart('{{ key }}')">▶ Start</button>
         <button class="ag-btn ag-btn-strikes" onclick="_stbbStop('{{ key }}')">■ Stop</button>
-        <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
+        <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
         <span class="ag-last-upd" id="{{ p }}LastUpd" style="margin-left:auto"></span>
     </div>
 

@@ -584,6 +584,20 @@
         hullOpen();
     };
 
+    // ALL Indicators: tabs = the page's sai_tabs ({n, tab}); long only (CE).
+    let saiOpen = null;
+    window.saiCombinedOpen = function (tabs) {
+        if (!saiOpen) {
+            saiOpen = makeCombined({
+                title: 'Combined — ALL Indicators (Live Algos)',
+                subtitle: `Every booked trade of the ${tabs.length} ALL Indicators sub-tabs merged into one book.`,
+                csvName: 'combined_sai_live.csv',
+                defs: tabs.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE' })),
+            });
+        }
+        saiOpen();
+    };
+
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
     // One popup per index (SENSEX / NIFTY), as ST Touch Break's.
     const tstOpen = {};
@@ -669,7 +683,7 @@
     window.allAlgosCombinedOpen = function () {
         const grp = (typeof _algoGroup !== 'undefined' && WORD[_algoGroup]) ? _algoGroup : 'option';
         if (!allOpen[grp]) {
-            const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [];
+            const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [], sai = window.SAI_TABS || [];
             const defs = [
                 { id: 'sc', name: '2nd 30s Candle', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
                   api: '/api/algo/sc/history', adapt: ADAPT.sc },
@@ -688,6 +702,7 @@
                 ...hull.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'Hull Suite' })),
                 ...tst.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend · ' + (t.symbol || 'SENSEX') })),
+                ...sai.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'ALL Indicators' })),
             ];
             const mineDefs = defs.filter(d => (GROUP_OF[d.id] || 'option') === grp);
             const word = WORD[grp];

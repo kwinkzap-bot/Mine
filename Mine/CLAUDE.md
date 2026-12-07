@@ -568,7 +568,7 @@ breakeven_rr=, lock_to_rr=, sl_pct=)`). 19-31 reuse the numbers and keep their `
 so paper; **a tab switched to Live orders at Broker 1**); **69 is new with no broker flag** (SENSEX serial 14; routes 559 →
 564). Old paper books archived `simple_trader_19-31_*.removed-20261206.json`. Each row re-run (cache-priced, from 2024-05-27)
 within 1-4 trades and ~2 % ₹ of its chip (BUY #16 ₹99.7 k vs ₹1.06 L). `OPTION_DATA_FROM['SENSEX']` is now 2024-05-27, the
-Combined popup's `SENSEX_OPTIONS_FROM`. Next free spec 70.
+Combined popup's `SENSEX_OPTIONS_FROM`. Next free spec 74 (70-73 = ALL Indicators).
 **Find Best Params read intrabar fills mid-minute (fixed the same day)**: `verify_on_option` never passed `index_minutes`
 to `attach_option_legs`, so every intrabar leg on a Touch Break board was read mid-minute while BACKTEST and live read it
 on the minute's path. The 14 ticked SENSEX rows' Combined read ₹15.74 L / 40.3 % / DD ₹39 k on the board and ₹12.49 L /
@@ -773,6 +773,52 @@ exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple
 
 Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
 paper thread end to end).
+
+## ALL Indicators live algo (/algo ALL Indicators tab, 2026-12-06)
+
+The four intraday rows ticked on the /backtest ALL Indicators (`st_all_indicators`) Find Best Params board (NIFTY
+2020-01-01 → 2026-12-06, ≈250 CE, premium SL 15 % + trail 15 / 10, 1 lot) are the /backtest **🎓 ALL Indicators ★** group
+(`SAI_ROWS` in `backtest.js`, option value `st_all_indicators` told apart by `data-sai-row`; picking one fills the form). Each
+was re-run offline (store minutes + option cache) equal to the board's trades and ₹ to the rupee. The chip label is
+`timeframe / gates / then the swept numbers of the gates that are ON` / cpr_narrow / stop / from / until / per day /
+square-off; lengths not swept are the page's (RSI 14, %R 14, CCI 20, EMA 200, cap 85).
+
+```
+spec tab                     tf  gates                          ST     BB     RSI %R   CCI CPR  stop   until  board
+70   NIFTY - Buy - 1m - #1   1m  ST+RSI+BB+%R+CCI+PP+CPR        7/1.5  20/3   70  -30  0   0.2  close  13:00  206 · ₹82,655
+71   NIFTY - Buy - 1m - #2   1m  ST+RSI+BB+%R+CCI+EMA+PP+CPR    7/1.5  20/3   70  -30  0   0.2  close  15:14  297 · ₹1,20,303
+72   NIFTY - Buy - 3m - #1   3m  ST+BB+%R+PP+CPR                7/2    15/3   –   -40  –   0.2  touch  15:14  251 · ₹2,17,022
+73   NIFTY - Buy - 3m - #3   3m  ST+BB+%R+PP+CPR                7/2    15/3   –   -40  –   0.2  close  15:14  248 · ₹2,08,043
+from 09:15, 5 a day, square-off 15:14, long only
+```
+
+* **Live = specs 70-73 of the Simple Trader chassis**, kind `'st'` with `Spec.group = 'sai'` (`_all_ind` in
+  `simple_trader_live_engine`, `SAI_TABS`, page keys `sai-<n>`, DOM `sa<n>`, flags `ST70-73_*`, routes
+  `/api/algo/simple-trader-{70…73}/*` — +20 rules, files `simple_trader_7{0…3}_*.json`). **Paper; no broker flags; the live
+  order path has never been exercised.** The engine is `StAllIndicatorsEngine` itself (`signals()` on the closed candles);
+  the row's gates are `use_*` in `fixed`, its window rides `fixed['entry_end'|'exit_cutoff']`, which `engine_kwargs` now
+  falls back to (the other kinds keep 15:14).
+* **The touch stop (spec 72)** is ST Touch Break's machinery: the thread polls / reads each closed minute
+  (`tb.on_price` / `tb.on_minute` on `t['stop_line']`, `s['stop_touch']`) from the candle after the entry candle, and
+  `on_bar` also catches a candle whose low went through the previous line (the backtest's `k_touch`, which wins over a
+  flip). After a touch stop the candle it happened in cannot re-enter (the backtest's `i ≥ exit_k + 1`). `sim.touch_stop(spec)`.
+* **1 Hour / 1 Day (positional) REMOVED (2026-12-07, the user: "remove the timeframe positional like 1 hour and 1 day")**:
+  the board's four carried rows (1h #1 #4 #6, 1d #1) ran live as paper specs 74-77 on their own carry thread for a few
+  hours that day and were deleted with it (`sai_positional_algo.py`, `sai_positional_live_engine.py`, their tests, routes
+  604 → 584). ALL Indicators is now intraday only: the BACKTEST route and Find Best Params answer 400 to `60minute` / `day`
+  / `positional`; `simple_trader_optimise.TIMEFRAMES` is the five intraday frames; `StAllIndicatorsEngine` no longer forces a
+  carried window; the Roll / Min sessions boxes and the 1 Hour / 1 Day options went from the form. Kept (other strategies
+  use them): `StBbRsiEngine`'s `positional`, `attach_positional_legs`, the optimiser's positional floors and its
+  `sbrOptPosBoard`. The paper books `simple_trader_7{4…7}_state.json` stay on disk, unread.
+* **🧩 All groups popup** (2026-12-07): `backtest_combined.js`'s `saiDefs()` adds the rows as the `🎓 ALL Indicators ★`
+  section (and to `BtAllGroupRows`, the Best Params popup's 🧩 + All groups), each POSTed to `/backtest/st-all-indicators`
+  with what `saiApplyRow` + BACKTEST send (the row's gates and numbers, ≈250, SL 15 / TSL 15-10). Checked offline: each
+  payload's engine = its live spec's, trade for trade (210 / 301 / 255 / 252 index trades 2020 → 2026-12-05). The group has
+  no Combined popup of its own.
+* Event blackout group `sai` (ALL Indicators) — `group_of` reads `Spec.group` before the kind.
+
+Tests: `tests/test_all_indicators_live.py` (the four specs, live replay = the backtest's entries, the touch stop between
+candles and at the close, no same-candle re-entry, settings / flags / labels, blackout group).
 
 ## Index Contributors page (/index-contributors, 🧮 Index in the nav, 2026-12-04)
 

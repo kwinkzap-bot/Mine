@@ -448,17 +448,16 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
             'gate_subsets': len(subsets), 'gate_shortlist': len(chosen)}
 
 
-# ALL Indicators' Find Best Params also searches the timeframe, one board per timeframe: intraday (in and
-# out the same session, inside the page's window) and positional (carried across sessions until
-# the SuperTrend turns or the premium stop is hit). The values are the Timeframe dropdown's own.
-TIMEFRAMES = {'intraday': ('minute', '2minute', '3minute', '5minute', '15minute'),
-              'positional': ('60minute', 'day')}
+# ALL Indicators' Find Best Params also searches the timeframe, one board per timeframe, all intraday (in
+# and out the same session, inside the page's window). The values are the Timeframe dropdown's own. The
+# positional 1-hour / 1-day boards were removed on 2026-12-07 at the user's ask.
+TIMEFRAMES = {'intraday': ('minute', '2minute', '3minute', '5minute', '15minute')}
 
 
 def optimise_timeframes(strategy: str, bars_for: Callable[[str], Optional[pd.DataFrame]],
                         data: Dict[str, Any], from_date: str = '', top: int = 80,
                         progress=None) -> Dict[str, Dict[str, Any]]:
-    """{timeframe: board}, one board per timeframe of TIMEFRAMES (1m ... 1d, in that order): the
+    """{timeframe: board}, one board per timeframe of TIMEFRAMES (1m ... 15m, in that order): the
     gate search above on that timeframe's candles alone, ranked against its own rows (`positional`
     says which kind it is). The page's own settings are `current` on its Timeframe's board."""
     page_tf = str(data.get('interval') or '')

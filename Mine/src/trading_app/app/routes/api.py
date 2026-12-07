@@ -5512,12 +5512,6 @@ def _sp_instrument_token(provider, symbol: str):
     return kite_indices.get(symbol, symbol)
 
 
-def _positional_warmup(interval) -> int:
-    """Calendar days of run-in for a carried run: EMA(200) wants 200 bars, which is a year of daily
-    candles and about two months of hourly ones (the 3-minute run-in is 45 days)."""
-    return 330 if interval == 'day' else 70
-
-
 def _sbr_load_bars(provider, token, symbol, start_date_str, end_date_str, interval, warmup_days=45):
     """(minutes, bars_df, junk_dropped, bars_from_start) for the ST + BB + RSI backtest.
 
@@ -5643,12 +5637,12 @@ def _run_simple_trader_optimise(strategy, data):
         return jsonify({'success': False,
                         'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
                                  'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-    # ALL Indicators' Positional option: a 1-hour / 1-day run carries the trade across sessions.
-    positional = strategy == 'st_all_indicators' and (bool(data.get('positional')) or interval in ('60minute', 'day'))
-    if positional:
-        data['positional'] = True
+    # ALL Indicators is intraday only: its 1-hour / 1-day (positional) timeframes were removed on 2026-12-07.
+    if strategy == 'st_all_indicators' and (interval in ('60minute', 'day') or data.get('positional')):
+        return jsonify({'success': False, 'error': 'ALL Indicators is intraday only (1 Minute … 15 Minute): '
+                                                   'the 1 Hour / 1 Day positional runs were removed.'}), 400
     on_future = sto.uses_future(strategy, symbol, data)
-    # ALL Indicators searches the timeframe as well, one board per timeframe: intraday (1m-15m) and positional (1h, 1d).
+    # ALL Indicators searches the timeframe as well, one board per timeframe: 1m … 15m, all intraday.
     by_timeframe = strategy == 'st_all_indicators' and not on_future and bool(data.get('sweep_timeframes', True))
     provider = get_fyers_adapter()
     if provider is None and not on_future:
@@ -5661,17 +5655,15 @@ def _run_simple_trader_optimise(strategy, data):
         _sbr_opt_tasks[task_id] = task
 
     def _run_timeframes():
-        # One read of the minutes, from the longest run-in (the daily EMA 200's); each timeframe is
-        # resampled from it with its own run-in, so a row reads the candles BACKTEST would.
-        minutes, _ = _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str,
-                                       warmup_days=_positional_warmup('day'))
+        # One read of the minutes; each timeframe is resampled from it with BACKTEST's 45-day run-in,
+        # so a row reads the candles BACKTEST would.
+        minutes, _ = _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, warmup_days=45)
         if minutes is None:
             task.update(status='error', error='No historical data found for the given range')
             return
 
         def bars_for(tf):
-            return _sbr_bars(minutes, tf, start_date_str,
-                             _positional_warmup(tf) if tf in ('60minute', 'day') else 45)[0]
+            return _sbr_bars(minutes, tf, start_date_str, 45)[0]
 
         def _progress(done, total, **kw):
             task['progress'] = {'done': done, 'total': total, **kw}
@@ -5687,7 +5679,7 @@ def _run_simple_trader_optimise(strategy, data):
         task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
                            'start_date': start_date_str, 'end_date': end_date_str,
                            'strategy': strategy, 'mode': 'strategy', 'boards': boards,
-                           'board_order': list(boards)}      # one board per timeframe, 1m … 1d
+                           'board_order': list(boards)}      # one board per timeframe, 1m … 15m
         task['status'] = 'complete'
 
     def _run():
@@ -5713,8 +5705,7 @@ def _run_simple_trader_optimise(strategy, data):
                 n_bars = int((grouped.index >= pd.Timestamp(start_date_str)).sum())
             else:
                 minutes, bars, _, n_bars = _sbr_load_bars(provider, token, symbol, start_date_str,
-                                                          end_date_str, interval,
-                                                          warmup_days=_positional_warmup(interval) if positional else 45)
+                                                          end_date_str, interval)
                 if bars is None:
                     task.update(status='error', error='No historical data found for the given range')
                     return
@@ -8404,8 +8395,10 @@ def run_st_all_indicators_backtest_api():
         start_date_str = data.get('start_date')
         end_date_str   = data.get('end_date')
         interval       = data.get('interval', '3minute')
-        # Positional: the trade is carried across sessions on 1-hour / 1-day candles (a daily run always is).
-        positional     = bool(data.get('positional', False)) or interval in ('60minute', 'day')
+        # Intraday only: the 1-hour / 1-day (positional, carried) timeframes were removed on 2026-12-07.
+        if interval in ('60minute', 'day') or data.get('positional'):
+            return jsonify({'success': False, 'error': 'ALL Indicators is intraday only (1 Minute … 15 Minute): '
+                                                       'the 1 Hour / 1 Day positional runs were removed.'}), 400
         _p = data.get('premium', 250)
         premium        = float(250 if _p in (None, '') else _p)    # 0 = ATM (stocks), never the 250 default
         price_options  = bool(data.get('price_options', True))
@@ -8441,8 +8434,7 @@ def run_st_all_indicators_backtest_api():
 
         # Every indicator is read off the symbol's own candles (index or stock); the option is bought ATM for a stock.
         minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=_positional_warmup(interval) if positional else 45)
+            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval, warmup_days=45)
         if minutes is None:
             return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
         candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
@@ -8469,7 +8461,7 @@ def run_st_all_indicators_backtest_api():
             entry_end=data.get('entry_end', '15:14'),
             exit_cutoff=data.get('exit_cutoff', '15:14'),
             max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction='long', positional=positional,
+            direction='long',
             # 'touch' = out the moment the index trades through the previous candle's SuperTrend line,
             # timed to the minute (the option is sold there), as ST Touch Break's stop
             stop_mode=str(data.get('stop_mode', 'close')), minutes=minutes,
@@ -8498,7 +8490,6 @@ def run_st_all_indicators_backtest_api():
                            direction=engine.direction,
                            max_trades_per_day=engine.max_trades_per_day, stop_mode=engine.stop_mode,
                            sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           positional=positional,
                            price_options=price_options, compounding=compounding),
             'index_signals': len(trades),
             'strategy': 'st_all_indicators',       # backtest.js words the run banner by it
@@ -8544,23 +8535,13 @@ def run_st_all_indicators_backtest_api():
             def _progress(done, total):
                 task['progress'] = {'done': done, 'total': total}
             try:
-                if positional:
-                    # One contract held (and rolled at expiry) until SuperTrend turns or the premium
-                    # stop / trail is hit, across as many sessions as that takes; no re-entry.
-                    from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
-                    priced, info = attach_positional_legs(
-                        symbol, trades, premium or 0.0, _progress, calendar=sessions,
-                        roll=str(data.get('roll', 'same')),
-                        min_sessions=max(0, int(data.get('min_sessions', 5) or 0)),
-                        sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y)
-                else:
-                    priced, info = price_with_reentries(
-                        engine, trades,
-                        lambda batch, prog: attach_option_legs(
-                            symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                            calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                        _progress)
+                priced, info = price_with_reentries(
+                    engine, trades,
+                    lambda batch, prog: attach_option_legs(
+                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
+                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
+                    index_minutes=minutes),
+                    _progress)
                 warn = None
                 if info['unpriced'] or info['truncated']:
                     warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "

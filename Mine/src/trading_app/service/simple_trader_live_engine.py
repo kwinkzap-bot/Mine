@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
 from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine, brokerage_for
 from trading_app.Backtest.st_ema_rsi_cci_engine import StEmaRsiCciEngine
 from trading_app.Backtest.st_rsi_cci_wr_pp_bb_fut_engine import StRsiCciWrPpBbFutEngine
@@ -42,8 +43,9 @@ class Spec:
     overridable by ``ST<n>_<NAME>`` in the env file)."""
 
     def __init__(self, n, name, cls, kind, symbol, data, bar, side, premium, entry_start,
-                 sl_pct, tsl_x, tsl_y, max_trades, params, fixed=None, rule='', tab=''):
+                 sl_pct, tsl_x, tsl_y, max_trades, params, fixed=None, rule='', tab='', group=''):
         self.n, self.name, self.cls, self.kind = n, name, cls, kind
+        self.group = group                  # a top tab of its own on /algo ('sai' = ALL Indicators), '' = by kind
         self.symbol, self.data, self.bar, self.side = symbol, data, bar, side
         self.premium, self.entry_start = premium, entry_start
         self.sl_pct, self.tsl_x, self.tsl_y, self.max_trades = sl_pct, tsl_x, tsl_y, max_trades
@@ -385,6 +387,71 @@ def tst_serial(n: int) -> int:
     return [m for m, _k, _p in TST_TABS if SPECS[m].symbol == sym].index(n) + 1
 
 
+_SAI_GATES = ('st', 'rsi', 'bb', 'wr', 'cci', 'ema', 'pivot', 'cpr')
+_SAI_LABEL = {'st': 'ST', 'rsi': 'RSI', 'bb': 'BB', 'wr': '%R', 'cci': 'CCI', 'ema': 'EMA', 'pivot': 'PP', 'cpr': 'CPR'}
+
+
+def _all_ind(n, tab, bar, gates, st_period, st_mult, bb_period, bb_mult, rsi_level, wr_level, cci_level, cpr_narrow,
+             stop_mode, entry_start, entry_end, max_trades, exit_cutoff):
+    """An ALL Indicators row run live (kind 'st', group 'sai'): the numbers of one Find Best Params row the user ticked on
+    the Backtest page's ALL Indicators board (2026-12-06, NIFTY 2020-01-01 → 2026-12-06, ≈250 CE, premium SL 15 % + trail
+    15 / 10, 1 lot) — the /backtest 🎓 ALL Indicators ★ group's rows. `gates` is the row's label ('ST+BB+%R+PP+CPR'): a gate
+    not in it is not asked. Lengths the board did not sweep are the page's (RSI 14, %R 14, CCI 20, EMA 200, RSI cap 85).
+    `stop_mode` 'touch' = out the moment the index trades through the previous candle's SuperTrend line (watched on the
+    poll and each closed minute, as ST Touch Break's); 'close' = a candle closing below it. Long only; paper first."""
+    on = {g for g in _SAI_GATES if _SAI_LABEL[g] in gates.split('+')}
+    rsi_cap = 85.0
+    params = dict(st_period=st_period, st_mult=float(st_mult), rsi_period=14, rsi_level=float(rsi_level),
+                  rsi_cap=rsi_cap, bb_period=bb_period, bb_mult=float(bb_mult), wr_period=14, wr_level=float(wr_level),
+                  cci_period=20, cci_level=float(cci_level), ema_period=200, cpr_narrow=float(cpr_narrow or 0))
+    fixed = {'use_' + g: g in on for g in _SAI_GATES if g != 'cpr'}
+    fixed.update(use_cpr_narrow='cpr' in on, stop_mode=stop_mode, entry_end=entry_end, exit_cutoff=exit_cutoff)
+    parts = []
+    if 'st' in on:
+        parts.append(f'above SuperTrend({st_period},{st_mult:g})')
+    if 'rsi' in on:
+        parts.append(f'RSI(14) {rsi_level:g}-{rsi_cap:g}')
+    if 'bb' in on:
+        parts.append(f'close above BB({bb_period},{bb_mult:g}) upper')
+    if 'wr' in on:
+        parts.append(f'%R(14) > {wr_level:g}')
+    if 'cci' in on:
+        parts.append(f'CCI(20) > {cci_level:g}')
+    if 'ema' in on:
+        parts.append('above EMA(200)')
+    if 'pivot' in on:
+        parts.append('above R1')
+    if 'cpr' in on:
+        parts.append(f'CPR narrower than {cpr_narrow:g} %')
+    stop = ('the index trading through the previous candle\'s SuperTrend line' if stop_mode == 'touch'
+            else 'a candle closing below SuperTrend')
+    return Spec(n, 'ALL Indicators', StAllIndicatorsEngine, 'st', 'NIFTY', 'spot', bar, 'long', 250, entry_start,
+                15, 15, 10, max_trades, params, fixed=fixed,
+                rule=f'NIFTY {bar}-min, signals {entry_start}-{entry_end}: ' + ', '.join(parts) +
+                     f' on a closed candle → buy the ≈250 CE at once; exit on {stop}, square-off {exit_cutoff};'
+                     f' premium SL 15 %, trailing +10 % of entry per +15 % risen; up to {max_trades} a day',
+                tab=tab, group='sai')
+
+
+# The ALL Indicators group (2026-12-06): the four INTRADAY rows the user ticked on the ALL Indicators Find Best Params board
+# (all timeframes, NIFTY 2020-01-01 → 2026-12-06, ≈250, SL 15 % / TSL 15-10, 1 lot, net of brokerage — each re-run equal to
+# the board's trades and ₹ to the rupee). The four 1-hour / 1-day rows ticked with them were carried live as specs 74-77 for
+# a few hours on 2026-12-07 and removed the same day with the backtest's 1h / 1d timeframes, at the user's ask. Specs 70-73 had
+# never been used; no broker flags. Board figures (trades · net ₹): 1m #1 206 · ₹82,655; 1m #2 297 · ₹1,20,303;
+# 3m #1 251 · ₹2,17,022; 3m #3 248 · ₹2,08,043.
+#   n   tab                          bar gates                          len fac  bb  bbx rsi  %R   cci cpr  stop     from     until    /day sq-off
+for _sp in (
+    _all_ind(70, 'NIFTY - Buy - 1m - #1', 1, 'ST+RSI+BB+%R+CCI+PP+CPR', 7, 1.5, 20, 3, 70, -30, 0, 0.2, 'close', '09:15', '13:00', 5, '15:14'),
+    _all_ind(71, 'NIFTY - Buy - 1m - #2', 1, 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', 7, 1.5, 20, 3, 70, -30, 0, 0.2, 'close', '09:15', '15:14', 5, '15:14'),
+    _all_ind(72, 'NIFTY - Buy - 3m - #1', 3, 'ST+BB+%R+PP+CPR', 7, 2, 15, 3, 60, -40, 100, 0.2, 'touch', '09:15', '15:14', 5, '15:14'),
+    _all_ind(73, 'NIFTY - Buy - 3m - #3', 3, 'ST+BB+%R+PP+CPR', 7, 2, 15, 3, 60, -40, 100, 0.2, 'close', '09:15', '15:14', 5, '15:14'),
+):
+    SPECS[_sp.n] = _sp
+
+# The ALL Indicators top tab's sub-tabs: (spec number, page key, DOM prefix).
+SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 'sai']
+
+
 def new_day(date_str: str) -> Dict[str, Any]:
     return {'date': date_str, 'trades': [], 'last_bar': None}
 
@@ -410,8 +477,9 @@ def stop_level(entry: float, peak: float, sl_pct: float, tsl_x: float, tsl_y: fl
 def engine_kwargs(spec: Spec, s: Dict[str, Any]) -> Dict[str, Any]:
     kw = {k: s.get(k, v) for k, v in spec.params.items()}
     kw.update(spec.fixed)
-    kw.update(entry_start=s.get('entry_start', spec.entry_start), entry_end=s.get('entry_end', '15:14'),
-              exit_cutoff=s.get('exit_cutoff', '15:14'), max_trades_per_day=int(s.get('max_trades', spec.max_trades)),
+    kw.update(entry_start=s.get('entry_start', spec.entry_start),
+              entry_end=s.get('entry_end', spec.fixed.get('entry_end', '15:14')),       # a row's own window (ALL Indicators)
+              exit_cutoff=s.get('exit_cutoff', spec.fixed.get('exit_cutoff', '15:14')), max_trades_per_day=int(s.get('max_trades', spec.max_trades)),
               direction=spec.side)
     return kw
 
@@ -447,6 +515,7 @@ class _Read:
             self.ts = str(b['ts'][i])
             self.tmin = int(b['tmin'][i])
             self.close = float(b['c'][i])
+            self.low, self.high = float(b['l'][i]), float(b['h'][i])
             self.rsi = float(sg['rsi'][i])
             self.side = int(sg['signal'][i])
             self.entry_start, self.entry_end = eng.entry_start, eng.entry_end
@@ -500,18 +569,41 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
     bar_end = rd.tmin + spec.bar
     events: List[Dict[str, Any]] = []
 
+    touch = touch_stop(spec)
     open_t = next((t for t in day['trades'] if t['status'] == 'open'), None)
     if open_t is not None:
         # Only candles from the entry candle on can end the trade, as the backtest only looks from
         # the bar it filled on.
         if rd.tmin >= open_t['entry_bar_start']:
-            reason = rd.exit_reason(open_t['type'] == 'Long')
+            long = open_t['type'] == 'Long'
+            line = open_t.get('stop_line')
+            if touch and line and rd.tmin >= open_t['entry_bar_start'] + spec.bar \
+                    and ((rd.low <= line) if long else (rd.high >= line)):
+                # the touch stop a poll / minute read missed: this candle traded through the previous candle's
+                # line, as the backtest's `k_touch` (which wins over a flip on the same candle)
+                events.append({'event': 'exit', 'trade': open_t, 'reason': 'SuperTrend stop',
+                               'bar': rd.ts, 'index_close': float(line)})
+                return events
+            reason = rd.exit_reason(long)
             if reason:
                 events.append({'event': 'exit', 'trade': open_t, 'reason': reason,
                                'bar': rd.ts, 'index_close': rd.close})
+            elif touch:
+                # the line the NEXT candle is stopped on: this candle's, while it is on the trade's side
+                st_dir, st_line = int(rd.sg['st_dir'][rd.i]), rd.sg['st_line'][rd.i]
+                ok = st_dir == (1 if long else -1) and np.isfinite(st_line)
+                open_t['stop_line'] = round(float(st_line), 2) if ok else None
         return events
 
     entered = len(day['trades'])
+    if touch and day['trades']:
+        # after a touch stop the backtest takes the next signal from the candle AFTER the one that traded through the line
+        last = day['trades'][-1]
+        if last.get('result') == 'SuperTrend stop' and last.get('exit_time'):
+            hh, mm = (int(x) for x in str(last['exit_time'])[:5].split(':'))
+            em = hh * 60 + mm
+            if rd.tmin <= 555 + ((em - 555) // spec.bar) * spec.bar:
+                return events
     if (rd.side and entered < rd.max_trades
             and rd.entry_start <= rd.tmin < rd.entry_end and bar_end < rd.exit_cutoff):
         long = rd.side == 1
@@ -520,6 +612,11 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
         day['trades'].append(t)
         events.append({'event': 'entry', 'trade': t, 'bar': rd.ts})
     return events
+
+
+def touch_stop(spec: Spec) -> bool:
+    """A candle-signal row ('st' kind) whose SuperTrend exit is the touch, not the close (ALL Indicators' stop_mode)."""
+    return spec.kind == 'st' and spec.fixed.get('stop_mode') == 'touch'
 
 
 def time_exits(day: Dict[str, Any], hhmm: str, cutoff: str) -> List[Dict[str, Any]]:
@@ -534,5 +631,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'tst_serial', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
-           'engine_kwargs', 'brokerage_for']
+__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'tst_serial', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+           'engine_kwargs', 'brokerage_for', 'touch_stop']

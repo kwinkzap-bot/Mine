@@ -55,6 +55,7 @@ _cache: Dict[str, Any] = {'mtime': None, 'events': [], 'allow': {}}
 GROUPS = [
     ('sc', '2nd 30s Candle'), ('tmf', '30-Min Fakeout'), ('cpr', 'CPR Logic'),
     ('st', 'Simple Trader'), ('stb', 'ST Touch Break'), ('hull', 'Hull Suite'), ('tst', '3 SuperTrend'),
+    ('sai', 'ALL Indicators'),
     ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
 ]
 _GROUP_KEYS = {k for k, _ in GROUPS}
@@ -80,7 +81,7 @@ def group_of(who: str) -> Optional[str]:
         try:
             from trading_app.service.simple_trader_live_engine import SPECS
             sp = SPECS.get(int(m.group(1)))
-            return _ST_KIND.get(getattr(sp, 'kind', None), 'st')
+            return getattr(sp, 'group', '') or _ST_KIND.get(getattr(sp, 'kind', None), 'st')
         except Exception:
             return 'st'
     return None

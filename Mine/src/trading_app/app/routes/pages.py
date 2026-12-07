@@ -267,7 +267,7 @@ def cpr_logic():
 @login_required
 def algo():
     """Live Algo trading page (2nd candle / swing momentum / TMF / EMA Confluence / CPR / ST+BB+RSI)."""
-    from trading_app.service.simple_trader_live_engine import HULL_TABS, MINE_TABS, SPECS, TST_TABS, mine_serial, tst_serial
+    from trading_app.service.simple_trader_live_engine import HULL_TABS, MINE_TABS, SAI_TABS, SPECS, TST_TABS, mine_serial, tst_serial
     mine_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar,
                   'symbol': SPECS[n].symbol, 'serial': mine_serial(n)}
                  for n, key, p in MINE_TABS]
@@ -276,7 +276,9 @@ def algo():
     tst_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar, 'symbol': SPECS[n].symbol,
                  'serial': tst_serial(n)}
                 for n, key, p in TST_TABS]
-    return render_template('algo.html', mine_tabs=mine_tabs, hull_tabs=hull_tabs, tst_tabs=tst_tabs)
+    sai_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar}
+                for n, key, p in SAI_TABS]
+    return render_template('algo.html', mine_tabs=mine_tabs, hull_tabs=hull_tabs, tst_tabs=tst_tabs, sai_tabs=sai_tabs)
 
 
 @pages_bp.route('/trading')

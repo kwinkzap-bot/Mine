@@ -104,37 +104,6 @@ def test_rank_quality_prefers_rupee_drawdown_and_net():
     assert passed == 6 and (ordered[0]['max_dd_rs'], ordered[0]['net_rs']) == (3000, 8000)
 
 
-def _hourly_walk(days=400, seed=5):
-    rng = np.random.default_rng(seed)
-    rows, px = [], 100.0
-    for d in pd.bdate_range('2024-01-01', periods=days):
-        t = pd.Timestamp(f'{d.date()} 09:15')
-        for k in range(6):
-            px *= 1 + rng.normal(0.0004, 0.004)
-            rows.append({'date': t + pd.Timedelta(hours=k), 'open': px, 'high': px * 1.002,
-                         'low': px * 0.998, 'close': px, 'volume': 0})
-    return pd.DataFrame(rows)
-
-
-def test_positional_carries_trades_across_sessions():
-    kw = dict(use_ema=False, use_cci=False, use_wr=False, use_pivot=False, use_cpr_narrow=False,
-              use_rsi=False, rsi_cap=101)
-    df = _hourly_walk()
-    held = StAllIndicatorsEngine(df, positional=True, **kw).run()[0]
-    intraday = StAllIndicatorsEngine(df, positional=False, **kw).run()[0]
-    assert held and max(t['days_held'] for t in held) >= 1
-    assert all(t['days_held'] == 0 for t in intraday)
-
-
-def test_positional_board_uses_looser_trade_floors(monkeypatch):
-    from trading_app.Backtest import simple_trader_optimise as sto
-    monkeypatch.setattr(sto, 'GATE_SHORTLIST', 1)
-    res = sto.optimise('st_all_indicators', _hourly_walk(), {'positional': True}, from_date='2024-01-01')
-    assert res['positional'] is True
-    assert (res['min_trades'], res['min_board_trades']) == (sto.POSITIONAL_MIN_TRADES, sto.POSITIONAL_MIN_BOARD)
-    assert res['results'] is not None
-
-
 def _fake_feed(monkeypatch, per_day):
     """attach_positional_legs against a scripted option feed: {date: [(HH:MM, o, h, l, c), ...]}."""
     from datetime import date
@@ -191,11 +160,6 @@ def test_positional_trailing_stop_carries_across_sessions(monkeypatch):
     assert t['exit_reason'] == 'Trailing SL' and t['exit_premium'] == 115.0 and t['exit_time'].startswith('2025-01-03 09:15')
 
 
-def test_positional_engine_has_no_window_and_one_entry_a_day():
-    e = StAllIndicatorsEngine(_hourly_walk(5), positional=True, entry_start='10:30', max_trades_per_day=5)
-    assert (e.max_trades_per_day, e.entry_start, e.entry_end) == (1, 9 * 60 + 15, 23 * 60 + 59)
-
-
 def _minute_walk(days=40, seed=11):
     rng = np.random.default_rng(seed)
     rows, px = [], 100.0
@@ -232,29 +196,27 @@ def _small_grid(monkeypatch, sto):
 
 def test_timeframe_lists_are_the_dropdowns_own():
     from trading_app.Backtest import simple_trader_optimise as sto
-    assert sto.TIMEFRAMES == {'intraday': ('minute', '2minute', '3minute', '5minute', '15minute'),
-                              'positional': ('60minute', 'day')}
+    assert sto.TIMEFRAMES == {'intraday': ('minute', '2minute', '3minute', '5minute', '15minute')}   # 1h / 1d removed
 
 
 def test_find_best_params_has_one_board_per_timeframe(monkeypatch):
     from trading_app.Backtest import simple_trader_optimise as sto
     _small_grid(monkeypatch, sto)
     monkeypatch.setattr(sto, 'TF_SHORTLIST', 1)
-    monkeypatch.setattr(sto, 'TIMEFRAMES', {'intraday': ('3minute', '15minute'), 'positional': ('60minute', 'day')})
+    monkeypatch.setattr(sto, 'TIMEFRAMES', {'intraday': ('3minute', '5minute', '15minute')})
     calls = []
     boards = sto.optimise_timeframes('st_all_indicators', _bars_for(_minute_walk()),
                                      {'interval': '15minute', 'ema_period': 20}, from_date='2025-01-01',
                                      progress=lambda done, total, **kw: calls.append(kw))
-    assert list(boards) == ['3minute', '15minute', '60minute', 'day']                 # the dropdown's order
+    assert list(boards) == ['3minute', '5minute', '15minute']                         # the dropdown's order
     for tf, b in boards.items():
         assert b['swept'][:2] == ['timeframe', 'gates'] and b['timeframes'] in ([tf], [])
         assert {r['timeframe'] for r in b['results']} <= {tf}                         # its own rows only
-        assert b['mode'] == 'strategy' and b['positional'] == (tf in ('60minute', 'day'))
+        assert b['mode'] == 'strategy' and b['positional'] is False
         assert b['gate_shortlist'] <= 2                                               # TF_SHORTLIST, + the page's own subset
     assert boards['3minute']['results'] and boards['15minute']['results']
-    assert (boards['3minute']['positional'], boards['60minute']['positional']) == (False, True)
     assert boards['15minute']['current']['timeframe'] == '15minute'                  # the page's own frame only
-    assert all(boards[tf]['current'] is None for tf in ('3minute', '60minute', 'day'))
+    assert all(boards[tf]['current'] is None for tf in ('3minute', '5minute'))
     assert {kw['board'] for kw in calls} == set(boards)
 
 
@@ -425,6 +387,6 @@ def test_touch_stop_is_timed_to_the_minute_it_crossed():
 def test_find_best_params_walks_the_stop_on_every_board():
     from trading_app.Backtest import simple_trader_optimise as sto
     assert 'stop_mode' in sto.EXIT_AXES and 'stop_mode' not in sto.SESSION_AXES
-    e = StAllIndicatorsEngine(_df(), positional=True)
+    e = StAllIndicatorsEngine(_df())
     sto._apply_row(e, ['stop_mode'], {'stop_mode': 'touch'}, {})
     assert e.stop_mode == 'touch'

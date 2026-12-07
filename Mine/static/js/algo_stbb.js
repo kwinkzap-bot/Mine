@@ -27,6 +27,11 @@ for (let n = 1; n <= 7; n++) {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: m.symbol || 'SENSEX', pfx: 'ST' + m.n, simple: true,
                      group: 'tst-' + (m.symbol || 'SENSEX'), label: `3 SuperTrend · ${m.serial || i + 1}. ${m.tab}`, tst: true };
 });
+// The ALL Indicators group: the /backtest 🎓 ALL Indicators ★ group's intraday rows (strategies 70-73), window.SAI_TABS.
+(window.SAI_TABS || []).forEach((m, i) => {
+    _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
+                     group: 'sai', label: `ALL Indicators · ${i + 1}. ${m.tab}`, sai: true };
+});
 Object.values(_STBB).forEach(c => Object.assign(c, { timer: null, mode: null, book: 'all', history: [] }));
 
 const _stbbEl = (c, id) => document.getElementById(c.p + id);
@@ -112,6 +117,12 @@ function _stbbRender(c, key, d) {
             + `no target, square-off ${s.exit_cutoff || '15:14'}` + (s.sl_pct ? ` · premium stop-loss ${s.sl_pct}% under the fill` : ', no premium stop')
             + (s.tsl_x && s.tsl_y ? `, trailing +${s.tsl_y}% of entry per +${s.tsl_x}% risen` : '') + ` · up to ${s.max_trades} trade(s) a day`
             + (s.modes && s.modes !== 'bounce' ? ` · a Through whose break candle closes with the SuperTrend still against it is out at that close` : '');
+    } else if (c.sai) {
+        _stbbEl(c, 'Rule').textContent = `${d.rule || ''}`
+            + (s.sl_pct ? ` · live: premium stop-loss ${s.sl_pct}% under the fill` : ' · no premium stop')
+            + (s.tsl_x && s.tsl_y ? `, trailing +${s.tsl_y}% of entry per +${s.tsl_x}% risen` : ', no trail')
+            + ` · up to ${s.max_trades} trade(s) a day, re-entering on the next signal after a stop`
+            + (d.live_armed && s.backstop_pct ? ` · broker SL-M rests at the initial stop` : '');
     } else if (c.simple) {
         _stbbEl(c, 'Rule').textContent = `${d.rule || ''} · stop-loss ${s.sl_pct}% under the fill`
             + (s.tsl_x && s.tsl_y ? `, trailing +${s.tsl_y}% of entry per +${s.tsl_x}% risen` : ', no trail')

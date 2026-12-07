@@ -36,6 +36,7 @@
         <button class="ag-tab"        id="algo-tab-mine" data-grp="option"            onclick="algoSwitch('mine-nifty')">ST Touch Break</button>
         {% if hull_tabs %}<button class="ag-tab"        id="algo-tab-hull" data-grp="option"            onclick="algoSwitch('{{ hull_tabs[0].key }}')">Hull Suite</button>{% endif %}
         {% if tst_tabs %}<button class="ag-tab"        id="algo-tab-tst" data-grp="option"             onclick="algoSwitch('{{ tst_tabs[0].key }}')">3 SuperTrend</button>{% endif %}
+        {% if sai_tabs %}<button class="ag-tab"        id="algo-tab-sai" data-grp="option"             onclick="algoSwitch('{{ sai_tabs[0].key }}')">ALL Indicators</button>{% endif %}
         <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock"  onclick="algoSwitch('ema-confluence')">EMA Confluence</button>
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')">Swing Momentum</button>
     </div>
@@ -269,6 +270,10 @@
     {# The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows, one sub-tab each (simple_trader_live_engine.TST_TABS: SENSEX 54-60, NIFTY 61, BANKNIFTY 62-66). #}
     {% for m in tst_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='tst', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
+
+    {# The ALL Indicators group: the /backtest 🎓 ALL Indicators ★ group's rows, one sub-tab each (simple_trader_live_engine.SAI_TABS, specs 70-73). #}
+    {% for m in sai_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='sai', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol='NIFTY', pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
+    {% endfor %}
     {% include 'algo_ema_confluence.html' %}
 
     <!-- ════════════════════════════════════════════════════════ -->
@@ -312,7 +317,7 @@
 <script src="{{ url_for('static', filename='js/algo_tmf.js') }}?v={{ sv('js/algo_tmf.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_cpr.js') }}?v={{ sv('js/algo_cpr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
-<script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.HULL_TABS = {{ (hull_tabs or [])|tojson }}; window.TST_TABS = {{ (tst_tabs or [])|tojson }};</script>
+<script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.HULL_TABS = {{ (hull_tabs or [])|tojson }}; window.TST_TABS = {{ (tst_tabs or [])|tojson }}; window.SAI_TABS = {{ (sai_tabs or [])|tojson }};</script>
 <script src="{{ url_for('static', filename='js/algo_stbb.js') }}?v={{ sv('js/algo_stbb.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_simple_combined.js') }}?v={{ sv('js/algo_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_ema_confluence.js') }}?v={{ sv('js/algo_ema_confluence.js') }}"></script>

@@ -15,6 +15,11 @@ window.BtCombinedReport = function (o) {
     const basis = o.basis || (() => 'net');
     o.groupLabel = o.groupLabel || 'Strategy';
     let equityChart = null, page = 0;
+    // ▾ / ▸ on each section heading: a folded section stays folded across repaints (ticking rows, paging, sorting).
+    const folded = new Set();
+    const sec = (key, html) => `<div class="bc-sec bc-sec-fold" data-fold="${key}" title="Click to expand / collapse">`
+        + `<span class="bc-caret">${folded.has(key) ? '▸' : '▾'}</span>${html}</div>`;
+    const body = (key, html) => `<div class="bc-fold-body" data-body="${key}"${folded.has(key) ? ' style="display:none"' : ''}>${html}</div>`;
     const PAGE = 25;
     const inr = (v, sign) => (v < 0 ? '-' : (sign && v > 0 ? '+' : '')) + '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN');
     // Compact ₹ for the breakdown panels: 2.53L, 12.4k, 850.
@@ -230,11 +235,11 @@ window.BtCombinedReport = function (o) {
             ${card('Return / drawdown', s.dd > 0 ? (s.net / s.dd).toFixed(2) : '—', 'P&amp;L ÷ max drawdown')}
           </div>
 
-          <div class="bc-sec">Equity curve <small>combined ${basis() === 'gross' ? 'gross' : 'net'} ₹ by trade date; thin lines are each ${o.groupLabel.toLowerCase()} alone</small></div>
-          <div class="bc-chart"><canvas class="bc-equity"></canvas></div>
+          ${sec('eq', `Equity curve <small>combined ${basis() === 'gross' ? 'gross' : 'net'} ₹ by trade date; thin lines are each ${o.groupLabel.toLowerCase()} alone</small>`)}
+          ${body('eq', '<div class="bc-chart"><canvas class="bc-equity"></canvas></div>')}
 
-          <div class="bc-sec">P&amp;L breakdown</div>
-          <div class="bc-grid3">
+          ${sec('pnl', 'P&amp;L breakdown')}
+          ${body('pnl', `<div class="bc-grid3">
             <section class="bc-panel"><h4>By ${o.groupLabel.toLowerCase()}</h4>${breakdown('g-strat', byStrat, o.groupLabel)}</section>
             <section class="bc-panel"><h4>By year</h4>${breakdown('g-year', byYear, 'Year')}</section>
             <section class="bc-panel"><h4>By day of week (entry)</h4>${breakdown('g-dow', dowEntries, 'Day')}</section>
@@ -242,16 +247,18 @@ window.BtCombinedReport = function (o) {
             <section class="bc-panel"><h4>By trade type</h4>${breakdown('g-side', bySide, 'Type')}</section>
             <section class="bc-panel"><h4>By exit reason</h4>${breakdown('g-why', byWhy, 'Reason')}</section>
           </div>
-          <section class="bc-panel bc-wide"><h4>Month by month</h4>
-          <div class="bc-scroll">${heat(rows)}</div></section>
+`)}
 
-          <div class="bc-sec">Trade history <small>${rows.length} trades · click a header to sort</small>
-            <button type="button" class="bc-csv" data-csv="1">Download CSV</button></div>
-          <div class="bc-scroll"><table class="bc-tbl bc-hist">${gridHead('hist', HIST_COLS, HIST_DEFAULT)}<tbody>${
+          ${sec('month', 'Month by month')}
+          ${body('month', `<section class="bc-panel bc-wide"><div class="bc-scroll">${heat(rows)}</div></section>`)}
+
+          ${sec('hist', `Trade history <small>${rows.length} trades · click a header to sort</small>
+            <button type="button" class="bc-csv" data-csv="1">Download CSV</button>`)}
+          ${body('hist', `<div class="bc-scroll"><table class="bc-tbl bc-hist">${gridHead('hist', HIST_COLS, HIST_DEFAULT)}<tbody>${
             hist.map(r => '<tr>' + HIST_COLS.map(c =>
                 `<td class="${c.right ? 'r ' : ''}${c.cls ? c.cls(r) : ''}">${c.html(r)}</td>`).join('') + '</tr>').join('')
           }</tbody></table></div>
-          <div class="bc-pager">${pager(page, pages)}</div>`;
+          <div class="bc-pager">${pager(page, pages)}</div>`)}`;
 
         drawEquity(rows);
     }
@@ -331,6 +338,16 @@ window.BtCombinedReport = function (o) {
         const pg = e.target.closest('[data-page]');
         if (pg) { page = parseInt(pg.dataset.page, 10); paint(); return; }
         if (e.target.closest('[data-csv]')) { downloadCsv(); return; }
+        const fold = e.target.closest('[data-fold]');
+        if (fold) {
+            const k = fold.dataset.fold, b = box.querySelector(`[data-body="${k}"]`);
+            folded.has(k) ? folded.delete(k) : folded.add(k);
+            if (b) b.style.display = folded.has(k) ? 'none' : '';
+            const c = fold.querySelector('.bc-caret');
+            if (c) c.textContent = folded.has(k) ? '▸' : '▾';
+            if (k === 'eq' && !folded.has(k) && equityChart) equityChart.resize();
+            return;
+        }
         const th = e.target.closest('th[data-grid]');
         if (th) {
             const id = th.dataset.grid, k = th.dataset.k;
@@ -562,7 +579,7 @@ window.BtCombinedReport = function (o) {
         if (running) return false;
         running = true; cancelled = false;
         if (window.BtRbi) window.BtRbi.quiet(true);
-        const from = $(P + 'From').value || cfg.from || '2019-04-01', to = $(P + 'To').value || todayIso();
+        const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         $(P + 'Run').textContent = 'Stop'; $(P + 'Best').disabled = true;
         const key = from + '|' + to;
         let todo = list || DEFS.filter(d => selected.has(d.id));
@@ -581,7 +598,7 @@ window.BtCombinedReport = function (o) {
     // ⚡ Optimize: every strategy not yet run is run, then the Combined — Best Params search ticks the set.
     let bestNote = '';
     async function findBest() {
-        const from = $(P + 'From').value || cfg.from || '2019-04-01', to = $(P + 'To').value || todayIso();
+        const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         const key = from + '|' + to;
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
         const items = DEFS.filter(d => state[d.id].status === 'done').map(d => ({ id: d.id, rows: state[d.id].trades }));
@@ -622,7 +639,7 @@ window.BtCombinedReport = function (o) {
             </div>
           </div>`;
         document.body.appendChild(modal);
-        $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2019-04-01');
+        $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2020-01-01');
         $(P + 'To').value = rangeOverride ? rangeOverride[1] : todayIso();
         $(P + 'Close').addEventListener('click', close);
         report = window.BtCombinedReport({
@@ -772,7 +789,7 @@ window.BtCombinedReport = function (o) {
                 await runOne(d, from, to);
             }
         } finally { running = false; progressHook = null; paintStatus(); }
-        return defs.map(d => ({ id: d.id, name: d.name, symbol: d.symbol, status: state[d.id].status,
+        return defs.map(d => ({ id: d.id, name: d.name, symbol: d.symbol, group: d.group, status: state[d.id].status,
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
@@ -780,7 +797,7 @@ window.BtCombinedReport = function (o) {
     }
 
     const simple = groupCombined({
-        prefix: 'bc', defs: SIMPLE_DEFS, title: 'Combined — Simple Trader', basis: 'gross', from: '2019-04-01',
+        prefix: 'bc', defs: SIMPLE_DEFS, title: 'Combined — Simple Trader', basis: 'gross', from: '2020-01-01',
         subtitle: 'All selected strategies merged into one book. ₹ = premium points × lots × lot size, net of brokerage.',
         csvName: 'combined_simpler_trader.csv',
     });
@@ -827,6 +844,32 @@ window.BtCombinedReport = function (o) {
         }),
         }));
     };
+    // 🎓 ALL Indicators ★ (window.BT_SAI_ROWS, set by backtest.js like the two above): the payload is what picking the row
+    // (saiApplyRow) + BACKTEST send — the row's gates and numbers, the page's for what it does not set, ≈250 CE, premium SL
+    // 15 % + trail 15 / 10. All intraday (the 1-hour / 1-day rows were removed on 2026-12-07).
+    const SAI_GATE = { st: 'ST', rsi: 'RSI', bb: 'BB', wr: '%R', cci: 'CCI', ema: 'EMA', pivot: 'PP' };
+    const SAI_DFLT = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
+        cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
+    const saiDefs = () => (window.BT_SAI_ROWS || []).map((t, i) => {
+        const g = String(t.gates || '').split('+');
+        const v = k => (t[k] ?? SAI_DFLT[k]);
+        return {
+            id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: 'NIFTY',
+            interval: t.timeframe, lot: 65, side: 'CE',
+            build: () => ({
+                premium: 250, price_options: true, direction: 'long',
+                st_period: v('st_period'), st_mult: v('st_mult'), rsi_period: 14, rsi_level: v('rsi_level'), rsi_cap: 85,
+                wr_period: 14, wr_level: v('wr_level'), bb_period: v('bb_period'), bb_mult: v('bb_mult'),
+                cci_period: 20, cci_level: v('cci_level'), ema_period: 200,
+                ...Object.fromEntries(Object.entries(SAI_GATE).map(([k, lbl]) => ['use_' + k, g.includes(lbl)])),
+                cpr_narrow: g.includes('CPR') ? v('cpr_narrow') : 0, stop_mode: v('stop_mode'),
+                sl_pct: 15, tsl_x: 15, tsl_y: 10,
+                entry_start: v('entry_start'), entry_end: v('entry_end'), exit_cutoff: v('exit_cutoff'),
+                max_trades_per_day: v('max_trades_per_day'),
+                lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 0,
+            }),
+        };
+    });
     let hs = null, tst = null;
     const hsGroup = () => hs || (hs = groupCombined({
         prefix: 'bch', defs: hsDefs(), title: 'Combined — Hull Suite', basis: 'net', from: '2020-01-01',
@@ -840,7 +883,7 @@ window.BtCombinedReport = function (o) {
     }));
 
     // 🧩 All groups: every row of every group that has its own Combined popup — 🎓 Simple Trader 1-7, 🧲 ST Touch
-    // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★ — in one popup, one section (with its own tick box) per group. The defs
+    // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★, 🎓 ALL Indicators ★ — in one popup, one section (with its own tick box) per group. The defs
     // are copies (groupCombined colours them), so the group popups keep their own colours and runs. Nothing runs on
     // open: Run combined backtests the ticked rows not yet run for the dates, then all of them again once every one has.
     // ⚖ vs Live rows (backtest.js, the Best Params popup): the live rows of a board's own group and index, backtested
@@ -855,20 +898,27 @@ window.BtCombinedReport = function (o) {
 
     let all = null;
     const allGroup = () => all || (all = (() => {
-        const sets = [['🎓 Simple Trader', SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()]];
+        const sets = [['🎓 Simple Trader', SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()],
+                      ['🎓 ALL Indicators ★', saiDefs()]];
         const defs = [];
         sets.forEach(([g, ds]) => ds.forEach(d => defs.push({ ...d, group: g, name: (g === '🎓 Simple Trader' ? 'ST ' : '') + d.name })));
         defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
         return groupCombined({
             prefix: 'bca', defs, title: 'Combined — All groups', basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
-            subtitle: 'Every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★ — tick rows or whole groups, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.',
+            subtitle: 'Every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★ and 🎓 ALL Indicators ★ — tick rows or whole groups, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_groups.csv',
         });
     })());
+    // 🧩 + All groups (backtest.js, the Best Params popup): every row of every group above, backtested on the board's
+    // dates through the All groups popup (a row it has already run on those dates is reused) — each carries its group.
+    window.BtAllGroupRows = {
+        groups: ['🎓 Simple Trader', '🧲 ST Touch Break', '🌀 Hull Suite ★', '🟢 3 SuperTrend ★', '🎓 ALL Indicators ★'],
+        fetch: (from, to, onStatus) => allGroup().fetchRows(() => true, from, to, onStatus),
+    };
     const allBtn = btn.cloneNode(false);
     allBtn.id = 'btCombinedAllBtn';
     allBtn.textContent = '🧩 All groups';
-    allBtn.title = 'Every backtest group\'s rows (Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★) in one Combined popup — tick what to merge';
+    allBtn.title = 'Every backtest group\'s rows (Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★, ALL Indicators ★) in one Combined popup — tick what to merge';
     allBtn.style.display = '';
     btn.after(allBtn);
     allBtn.addEventListener('click', () => allGroup().open());
@@ -1054,7 +1104,34 @@ window.BtCombinedCapital = function (box, list) {
                 + `<td>${p.trades}</td><td>${p.days}</td><td>${p.rowDay}${p.rowDayAt ? ` <small>(${esc(p.rowDayAt)})</small>` : ''}</td>`
                 + `<td>${inr(p.max)}</td><td>${p.maxLots}</td><td>${who.includes(p.it) ? 'yes' : '—'}</td></tr>`).join('')}</tbody>
         </table></div>`;
+    window.BtFoldH4(box);
 };
+
+/* ▾ / ▸ on every <h4> of a panel (💰 Capital needed, 📅 Trades on the same day): each heading folds what follows it, up
+ * to the next <h4>. Default open; a folded heading (keyed by its text without numbers) stays folded across repaints. */
+window.BtFoldH4 = (function () {
+    'use strict';
+    const folded = new Set();
+    const keyOf = (h) => h.textContent.replace(/[▾▸]/g, '').replace(/[\d,]+/g, '#').trim();
+    return function (box) {
+        if (!box) return;
+        [...box.querySelectorAll(':scope > h4')].forEach(h => {
+            const key = keyOf(h);
+            const wrap = document.createElement('div');
+            wrap.className = 'bc-fold-body';
+            while (h.nextSibling && !(h.nextSibling.nodeType === 1 && h.nextSibling.tagName === 'H4')) wrap.appendChild(h.nextSibling);
+            h.after(wrap);
+            const caret = document.createElement('span');
+            caret.className = 'bc-caret';
+            h.prepend(caret);
+            h.classList.add('bc-sec-fold');
+            h.title = 'Click to expand / collapse';
+            const sync = () => { caret.textContent = folded.has(key) ? '▸ ' : '▾ '; wrap.style.display = folded.has(key) ? 'none' : ''; };
+            h.addEventListener('click', () => { folded.has(key) ? folded.delete(key) : folded.add(key); sync(); });
+            sync();
+        });
+    };
+})();
 
 /* Backtest page — "Combined" popup for Candle Breakout (🔴 Live group).
  *
@@ -1237,7 +1314,7 @@ window.BtCombinedCapital = function (box, list) {
           </div>`;
         document.body.appendChild(modal);
         const b = window.BtScBoard || {};
-        $('bccFrom').value = ($('startDate') || {}).value || b.start || '2019-04-01';
+        $('bccFrom').value = ($('startDate') || {}).value || b.start || '2020-01-01';
         $('bccTo').value = ($('endDate') || {}).value || b.end || '';
         $('bccClose').addEventListener('click', close);
         report = window.BtCombinedReport({

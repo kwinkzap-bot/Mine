@@ -64,6 +64,9 @@ def _minute_before(hhmm) -> Optional[str]:
 def _label(spec: sim.Spec) -> str:
     """The title on this algo's alerts. A Touch Break row carries the serial /algo and /backtest show for it:
     its place among its index's tabs (sim.mine_serial), not its spec number."""
+    if spec.group == 'sai':
+        serial = [n for n, _key, _p in sim.SAI_TABS].index(spec.n) + 1
+        return f'ALL Indicators · {serial}. {spec.tab}'
     if spec.kind == 'hs':
         serial = [n for n, _key, _p in sim.HULL_TABS].index(spec.n) + 1
         return f'Hull Suite · {serial}. {spec.tab}'
@@ -129,6 +132,10 @@ def settings(username, p: SimpleProfile) -> Dict[str, Any]:
                  # the touch candle on the trade's side of the session VWAP (ST<n>_VWAP_SIDE true/false)
                  vwap_side=_uvar(username, f'{p.pfx}_VWAP_SIDE', str(sp.fixed.get('vwap_side', False))).lower()
                  in ('1', 'true', 'yes'))
+    if sp.group == 'sai':                      # ALL Indicators: the row's candles, window and SuperTrend exit
+        s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '15:14'),
+                 exit_cutoff=sp.fixed.get('exit_cutoff', '15:14'), stop_mode=sp.fixed.get('stop_mode', 'close'),
+                 stop_touch=1 if sim.touch_stop(sp) else 0, tab=sp.tab)
     if sp.kind == 'hs':                        # Hull Suite: the row's candles, window and its two non-numeric settings
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '14:30'),
                  exit_cutoff=sp.fixed.get('exit_cutoff', '15:15'), slow_slope=sp.fixed.get('slow_slope', True),
@@ -230,7 +237,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
                 return events
             self.state['spot'] = spot
             return events + mod.on_price(day, spot, _hhmm(now), s, self.spec.bar)
-        if self.spec.kind != 'tb' or not tb.watching(day, _hhmm(now), s, self.spec.bar):
+        if not self._touch_kind() or not tb.watching(day, _hhmm(now), s, self.spec.bar):
             return []
         events = self._minute_events(day, now, s)
         if any(ev['event'] == 'exit' for ev in events):
@@ -285,6 +292,11 @@ class SimpleTraderAlgo(StBbRsiAlgo):
                 break
         return events
 
+    def _touch_kind(self) -> bool:
+        """ST Touch Break, or a candle-signal row with the touch stop (ALL Indicators): an index stop between candles,
+        watched on the poll and each closed minute by st_touch_break_live_engine's on_price / on_minute."""
+        return self.spec.kind == 'tb' or sim.touch_stop(self.spec)
+
     def _today_minutes(self, today: date) -> List[Dict[str, Any]]:
         """Today's 1-minute bars of the series the candles are built from (the same provider chain)."""
         from trading_app.service import multichart_service as mc
@@ -302,7 +314,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         Short, line 23,247.81) the index went above it only by 2 pts, late in the 13:57 minute, and the
         exit's 239 fill came at 13:57:56 — a premium that fell 249 → 239.25 inside that minute."""
         wait = super()._poll_wait(now)
-        if self.spec.kind not in ('tb', 'hs', 'tst') or not self.state:
+        if not (self.spec.kind in ('hs', 'tst') or self._touch_kind()) or not self.state:
             return wait
         spot = self.state.get('spot')
         if not spot:

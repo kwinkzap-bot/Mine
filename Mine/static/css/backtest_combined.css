@@ -120,3 +120,10 @@
 .bc-group.bc-sym { border-top: 0; padding-top: 0; }
 .bc-group.bc-sym + .bc-group.bc-sym { border-top: 1px dotted var(--oip-border); padding-top: 4px; }
 .bc-sym-hd { flex-basis: 120px; font-weight: 600; }
+
+/* ▾ / ▸ foldable section headings (Equity curve, P&L breakdown, Trade history) and Best Params row blocks */
+.bc-sec-fold, .sbr-comb-fold { cursor: pointer; user-select: none; }
+.bc-caret { display: inline-block; width: 12px; font-size: 11px; color: var(--oip-text-muted, #6b7280); }
+.sbr-comb-outer { border: 1px solid var(--oip-border, #e5e7eb); border-radius: 8px; padding: 4px 10px 6px; margin: 0 0 8px; }
+.sbr-comb-outer-h { font-size: 13px; }
+.sbr-comb-outer-b { padding-left: 14px; }

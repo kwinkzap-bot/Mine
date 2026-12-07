@@ -568,6 +568,54 @@ document.addEventListener('DOMContentLoaded', function() {
         if (tf) tf.value = t.timeframe;
     }
 
+    // The 🎓 ALL Indicators ★ group: the intraday rows the user ticked on the ALL Indicators Find Best Params board
+    // (2026-12-06, NIFTY 2020-01-01 → 2026-12-06, ≈250 CE, premium SL 15 % + trail 15 / 10, 1 lot — each re-run equal to
+    // the board's trades and ₹ to the rupee). They run live on /algo → ALL Indicators 1-4 (specs 70-73). The 1-hour /
+    // 1-day (positional) rows and timeframes were removed on 2026-12-07 at the user's ask. Each is the st_all_indicators
+    // strategy, told apart by data-sai-row; picking one fills the form (still editable). `gates` is the board's label;
+    // CPR off = narrow 0. Board: trades · net ₹.
+    const SAI_ROWS = [
+        { n: 'm1', tab: 'NIFTY - Buy - 1m - #1', timeframe: 'minute', gates: 'ST+RSI+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 1.5,
+          bb_period: 20, bb_mult: 3, rsi_level: 70, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+          entry_start: '09:15', entry_end: '13:00', max_trades_per_day: 5, exit_cutoff: '15:14', board: '206 · ₹82,655' },
+        { n: 'm2', tab: 'NIFTY - Buy - 1m - #2', timeframe: 'minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 7, st_mult: 1.5,
+          bb_period: 20, bb_mult: 3, rsi_level: 70, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+          entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', board: '297 · ₹1,20,303' },
+        { n: 't1', tab: 'NIFTY - Buy - 3m - #1', timeframe: '3minute', gates: 'ST+BB+%R+PP+CPR', st_period: 7, st_mult: 2,
+          bb_period: 15, bb_mult: 3, wr_level: -40, cpr_narrow: 0.2, stop_mode: 'touch',
+          entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', board: '251 · ₹2,17,022' },
+        { n: 't3', tab: 'NIFTY - Buy - 3m - #3', timeframe: '3minute', gates: 'ST+BB+%R+PP+CPR', st_period: 7, st_mult: 2,
+          bb_period: 15, bb_mult: 3, wr_level: -40, cpr_narrow: 0.2, stop_mode: 'close',
+          entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', board: '248 · ₹2,08,043' },
+    ];
+    const SAI_GATE = { st: 'ST', rsi: 'RSI', bb: 'BB', wr: '%R', cci: 'CCI', ema: 'EMA', pivot: 'PP' };
+    const SAI_ROW_IDS = { st_period: 'saiStLen', st_mult: 'saiStFactor', bb_period: 'saiBbLen', bb_mult: 'saiBbMult',
+        rsi_level: 'saiRsiLevel', wr_level: 'saiWrLevel', cci_level: 'saiCciLevel', cpr_narrow: 'saiCprNarrow',
+        stop_mode: 'saiStopMode', entry_start: 'saiEntryStart', entry_end: 'saiEntryEnd', exit_cutoff: 'saiExitCutoff',
+        max_trades_per_day: 'saiMaxTrades' };
+    // The page's own numbers for what a row does not set (its gate is off).
+    const SAI_ROW_DEFAULTS = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
+        cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
+    function saiSelectedRow() {
+        const n = strategySelect?.selectedOptions[0]?.dataset.saiRow;
+        return n ? SAI_ROWS.find(t => String(t.n) === n) || null : null;
+    }
+    function saiApplyRow(t) {
+        const set = (id, v) => { const el = document.getElementById(id); if (!el) return;
+                                 if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
+        const tf = document.getElementById('interval');
+        if (tf) tf.value = t.timeframe;
+        Object.entries(SAI_ROW_IDS).forEach(([k, id]) => set(id, t[k] ?? SAI_ROW_DEFAULTS[k]));
+        const on = t.gates.split('+');
+        Object.entries(SAI_GATE).forEach(([g, label]) => set('saiUse' + g[0].toUpperCase() + g.slice(1), on.includes(label)));
+        if (!on.includes('CPR')) set('saiCprNarrow', 0);           // CPR off = narrow 0, as the board ran it
+        set('saiRsiLen', 14); set('saiWrLen', 14); set('saiCciLen', 20); set('saiEmaLen', 200); set('saiRsiCap', 85);
+        set('saiPriceOptions', true); set('saiPremium', '250'); set('saiSlPct', 15); set('saiTslX', 15); set('saiTslY', 10);
+        set('saiCompound', false);
+        set('startDate', '2020-01-01');
+    }
+    window.BT_SAI_ROWS = SAI_ROWS;
+
     // The 🟢 3 SuperTrend ★ group: seven rows the user ticked on the 3 SuperTrend Touch Find Best Params 🧩 Combined popup
     // (2026-12-02, SENSEX 2020-01-01 → 2026-12-02, intraday, option P&L net of brokerage, 1 lot). All seven are the board's
     // 5-minute rows (each re-run equal to the board's trades and ₹). Each is the triple_st strategy, told apart by
@@ -842,7 +890,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 intervalSelect.value = '3minute';
             }
-            if (startDateInput) startDateInput.value = '2019-04-01';
+            if (startDateInput) startDateInput.value = '2020-01-01';
             if (val === 'simpler_trader') applySimplerTraderPreset();
             updatePcInvestment();
 
@@ -883,7 +931,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
-            if (startDateInput) startDateInput.value = '2019-04-01';
+            if (startDateInput) startDateInput.value = '2020-01-01';
             updatePcInvestment();
 
         } else if (val === 'st_rsi_pp_bb') {
@@ -896,7 +944,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
-            if (startDateInput) startDateInput.value = '2019-04-01';
+            if (startDateInput) startDateInput.value = '2020-01-01';
             updatePcInvestment();
 
         } else if (val === 'st_rsi_pp_bb_fut') {
@@ -909,7 +957,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '5minute';
-            if (startDateInput) startDateInput.value = '2019-04-01';
+            if (startDateInput) startDateInput.value = '2020-01-01';
             updatePcInvestment();
 
         } else if (val === 'st_rsi_cci_wr_pp_bb_fut') {
@@ -922,7 +970,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
-            if (startDateInput) startDateInput.value = '2019-04-01';
+            if (startDateInput) startDateInput.value = '2020-01-01';
             updatePcInvestment();
 
         } else if (val === 'st_rsi_cpr_bb_sx') {
@@ -965,8 +1013,9 @@ document.addEventListener('DOMContentLoaded', function() {
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
-            if (startDateInput) startDateInput.value = '2019-04-01';
-            applySaiPositional();
+            if (startDateInput) startDateInput.value = '2020-01-01';
+            const saiRow = saiSelectedRow();
+            if (saiRow) saiApplyRow(saiRow);
             updatePcInvestment();
 
         } else if (val === 'st_touch_break') {
@@ -1134,12 +1183,14 @@ document.addEventListener('DOMContentLoaded', function() {
     const STB_GROUP = 'st_touch_break';
     const HS_GROUP = 'hull_suite_rows';                   // 🌀 Hull Suite ★: HS_ROWS, data-hs-row
     const TST_GROUP = 'triple_st_rows';                   // 🟢 3 SuperTrend ★: TST_ROWS, data-tst-row
-    const ROW_GROUP_KEY = { [STB_GROUP]: 'stbRow', [HS_GROUP]: 'hsRow', [TST_GROUP]: 'tstRow' };
-    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow));
+    const SAI_GROUP = 'st_all_indicators_rows';           // 🎓 ALL Indicators ★: SAI_ROWS, data-sai-row
+    const ROW_GROUP_KEY = { [STB_GROUP]: 'stbRow', [HS_GROUP]: 'hsRow', [TST_GROUP]: 'tstRow', [SAI_GROUP]: 'saiRow' };
+    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow));
     const STRATEGY_STATUS = {
         [STB_GROUP]: ['st_touch_break'],
         [HS_GROUP]: ['hull_suite'],
         [TST_GROUP]: ['triple_st'],
+        [SAI_GROUP]: ['st_all_indicators'],
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
         mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'st_all_indicators'],
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
@@ -1166,6 +1217,12 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.dataset.tstRow = t.n;
             strategySelect.appendChild(opt);
         });
+        SAI_ROWS.forEach((t, i) => {
+            const opt = new Option(`🎓 ${i + 1}. ${t.tab}`, 'st_all_indicators');
+            opt.dataset.saiRow = t.n;
+            opt.title = `Board: ${t.board} (NIFTY 2020-01-01 →, ≈250, SL 15 % / TSL 15-10, 1 lot)`;
+            strategySelect.appendChild(opt);
+        });
     }
     // The group itself, after 🧲 ST Touch Break in the status box (added here so the template needs no change).
     if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === HS_GROUP)) {
@@ -1176,6 +1233,11 @@ document.addEventListener('DOMContentLoaded', function() {
     if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === TST_GROUP)) {
         const after = [...strategyStatusSelect.options].find(o => o.value === HS_GROUP);
         const g = new Option('🟢 3 SuperTrend ★', TST_GROUP);
+        if (after) after.after(g); else strategyStatusSelect.appendChild(g);
+    }
+    if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === SAI_GROUP)) {
+        const after = [...strategyStatusSelect.options].find(o => o.value === TST_GROUP);
+        const g = new Option('🎓 ALL Indicators ★', SAI_GROUP);
         if (after) after.after(g); else strategyStatusSelect.appendChild(g);
     }
     // Every backtest that also runs as an algo on /algo carries a marker on its label, and its tooltip names the
@@ -1202,6 +1264,10 @@ document.addEventListener('DOMContentLoaded', function() {
             } else if (opt.dataset.tstRow) {
                 const i = TST_ROWS.findIndex(t => String(t.n) === opt.dataset.tstRow);
                 tab = `3 SuperTrend · ${tstSerial(TST_ROWS[i])}. ${TST_ROWS[i].tab}`;
+            } else if (opt.dataset.saiRow) {
+                const live = SAI_ROWS.filter(t => !t.backtestOnly);
+                const t = SAI_ROWS.find(r => String(r.n) === opt.dataset.saiRow);
+                tab = t && !t.backtestOnly ? `ALL Indicators · ${live.indexOf(t) + 1}. ${t.tab}` : null;
             } else tab = ON_ALGO[opt.value] || null;
             if (!tab || opt.dataset.liveAlgo) return;
             opt.dataset.liveAlgo = tab;
@@ -1209,9 +1275,9 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.title = `Runs live on /algo → ${tab}`;
         });
     }
-    if (strategyStatusSelect) {             // the two groups whose every entry is a live algo
+    if (strategyStatusSelect) {             // the groups whose every entry is a live algo
         [...strategyStatusSelect.options].forEach(o => {
-            if ((o.value === STB_GROUP || o.value === HS_GROUP || o.value === TST_GROUP) && !o.text.includes('⚡')) {
+            if ((o.value === STB_GROUP || o.value === HS_GROUP || o.value === TST_GROUP || o.value === SAI_GROUP) && !o.text.includes('⚡')) {
                 o.text += '  ⚡';
                 o.title = 'Every entry in this group runs live on /algo';
             }
@@ -2293,9 +2359,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 const sev = (id, d) => document.getElementById(id)?.value || d;
                 const sen = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
                 payload.interval       = sev('interval', '3minute');
-                payload.positional     = payload.interval === '60minute' || payload.interval === 'day';   // 1 Hour / 1 Day = carried trade
-                payload.roll           = sev('saiRoll', 'same');
-                payload.min_sessions   = sen('saiMinSessions', 5);
                 payload.premium        = parseFloat(sev('saiPremium', 250));
                 payload.price_options  = document.getElementById('saiPriceOptions')?.checked ?? true;
                 payload.direction      = 'long';
@@ -5692,29 +5755,6 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (SIMPLE_STRATS.includes(strat)) runSbrOptimise(false, strat);
     });
 
-    // ALL Indicators: the Timeframe offers 1 Hour and 1 Day beside the intraday ones. Either of those is a
-    // positional run — no entry window, no square-off, one entry per signal, held across sessions until SuperTrend
-    // turns or the premium SL is hit — so the intraday Window boxes give way to the expiry-roll ones.
-    function syncSaiPositionalUi() {
-        const sel = document.getElementById('interval');
-        const on = !!sel && (sel.value === '60minute' || sel.value === 'day') && strategySelect?.value === 'st_all_indicators';
-        document.querySelectorAll('#stSaiParamsRow .sai-pos').forEach(el => { el.style.display = on ? '' : 'none'; });
-        document.querySelectorAll('#stSaiParamsRow .sai-intraday').forEach(el => { el.style.display = on ? 'none' : ''; });
-    }
-    function applySaiPositional() {
-        const sel = document.getElementById('interval');
-        if (sel) {
-            [['60minute', '1 Hour (positional)'], ['day', '1 Day (positional)']].forEach(([v, label]) => {
-                if (![...sel.options].some(o => o.value === v)) {
-                    const opt = new Option(label, v);
-                    opt.dataset.hm = '1';           // removed again on the next strategy switch
-                    sel.add(opt);
-                }
-            });
-        }
-        syncSaiPositionalUi();
-    }
-    document.getElementById('interval')?.addEventListener('change', syncSaiPositionalUi);
 
     // ── Simple Trader — Find Best Params ────────────────────────────────
     let _sbrOptRun = 0;
@@ -5966,9 +6006,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const pre = SBR_PREFIX[strategy];
             const parts = [];
             swept.forEach(k => {
-                if (k === 'timeframe' && r[k]) {                     // 1 Hour / 1 Day make the run positional
+                if (k === 'timeframe' && r[k]) {
                     const sel = document.getElementById('interval');
-                    if (sel && [...sel.options].some(o => o.value === r[k])) { sel.value = r[k]; syncSaiPositionalUi(); }
+                    if (sel && [...sel.options].some(o => o.value === r[k])) sel.value = r[k];
                     parts.push(`Timeframe ${SBR_TF_LABEL[r[k]] || r[k]}`);
                     return;
                 }
@@ -6040,7 +6080,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (posWrap) posWrap.style.display = '';
             if (thirdWrap) thirdWrap.style.display = '';
         } else if (data.boards && data.board_order) {
-            // ALL Indicators: one board per timeframe (1m … 1d), each ranked on its own rows.
+            // ALL Indicators: one board per timeframe (1m … 15m), each ranked on its own rows.
             const order = data.board_order.filter(tf => data.boards[tf]);
             const extra = sbrExtraBoards(Math.max(0, order.length - 1));
             order.forEach((tf, i) => {
@@ -6279,6 +6319,10 @@ document.addEventListener('DOMContentLoaded', function() {
         // shown as one more board — { for: the first board's data, board, failed }. Dropped when a new sweep lands.
         let liveBoard = null;
         const LIVE_STRATS = ['st_touch_break', 'hull_suite', 'triple_st'];
+        // 🧩 + All groups: every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★,
+        // backtested on the board's dates and added as one board per group (`ext`), ticked so they merge with the rows
+        // already ticked here — { for: the first board's data, boards, failed }. Dropped when a new sweep lands.
+        let groupBoards = null;
 
         // The board's name is its heading's first line, without the panel's "… Best Params · " prefix.
         const nameOf = (titleId, i) => {
@@ -6298,9 +6342,11 @@ document.addEventListener('DOMContentLoaded', function() {
             const own = boards.slice();
             if (liveBoard && !(own.length && liveBoard.for === own[0].data)) liveBoard = null;
             if (liveBoard) boards.push(liveBoard.board);
+            if (groupBoards && !(own.length && groupBoards.for === own[0].data)) groupBoards = null;
+            if (groupBoards) groupBoards.boards.forEach(gb => boards.push(gb));
             items = [];
             boards.forEach(b => {
-                if (b.live) {
+                if (b.live || b.ext) {
                     b.data.results.forEach(r => items.push({ r, b, tag: r._tag, label: r._label, title: r._label }));
                     return;
                 }
@@ -6321,7 +6367,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (cur && Array.isArray(cur.book) && cur.book.length && !twin(cur))
                     items.push({ r: cur, b, tag: '★ Default', label: label(cur), title: title(cur) });
             });
-            items.forEach((it, i) => { it.id = 'r' + i; it.name = `${it.b.name} ${it.tag}`; });
+            // An All groups row is named by itself (🧲 1. NIFTY - Both - 3m), not by its board.
+            items.forEach((it, i) => { it.id = 'r' + i; it.name = it.b.ext ? `${it.tag} ${it.label}` : `${it.b.name} ${it.tag}`; });
             // A new sweep starts over on its best row: the first board's leader.
             const key = own.map(b => b.data);
             if (runKey === null || key.length !== runKey.length || key.some((d, i) => d !== runKey[i])) {
@@ -6377,21 +6424,46 @@ document.addEventListener('DOMContentLoaded', function() {
                 : 'This run\'s rows carry no trades — run Find Best Params again (the rows are re-priced on the option with their trades).',
         });
 
+        const foldedBlocks = new Set();     // board names collapsed with ▸ (default: every block expanded)
+        const OWN = '__own';                // the outer group holding every timeframe board of this run
         function paintChips() {
-            chips.innerHTML = boards.map(b => {
+            const block = (b) => {
                 const mine = items.filter(it => it.b === b);
                 if (!mine.length) return '';
                 const n = mine.filter(it => picks.has(it.r)).length;
-                return `<div class="sbr-comb-gl"><i class="bc-dot" style="background:${b.color}"></i>${esc(b.name)}
-                    <small>${n} of ${mine.length} ticked</small>
+                const shut = foldedBlocks.has(b.name);
+                return `<div class="sbr-comb-gl"><span class="bc-caret sbr-comb-fold" data-blockfold="${esc(b.name)}"
+                        title="Expand / collapse this block">${shut ? '▸' : '▾'}</span><input type="checkbox" data-boxall="${esc(b.name)}" title="Select / unselect every row of this block"
+                        ${n === mine.length ? 'checked' : ''}${n && n < mine.length ? ' data-mixed="1"' : ''}>
+                    <i class="bc-dot" style="background:${b.color}"></i><span class="sbr-comb-fold" data-blockfold="${esc(b.name)}">${esc(b.name)}</span>
+                    ${b.hint ? `<small>${esc(b.hint)} ·</small>` : ''}<small>${n} of ${mine.length} ticked</small>
                     <a href="#" data-all="${esc(b.name)}">all</a><a href="#" data-none="${esc(b.name)}">none</a></div>
-                    <div class="bc-strats">${mine.map(it => `<label class="bc-chip done" title="${esc(it.title)}">
+                    <div class="bc-strats"${shut ? ' style="display:none"' : ''}>${mine.map(it => `<label class="bc-chip done" title="${esc(it.title)}">
                         <input type="checkbox" data-item="${it.id}" ${picks.has(it.r) ? 'checked' : ''}>
-                        ${it.b.live ? '' : `<button type="button" class="bc-save${saved(it) ? ' on' : ''}" data-save="${it.id}"
+                        ${it.b.live || it.b.ext ? '' : `<button type="button" class="bc-save${saved(it) ? ' on' : ''}" data-save="${it.id}"
                                 title="${saved(it) ? 'Saved — click to remove from 🔖 Saved' : 'Save this row to 🔖 Saved'}">${saved(it) ? '★' : '☆'}</button>`}
                         ${picks.has(it.r) ? `<i style="background:${it.color}"></i>` : ''}<b>${esc(it.tag)} · ${esc(it.label)}</b>
                         <span>${it.r.total_trades} trades · ₹${Math.round(it.r.net_rs || 0).toLocaleString('en-IN')}</span></label>`).join('')}</div>`;
-            }).join('');
+            };
+            // Every board of this run (1 Minute … 1 Day) sits in ONE outer group with its own ▾ and tick box; the
+            // ⚖ live rows and the 🧩 All groups rows are blocks of their own after it.
+            const own = boards.filter(b => !b.live && !b.ext), extra = boards.filter(b => b.live || b.ext);
+            const ownItems = items.filter(it => own.includes(it.b));
+            let html = '';
+            if (ownItems.length) {
+                const n = ownItems.filter(it => picks.has(it.r)).length, shut = foldedBlocks.has(OWN);
+                html += `<div class="sbr-comb-outer"><div class="sbr-comb-gl sbr-comb-outer-h">
+                        <span class="bc-caret sbr-comb-fold" data-blockfold="${OWN}" title="Expand / collapse every timeframe block">${shut ? '▸' : '▾'}</span>
+                        <input type="checkbox" data-boxall="${OWN}" title="Select / unselect every row of every timeframe"
+                            ${n === ownItems.length ? 'checked' : ''}${n && n < ownItems.length ? ' data-mixed="1"' : ''}>
+                        <span class="sbr-comb-fold" data-blockfold="${OWN}">📊 Best Params · all timeframes</span>
+                        <small>${own.length} block${own.length === 1 ? '' : 's'} · ${n} of ${ownItems.length} ticked</small>
+                        <a href="#" data-all="${OWN}">all</a><a href="#" data-none="${OWN}">none</a></div>
+                    <div class="sbr-comb-outer-b"${shut ? ' style="display:none"' : ''}>${own.map(block).join('')}</div></div>`;
+            }
+            html += extra.map(b => `<div class="sbr-comb-outer">${block(b)}</div>`).join('');
+            chips.innerHTML = html;
+            chips.querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
         }
         function paint() {
             rowsCache = null;
@@ -6476,8 +6548,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const card = (l, v, s, cls = '') => `<div class="bc-card ${cls}"><div class="bc-card-l">${l}</div>`
                 + `<div class="bc-card-v">${v}</div><div class="bc-card-s">${s}</div></div>`;
             // 3 SuperTrend rows are STOCK trades (each ≤ the Investment / Trade box), not option premium.
-            if (list.every(it => it.b.data.cost_mult && !it.b.data.options)) { capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp); return; }
-            capBox.innerHTML = `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live</h4>
+            if (list.every(it => it.b.data.cost_mult && !it.b.data.options)) {
+                capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp);
+                if (window.BtFoldH4) window.BtFoldH4(capBox);
+                return;
+            }
+            capBox.innerHTML = '';
+            capBox.insertAdjacentHTML('beforeend', `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live</h4>
                 <div class="bc-cards">
                     ${card('Total capital needed', inr(total), 'premium peak + drawdown buffer', 'bc-total')}
                     ${card('① Premium open at once (peak)', inr(c.peak), `${stamp} · ${c.who.length} position${c.who.length === 1 ? '' : 's'} open`)}
@@ -6522,7 +6599,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     <tbody>${c.perRow.map(p => `<tr><td><i class="bc-dot" style="background:${p.it.color}"></i>${esc(p.it.name)}</td>`
                         + `<td>${p.trades}</td><td>${p.days}</td><td>${p.rowDay}${p.rowDayAt ? ` <small>(${esc(p.rowDayAt)})</small>` : ''}</td>`
                         + `<td>${inr(p.max)}</td><td>${p.maxLots}</td><td>${c.who.includes(p.it) ? 'yes' : '—'}</td></tr>`).join('')}</tbody>
-                </table></div>`;
+                </table></div>`);
+            if (window.BtFoldH4) window.BtFoldH4(capBox);
         }
         // The capital panel for stock rows: each trade buys ≤ ₹ per trade of one stock (delivery), and
         // a row takes many stocks at once — one open trade per stock — so the money needed is how many
@@ -6762,8 +6840,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let cmpRunning = false, cmpModal = null, cmpChart = null, cmpSrc = null;
         const cmpCache = new Map();        // the ⚡ best sets, by the boxes they were searched under
-        const mainBoard = () => boards.find(b => !b.live);
-        const liveItems = () => items.filter(it => it.b.live), newItems = () => items.filter(it => !it.b.live);
+        const mainBoard = () => boards.find(b => !b.live && !b.ext);
+        const liveItems = () => items.filter(it => it.b.live), newItems = () => items.filter(it => !it.b.live && !it.b.ext);
         function syncCmpBtn() {
             const d = mainBoard() && mainBoard().data;
             if (cmpBtn) cmpBtn.style.display = d && LIVE_STRATS.includes(d.strategy) && window.BtLiveRows ? '' : 'none';
@@ -7121,6 +7199,83 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         cmpBtn?.addEventListener('click', compareLive);
 
+        // 🧩 + All groups — backtest every row of the four groups on this board's dates, add them here (one board per
+        // group, every index) and tick them, so the Combined book below is the ticked Best Params rows + all of them.
+        let allBtn = document.getElementById('sbrCombAllGroups');
+        if (!allBtn && optBtn) {
+            allBtn = document.createElement('button');
+            allBtn.type = 'button';
+            allBtn.id = 'sbrCombAllGroups';
+            allBtn.className = 'bc-run bc-run-alt';
+            allBtn.textContent = '🧩 + All groups';
+            allBtn.title = 'Backtest every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★ '
+                + 'on this board\'s dates and merge them with the rows ticked here (untick a group with its "none")';
+            (cmpBtn || optBtn).after(allBtn);
+        }
+        let allRunning = false;
+        async function addAllGroups() {
+            if (allRunning) return;
+            const main = mainBoard(), d = main && main.data;
+            const src = window.BtAllGroupRows;
+            const say = (html) => { note.innerHTML = html; };
+            if (!src) { say('The All groups rows are not loaded on this page.'); return; }
+            if (!d || !d.start_date || !d.end_date) { say('This board carries no date range — run Find Best Params again.'); return; }
+            if (groupBoards && groupBoards.for === d) {
+                // Already added for this board: tick every one of them again.
+                groupBoards.boards.forEach(gb => items.filter(it => it.b === gb).forEach(it => picks.add(it.r)));
+                paint();
+                return;
+            }
+            const from = d.start_date, to = d.end_date;
+            allRunning = true;
+            allBtn.disabled = true;
+            try {
+                say(`🧩 Backtesting every row of the four groups on ${esc(from)} → ${esc(to)}…`);
+                const got = await src.fetch(from, to, (i, n, def, prog) => {
+                    allBtn.textContent = `🧩 ${i + 1} / ${n}…`;
+                    say(`🧩 Backtesting every row of the four groups on ${esc(from)} → ${esc(to)}: <b>${i + 1} of ${n}</b> · `
+                        + `${esc(def.group || '')} ${esc(def.name)}` + (prog && prog.total ? ` · pricing ${prog.done}/${prog.total}` : '')
+                        + '…<br><small>Each row is a full backtest, as on 🧩 All groups; a row already run there on these dates is reused.</small>');
+                });
+                // ONE board for all four groups (its header tick box selects / unselects every row), in group order;
+                // each chip names its group by its icon.
+                const order = src.groups || [...new Set(got.map(g => g.group))];
+                const rank = (g) => { const i = order.indexOf(g.group); return i < 0 ? order.length : i; };
+                const mine = got.filter(g => g.status === 'done' && g.rows.length)
+                    .map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map(x => x.g);
+                const results = mine.map((g, i) => {
+                    const book = g.rows.map(t => [t.entry, t.exit, t.side, t.strike, t.ep, t.xp, t.lots, t.reason, t.gross, t.nb,
+                                                  t.symbol || g.symbol]);   // field 10: the index, as rows() reads it
+                    const icon = String(g.group || '').split(' ')[0];
+                    return { book, total_trades: book.length, net_rs: book.reduce((a, e) => a + (Number(e[9]) || 0), 0),
+                             _tag: '#' + (i + 1), _label: `${icon} ${g.name}`, _from: g.from };
+                });
+                const gbs = results.length ? [{ ext: true, color: '#475569',
+                    name: '🧩 All groups', hint: 'Simple Trader · ST Touch Break · Hull Suite ★ · 3 SuperTrend ★ · ALL Indicators ★',
+                    data: { symbol: 'NIFTY', ext: true, results } }] : [];
+                const failed = got.filter(g => g.status !== 'done');
+                groupBoards = { for: d, boards: gbs, failed };
+                const before = new Set(picks);
+                collect();
+                picks = before;
+                gbs.forEach(gb => items.filter(it => it.b === gb).forEach(it => picks.add(it.r)));
+                paint();
+                const n = results.length, ng = new Set(mine.map(g => g.group)).size;
+                say(`🧩 Added ${n} row${n === 1 ? '' : 's'} from ${ng} group${ng === 1 ? '' : 's'} `
+                    + `(${esc(from)} → ${esc(to)}) and ticked them with the Best Params rows already ticked.`
+                    + (failed.length ? ` <span class="bc-warn">${failed.length} did not run and are left out: `
+                        + `${failed.map(g => esc(g.name + (g.msg ? ' — ' + g.msg : ''))).join('; ')}</span>` : ''));
+            } catch (e) {
+                say(`🧩 Failed: ${esc(e.message || String(e))}`);
+                console.error(e);
+            } finally {
+                allRunning = false;
+                allBtn.disabled = false;
+                allBtn.textContent = '🧩 + All groups';
+            }
+        }
+        allBtn?.addEventListener('click', addAllGroups);
+
         const close = () => {
             if (modal.style.display === 'none') return;
             modal.style.display = 'none';
@@ -7132,6 +7287,12 @@ document.addEventListener('DOMContentLoaded', function() {
             document.body.style.overflow = 'hidden';
         });
         chips.addEventListener('change', (e) => {
+            const box = e.target.dataset && e.target.dataset.boxall;
+            if (box) {
+                items.filter(it => box === OWN ? !it.b.live && !it.b.ext : it.b.name === box).forEach(it => e.target.checked ? picks.add(it.r) : picks.delete(it.r));
+                paint();
+                return;
+            }
             const it = items.find(x => x.id === (e.target.dataset && e.target.dataset.item));
             if (!it) return;
             e.target.checked ? picks.add(it.r) : picks.delete(it.r);
@@ -7150,11 +7311,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 return;
             }
+            const f = e.target.closest('[data-blockfold]');
+            if (f) {
+                const k = f.dataset.blockfold;
+                foldedBlocks.has(k) ? foldedBlocks.delete(k) : foldedBlocks.add(k);
+                paintChips();
+                return;
+            }
             const a = e.target.closest('[data-all],[data-none]');
             if (!a) return;
             e.preventDefault();
             const all = a.hasAttribute('data-all'), name = a.dataset.all || a.dataset.none;
-            items.filter(it => it.b.name === name).forEach(it => all ? picks.add(it.r) : picks.delete(it.r));
+            items.filter(it => name === OWN ? !it.b.live && !it.b.ext : it.b.name === name).forEach(it => all ? picks.add(it.r) : picks.delete(it.r));
             paint();
         });
         optBtn?.addEventListener('click', optimize);
