@@ -28,17 +28,7 @@
     const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
 
     function settings() {
-        const v = (id, d) => $(id)?.value || d;
-        const n = (id, d) => { const x = parseFloat($(id)?.value); return Number.isFinite(x) ? x : d; };
-        return {
-            direction: v('omDirection', 'both'), max_upper_wick_pct: n('omWick', 40), max_range_atr: n('omRangeAtr', 1.5),
-            prem_pct: n('omPrem', 5), oi_share_pct: n('omOi', 55), momentum_need: n('omMomNeed', 2), momentum_rule: v('omMomRule', 'high'), skip_events: $('omSkipEvents')?.checked ?? false,
-            sr_block: v('omSr', 'after_fail'), index_side: $('omIndexSide')?.checked ?? true, stop_after_win: $('omStopWin')?.checked ?? false, day_goal_pts: n('omDayGoal', 0), min_vix: n('omMinVix', 10), entry_end: v('omEntryEnd', '14:45'),
-            max_trades_per_day: n('omMaxTrades', 0), sl_atr: n('omSlAtr', 3), target_pct: n('omTargetPct', 25),
-            target_cap: n('omTargetCap', 200), side_vix: n('omSideVix', 13), side_cap: n('omSideCap', 15),
-            sr_target: $('omSrTarget')?.checked ?? true, sr_near: v('omSrNear', 'half'), lock_at: n('omLockAt', 95), lock_to: n('omLockTo', 90), trail: v('omTrail', 'candle'),
-            exit_cutoff: v('omCutoff', '15:15'), sl_atr_tf: +v('omSlAtrTf', '5'),
-        };
+        return window.omPayload ? window.omPayload() : {};     // backtest.js: the page's boxes as the routes read them
     }
 
     function tradeDays() {

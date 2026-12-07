@@ -36,6 +36,28 @@ Exits, on the option's 1-minute bars (a touch, not a close):
 
 What he sets by hand each morning (target %, the S/R switch, the range multiplier) are boxes here; the
 S/R switch's `after_fail` is his own habit — on once a trade of the day fails to reach its target.
+
+The AFL (2026-12-07, the defaults): the user's screenshots of his AmiBroker script's slides ("பிரீமியம் மாற்ற
+உத்தி", LK Option Education) differ from what the videos said in these places — each a box, the old reading
+kept as a choice (`video_params()` is the old set):
+* basket: CSTRIKE by parity — ATM = round(09:15 close / 100); B1 = ATM CE − ATM PE at that close; CSTRIKE =
+  round((ATM + B1) / 100) × 100; the five strikes are CSTRIKE ± 200 (`basket='parity'`; `'atm'` = ATM ± 200);
+* premium: own > +5 % and the other < 0 % (`opp_prem_max`; None = the other ≤ −`prem_pct`);
+* momentum: the five-strike PREMIUM % rising in 2 of the last 3 candle-to-candle comparisons for the side bought
+  and falling in 2 of 3 for the other (`momentum_rule='premium'`);
+* OI: the other side's intraday OI change greater than this side's (`oi_share_pct=50`, strict);
+* S/R (`sr_rule='afl'`, always on): the 7 levels (CALL PDH / PDL / PDC, PUT PDH / PDL / PDC, PUT open) — none
+  may lie on the bought option's path from its close up by the S/R distance, nor on the other option's path
+  from its close down by it; distance = floor(min(ATR × `sr_atr`, `sr_cap`)) for a CALL, `sr_pe_pts` (30) for a PUT;
+* time: CALL signals from the 09:20 candle, PUT from 09:35 (`pe_entry_start`), the last on the 14:45 candle (close 14:50);
+  the PUT's S/R checks 6 levels — the script's open levels were left out by a stray ';' (`pe_sr_open`);
+* stop = entry − 1.5 × ATR; target = entry + floor(min(ATR × max(0.5, (VIX − 10) × % / 100), 50))
+  (`target_rule='afl'`, `target_pct` 100, `target_cap` 50);
+* exits on the option's 5-minute candles, never on the entry candle (`exit_bars='5m'`), in his order: square-off,
+  target (high ≥ target), trailing stop / near-target lock, initial stop; the trail = stop + (highest high of the
+  candles completed after the entry candle − entry), exit on a candle CLOSE under it or a touch (`tsl_exit`);
+* after an exit a red candle (the exit candle counts) before the next entry on that side (`reentry='red'`); the
+  CALL and PUT scripts run apart, so a CE and a PE trade may be open together (`one_at_a_time=False`).
 """
 from __future__ import annotations
 
@@ -50,41 +72,66 @@ OPP = {'CE': 'PE', 'PE': 'CE'}
 class Params:
     bar_minutes: int = 5
     max_upper_wick_pct: float = 40.0
-    max_range_atr: float = 1.5         # (1.5 since 2026-12-04: the only value giving his 4 Dec 10:15 + 13:10) 0 = auto by VIX (range_atr_for); his 'default 1.5, now 3 with VIX up, 2.5 / 2 as it falls'
+    max_range_atr: float = 1.5         # (AFL: < 1.5 × ATR; 1.5 since 2026-12-04: the only value giving his 4 Dec 10:15 + 13:10) 0 = auto by VIX (range_atr_for); his 'default 1.5, now 3 with VIX up, 2.5 / 2 as it falls'
     atr_len: int = 14
     st_len: int = 5
     st_mult: float = 1.5
     prem_pct: float = 5.0
-    oi_share_pct: float = 55.0
+    oi_share_pct: float = 50.0         # AFL: the other side's OI change > this side's (50 = strictly more); the videos 55
     momentum_bars: int = 3
     momentum_need: int = 2
-    momentum_rule: str = 'high'        # high = higher high (his 'ஹையர் ஹை … லோயர் லோ', part 2 57 min) | close = close above the previous close | close_high = close above the previous high (until 2026-12-04)
+    momentum_rule: str = 'premium'     # premium = the AFL (five-strike premium % rising 2 of 3, the other falling 2 of 3) | high = higher high (his 'ஹையர் ஹை … லோயர் லோ', part 2 57 min) | close = close above the previous close | close_high = close above the previous high (until 2026-12-04)
     skip_events: bool = False          # on = no entry inside an RBI-day window (event_blackouts.json); off (default since 2026-12-04) = trade them as he does
-    sr_block: str = 'after_fail'       # off | on | after_fail
+    sr_block: str = 'on'               # off | on | after_fail | vix (AFL: on)
     sr_atr: float = 1.0
-    min_vix: float = 10.0
+    min_vix: float = 0.0               # the AFL has no VIX floor (its target multiplier floors at 0.5); the videos 10
     entry_start: str = '09:25'         # earliest signal-candle CLOSE (the 2nd candle's)
-    entry_end: str = '14:45'
+    entry_end: str = '14:50'           # last signal-candle CLOSE: 14:50 = the 14:45 candle, the AFL's last (its timetable: new entries stop at 14:45); the videos 14:45
     exit_cutoff: str = '15:15'         # the user's square-off (2026-12-04); the video's 'closes at half past three' was 15:29
-    sl_atr: float = 3.0
+    sl_atr: float = 1.5                # AFL: entry − 1.5 × ATR; the videos 3
     sl_atr_tf: int = 5                 # 5 = the candle ATR (his 19 / 20 Nov CEs, his 4 Dec 13:10 riding to the close); 1 = 1-minute ATR (fits his two PE stops)
-    target_pct: float = 25.0           # 25 since 2026-12-04 (his 4 Dec 10:15 +49); he sets 100 / 70 / 50 / 25 by hand
-    target_cap: float = 200.0
+    target_pct: float = 100.0          # AFL example: VIX 14 → multiplier 4 = (14 − 10) × 100 %; video rule 25 since 2026-12-04 (his 4 Dec 10:15 +49); he sets 100 / 70 / 50 / 25 by hand
+    target_cap: float = 50.0           # AFL 50; the videos 200
     side_vix: float = 13.0
     side_cap: float = 15.0
-    sr_target: str = 'always'          # always | with_sr (only while the S/R lines are on) | off — pull the target 10 under a prev-day level
+    sr_target: str = 'off'             # (not in the AFL) always | with_sr (only while the S/R lines are on) | off — pull the target 10 under a prev-day level
     sr_target_buffer: float = 10.0
     sr_near: str = 'half'              # a level closer than the buffer: half = target halfway to it | next = pass it, use the next level
     lock_at: float = 95.0
     lock_to: float = 90.0
-    index_side: bool = True            # CE only while NIFTY is above yesterday's close, PE only below (his index-contributor check)
+    index_side: bool = False           # (not in the AFL) CE only while NIFTY is above yesterday's close, PE only below (his index-contributor check)
     stop_after_win: bool = False       # (off since 2026-12-04: he took 13:10 after a +49) no new trade once the day has made its goal (part 1, 33 min: 'five percent on capital
                                        # a day … if the first trade gives this much I don't take a second')
     day_goal_pts: float = 0.0          # that goal in premium points a lot (5 % of his capital); 0 = any winning trade
-    trail: str = 'candle'              # candle = his rule ('the trail comes only after a candle finishes'); running = every new high at once
+    trail: str = 'candle'              # off | candle = his rule ('the trail comes only after a candle finishes'); running = every new high at once
     need_pullback: bool = True
     max_trades: int = 0                # a day; 0 = no limit
     direction: str = 'both'            # both | ce | pe
+    # ── the AFL's rules (2026-12-07, see the module docstring); video_params() restores the old reading ──
+    basket: str = 'parity'             # parity = CSTRIKE ± 200 | atm = ATM ± 200
+    opp_prem_max: Optional[float] = 0.0   # the other side's premium % must be BELOW this; None = ≤ −prem_pct (videos)
+    sr_rule: str = 'afl'               # afl = the 7 levels on both options' paths | atr = a level within sr_atr × ATR above
+    sr_cap: float = 20.0               # CALL: S/R distance = floor(min(ATR × sr_atr, sr_cap))
+    sr_pe_pts: float = 30.0            # PUT: a fixed S/R distance
+    pe_entry_start: str = '09:40'      # PUT: earliest signal-candle CLOSE (the 09:35 candle)
+    pe_sr_open: bool = False           # the PUT script's S/R leaves the open levels out (his slide: COPEN_UP / POPEN_DOWN dropped by a stray ';'), so a PUT buy checks 6 levels
+    target_rule: str = 'afl'           # afl = floor(min(ATR × max(0.5, (VIX − 10) × % / 100), cap)) | video = the videos' formula + side cap
+    target_min_mult: float = 0.5
+    exit_bars: str = '5m'              # 5m = his script's candle exits (none on the entry candle) | 1m = walk the minutes
+    tsl_exit: str = 'close'            # close = a candle closing under the trail | touch = its low touching it
+    reentry: str = 'red'               # red = a red candle after the exit (the exit candle counts) | lower_close = the videos' pullback
+    one_at_a_time: bool = False        # False = his CALL and PUT scripts trade apart
+
+
+VIDEO = dict(basket='atm', opp_prem_max=None, oi_share_pct=55.0, momentum_rule='high', sr_block='after_fail',
+             sr_rule='atr', min_vix=10.0, sl_atr=3.0, target_rule='video', target_pct=25.0, target_cap=200.0,
+             sr_target='always', index_side=True, exit_bars='1m', reentry='lower_close', one_at_a_time=True,
+             pe_entry_start='09:25', entry_end='14:45', pe_sr_open=True)
+
+
+def video_params(**kw) -> 'Params':
+    """The rules as read from the two videos (the defaults until 2026-12-07), with `kw` on top."""
+    return Params(**{**VIDEO, **kw})
 
 
 @dataclass
@@ -213,18 +260,45 @@ def _last_at(bars: List[Dict[str, Any]], key: str, upto: int) -> Optional[float]
 
 # ── the day ─────────────────────────────────────────────────────────────────────
 
-def chain_readings(day: DayData, upto: int) -> Optional[Dict[str, float]]:
+def parity_center(chain: Dict[Tuple[str, int], List[Dict[str, Any]]], atm: int, step: int = 100) -> Optional[int]:
+    """CSTRIKE (his AFL): B1 = ATM CE − ATM PE at the first candle's close, CSTRIKE = round((ATM + B1) / step) ×
+    step — the strike nearest the synthetic future. None without both ATM closes."""
+    base_m = 9 * 60 + 20
+    ce = _last_at(chain.get(('CE', atm)) or [], 'close', base_m)
+    pe = _last_at(chain.get(('PE', atm)) or [], 'close', base_m)
+    if ce is None or pe is None:
+        return None
+    fpo = atm + (ce - pe)
+    return int(round(fpo / step) * step)
+
+
+def basket_strikes(day: DayData, p: 'Params') -> Optional[List[int]]:
+    """The five strikes the readings sum: CSTRIKE ± 200 (parity) or ATM ± 200. None when the parity basket
+    was not read (the loader fetches it; a missing contract leaves the day out under `basket='parity'`)."""
+    if p.basket != 'parity':
+        return list(day.strikes)
+    c = parity_center(day.chain, day.atm)
+    if c is None:
+        return None
+    ks = [c + 100 * k for k in range(-2, 3)]
+    if any(not day.chain.get((s, k)) for s in SIDES for k in ks):
+        return None
+    return ks
+
+
+def chain_readings(day: DayData, upto: int, strikes: Optional[List[int]] = None) -> Optional[Dict[str, float]]:
     """Premium change % and OI change of each side's five strikes at minute `upto` (a candle's close),
     against the first candle's close. None while a strike has no bar yet."""
+    strikes = list(day.strikes) if strikes is None else strikes
     memo = day.__dict__.setdefault('_memo', {})      # the readings do not depend on Params: a sweep reads them once
-    key = ('read', upto)
+    key = ('read', upto, tuple(strikes))
     if key in memo:
         return memo[key]
     base_m = 9 * 60 + 20
     out: Dict[str, float] = {}
     for side in SIDES:
         p0 = p1 = o0 = o1 = 0.0
-        for k in day.strikes:
+        for k in strikes:
             bars = day.chain.get((side, k)) or []
             a, b = _last_at(bars, 'close', base_m), _last_at(bars, 'close', upto)
             oa, ob = _last_at(bars, 'oi', base_m), _last_at(bars, 'oi', upto)
@@ -254,13 +328,59 @@ def _levels(day: DayData, side: str) -> Dict[str, float]:
     return lv
 
 
+def afl_levels(day: DayData) -> Dict[str, float]:
+    """The AFL's seven S/R levels: CALL PDH / PDL / PDC, PUT PDH / PDL / PDC (the traded contracts' previous
+    session) and the PUT's open today. A side with no previous session adds none ("no PUT data: no block")."""
+    lv: Dict[str, float] = {}
+    for s, name in (('CE', 'CALL'), ('PE', 'PUT')):
+        pb = day.prev.get(s) or []
+        if pb:
+            lv[f'{name} PDH'] = max(b['high'] for b in pb)
+            lv[f'{name} PDL'] = min(b['low'] for b in pb)
+            lv[f'{name} PDC'] = pb[-1]['close']
+    pe = day.chain.get(('PE', day.trade_strike['PE'])) or []
+    if pe:
+        lv['PUT Open'] = pe[0]['open']
+    return lv
+
+
+def afl_sr_block(p: Params, side: str, own_close: float, opp_close: Optional[float], atr: Optional[float],
+                 levels: Dict[str, float]) -> Optional[str]:
+    """His two S/R filters for buying `side`; the name of the blocking level, else None. Filter 1: a level
+    on the bought option's way up, [close, close + d]; filter 2: one on the other option's way down,
+    [its close − d, its close]. d = floor(min(ATR × sr_atr, sr_cap)) for a CALL, sr_pe_pts for a PUT."""
+    import math
+    if side == 'CE':
+        if not atr:
+            return None
+        d = math.floor(min(atr * p.sr_atr, p.sr_cap))
+    else:
+        d = p.sr_pe_pts
+    for name, lvl in levels.items():
+        if side == 'PE' and not p.pe_sr_open and 'Open' in name:
+            continue                    # as his PUT script runs: its open levels never made the list
+        if own_close <= lvl <= own_close + d:
+            return f'{name} {lvl:.2f} in {own_close:.2f}→{own_close + d:.2f}'
+        if opp_close is not None and opp_close - d <= lvl <= opp_close:
+            return f'{name} {lvl:.2f} in {OPP[side]} {opp_close - d:.2f}→{opp_close:.2f}'
+    return None
+
+
 def _target_distance(p: Params, vix: float, atr: float, entry: float, levels: Dict[str, float]) -> Tuple[float, str]:
-    t = max(vix - 10.0, 0.0) * p.target_pct / 100.0 * atr
-    why = f'(VIX {vix:.2f} − 10) × {p.target_pct:g}% × ATR {atr:.2f}'
-    if p.target_cap and t > p.target_cap:
-        t, why = p.target_cap, f'cap {p.target_cap:g}'
-    if vix < p.side_vix and p.side_cap and t > p.side_cap:
-        t, why = p.side_cap, f'VIX {vix:.2f} < {p.side_vix:g}: cap {p.side_cap:g}'
+    if p.target_rule == 'afl':
+        import math
+        mult = max(p.target_min_mult, (vix - 10.0) * p.target_pct / 100.0)
+        raw = atr * mult
+        t = float(math.floor(min(raw, p.target_cap) if p.target_cap else raw))
+        why = (f'ATR {atr:.2f} × max({p.target_min_mult:g}, (VIX {vix:.2f} − 10) × {p.target_pct:g}%) = {raw:.2f}'
+               + (f', cap {p.target_cap:g}' if p.target_cap and raw > p.target_cap else '') + ', floored')
+    else:
+        t = max(vix - 10.0, 0.0) * p.target_pct / 100.0 * atr
+        why = f'(VIX {vix:.2f} − 10) × {p.target_pct:g}% × ATR {atr:.2f}'
+        if p.target_cap and t > p.target_cap:
+            t, why = p.target_cap, f'cap {p.target_cap:g}'
+        if vix < p.side_vix and p.side_cap and t > p.side_cap:
+            t, why = p.side_cap, f'VIX {vix:.2f} < {p.side_vix:g}: cap {p.side_cap:g}'
     if p.sr_target not in (False, 'off') and t > 0:
         # Set at every entry: the nearest resistance above the fill — a previous-session high or low of the
         # CE or the PE — that the formula's target would run into puts the target under it. A level closer
@@ -292,15 +412,18 @@ def range_atr_for(p: Params, vix: Optional[float]) -> float:
 
 def signal_checks(p: Params, side: str, cs: List[Dict[str, Any]], i: int, atr: List[Optional[float]],
                   st: List[Optional[Tuple[float, int]]], vw: List[float], read: Dict[str, float],
-                  vix: Optional[float], sr_on: bool, levels: Dict[str, float]) -> Dict[str, bool]:
-    """Every condition for buying `side` on candle `i` of its own 5-minute series."""
+                  vix: Optional[float], sr_on: bool, levels: Dict[str, float],
+                  prem_path: Optional[List[Optional[Dict[str, float]]]] = None) -> Dict[str, bool]:
+    """Every condition for buying `side` on candle `i` of its own 5-minute series. `prem_path` = the five-strike
+    readings at the closes of candles i − momentum_bars … i (oldest first), for `momentum_rule='premium'`."""
     c = cs[i]
     a = atr[i]
     rng = c['high'] - c['low']
     upper = c['high'] - max(c['open'], c['close'])
     prev = cs[i - 1] if i >= 1 else None
-    mom = 0
-    for j in range(max(1, i - p.momentum_bars + 1), i + 1):
+    own, opp = side, OPP[side]
+    mom = opp_mom = 0
+    for j in (range(max(1, i - p.momentum_bars + 1), i + 1) if p.momentum_rule != 'premium' else ()):
         cur, before = cs[j], cs[j - 1]
         if p.momentum_rule == 'high':
             up = cur['high'] > before['high']
@@ -309,23 +432,39 @@ def signal_checks(p: Params, side: str, cs: List[Dict[str, Any]], i: int, atr: L
         else:
             up = cur['close'] > before['close']
         mom += up
-    own, opp = side, OPP[side]
+    if p.momentum_rule == 'premium':
+        # the AFL: the five-strike premium % at each close against the close before — the side bought rising,
+        # the other falling, each in `momentum_need` of the last `momentum_bars` comparisons
+        for r0, r1 in zip((prem_path or [])[:-1], (prem_path or [])[1:]):
+            if r0 is None or r1 is None:
+                continue
+            mom += r1[f'{own}_prem'] > r0[f'{own}_prem']
+            opp_mom += r1[f'{opp}_prem'] < r0[f'{opp}_prem']
+    share = oi_share(read[f'{own}_oi'], read[f'{opp}_oi'])
+    if p.opp_prem_max is None:
+        prem_ok = read[f'{own}_prem'] >= p.prem_pct and read[f'{opp}_prem'] <= -p.prem_pct
+    else:
+        prem_ok = read[f'{own}_prem'] > p.prem_pct and read[f'{opp}_prem'] < p.opp_prem_max
     blocked = False
-    if sr_on and a:
+    if sr_on and a and p.sr_rule != 'afl':
         blocked = any(c['close'] < lvl <= c['close'] + p.sr_atr * a for lvl in levels.values())
-    return {
+    out = {
         'green': c['close'] > c['open'],
         'wick': rng > 0 and upper <= p.max_upper_wick_pct / 100.0 * rng,
-        'range': a is not None and rng <= range_atr_for(p, vix) * a,
+        'range': a is not None and rng < range_atr_for(p, vix) * a,          # AFL: "less than 1.5 × ATR"
         'supertrend': st[i] is not None and st[i][1] == 1 and c['close'] > st[i][0],
         'vwap': c['close'] > vw[i],
         'prev_high': prev is not None and c['close'] > prev['high'],
-        'premium': read[f'{own}_prem'] >= p.prem_pct and read[f'{opp}_prem'] <= -p.prem_pct,
+        'premium': prem_ok,
         'momentum': mom >= p.momentum_need,
-        'oi': oi_share(read[f'{own}_oi'], read[f'{opp}_oi']) >= p.oi_share_pct,
+        # 50 = the AFL's "the other side's OI change is greater" (strictly); above 50 a share floor (the videos)
+        'oi': share > p.oi_share_pct or (p.oi_share_pct > 50 and share >= p.oi_share_pct),
         'sr': not blocked,
         'vix': vix is not None and vix >= p.min_vix,
     }
+    if p.momentum_rule == 'premium':
+        out['opp_momentum'] = opp_mom >= p.momentum_need
+    return out
 
 
 def _walk(p: Params, bars: List[Dict[str, Any]], t0: int, entry: float, init_sl: float,
@@ -396,6 +535,60 @@ def _walk(p: Params, bars: List[Dict[str, Any]], t0: int, entry: float, init_sl:
     return last['close'], _mins(last['time']), 'Session end'
 
 
+def _walk_candles(p: Params, cs: List[Dict[str, Any]], k0: int, entry: float, init_sl: float, tdist: float,
+                  path: Optional[List[Tuple[int, float]]] = None) -> Tuple[float, int, str, int]:
+    """His script's exits on the option's 5-minute candles `cs` (today's), entered at the open of candle `k0`.
+    Nothing is checked on the entry candle. Each later candle, in his order: (1) the square-off — a candle
+    starting at/after `exit_cutoff` is left at its open; (2) target — high ≥ target, out at the target (the
+    open on a gap); (3) near-target lock (high ≥ `lock_at` % of the way → the stop to `lock_to` %, a touch of
+    it out at it, whatever the trail mode) and the trail — stop + (highest high of the candles completed
+    after the entry candle − entry), out on a CLOSE under it (`tsl_exit='close'`, at that close) or a
+    touch (`'touch'`, at it, the open on a gap); (4) the initial stop — low ≤ it, out at it.
+    OHLC cannot say whether the high or the low came first; he notes that too. Returns (price, minute,
+    reason, end minute of the exit candle)."""
+    cut = _mins(p.exit_cutoff)
+    target = entry + tdist if tdist > 0 else None
+    lock_trig = entry + p.lock_at / 100.0 * tdist if tdist > 0 else None
+    lock_px = entry + p.lock_to / 100.0 * tdist if tdist > 0 else None
+    locked = False
+    tsl = init_sl
+    if path is not None:
+        path.append((_mins(cs[k0]['time']), round(init_sl, 2)))
+    last = cs[k0]
+    for c in cs[k0 + 1:]:
+        s, e = _mins(c['time']), _mins(c['end'])
+        o, h, l, cl = c['open'], c['high'], c['low'], c['close']
+        last = c
+        if s >= cut:
+            return o, s, 'Time exit', e
+        if target is not None and h >= target:
+            return max(o, target), s, 'Target', e
+        armed_now = False
+        if lock_trig is not None and not locked and h >= lock_trig:
+            locked = armed_now = True
+            if path is not None:
+                path.append((s, round(lock_px, 2)))
+        if locked and l <= lock_px:
+            # armed in this candle: it went up to the trigger, then back to the lock; armed earlier: a gap fills at the open
+            return (lock_px if armed_now else min(o, lock_px)), s, 'Profit lock', e
+        if p.trail != 'off' and tsl > init_sl:
+            if p.tsl_exit == 'touch' and l <= tsl:
+                return min(o, tsl), s, 'Trailing SL', e
+            if p.tsl_exit != 'touch' and cl < tsl:
+                return cl, e, 'Trailing SL', e
+        if p.trail != 'off' and p.tsl_exit != 'touch' and cl < init_sl:
+            return cl, e, 'Stop loss', e                 # his trail starts AT the stop: a close under it is step 3
+        if l <= init_sl:
+            return min(o, init_sl), s, 'Stop loss', e
+        if p.trail != 'off':
+            new = init_sl + (h - entry)                   # this candle is now completed: its high lifts the trail
+            if new > tsl:
+                tsl = new
+                if path is not None:
+                    path.append((e, round(tsl, 2)))
+    return last['close'], _mins(last['end']), 'Session end', _mins(last['end'])
+
+
 def day_series(day: DayData, p: Params) -> Optional[Dict[str, Dict[str, Any]]]:
     """Per side: today's 1-minute bars, the 5-minute candles (previous session first, `off` of them), and the
     ATR / SuperTrend / VWAP / S/R lines the rules read. None when a traded contract has no bars.
@@ -434,7 +627,9 @@ def chart_day(day: DayData, p: Optional[Params] = None) -> Dict[str, Any]:
     p = p or Params()
     trades, diag = run_day(day, p)
     series = day_series(day, p)
-    out: Dict[str, Any] = {'day': day.day, 'expiry': day.expiry, 'atm': day.atm, 'strikes': day.strikes,
+    strikes = basket_strikes(day, p) or list(day.strikes)
+    out: Dict[str, Any] = {'day': day.day, 'expiry': day.expiry, 'atm': day.atm, 'strikes': strikes,
+                           'cstrike': parity_center(day.chain, day.atm),
                            'trade_strike': day.trade_strike, 'trades': trades, 'one_short': diag.get('fails', {}),
                            'sides': {}, 'readings': []}
     if series is None:
@@ -449,12 +644,14 @@ def chart_day(day: DayData, p: Optional[Params] = None) -> Dict[str, Any]:
                          'st': round(st[0], 2) if st else None, 'trend': st[1] if st else None,
                          'vwap': round(sd['vw'][j], 2) if sd['vw'][j] is not None else None,
                          'atr': round(sd['atr'][j], 2) if sd['atr'][j] is not None else None})
+        lv = sd['levels'] if p.sr_rule != 'afl' else {k: v for k, v in afl_levels(day).items()
+                                                      if k.startswith('CALL' if side == 'CE' else 'PUT')}
         out['sides'][side] = {'strike': day.trade_strike[side], 'candles': rows,
-                              'levels': {k: round(v, 2) for k, v in sd['levels'].items()}}
+                              'levels': {k: round(v, 2) for k, v in lv.items()}}
     ce = series['CE']
     for j in range(ce['off'], len(ce['cs'])):
         end = _mins(ce['cs'][j]['end'])
-        r = chain_readings(day, end) if end > 9 * 60 + 20 else None
+        r = chain_readings(day, end, strikes) if end > 9 * 60 + 20 else None
         if r is None:
             continue
         out['readings'].append({
@@ -465,6 +662,11 @@ def chart_day(day: DayData, p: Optional[Params] = None) -> Dict[str, Any]:
     return out
 
 
+def _candle_end(m: int, minutes: int, anchor: int = 9 * 60 + 15) -> int:
+    """End minute of the `minutes` candle holding minute `m`."""
+    return anchor + ((m - anchor) // minutes + 1) * minutes
+
+
 def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Every trade of one session, and what stopped the rest (`diag`)."""
     p = p or Params()
@@ -473,53 +675,82 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
     if series is None:
         diag['skip'] = 'no bars for a traded contract'
         return [], diag
+    strikes = basket_strikes(day, p)
+    if strikes is None:
+        diag['skip'] = 'parity basket not read'
+        return [], diag
     from trading_app.Backtest.event_blackout_filter import event_for, reason as ev_reason
     trades: List[Dict[str, Any]] = []
     ev_seen: set = set()
-    busy_until = -1
+    # busy[side]: the minute that side's trade ends (both sides share it under one_at_a_time)
+    busy = {'CE': -1, 'PE': -1}
+    exit_end = {'CE': -1, 'PE': -1}                    # end of the candle a side's last trade left in
     pullback_ok = {'CE': True, 'PE': True}
     sr_active = p.sr_block == 'on'
-    e_start, e_end = _mins(p.entry_start), _mins(p.entry_end)
+    e_start = {'CE': _mins(p.entry_start), 'PE': _mins(p.pe_entry_start)}
+    e_end = _mins(p.entry_end)
     sides = [s for s in SIDES if p.direction in ('both', s.lower())]
+    sr_levels = afl_levels(day) if p.sr_rule == 'afl' else {}
     # Walk the candle closes in time; both series share the 09:15-anchored grid.
     ends = sorted({_mins(c['end']) for s in SIDES for c in series[s]['cs'][series[s]['off']:]})
+    at = {s: {_mins(c['end']): j for j, c in enumerate(series[s]['cs']) if j >= series[s]['off']} for s in SIDES}
     for end in ends:
         if p.max_trades and sum(1 for t in trades if not t.get('event_blackout')) >= p.max_trades:
             break
         for side in SIDES:
             sd = series[side]
-            idx = next((j for j in range(sd['off'], len(sd['cs'])) if _mins(sd['cs'][j]['end']) == end), None)
+            idx = at[side].get(end)
             if idx is None:
                 continue
             c, pc = sd['cs'][idx], sd['cs'][idx - 1] if idx >= 1 else None
-            if pc is not None and c['close'] < pc['close'] and end > busy_until:
+            if p.reentry == 'red':
+                # his State 2 → 3: a red candle completed after the exit — the exit candle itself counts
+                if c['close'] < c['open'] and end >= exit_end[side]:
+                    pullback_ok[side] = True
+            elif pc is not None and c['close'] < pc['close'] and end > busy[side]:
                 pullback_ok[side] = True
-        if end <= busy_until or end < e_start or end > e_end:
+        if end > e_end:
             continue
         if p.stop_after_win:
             booked = [t['pnl'] for t in trades if not t.get('event_blackout')]
             if (sum(booked) >= p.day_goal_pts and sum(booked) > 0) if p.day_goal_pts > 0 else any(x > 0 for x in booked):
                 break
-        read = chain_readings(day, end)
+        read = chain_readings(day, end, strikes)
         if read is None:
             continue
         vix = day.vix.get(_hhmm(end - 1))
         for side in sides:
+            if end <= busy[side] or end < e_start[side]:
+                continue
             sd = series[side]
-            idx = next((j for j in range(sd['off'], len(sd['cs'])) if _mins(sd['cs'][j]['end']) == end), None)
+            idx = at[side].get(end)
             if idx is None or sd['atr'][idx] is None:
                 continue
+            prem_path = None
+            if p.momentum_rule == 'premium':
+                prem_path = []
+                for j in range(idx - p.momentum_bars, idx + 1):
+                    m_end = _mins(sd['cs'][j]['end']) if j >= sd['off'] else None
+                    prem_path.append(chain_readings(day, m_end, strikes) if m_end and m_end >= 9 * 60 + 20 else None)
             checks = signal_checks(p, side, sd['cs'], idx, sd['atr'], sd['st'], sd['vw'], read, vix,
-                                   sr_active, sd['levels'])
+                                   sr_active, sd['levels'], prem_path)
+            sr_why = None
+            if p.sr_rule == 'afl':
+                on = sr_active if p.sr_block != 'vix' else (vix is not None and vix < p.side_vix)
+                if on:
+                    oidx = at[OPP[side]].get(end)
+                    opp_close = series[OPP[side]]['cs'][oidx]['close'] if oidx is not None else None
+                    sr_why = afl_sr_block(p, side, sd['cs'][idx]['close'], opp_close, sd['atr'][idx], sr_levels)
+                checks['sr'] = sr_why is None
             if p.need_pullback and not pullback_ok[side]:
                 checks['pullback'] = False
             if p.index_side and day.prev_close:
                 ib = day.index.get(_hhmm(end - 1))
                 checks['index'] = ib is not None and ((ib['close'] > day.prev_close) == (side == 'CE'))
-            if p.sr_block == 'vix':
+            if p.sr_block == 'vix' and p.sr_rule != 'afl':
                 # part 1: below VIX 13 the S/R lines block, above it they are not considered
                 checks['sr'] = signal_checks(p, side, sd['cs'], idx, sd['atr'], sd['st'], sd['vw'], read, vix,
-                                             vix is not None and vix < p.side_vix, sd['levels'])['sr']
+                                             vix is not None and vix < p.side_vix, sd['levels'], prem_path)['sr']
             failed = [k for k, ok in checks.items() if not ok]
             if failed:
                 if len(failed) == 1:
@@ -544,9 +775,14 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
             tdist, why = _target_distance(p, vix, atr, entry,
                                           sd['levels'] if (sr_active or p.sr_target != 'with_sr') else {})
             spath: List[Tuple[int, float]] = []
-            xpx, xm, reason = _walk(p, sd['bars'], t0, entry, init_sl, tdist, spath)
+            k0 = next((j for j in range(idx + 1, len(sd['cs'])) if _mins(sd['cs'][j]['time']) == t0), None)
+            if p.exit_bars == '5m' and k0 is not None:
+                xpx, xm, reason, x_end = _walk_candles(p, sd['cs'], k0, entry, init_sl, tdist, spath)
+            else:
+                xpx, xm, reason = _walk(p, sd['bars'], t0, entry, init_sl, tdist, spath)
+                x_end = _candle_end(xm, p.bar_minutes)
             pnl = round(xpx - entry, 2)
-            ib_in, ib_out = day.index.get(_hhmm(t0)), day.index.get(_hhmm(xm))
+            ib_in, ib_out = day.index.get(_hhmm(t0)), day.index.get(_hhmm(min(xm, 15 * 60 + 29)))
             ipx_in = ib_in['open'] if ib_in else None
             ipx_out = ib_out['open'] if ib_out else None
             long = side == 'CE'
@@ -559,7 +795,7 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
                 'entry_premium': round(entry, 2), 'exit_premium': round(xpx, 2), 'pnl': pnl,
                 'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
                 'exit_reason': reason, 'strike': day.trade_strike[side], 'option_type': side,
-                'expiry': day.expiry, 'atm': day.atm,
+                'expiry': day.expiry, 'atm': day.atm, 'basket': f'{strikes[0]}-{strikes[-1]}',
                 'signal_time': sd['cs'][idx]['time'], 'atr': round(atr, 2), 'sl_atr': round(sl_a, 2), 'vix': round(vix, 2),
                 'stop': round(init_sl, 2), 'target': round(entry + tdist, 2) if tdist > 0 else None,
                 'target_why': why,
@@ -582,11 +818,14 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
                     trades[-1]['event_blackout'] = ev_reason(ev)
                 diag['event_skipped'] = diag.get('event_skipped', 0) + 1
                 continue
-            busy_until = xm
+            for s2 in (SIDES if p.one_at_a_time else (side,)):
+                busy[s2] = max(busy[s2], xm)
+            exit_end[side] = x_end
             pullback_ok[side] = False
             if p.sr_block == 'after_fail' and reason not in ('Target', 'Profit lock'):
                 sr_active = True
-            break
+            if p.one_at_a_time:
+                break
     return trades, diag
 
 
@@ -598,19 +837,24 @@ def run_day(day: DayData, p: Optional[Params] = None) -> Tuple[List[Dict[str, An
 # each half of the range, so a row that earns only in one half shows it.
 SWEEP_GRID: Dict[str, List[Any]] = {
     'target_pct': [25.0, 50.0, 70.0, 100.0],            # his four ("100 / 70 / 50 / 25")
+    'target_cap': [30.0, 50.0, 80.0],
     'max_range_atr': [1.5, 2.0, 2.5, 3.0, 0.0],          # 0 = by VIX
-    'sr_block': ['after_fail', 'on', 'off'],
+    'sr_block': ['on', 'after_fail', 'off'],
     'index_side': [True, False],
     'stop_after_win': [True, False],
 }
 SWEEP_WALK: Dict[str, List[Any]] = {
-    'sl_atr': [2.0, 2.5, 3.0, 4.0],
+    'sl_atr': [1.0, 1.5, 2.0, 3.0],
     'trail': ['candle', 'running'],
     'max_upper_wick_pct': [20.0, 30.0, 40.0, 50.0],
-    'oi_share_pct': [50.0, 55.0, 60.0, 65.0],
+    'oi_share_pct': [50.0, 55.0, 60.0],
     'prem_pct': [3.0, 5.0, 7.0],
     'momentum_need': [1, 2, 3],
-    'momentum_rule': ['high', 'close', 'close_high'],
+    'momentum_rule': ['premium', 'high', 'close', 'close_high'],
+    'tsl_exit': ['close', 'touch'],
+    'exit_bars': ['5m', '1m'],
+    'basket': ['parity', 'atm'],
+    'min_vix': [0.0, 10.0],
     'sr_target': ['always', 'off'],
     'sr_near': ['half', 'next'],
     'day_goal_pts': [0.0, 50.0, 100.0, 150.0],

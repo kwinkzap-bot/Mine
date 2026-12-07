@@ -844,64 +844,87 @@
                  Option data from ICICI Breeze (OI included); shares the Pivot Confluence Lots boxes.
                  See src/trading_app/Backtest/oi_momentum_engine.py. -->
             <div id="oiMomentumParamsRow" class="form-row" style="display:none">
-                <fieldset class="ind-block"><legend>Entry</legend>
+                <fieldset class="ind-block"><legend>Entry (his AFL)</legend>
                 <div class="form-group"><label for="omDirection">Direction</label>
                     <select id="omDirection"><option value="both" selected>Both</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
+                <div class="form-group"><label for="omBasket">5-strike basket</label>
+                    <select id="omBasket" title="AFL: CSTRIKE by parity — ATM = 09:15 close to the 100; B1 = ATM CE − ATM PE; CSTRIKE = (ATM + B1) to the 100; the five strikes are CSTRIKE ± 200. ATM ± 200 = the videos' reading."><option value="parity" selected>Parity CSTRIKE ± 200 (AFL)</option><option value="atm">ATM ± 200</option></select></div>
                 <div class="form-group"><label for="omWick">Max Upper Wick %</label>
-                    <input type="number" id="omWick" value="40" min="0" max="100" step="5" title="Upper wick as a share of the signal candle's range. His rule sheet: 40 (part 1 said 20)."></div>
+                    <input type="number" id="omWick" value="40" min="0" max="100" step="5" title="Upper wick as a share of the signal candle's range. AFL: 40."></div>
                 <div class="form-group"><label for="omRangeAtr">Max Range × ATR</label>
-                    <input type="number" id="omRangeAtr" value="1.5" min="0" step="0.25" title="Signal candle range at most this × the option's ATR(14). He says: 1.5 by default (his 4 Dec 10:15 + 13:10 need it; 3 also takes a 09:25 he did not), 3 with VIX up, 2.5 / 2 as it falls. 0 = auto by VIX (≥15 → 3, ≥13 → 2.5, ≥11 → 2, else 1.5)."></div>
-                <div class="form-group"><label for="omPrem">Premium Change %</label>
-                    <input type="number" id="omPrem" value="5" min="0" step="1" title="Five-strike premium since 09:20: own side ≥ +this, the other ≤ −this."></div>
-                <div class="form-group"><label for="omOi">OI Share %</label>
-                    <input type="number" id="omOi" value="55" min="50" max="100" step="5" title="The other side's share of the OI added since 09:20 (puts for a CE buy)."></div>
+                    <input type="number" id="omRangeAtr" value="1.5" min="0" step="0.25" title="Signal candle range less than this × the option's ATR(14). AFL default 1.5; he raises it to 3 with VIX up, 2.5 / 2 as it falls. 0 = auto by VIX (≥15 → 3, ≥13 → 2.5, ≥11 → 2, else 1.5)."></div>
+                <div class="form-group"><label for="omPrem">Own premium &gt; %</label>
+                    <input type="number" id="omPrem" value="5" min="0" step="1" title="Five-strike premium change since the 09:15 candle's close: the side bought above +this %."></div>
+                <div class="form-group"><label for="omOppPrem">Other side &lt; %</label>
+                    <select id="omOppPrem" title="AFL: the other side's five-strike premium below 0 %. Video: at most −(own %)."><option value="0" selected>0 % (AFL)</option><option value="video">−own % (videos)</option></select></div>
+                <div class="form-group"><label for="omOi">OI: other side &gt; %</label>
+                    <input type="number" id="omOi" value="50" min="50" max="100" step="5" title="The other side's share of the intraday OI change (puts for a CE buy). 50 = AFL: PUT OI change greater than CALL's. The videos said 55."></div>
                 <div class="form-group"><label for="omMomNeed">Momentum (of 3)</label>
-                    <input type="number" id="omMomNeed" value="2" min="1" max="3" step="1" title="Of the last 3 candles (the signal candle and the two before it), this many moved up on the candle before, as the Momentum by box reads it."></div>
+                    <input type="number" id="omMomNeed" value="2" min="1" max="3" step="1" title="Of the last 3 comparisons, this many must go the trade's way, as the Momentum by box reads it."></div>
                 <div class="form-group"><label for="omMomRule">Momentum by</label>
-                    <select id="omMomRule" title="How a candle counts as up on the one before. His words (part 2, 57 min): 'higher high … lower low' for the put.">
-                        <option value="high" selected>Higher high (his)</option>
+                    <select id="omMomRule" title="AFL: the five-strike premium % at each candle close vs the one before — the side bought rising AND the other side falling, each in 2 of the last 3. The others read the bought option's own candles (the videos).">
+                        <option value="premium" selected>Premium % 2-of-3 (AFL)</option>
+                        <option value="high">Higher high</option>
                         <option value="close">Close above prev close</option>
                         <option value="close_high">Close above prev high</option>
                     </select></div>
                 <div class="form-group"><label for="omSkipEvents">Skip RBI windows</label>
                     <input type="checkbox" id="omSkipEvents" title="No entry inside an RBI-day window (📅 Events on /algo): such a signal is listed under 📅 RBI excluded and holds no slot. Untick to trade those days as he does."></div>
                 <div class="form-group"><label for="omSr">S/R Blocker</label>
-                    <select id="omSr" title="No entry with a previous-day high/low (either option) or today's open within 1 ATR above.">
-                        <option value="after_fail" selected>After a failed trade</option><option value="on">Always</option><option value="vix">When VIX &lt; 13</option><option value="off">Off</option></select></div>
+                    <select id="omSr" title="When the S/R filters may block an entry.">
+                        <option value="on" selected>Always (AFL)</option><option value="after_fail">After a failed trade</option><option value="vix">When VIX &lt; 13</option><option value="off">Off</option></select></div>
+                <div class="form-group"><label for="omSrRule">S/R rule</label>
+                    <select id="omSrRule" title="AFL: the 7 levels (CALL PDH/PDL/PDC, PUT PDH/PDL/PDC, PUT open) — none on the bought option's way up from its close by the S/R distance, nor on the other option's way down from its close. ATR = a prev-day H/L or today's open within S/R × ATR above the close (the videos)."><option value="afl" selected>Both paths, 7 levels (AFL)</option><option value="atr">Within × ATR above</option></select></div>
+                <div class="form-group"><label for="omSrAtr">S/R dist: CE × ATR / cap / PE</label>
+                    <span style="display:flex;gap:4px"><input type="number" id="omSrAtr" value="1" min="0" step="0.25" style="width:52px" title="CALL: S/R distance = floor(min(ATR × this, cap)). The slide's example reads 18 under a cap of 20; his multiplier is not shown."><input type="number" id="omSrCap" value="20" min="0" step="1" style="width:52px" title="CALL distance cap (AFL 20)."><input type="number" id="omSrPe" value="30" min="0" step="1" style="width:52px" title="PUT: a fixed distance (AFL 30 points)."></span></div>
                 <div class="form-group"><label for="omIndexSide">Index side</label>
-                    <input type="checkbox" id="omIndexSide" checked title="His index-contributor check: buy CE only while NIFTY is above yesterday's close, PE only while below."></div>
+                    <input type="checkbox" id="omIndexSide" title="Not in the AFL. His index-contributor check (videos): buy CE only while NIFTY is above yesterday's close, PE only while below."></div>
                 <div class="form-group"><label for="omStopWin">Stop after a win</label>
-                    <input type="checkbox" id="omStopWin" title="'If the first trade gives this much, I don't take a second': no new trade that day once one has won."></div>
+                    <input type="checkbox" id="omStopWin" title="Not in the AFL. 'If the first trade gives this much, I don't take a second': no new trade that day once one has won."></div>
                 <div class="form-group"><label for="omDayGoal">Day goal (pts)</label>
-                    <input type="number" id="omDayGoal" value="0" min="0" step="10" style="width:70px" title="Part 1, 33 min: he stops for the day at about 5 % of capital. With Stop after a win ticked, no new trade once the day's booked points (a lot) reach this. 0 = after any winning trade."></div>
+                    <input type="number" id="omDayGoal" value="0" min="0" step="10" style="width:70px" title="With Stop after a win ticked, no new trade once the day's booked points (a lot) reach this. 0 = after any winning trade."></div>
                 <div class="form-group"><label for="omMinVix">Min VIX</label>
-                    <input type="number" id="omMinVix" value="10" min="0" step="0.5"></div>
-                <div class="form-group"><label for="omEntryEnd">Last Entry</label>
-                    <input type="time" id="omEntryEnd" value="14:45"></div>
+                    <input type="number" id="omMinVix" value="0" min="0" step="0.5" title="The AFL has no VIX floor (its target multiplier floors at 0.5). The videos: 10."></div>
+                <div class="form-group"><label for="omEntryStart">First signal CE / PE</label>
+                    <span style="display:flex;gap:4px"><input type="time" id="omEntryStart" value="09:25" title="Earliest signal-candle CLOSE for a CALL: 09:25 = the 09:20 candle (AFL)."><input type="time" id="omPeEntryStart" value="09:40" title="Earliest signal-candle CLOSE for a PUT: 09:40 = the 09:35 candle (AFL)."></span></div>
+                <div class="form-group"><label for="omEntryEnd">Last signal close</label>
+                    <input type="time" id="omEntryEnd" value="14:50" title="The last signal candle's CLOSE: 14:50 = the 14:45 candle, the AFL's last (new entries stop at 14:45 on its timetable). SL / target / TSL exits run on regardless."></div>
+                <div class="form-group"><label for="omPeSrOpen">PUT S/R: open levels</label>
+                    <input type="checkbox" id="omPeSrOpen" title="Unticked = as his PUT script runs: its open levels (COPEN_UP / POPEN_DOWN) were left out of the S/R list by a stray ';' (his own slide), so a PUT buy checks 6 levels. Tick to add PUT Open as the CALL script does."></div>
                 <div class="form-group"><label for="omMaxTrades">Max Trades / Day</label>
                     <input type="number" id="omMaxTrades" value="0" min="0" step="1" title="0 = no limit."></div>
+                <div class="form-group"><label for="omReentry">Re-entry</label>
+                    <select id="omReentry" title="AFL: after an exit, wait for a red candle on that option (the exit candle counts) before its next signal. Lower close = a candle closing under the one before (the videos)."><option value="red" selected>After a red candle (AFL)</option><option value="lower_close">After a lower close</option></select></div>
+                <div class="form-group"><label for="omOneAtATime">One trade at a time</label>
+                    <input type="checkbox" id="omOneAtATime" title="Off (AFL): his CALL and PUT scripts run apart, so a CE and a PE trade can be open together. On: one position across both."></div>
                 </fieldset>
                 <fieldset class="ind-block"><legend>Exit</legend>
                 <div class="form-group"><label for="omSlAtr">Stop × ATR</label>
-                    <span style="display:flex;gap:4px"><input type="number" id="omSlAtr" value="3" min="0.5" step="0.5" style="width:60px"><select id="omSlAtrTf" title="Which ATR(14) the fixed stop is measured in. 5-minute (the candle ATR the target uses) reproduces his 19 / 20 Nov CE trades; 1-minute fits his two PE stops (246 → 212, −31) but stops those CEs out."><option value="5" selected>5-min ATR</option><option value="1">1-min ATR</option></select></span></div>
-                <div class="form-group"><label for="omTargetPct">Target % (× (VIX−10) × ATR)</label>
-                    <input type="number" id="omTargetPct" value="25" min="0" step="5" title="He sets it each morning: 100 / 70 / 50 / 25. 25 reproduces his 4 Dec 10:15 (+49)."></div>
+                    <span style="display:flex;gap:4px"><input type="number" id="omSlAtr" value="1.5" min="0.5" step="0.5" style="width:60px" title="AFL: initial SL = entry − 1.5 × ATR(14). The videos: 3."><select id="omSlAtrTf" title="Which ATR(14) the fixed stop is measured in. AFL: the option's 5-minute (candle) ATR."><option value="5" selected>5-min ATR</option><option value="1">1-min ATR</option></select></span></div>
+                <div class="form-group"><label for="omTargetRule">Target rule</label>
+                    <select id="omTargetRule" title="AFL: entry + floor(min(ATR × max(0.5, (VIX − 10) × % ÷ 100), cap)). Videos: (VIX − 10) × % × ATR, capped, and the sideways cap below VIX 13."><option value="afl" selected>AFL</option><option value="video">Videos (+ sideways cap)</option></select></div>
+                <div class="form-group"><label for="omTargetPct">Target %</label>
+                    <input type="number" id="omTargetPct" value="100" min="0" step="5" title="The % in the VIX multiplier. The AFL slide's example (VIX 14 → ×4) is 100; he sets 100 / 70 / 50 / 25 by hand."></div>
                 <div class="form-group"><label for="omTargetCap">Target Cap (pts)</label>
-                    <input type="number" id="omTargetCap" value="200" min="0" step="5"></div>
+                    <input type="number" id="omTargetCap" value="50" min="0" step="5" title="AFL 50; the videos 200."></div>
                 <div class="form-group"><label for="omSideVix">Sideways if VIX &lt;</label>
-                    <input type="number" id="omSideVix" value="13" min="0" step="0.5"></div>
+                    <input type="number" id="omSideVix" value="13" min="0" step="0.5" title="Videos target rule only (and the S/R 'When VIX &lt; 13')."></div>
                 <div class="form-group"><label for="omSideCap">…then Target Cap</label>
-                    <input type="number" id="omSideCap" value="15" min="0" step="1"></div>
+                    <input type="number" id="omSideCap" value="15" min="0" step="1" title="Videos target rule only."></div>
                 <div class="form-group"><label for="omSrTarget">Target under prev-day H/L</label>
-                    <input type="checkbox" id="omSrTarget" checked title="A previous-day high/low of either option between entry and target pulls the target 10 points under it — set at every entry, nearest level first."></div>
+                    <input type="checkbox" id="omSrTarget" title="Not in the AFL. A previous-day high/low of either option between entry and target pulls the target 10 points under it — set at every entry, nearest level first."></div>
                 <div class="form-group"><label for="omSrNear">Level within 10</label>
-                    <select id="omSrNear" title="A resistance closer than 10 points above the entry: Halfway = the target sits halfway to it (a target is always below the nearest resistance); Next level = pass it and use the next one up."><option value="half" selected>Halfway</option><option value="next">Next level</option></select></div>
+                    <select id="omSrNear" title="With the target pull on: a resistance closer than 10 points above the entry — Halfway = the target sits halfway to it; Next level = pass it and use the next one up."><option value="half" selected>Halfway</option><option value="next">Next level</option></select></div>
                 <div class="form-group"><label for="omLockAt">Lock at % / to %</label>
-                    <span style="display:flex;gap:4px"><input type="number" id="omLockAt" value="95" min="0" max="100" step="1" style="width:60px"><input type="number" id="omLockTo" value="90" min="0" max="100" step="1" style="width:60px"></span></div>
+                    <span style="display:flex;gap:4px"><input type="number" id="omLockAt" value="95" min="0" max="100" step="1" style="width:60px" title="AFL near-target protection: a candle high reaching 95 % of the target distance lifts the stop to 90 %; that candle's low touching it exits."><input type="number" id="omLockTo" value="90" min="0" max="100" step="1" style="width:60px"></span></div>
                 <div class="form-group"><label for="omTrail">Trailing SL</label>
-                    <select id="omTrail" title="Candle close (his rule, part 2: the trail moves only after a candle finishes): fixed stop + (highest completed-candle high − fill). Running high: every new high lifts it at once."><option value="candle" selected>Candle close (his)</option><option value="running">Running high</option></select></div>
+                    <select id="omTrail" title="AFL equal-move TSL: stop + (highest high of the candles completed after the entry candle − entry), up only. Running high: every new high at once (1-minute exits only). Off: no trail."><option value="candle" selected>Equal move, completed candles (AFL)</option><option value="running">Running high</option><option value="off">Off</option></select></div>
+                <div class="form-group"><label for="omTslExit">TSL exit</label>
+                    <select id="omTslExit" title="AFL's two modes: Candle close = out when a completed candle closes under the TSL (at that close); Touch = out when a candle's low touches it."><option value="close" selected>Candle close</option><option value="touch">Touch</option></select></div>
+                <div class="form-group"><label for="omExitBars">Exits on</label>
+                    <select id="omExitBars" title="AFL: the option's 5-minute candles, none checked on the entry candle, in his order — square-off, target (high ≥ target, at the target), TSL / near-target, initial SL (low ≤ SL). A candle that spans target and stop books the target (OHLC cannot tell; he says so). 1-minute = walk the option's minutes, touches in the order they traded."><option value="5m" selected>5-min candles (AFL)</option><option value="1m">1-min bars</option></select></div>
                 <div class="form-group"><label for="omCutoff">Square-off</label>
-                    <input type="time" id="omCutoff" value="15:15" title="An open trade is squared off at this minute's open (15:15; the video's own 15:30 is 15:29)."></div>
+                    <input type="time" id="omCutoff" value="15:15" title="An open trade is squared off at this time (AFL default 15:15)."></div>
                 </fieldset>
             </div>
 

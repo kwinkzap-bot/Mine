@@ -359,6 +359,18 @@ def load(start: date, end: date, budget: Optional[int] = None, cache_only: bool 
                 chain[(s, k)] = got
             else:
                 prev[s] = got or []
+        # His AFL centres the basket on CSTRIKE (parity: ATM + ATM CE − ATM PE, to the 100) — usually ATM or
+        # one strike away, so one more strike a side. A contract not read leaves the parity basket short and
+        # the engine skips the day under basket='parity' (the ATM basket still runs).
+        from trading_app.Backtest.oi_momentum_engine import parity_center
+        c = parity_center(chain, plan['atm'], STEP)
+        if c is not None:
+            for k in (c + STEP * j for j in range(-WIDTH, WIDTH + 1)):
+                for s in ('CE', 'PE'):
+                    if (s, k) not in chain:
+                        got = fetch.get(plan['expiry'], k, s, plan['day'])
+                        if got:
+                            chain[(s, k)] = got
         ds = plan['day'].isoformat()
         return DayData(day=ds, expiry=plan['expiry'].isoformat(), atm=plan['atm'], strikes=plan['strikes'],
                        trade_strike=plan['trade'], chain=chain, prev=prev,

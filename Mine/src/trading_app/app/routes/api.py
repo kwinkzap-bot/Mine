@@ -7458,24 +7458,36 @@ def _om_params(data):
             return d if v is None or v == '' else float(v)
         except (TypeError, ValueError):
             return d
+    def _pick(k, choices, d):
+        v = data.get(k)
+        return v if v in choices else d
+    opp = data.get('opp_prem_max')
     params = ome.Params(
         max_upper_wick_pct=_f('max_upper_wick_pct', 40), max_range_atr=_f('max_range_atr', 1.5),
-        prem_pct=_f('prem_pct', 5), oi_share_pct=_f('oi_share_pct', 55),
+        prem_pct=_f('prem_pct', 5), oi_share_pct=_f('oi_share_pct', 50),
+        opp_prem_max=None if opp in ('video', 'none') else _f('opp_prem_max', 0),
         momentum_bars=int(_f('momentum_bars', 3)), momentum_need=int(_f('momentum_need', 2)),
-        momentum_rule=(data.get('momentum_rule') if data.get('momentum_rule') in ('high', 'close', 'close_high') else 'high'),
+        momentum_rule=_pick('momentum_rule', ('premium', 'high', 'close', 'close_high'), 'premium'),
         skip_events=bool(data.get('skip_events', False)),
-        sr_block=str(data.get('sr_block') or 'after_fail'), sr_atr=_f('sr_atr', 1.0),
-        min_vix=_f('min_vix', 10), entry_end=str(data.get('entry_end') or '14:45'),
-        exit_cutoff=str(data.get('exit_cutoff') or '15:15'), sl_atr=_f('sl_atr', 3),
+        sr_block=_pick('sr_block', ('on', 'after_fail', 'vix', 'off'), 'on'), sr_atr=_f('sr_atr', 1.0),
+        sr_rule=_pick('sr_rule', ('afl', 'atr'), 'afl'), sr_cap=_f('sr_cap', 20), sr_pe_pts=_f('sr_pe_pts', 30),
+        basket=_pick('basket', ('parity', 'atm'), 'parity'),
+        min_vix=_f('min_vix', 0), entry_start=str(data.get('entry_start') or '09:25'),
+        pe_entry_start=str(data.get('pe_entry_start') or '09:40'), entry_end=str(data.get('entry_end') or '14:50'),
+        pe_sr_open=bool(data.get('pe_sr_open', False)),
+        exit_cutoff=str(data.get('exit_cutoff') or '15:15'), sl_atr=_f('sl_atr', 1.5),
         sl_atr_tf=1 if int(_f('sl_atr_tf', 5)) == 1 else 5,
-        target_pct=_f('target_pct', 25), target_cap=_f('target_cap', 200),
+        target_rule=_pick('target_rule', ('afl', 'video'), 'afl'),
+        target_pct=_f('target_pct', 100), target_cap=_f('target_cap', 50),
         side_vix=_f('side_vix', 13), side_cap=_f('side_cap', 15),
-        sr_target=('off' if data.get('sr_target') in (False, 'off') else 'with_sr' if data.get('sr_target') == 'with_sr' else 'always'),
+        sr_target=('always' if data.get('sr_target') in (True, 'always') else 'with_sr' if data.get('sr_target') == 'with_sr' else 'off'),
         sr_target_buffer=_f('sr_target_buffer', 10),
         sr_near='next' if data.get('sr_near') == 'next' else 'half',
         lock_at=_f('lock_at', 95), lock_to=_f('lock_to', 90),
-        trail='running' if data.get('trail') == 'running' else 'candle',
-        index_side=bool(data.get('index_side', True)), stop_after_win=bool(data.get('stop_after_win', False)), day_goal_pts=max(0.0, _f('day_goal_pts', 0)),
+        trail=_pick('trail', ('candle', 'running', 'off'), 'candle'),
+        exit_bars=_pick('exit_bars', ('5m', '1m'), '5m'), tsl_exit=_pick('tsl_exit', ('close', 'touch'), 'close'),
+        reentry=_pick('reentry', ('red', 'lower_close'), 'red'), one_at_a_time=bool(data.get('one_at_a_time', False)),
+        index_side=bool(data.get('index_side', False)), stop_after_win=bool(data.get('stop_after_win', False)), day_goal_pts=max(0.0, _f('day_goal_pts', 0)),
         need_pullback=bool(data.get('need_pullback', True)),
         max_trades=int(_f('max_trades_per_day', 0)), direction=str(data.get('direction') or 'both'))
     return params, _f

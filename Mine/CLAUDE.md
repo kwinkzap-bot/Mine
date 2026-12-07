@@ -1287,6 +1287,37 @@ user's call, 2026-12-03). `Backtest/oi_momentum_engine.py` (pure), `service/oi_m
   set the stop above the price that triggered it and booked that level, which never traded — the search's first top rows
   (+₹2.4 L) were that.
 
+* **His AFL slides are the defaults (2026-12-07, the user's 20 screenshots of "பிரீமியம் மாற்ற உத்தி", LK Option
+  Education; "still a few more screenshots" to come)**. Each difference from the videos is a box; `ome.video_params()` (=
+  `VIDEO`) is the old set, and re-runs the old 2026 numbers exactly (485 trades, +₹11.5 k). The AFL: **basket = parity
+  CSTRIKE ± 200** (ATM = 09:15 close to the 100, B1 = ATM CE − ATM PE, CSTRIKE = (ATM + B1) to the 100; `parity_center`,
+  the loader fetches the extra strike; 2026: CSTRIKE = ATM on 180 of 224 days, +100 on 37, −100 on 7); premium own > +5 %
+  and the other **< 0 %** (`opp_prem_max`); **momentum on the five-strike premium %** — own rising AND the other falling,
+  each 2 of the last 3 candle-to-candle comparisons (`momentum_rule='premium'`, checks `momentum` + `opp_momentum`); OI
+  = the other side's change strictly greater (`oi_share_pct` 50); **S/R always on, `sr_rule='afl'`**: the 7 levels (CALL
+  PDH/PDL/PDC, PUT PDH/PDL/PDC, PUT open — `afl_levels`) may not lie on the bought option's path [close, close + d] nor
+  the other option's [close − d, close]; d = floor(min(ATR × `sr_atr`, `sr_cap` 20)) for a CALL, `sr_pe_pts` 30 for a PUT
+  (his multiplier is not on the slides: `sr_atr` 1; the slide says both filters check the same 7 levels — taken
+  literally); CALL signals from the 09:20 candle, **PUT from 09:35** (`pe_entry_start` 09:40); no VIX floor, no index side,
+  no target pull; **SL = entry − 1.5 × ATR; target = entry + floor(min(ATR × max(0.5, (VIX − 10) × 100 %), 50))**
+  (`target_rule='afl'`); **exits on the option's 5-minute candles** (`_walk_candles`, `exit_bars='5m'`), none on the entry
+  candle, in his order: square-off, target (high ≥ target — a candle spanning both books the target), near-target lock
+  95 → 90 % (touch), the equal-move TSL (stop + highest high of the candles completed AFTER the entry candle − entry) out
+  on a candle CLOSE under it (`tsl_exit='close'`, or `touch`), initial SL on a touch; **re-entry after a red candle**
+  (the exit candle counts, `reentry='red'`); **CE and PE trade apart** (`one_at_a_time=False`: his CALL and PUT scripts).
+  2026-01-01 → 11-30, 1 lot, ₹65: AFL defaults 345 trades, 39.1 %, PF 0.95, −₹15.0 k, DD ₹60 k (halves −₹25.1 k /
+  +₹10.1 k); TSL touch −₹24.5 k; 1-minute exits −₹29.4 k; ATM basket −₹8.6 k; target 50 % −₹10.7 k. His days: 4 Dec 10:15
+  CE taken (+45, lock; his +49), his 13:10 not (13:50 instead, −50); 18 Nov his PE is S/R-blocked; 19 / 20 Nov four CE
+  trades each. The sweep grid gained `target_cap`, the walk `tsl_exit` / `exit_bars` / `basket` / `min_vix`, momentum
+  `premium`. Page: new boxes (basket, other side < %, S/R rule + distances, PE first signal, re-entry, one at a time,
+  target rule, TSL exit, exits on); one reader `window.omPayload()` feeds the run, Find Best Params and the 📈 chart.
+  Needs a restart to serve.
+* **The last four slides (same day)**: timetable 09:15 base · 09:20 CALL · 09:35 PUT · 14:45 last entries · 15:15 forced
+  exit, exits always on. The 14:45 candle's signal still trades on his chart, so `entry_end` (a signal-candle CLOSE) is
+  **14:50** (videos 14:45). His caveats slide: the PUT script's S/R never got its open levels (COPEN_UP / POPEN_DOWN, a stray
+  `;`), so a PUT buy checks 6 levels (`pe_sr_open=False`; tick the box for 7). The rest (AlgoMojo webhook, chart panels,
+  OHLC order caveat) is live-side only. 2026 AFL defaults then: 364 trades, 39.0 %, PF 0.96, −₹12.8 k, DD ₹63 k.
+
 Tests: `tests/test_oi_momentum_engine.py`.
 
 ## Sunshine Straddle backtest — removed

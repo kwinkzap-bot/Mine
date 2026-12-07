@@ -2657,35 +2657,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (strat === 'oi_momentum') {
                 endpoint = '/api/backtest/oi-momentum';
                 payload.symbol = 'NIFTY';
-                const omv = (id, d) => document.getElementById(id)?.value || d;
-                const omn = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
-                payload.direction          = omv('omDirection', 'both');
-                payload.max_upper_wick_pct = omn('omWick', 40);
-                payload.max_range_atr      = omn('omRangeAtr', 1.5);
-                payload.prem_pct           = omn('omPrem', 5);
-                payload.oi_share_pct       = omn('omOi', 55);
-                payload.momentum_need      = omn('omMomNeed', 2);
-                payload.momentum_rule      = omv('omMomRule', 'high');
-                payload.skip_events        = document.getElementById('omSkipEvents')?.checked ?? false;
-                payload.sr_block           = omv('omSr', 'after_fail');
-                payload.index_side         = document.getElementById('omIndexSide')?.checked ?? true;
-                payload.stop_after_win     = document.getElementById('omStopWin')?.checked ?? false;
-                payload.day_goal_pts       = +(document.getElementById('omDayGoal')?.value || 0);
-                payload.min_vix            = omn('omMinVix', 10);
-                payload.entry_end          = omv('omEntryEnd', '14:45');
-                payload.max_trades_per_day = omn('omMaxTrades', 0);
-                payload.sl_atr             = omn('omSlAtr', 3);
-                payload.target_pct         = omn('omTargetPct', 25);
-                payload.target_cap         = omn('omTargetCap', 200);
-                payload.side_vix           = omn('omSideVix', 13);
-                payload.side_cap           = omn('omSideCap', 15);
-                payload.sr_target          = document.getElementById('omSrTarget')?.checked ?? true;
-                payload.sr_near            = document.getElementById('omSrNear')?.value || 'half';
-                payload.lock_at            = omn('omLockAt', 95);
-                payload.lock_to            = omn('omLockTo', 90);
-                payload.trail              = document.getElementById('omTrail')?.value || 'candle';
-                payload.exit_cutoff        = omv('omCutoff', '15:15');
-                payload.sl_atr_tf          = +(document.getElementById('omSlAtrTf')?.value || 5);
+                Object.assign(payload, window.omPayload());
                 payload.lots               = Math.max(1, parseInt(document.getElementById('pcLots')?.value || 1));
                 payload.lot_value          = parseFloat(document.getElementById('pcLotValue')?.value || 65);
             }
@@ -8118,19 +8090,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const _omYes = v => v ? 'On' : 'Off';
     const OM_SR = { after_fail: 'After a miss', on: 'Always', off: 'Off', vix: 'VIX < 13' };
     const OM_OPT_COLS = [
-        { label: '#',            key: null,                  fmt: (r, i) => r._current ? '★ Video' : i + 1 },
+        { label: '#',            key: null,                  fmt: (r, i) => r._current ? '★ Page' : i + 1 },
         { label: 'Target %',     key: 'target_pct',          fmt: r => `${r.target_pct}%` },
+        { label: 'Cap',          key: 'target_cap',          fmt: r => r.target_cap },
+        { label: 'Basket',       key: 'basket',              fmt: r => r.basket === 'atm' ? 'ATM' : 'Parity' },
+        { label: 'Exits',        key: 'exit_bars',           fmt: r => `${r.exit_bars || '5m'} · TSL ${r.tsl_exit || 'close'}` },
+        { label: 'Min VIX',      key: 'min_vix',             fmt: r => r.min_vix },
         { label: 'Range × ATR',  key: 'max_range_atr',       fmt: r => r.max_range_atr ? `≤ ${r.max_range_atr}` : 'by VIX' },
         { label: 'S/R lines',    key: 'sr_block',            fmt: r => OM_SR[r.sr_block] || r.sr_block },
         { label: 'Index side',   key: 'index_side',          fmt: r => _omYes(r.index_side) },
         { label: 'Stop after win', key: 'stop_after_win',    fmt: r => _omYes(r.stop_after_win) },
         { label: 'Day goal',       key: 'day_goal_pts',      fmt: r => r.day_goal_pts ? `${r.day_goal_pts} pts` : 'any win' },
         { label: 'SL × ATR',     key: 'sl_atr',              fmt: r => r.sl_atr },
-        { label: 'Trail',        key: 'trail',               fmt: r => r.trail === 'running' ? 'Every high' : 'Candle close' },
+        { label: 'Trail',        key: 'trail',               fmt: r => r.trail === 'running' ? 'Every high' : r.trail === 'off' ? 'Off' : 'Equal move' },
         { label: 'Wick ≤',       key: 'max_upper_wick_pct',  fmt: r => `${r.max_upper_wick_pct}%` },
         { label: 'OI ≥',         key: 'oi_share_pct',        fmt: r => `${r.oi_share_pct}%` },
         { label: 'Premium ±',    key: 'prem_pct',            fmt: r => `${r.prem_pct}%` },
-        { label: 'Momentum',     key: 'momentum_need',       fmt: r => `${r.momentum_need} of 3 · ${({ high: 'higher high', close: 'close > close', close_high: 'close > high' })[r.momentum_rule] || r.momentum_rule}` },
+        { label: 'Momentum',     key: 'momentum_need',       fmt: r => `${r.momentum_need} of 3 · ${({ premium: 'premium %', high: 'higher high', close: 'close > close', close_high: 'close > high' })[r.momentum_rule] || r.momentum_rule}` },
         { label: 'Target pull',  key: 'sr_target',           fmt: r => r.sr_target === 'off' ? 'Off' : 'On' },
         { label: 'Near level',   key: 'sr_near',             fmt: r => r.sr_near === 'next' ? 'next level' : 'halfway' },
         { label: 'Trades',       key: 'total_trades',        fmt: r => r.total_trades },
@@ -8143,6 +8119,31 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: '2nd half',     key: 'second_half_rupees',  fmt: r => _rs(r.second_half_rupees || 0) },
         { label: '',             key: null,                  fmt: () => '' },   // Use button
     ];
+
+    // The OI + Premium Momentum boxes as the routes read them — the run, Find Best Params and the 📈 Option Chart.
+    window.omPayload = function () {
+        const $ = (id) => document.getElementById(id);
+        const v = (id, d) => $(id)?.value || d;
+        const n = (id, d) => { const x = parseFloat($(id)?.value); return Number.isFinite(x) ? x : d; };
+        return {
+            direction: v('omDirection', 'both'), basket: v('omBasket', 'parity'),
+            max_upper_wick_pct: n('omWick', 40), max_range_atr: n('omRangeAtr', 1.5),
+            prem_pct: n('omPrem', 5), opp_prem_max: v('omOppPrem', '0'), oi_share_pct: n('omOi', 50),
+            momentum_need: n('omMomNeed', 2), momentum_rule: v('omMomRule', 'premium'),
+            skip_events: $('omSkipEvents')?.checked ?? false,
+            sr_block: v('omSr', 'on'), sr_rule: v('omSrRule', 'afl'), sr_atr: n('omSrAtr', 1), sr_cap: n('omSrCap', 20), sr_pe_pts: n('omSrPe', 30),
+            index_side: $('omIndexSide')?.checked ?? false, stop_after_win: $('omStopWin')?.checked ?? false,
+            day_goal_pts: n('omDayGoal', 0), min_vix: n('omMinVix', 0),
+            entry_start: v('omEntryStart', '09:25'), pe_entry_start: v('omPeEntryStart', '09:40'), entry_end: v('omEntryEnd', '14:50'), pe_sr_open: $('omPeSrOpen')?.checked ?? false,
+            max_trades_per_day: n('omMaxTrades', 0), reentry: v('omReentry', 'red'), one_at_a_time: $('omOneAtATime')?.checked ?? false,
+            sl_atr: n('omSlAtr', 1.5), sl_atr_tf: +v('omSlAtrTf', '5'),
+            target_rule: v('omTargetRule', 'afl'), target_pct: n('omTargetPct', 100), target_cap: n('omTargetCap', 50),
+            side_vix: n('omSideVix', 13), side_cap: n('omSideCap', 15),
+            sr_target: $('omSrTarget')?.checked ?? false, sr_near: v('omSrNear', 'half'),
+            lock_at: n('omLockAt', 95), lock_to: n('omLockTo', 90), trail: v('omTrail', 'candle'),
+            tsl_exit: v('omTslExit', 'close'), exit_bars: v('omExitBars', '5m'), exit_cutoff: v('omCutoff', '15:15'),
+        };
+    };
 
     function applyOmOptResult(r) {
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
@@ -8159,11 +8160,16 @@ document.addEventListener('DOMContentLoaded', function() {
         set('omOi', r.oi_share_pct);
         set('omPrem', r.prem_pct);
         set('omMomNeed', r.momentum_need);
-        set('omMomRule', r.momentum_rule || 'high');
+        set('omMomRule', r.momentum_rule || 'premium');
+        if (r.target_cap != null) set('omTargetCap', r.target_cap);
+        if (r.tsl_exit) set('omTslExit', r.tsl_exit);
+        if (r.exit_bars) set('omExitBars', r.exit_bars);
+        if (r.basket) set('omBasket', r.basket);
+        if (r.min_vix != null) set('omMinVix', r.min_vix);
         tick('omSrTarget', r.sr_target !== 'off');
         set('omSrNear', r.sr_near || 'half');
         if (window.showNotification) window.showNotification(
-            `Applied${r._current ? ' ★ Video' : ''}: target ${r.target_pct}% · range ${r.max_range_atr ? '≤ ' + r.max_range_atr + ' × ATR' : 'by VIX'} · S/R ${OM_SR[r.sr_block] || r.sr_block}`
+            `Applied${r._current ? ' ★ Page' : ''}: target ${r.target_pct}% · range ${r.max_range_atr ? '≤ ' + r.max_range_atr + ' × ATR' : 'by VIX'} · S/R ${OM_SR[r.sr_block] || r.sr_block}`
             + ` · ${r.total_trades} trades · Net ₹${Math.round(r.net_pnl_rupees).toLocaleString('en-IN')} — Run Backtest to see its trades`, 'success');
     }
 
