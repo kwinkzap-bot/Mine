@@ -225,8 +225,8 @@ def _session(eng) -> Dict[str, Any]:
 def _apply_row(eng, names, row: Dict[str, Any], data: Dict[str, Any]) -> None:
     """Put a board row's numbers (and, for ALL Indicators, its gate switches and session) on the engine."""
     for k in names:
-        if k not in row or k in ('gates', 'timeframe'):
-            continue
+        if k not in row or k in ('gates', 'timeframe') or k in _STOP_KEYS:
+            continue                                # a row's premium stop is the pricing's, not the engine's
         if k in ('entry_start', 'entry_end', 'exit_cutoff'):
             setattr(eng, k, _parse_hhmm(row[k], getattr(eng, k)))
         elif k == 'max_trades_per_day':
@@ -537,17 +537,30 @@ def _num(name: str, v):
 
 
 SHORTLIST = 6        # index rows re-priced on the option, beside the current settings
+# ALL Indicators' premium stop, fitted per row ON THE OPTION (2026-12-07, the user: "reduce the max DD"): after a
+# row is priced with the page's SL / TSL it is priced again with each of these (SL %, TSL X, TSL Y) and keeps the
+# one with the best net ÷ max DD (the board's rank), if it beats the page's by POLISH_GAIN. On NIFTY 2020-26 the 15m
+# #1 row went DD ₹40,135 → ₹25,623 (net ₹2.20 L → ₹2.08 L) at 10 % / 10-5; a 3m row ₹14.6 k → ₹12.1 k at 12 % /
+# 10-5 (net ₹2.29 L → ₹2.18 L); neither setting was best on both. In-sample. ~6 s a variant per row, cache-warm.
+POLISH_STOPS = {'st_all_indicators': ((10.0, 10.0, 5.0), (12.0, 10.0, 5.0), (15.0, 10.0, 5.0))}
+POLISH_GAIN = 0.03
+_STOP_KEYS = ('sl_pct', 'tsl_x', 'tsl_y')
 
 
 def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any],
                      symbol: str, interval: str, calendar, on_future: bool, start_date: str,
-                     progress=None, shortlist: Optional[int] = None) -> None:
+                     progress=None, shortlist: Optional[int] = None,
+                     index_minutes: Optional[pd.DataFrame] = None) -> None:
     """Re-price the current settings and the best index rows on the option, exactly as the
     strategy's own run does (`price_with_reentries` around `attach_option_legs`, the page's
     premium and SL / TSL, spot-level strikes on the future), and replace res['results'] /
     res['current'] with those figures, ranked by `rank_quality`. Each row keeps its index
     figures as index_pnl / index_pf. A priced row is what BACKTEST shows for the same values.
-    `shortlist` = how many rows to price (default SHORTLIST / GATE_SHORTLIST); no current, none priced."""
+    `shortlist` = how many rows to price (default SHORTLIST / GATE_SHORTLIST); no current, none priced.
+    `index_minutes` (else data['_minutes']) = the index's 1-minute bars, which BACKTEST hands `attach_option_legs`
+    so an intrabar leg is read on the minute's path: without them the board read those legs mid-minute and
+    differed from BACKTEST (ALL Indicators 15m #1, 2026-12-07: board DD ₹38,570 / net ₹2,33,450 vs BACKTEST
+    ₹40,135 / ₹2,19,818 on the same 628 trades)."""
     from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
     from trading_app.Backtest.st_touch_break_optimise import book_entry
     build, _, _ = SPECS[strategy]
@@ -562,6 +575,8 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
     cut = res.get('recent_from') or ''
     sweep_engine = hasattr(eng, '_base')
     positional = bool(getattr(eng, 'positional', False))
+    if index_minutes is None:
+        index_minutes = data.get('_minutes')
 
     def trades_for(row):
         _apply_row(eng, names, row, data)           # the row's numbers, as the run would have built it
@@ -583,6 +598,7 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
         seen.add(sig)
         todo.append((row, trades))
 
+    polish = POLISH_STOPS.get(strategy, ()) if not positional else ()
     rows, current = [], None
     for n, (row, trades) in enumerate(todo, 1):
         if progress:
@@ -600,12 +616,30 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
                 min_sessions=max(0, int(data.get('min_sessions', 5) or 0)),
                 sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y)
         else:
-            priced, info = price_with_reentries(
-                eng, trades,
-                lambda batch, prog: attach_option_legs(
-                    symbol, with_spot_level(batch, symbol) if on_future else batch,
-                    premium, mpb, prog, calendar=calendar, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y))
-        out = {k: row[k] for k in names if k in row}
+            def price(sl, tx, ty):
+                return price_with_reentries(
+                    eng, list(trades),
+                    lambda batch, prog: attach_option_legs(
+                        symbol, with_spot_level(batch, symbol) if on_future else batch,
+                        premium, mpb, prog, calendar=calendar, sl_pct=sl, tsl_x=tx, tsl_y=ty,
+                        index_minutes=index_minutes))
+            priced, info = price(sl_pct, tsl_x, tsl_y)
+            stops = (sl_pct, tsl_x, tsl_y)
+            if polish and row is not cur:
+                def rd(p, i):
+                    card = rupee_card(p, data, i.get('lot'))
+                    return return_dd(dict(summarise(p), **card))
+                base = best = rd(priced, info)
+                for st in polish:
+                    if st == stops:
+                        continue
+                    p2, i2 = price(*st)
+                    v = rd(p2, i2)
+                    if v > best and v > base * (1 + POLISH_GAIN):
+                        best, priced, info, stops = v, p2, i2, st
+        out = {k: row[k] for k in names if k in row and k not in _STOP_KEYS}
+        if polish:
+            out.update(zip(_STOP_KEYS, stops if row is not cur else (sl_pct, tsl_x, tsl_y)))
         out.update({k: v for k, v in row.items() if k.startswith('use_')})
         out.update(summarise(priced))
         out.update(rupee_card(priced, data, info.get('lot')))
@@ -622,6 +656,8 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
         progress(len(todo), len(todo))
     ordered, passed = rank_quality(rows, current, min_board=res.get('min_board_trades', MIN_BOARD_TRADES),
                                    by=RANK_BY.get(strategy, 'pf'))
+    if polish:                  # each row carries its own stop: USE puts it in the page's SL / TSL boxes
+        res['swept'] = [k for k in names if k not in _STOP_KEYS] + list(_STOP_KEYS)
     res.update(results=ordered, best=ordered[0] if ordered else None, current=current,
                passed=passed, basis='option', verified=len(todo))
 

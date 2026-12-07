@@ -274,6 +274,57 @@ def test_a_board_whose_pricing_fails_keeps_its_index_rows(monkeypatch):
     assert boards['5minute']['results'][0]['profit_factor'] == 2.0 and 'basis' not in boards['day']
 
 
+def test_the_board_prices_on_the_index_path_as_backtest_does(monkeypatch):
+    """Every leg the board prices is handed the 1-minute index frame, as the BACKTEST route hands it, so an intrabar
+    leg is read on the minute's path. Without it the 15m #1 row read DD ₹38,570 / net ₹2,33,450 on the board and
+    ₹40,135 / ₹2,19,818 in BACKTEST on the same 628 trades (2026-12-07)."""
+    from trading_app.Backtest import simple_trader_optimise as sto, st_ema_rsi_cci_engine as sec
+    _small_grid(monkeypatch, sto)
+    res = sto.optimise('st_all_indicators', _walk_frame(), {}, from_date='2025-01-01')
+    mins = _walk_frame().set_index('date')
+    seen = []
+
+    def fake(sym, batch, *a, **k):
+        seen.append(k.get('index_minutes'))
+        return batch, {'lot': 65}
+    monkeypatch.setattr(sto, 'attach_option_legs', fake)
+    monkeypatch.setattr(sec, 'price_with_reentries', lambda eng, trades, fn: fn(trades, None))
+    sto.verify_on_option('st_all_indicators', res, _walk_frame(), {'_minutes': mins}, 'NIFTY', '3minute', [], False,
+                         '2025-01-01', shortlist=2)
+    assert seen and all(m is mins for m in seen)                 # the timeframe boards: data['_minutes']
+    seen.clear()
+    res = sto.optimise('st_all_indicators', _walk_frame(), {}, from_date='2025-01-01')
+    sto.verify_on_option('st_all_indicators', res, _walk_frame(), {}, 'NIFTY', '3minute', [], False,
+                         '2025-01-01', shortlist=2, index_minutes=mins)
+    assert seen and all(m is mins for m in seen)                 # the single board: the route's own minutes
+
+
+def test_each_priced_row_keeps_the_premium_stop_with_the_best_return_on_drawdown(monkeypatch):
+    """The board prices a row with the page's SL / TSL, then with each POLISH_STOPS setting, and keeps the best net ÷
+    max DD (by more than POLISH_GAIN); the row carries its stop, which USE puts in the page's boxes."""
+    from trading_app.Backtest import simple_trader_optimise as sto, st_ema_rsi_cci_engine as sec
+    _small_grid(monkeypatch, sto)
+    res = sto.optimise('st_all_indicators', _walk_frame(), {}, from_date='2025-01-01')
+    calls = []
+
+    def fake_price(eng, trades, fn):
+        return fn(trades, None)
+
+    def fake_attach(sym, batch, *a, sl_pct=0, tsl_x=0, tsl_y=0, **k):
+        calls.append((sl_pct, tsl_x, tsl_y))
+        # +10 / −8 points alternately; the 10 % / 10-5 setting cuts every loss to −3: the best net ÷ DD
+        loss = -3.0 if (sl_pct, tsl_x, tsl_y) == (10.0, 10.0, 5.0) else -8.0
+        return [dict(t, pnl=10.0 if i % 2 else loss) for i, t in enumerate(batch)], {'lot': 65}
+    monkeypatch.setattr(sec, 'price_with_reentries', fake_price)
+    monkeypatch.setattr(sto, 'attach_option_legs', fake_attach)
+    sto.verify_on_option('st_all_indicators', res, _walk_frame(), {'sl_pct': 15, 'tsl_x': 15, 'tsl_y': 10}, 'NIFTY',
+                         '3minute', [], False, '2025-01-01', shortlist=1)
+    assert calls[-4:] == [(15, 15, 10)] + list(sto.POLISH_STOPS['st_all_indicators'])   # the ★ page row is not polished
+    row = res['results'][0]
+    assert (row['sl_pct'], row['tsl_x'], row['tsl_y']) == (10.0, 10.0, 5.0)
+    assert res['swept'][-3:] == ['sl_pct', 'tsl_x', 'tsl_y']
+
+
 def test_pricing_walks_past_rows_that_trade_alike(monkeypatch):
     from trading_app.Backtest import simple_trader_optimise as sto, st_ema_rsi_cci_engine as sec
     _small_grid(monkeypatch, sto)

@@ -575,7 +575,7 @@ on the minute's path. The 14 ticked SENSEX rows' Combined read ₹15.74 L / 40.3
 36.6 % / DD ₹82.7 k in the 🧲 group's BACKTEST (Both #1 alone ₹2.07 L → ₹1.46 L, 47 → 40 % win). The board now prices
 as BACKTEST does (test `test_the_board_prices_on_the_index_path_as_backtest_does`); boards built before this overstate.
 Re-swept path-priced, a greedy 14-row Combined of the new SENSEX boards reads ₹15.45 L / 39.4 % / DD ₹44 k (cache-priced).
-Hilega Milega, MA + HTF and Simple Trader's boards also omit `index_minutes` — not checked.
+Hilega Milega and MA + HTF's boards also omit `index_minutes` — not checked (Simple Trader's / ALL Indicators' fixed 2026-12-07).
 **SENSEX replaced again that afternoon (the user: "Yes, replace them")**: specs 19-31 + 69 are now that greedy 14-row set
 (Both 5m #3 #5 #7; BUY 3m #2 #6, 5m #7; SELL 5m #1 #2 #3 #13 #14, 3m #4 #6 #16 — "#n" = rank on the path-priced board, not
 the page's). Each spec, sent as the 🧲 group sends it, re-runs to its board row to the rupee (Σ ₹15,44,996). The morning's
@@ -824,6 +824,20 @@ from 09:15, 5 a day, square-off 15:14, long only
   payload's engine = its live spec's, trade for trade (210 / 301 / 255 / 252 index trades 2020 → 2026-12-05). The group has
   no Combined popup of its own.
 * Event blackout group `sai` (ALL Indicators) — `group_of` reads `Spec.group` before the kind.
+* **Find Best Params board ≠ BACKTEST, fixed (2026-12-07, the user: 15m #1 "max DD 38,570 on the board, 40,135 in
+  Backtest")**: `simple_trader_optimise.verify_on_option` never handed `attach_option_legs` the index's 1-minute bars, so
+  every intrabar leg on the board was read mid-minute while BACKTEST read it on the minute's path — the same miss fixed on
+  Touch Break's board the day before. It now passes `index_minutes` (the timeframe boards' `data['_minutes']`, the single
+  board's route minutes), for EVERY Simple Trader-style board (ST EMA RSI CCI, ST RSI PP BB (+ fut), CPR SX, ALL
+  Indicators …). Re-priced offline: 15m #1 old pricing = the board's ₹2,33,450 / DD ₹38,570 exactly, new = BACKTEST's
+  ₹2,19,818 / ₹40,135 / 43.5 % exactly. Boards built before read kinder.
+* **Premium stop fitted per row on the option (same day, the user: "reduce the max DD")**: each priced ALL Indicators row is
+  re-priced at `POLISH_STOPS` (SL % / TSL X / Y = 10 / 10 / 5, 12 / 10 / 5, 15 / 10 / 5) and keeps the best net ÷ max DD (the
+  board's rank) if it beats the page's SL / TSL by `POLISH_GAIN` 3 %; the row carries `sl_pct` / `tsl_x` / `tsl_y` (columns
+  Prem SL % / TSL X % / TSL Y %, appended to `swept`), so USE sets the page's boxes and its book is priced with them. The ★
+  page row is not polished. 15m #1: DD ₹40,135 → ₹25,623, net ₹2.20 L → ₹2.08 L (halves' DD ₹21.6 k / ₹40.1 k → ₹25.6 k /
+  ₹20.5 k — the first half got worse); a 3m row ₹14.6 k → ₹12.1 k. In-sample. +~6 s per setting per row when the cache is
+  warm. The 🎓 ★ rows and live specs 70-73 keep 15 % / 15-10.
 
 Tests: `tests/test_all_indicators_live.py` (the four specs, live replay = the backtest's entries, the touch stop between
 candles and at the close, no same-candle re-entry, settings / flags / labels, blackout group).

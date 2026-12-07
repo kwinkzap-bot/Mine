@@ -5809,6 +5809,8 @@ document.addEventListener('DOMContentLoaded', function() {
                       slope_bars: ['Slope', 'Slope'], slow_slope: ['Slow agrees', 'SlowSlope'],
                       stop_buffer: ['Stop buf', 'StopBuf'], max_risk: ['Max risk', 'MaxRisk'],
                       breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] },
+        // ALL Indicators (prefix 'sai'): each priced row's premium stop, fitted on the option (2026-12-07)
+        st_all_indicators: { sl_pct: ['Prem SL %', 'SlPct'], tsl_x: ['TSL X %', 'TslX'], tsl_y: ['TSL Y %', 'TslY'] },
         // ST Touch Break's 2026-12-05 boxes (prefix 'stb'): trend filter and exits in R
         st_touch_break: { sl_pct: ['Prem SL %', 'SlPct'], vwap_side: ['VWAP side', 'Vwap'], min_adx: ['Min ADX', 'MinAdx'], target_rr: ['Target R', 'TargetRr'],
                           breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] } };

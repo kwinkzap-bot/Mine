@@ -5722,7 +5722,7 @@ def _run_simple_trader_optimise(strategy, data):
                         task['progress'] = {'done': done, 'total': total, 'stage': 'pricing'}
                     sto.verify_on_option(strategy, res, bars, data, symbol, interval,
                                          sorted(set(minutes.index.date)), on_future, start_date_str,
-                                         progress=_pricing)
+                                         progress=_pricing, index_minutes=minutes)
                 except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
                     logger.warning('[SIMPLE-TRADER OPT] %s option verification failed: %s', strategy, e)
                     res['option_error'] = str(e)
