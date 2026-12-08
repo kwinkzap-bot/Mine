@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "UPL",
+    "direction": "BUY",
+    "qty": 890,
+    "entry_price": 561.2,
+    "exit_price": 569.7,
+    "sl_price": 558.0,
+    "target_price": 569.7,
+    "pnl": 7565.0,
+    "reason": "Target Hit",
+    "entry_time": "2026-12-08T10:50:12.618532",
+    "exit_time": "2026-12-08T14:39:41.532418",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-08"
+  },
+  {
     "symbol": "BHARATFORG",
     "direction": "SELL",
     "qty": 250,

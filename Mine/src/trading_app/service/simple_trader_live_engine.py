@@ -16,6 +16,7 @@ Everything takes plain dicts and a DataFrame of CLOSED candles, so it is tested 
 """
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any, Callable, Dict, List, Optional
 
@@ -43,7 +44,7 @@ class Spec:
     overridable by ``ST<n>_<NAME>`` in the env file)."""
 
     def __init__(self, n, name, cls, kind, symbol, data, bar, side, premium, entry_start,
-                 sl_pct, tsl_x, tsl_y, max_trades, params, fixed=None, rule='', tab='', group=''):
+                 sl_pct, tsl_x, tsl_y, max_trades, params, fixed=None, rule='', tab='', group='', portfolio=''):
         self.n, self.name, self.cls, self.kind = n, name, cls, kind
         self.group = group                  # a top tab of its own on /algo ('sai' = ALL Indicators), '' = by kind
         self.symbol, self.data, self.bar, self.side = symbol, data, bar, side
@@ -51,6 +52,8 @@ class Spec:
         self.sl_pct, self.tsl_x, self.tsl_y, self.max_trades = sl_pct, tsl_x, tsl_y, max_trades
         self.params, self.fixed, self.rule = params, fixed or {}, rule
         self.tab = tab                      # the Mine group's sub-tab name ('' for Simple Trader 1-7)
+        self.portfolio = portfolio          # 'ar1' = a copy on the 🏆 All-round #1 tab (PORTFOLIOS), '' = its own tab
+        self.source = None                  # a portfolio copy: the spec it was copied from (None = the row itself)
 
     @property
     def option_type(self) -> str:
@@ -392,7 +395,8 @@ _SAI_LABEL = {'st': 'ST', 'rsi': 'RSI', 'bb': 'BB', 'wr': '%R', 'cci': 'CCI', 'e
 
 
 def _all_ind(n, tab, bar, gates, st_period, st_mult, bb_period, bb_mult, rsi_level, wr_level, cci_level, cpr_narrow,
-             stop_mode, entry_start, entry_end, max_trades, exit_cutoff):
+             stop_mode, entry_start, entry_end, max_trades, exit_cutoff, symbol='NIFTY', premium=250,
+             sl_pct=15, tsl_x=15, tsl_y=10):
     """An ALL Indicators row run live (kind 'st', group 'sai'): the numbers of one Find Best Params row the user ticked on
     the Backtest page's ALL Indicators board (2026-12-06, NIFTY 2020-01-01 → 2026-12-06, ≈250 CE, premium SL 15 % + trail
     15 / 10, 1 lot) — the /backtest 🎓 ALL Indicators ★ group's rows. `gates` is the row's label ('ST+BB+%R+PP+CPR'): a gate
@@ -425,11 +429,11 @@ def _all_ind(n, tab, bar, gates, st_period, st_mult, bb_period, bb_mult, rsi_lev
         parts.append(f'CPR narrower than {cpr_narrow:g} %')
     stop = ('the index trading through the previous candle\'s SuperTrend line' if stop_mode == 'touch'
             else 'a candle closing below SuperTrend')
-    return Spec(n, 'ALL Indicators', StAllIndicatorsEngine, 'st', 'NIFTY', 'spot', bar, 'long', 250, entry_start,
-                15, 15, 10, max_trades, params, fixed=fixed,
-                rule=f'NIFTY {bar}-min, signals {entry_start}-{entry_end}: ' + ', '.join(parts) +
-                     f' on a closed candle → buy the ≈250 CE at once; exit on {stop}, square-off {exit_cutoff};'
-                     f' premium SL 15 %, trailing +10 % of entry per +15 % risen; up to {max_trades} a day',
+    return Spec(n, 'ALL Indicators', StAllIndicatorsEngine, 'st', symbol, 'spot', bar, 'long', premium, entry_start,
+                sl_pct, tsl_x, tsl_y, max_trades, params, fixed=fixed,
+                rule=f'{symbol} {bar}-min, signals {entry_start}-{entry_end}: ' + ', '.join(parts) +
+                     f' on a closed candle → buy the ≈{premium} CE at once; exit on {stop}, square-off {exit_cutoff};'
+                     f' premium SL {sl_pct:g} %, trailing +{tsl_y:g} % of entry per +{tsl_x:g} % risen; up to {max_trades} a day',
                 tab=tab, group='sai')
 
 
@@ -450,6 +454,85 @@ for _sp in (
 
 # The ALL Indicators top tab's sub-tabs: (spec number, page key, DOM prefix).
 SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 'sai']
+
+
+# ── 🏆 All-round #1: one /algo tab of its own (2026-12-08) ────────────────────────────────────────────────────────
+# The user: "convert the All groups popup's ⚡ Optimize 🏆 All-round #1 row to live … don't edit the existing ones, use a
+# new tab and include all the strategies". The set is 37 rows. Every one is a spec of its OWN here (74-110): a copy of the
+# live spec it came from (Simple Trader, ST Touch Break, 3 SuperTrend, ALL Indicators 70-71 — same engine, numbers, window
+# and stops; `source` names it), or, for the 16 ALL Indicators rows that were backtest-only (/backtest 🎓 rows m3 c2 c5 b3
+# b4 d1 d3 e2 e3 e4 g1 s1 s2 s5 s6 w1), the row itself with its own symbol, premium and fitted premium stop. So this tab has
+# its own threads, books (simple_trader_<n>_*.json) and flags (ST<n>_*, BROKER_<i>_ST<n>_ACTIVE|LOTS): assigning a broker
+# here trades the set without touching the original tabs, and the original tabs' ST<n>_* overrides are NOT carried over
+# (a copy reads the backtest row's numbers). `portfolio` keeps them off MINE_TABS / HULL_TABS / TST_TABS / SAI_TABS.
+PORTFOLIOS = {'ar1': '🏆 All-round #1'}
+AR1_FIRST = 74
+AR1_SOURCES = (2, 3, 5, 7,                      # Simple Trader
+               10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
+               66, 57, 58, 60,                  # 3 SuperTrend BANKNIFTY #29 · SENSEX #31 #34 #40
+               70, 71)                          # ALL Indicators NIFTY 1m #1 #2
+_KIND_NAME = {'tb': 'ST Touch Break', 'hs': 'Hull Suite', 'tst': '3 SuperTrend', 'st': 'Simple Trader', 'ema': 'Simple Trader'}
+
+
+def family(sp: 'Spec') -> str:
+    """The strategy family a spec belongs to, as /algo names its top tabs."""
+    if sp.group == 'sai':
+        return 'ALL Indicators'
+    return _KIND_NAME.get(sp.kind, 'Simple Trader')
+
+
+def _ar1_copy(n: int, src: int) -> 'Spec':
+    o = SPECS[src]
+    sp = copy.copy(o)
+    sp.n, sp.portfolio, sp.source = n, 'ar1', src
+    sp.params, sp.fixed = dict(o.params), dict(o.fixed)
+    if not sp.tab:                              # Simple Trader 1-7 carry no tab name
+        sp.tab = f'{sp.symbol} - {o.name}'
+    return sp
+
+
+def _ar1_new(n: int, sp: 'Spec') -> 'Spec':
+    sp.n, sp.portfolio, sp.source = n, 'ar1', None
+    return sp
+
+
+_AR1_NEW = (
+    #   n   tab                                  bar gates                          len fac  bb  bbx rsi  %R   cci  cpr  stop     from     until  /day sq-off
+    _all_ind(0, 'NIFTY - Buy - 1m - #3', 1, 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', 7, 1.5, 20, 3, 70, -30, 0, 0.2, 'close', '09:15', '15:14', 3, '15:14'),
+    _all_ind(0, 'NIFTY - Buy - 3m - #2 · SL 12', 3, 'ST+BB+%R+PP+CPR', 7, 2, 15, 3, 60, -40, 100, 0.2, 'close', '09:15', '15:14', 5, '15:14',
+             sl_pct=12, tsl_x=10, tsl_y=5),
+    _all_ind(0, 'NIFTY - Buy - 3m - #5 · SL 12', 3, 'ST+BB+%R+PP+CPR', 7, 2, 15, 3, 60, -40, 100, 0.2, 'touch', '09:15', '15:14', 5, '15:14',
+             sl_pct=12, tsl_x=10, tsl_y=5),
+    *[_all_ind(*a, symbol='BANKNIFTY', premium=500, **k) for a, k in (
+        ((0, 'BANKNIFTY - Buy - 1m - #3', 1, 'ST+BB+EMA+PP+CPR', 7, 1.5, 20, 3.5, 60, -30, 100, 0.2, 'close', '09:15', '14:30', 2, '15:14'), dict(sl_pct=10, tsl_x=10, tsl_y=5)),
+        ((0, 'BANKNIFTY - Buy - 1m - #4', 1, 'ST+BB+EMA+PP+CPR', 7, 1.5, 20, 3.5, 60, -30, 100, 0.2, 'close', '09:15', '15:14', 2, '15:00'), dict(sl_pct=10, tsl_x=10, tsl_y=5)),
+        ((0, 'BANKNIFTY - Buy - 2m - #1', 2, 'ST+RSI+BB+CCI+PP', 7, 2, 15, 2.5, 70, -30, 150, 0, 'close', '09:15', '15:14', 5, '15:14'), dict(sl_pct=15, tsl_x=15, tsl_y=10)),
+        ((0, 'BANKNIFTY - Buy - 2m - #3', 2, 'ST+RSI+BB+CCI+PP', 7, 1.5, 15, 2.5, 70, -30, 150, 0, 'close', '10:00', '15:14', 5, '15:14'), dict(sl_pct=12, tsl_x=10, tsl_y=5)),
+        ((0, 'BANKNIFTY - Buy - 3m - #2', 3, 'ST+RSI+BB+PP', 7, 1.5, 20, 2.5, 70, -30, 100, 0, 'touch', '10:00', '15:14', 5, '15:00'), dict(sl_pct=15, tsl_x=15, tsl_y=10)),
+        ((0, 'BANKNIFTY - Buy - 3m - #3', 3, 'ST+RSI+BB+PP', 7, 1.5, 20, 2.5, 70, -30, 100, 0, 'touch', '10:00', '15:14', 2, '15:00'), dict(sl_pct=15, tsl_x=15, tsl_y=10)),
+        ((0, 'BANKNIFTY - Buy - 3m - #4', 3, 'ST+RSI+BB+PP', 7, 1.5, 20, 2.5, 70, -30, 100, 0, 'touch', '10:00', '14:30', 5, '15:00'), dict(sl_pct=15, tsl_x=15, tsl_y=10)),
+        ((0, 'BANKNIFTY - Buy - 15m - #1', 15, 'ST+RSI+CCI+EMA+CPR', 7, 1.5, 20, 2, 65, -30, 0, 0.2, 'close', '09:15', '15:14', 1, '15:00'), dict(sl_pct=15, tsl_x=15, tsl_y=10)),
+    )],
+    *[_all_ind(*a, symbol='SENSEX', premium=500, **k) for a, k in (
+        ((0, 'SENSEX - Buy - 1m - #1', 1, 'ST+BB+%R+CCI+PP+CPR', 14, 1.5, 15, 3.5, 60, -30, 0, 0.2, 'close', '09:15', '15:14', 5, '15:14'), dict(sl_pct=10, tsl_x=10, tsl_y=5)),
+        ((0, 'SENSEX - Buy - 1m - #2', 1, 'ST+BB+PP+CPR', 7, 2.5, 20, 3.5, 60, -30, 100, 0.2, 'close', '09:15', '15:14', 5, '15:14'), dict(sl_pct=15, tsl_x=10, tsl_y=5)),
+        ((0, 'SENSEX - Buy - 1m - #5', 1, 'ST+BB+%R+CCI+PP+CPR', 10, 2, 20, 3.5, 60, -20, 0, 0.2, 'close', '09:15', '15:14', 5, '15:14'), dict(sl_pct=12, tsl_x=10, tsl_y=5)),
+        ((0, 'SENSEX - Buy - 1m - #6', 1, 'ST+BB+%R+CCI+PP+CPR', 10, 3, 20, 3.5, 60, -30, 0, 0.2, 'close', '09:15', '15:14', 5, '15:14'), dict(sl_pct=10, tsl_x=10, tsl_y=5)),
+        ((0, 'SENSEX - Buy - 2m - #1', 2, 'ST+RSI+BB+%R+CCI+PP+CPR', 7, 1.5, 15, 3, 65, -30, 150, 0.2, 'close', '09:15', '15:14', 2, '15:14'), dict(sl_pct=12, tsl_x=10, tsl_y=5)),
+    )],
+)
+for _i, _src in enumerate(AR1_SOURCES):
+    SPECS[AR1_FIRST + _i] = _ar1_copy(AR1_FIRST + _i, _src)
+for _i, _sp in enumerate(_AR1_NEW):
+    _n = AR1_FIRST + len(AR1_SOURCES) + _i
+    SPECS[_n] = _ar1_new(_n, _sp)
+# The tab's sub-tabs in the set's order: (spec number, page key, DOM prefix).
+AR1_TABS = [(n, f'ar1-{n}', f'ar{n}') for n, sp in SPECS.items() if sp.portfolio == 'ar1']
+
+
+def ar1_serial(n: int) -> int:
+    """The number the 🏆 All-round #1 tab and the alerts show for spec `n` (1-37)."""
+    return [m for m, _k, _p in AR1_TABS].index(n) + 1
 
 
 def new_day(date_str: str) -> Dict[str, Any]:
@@ -631,5 +714,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'tst_serial', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'tst_serial', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
            'engine_kwargs', 'brokerage_for', 'touch_stop']

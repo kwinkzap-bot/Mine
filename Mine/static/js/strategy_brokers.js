@@ -3,7 +3,9 @@
    live: a strategy with no broker trades paper; with one or more it buys at exactly those accounts. A change
    applies from the strategy's next entry, and an open position is still sold where it was bought.
 
-   window.StratBrokers.open()              🧾 Brokers: one card per account + a Paper card (/algo header)
+   window.StratBrokers.open(pf)            🧾 Brokers: one card per account + a Paper card (/algo header); a portfolio
+                                           tab (🏆 All-round #1) is one line / one option there. `pf` = that tab's id
+                                           ('ar1'): one row per account, each change applies to ALL its strategies
    window.StratBrokers.deploy(rows, title) 🚀 Deploy: a ⚡ Optimize set → one broker (backtest_combined.js)
    window.StratBrokers.chips(el, n, done)  the broker chips on a strategy's own /algo tab (algo_stbb.js)       */
 'use strict';
@@ -14,8 +16,8 @@
     const pnlCls = v => v > 0 ? 'sbk-pos' : v < 0 ? 'sbk-neg' : '';
 
     let cache = null, cacheAt = 0;
-    async function load(fresh) {
-        if (!fresh && cache && Date.now() - cacheAt < 30000) return cache;
+    async function load(fresh, maxAge) {
+        if (!fresh && cache && Date.now() - cacheAt < (maxAge || 30000)) return cache;
         const d = await fetch(API).then(r => r.json());
         if (!d.success) throw new Error(d.error || 'could not load the brokers');
         cache = d; cacheAt = Date.now();
@@ -51,28 +53,58 @@
         <div class="sbk-sub">${sub}</div></div><button type="button" class="sbk-x" data-x title="Close">✕</button></div>`;
 
     // ── 🧾 Brokers ──────────────────────────────────────────────────────────────────────────────
-    async function open() {
+    // A portfolio tab (🏆 All-round #1) is ONE unit everywhere: a broker is added to, re-sized on or removed from all
+    // of its strategies at once (openSet; in the all-strategies view it is one line, one ✕, one + Add option).
+    const pfGroups = d => {
+        const g = {};
+        d.strategies.filter(s => s.portfolio).forEach(s => (g[s.portfolio] = g[s.portfolio] || { id: s.portfolio, title: s.group, list: [] }).list.push(s));
+        return Object.values(g);
+    };
+    const setAt = (set, i) => set.list.filter(s => s.brokers.some(x => x.instance === i));
+    const setLots = (set, i) => {
+        const ls = [...new Set(setAt(set, i).map(s => (s.brokers.find(x => x.instance === i) || {}).lots || 0))];
+        return ls.length === 1 ? ls[0] : null;           // null = mixed
+    };
+    const todayAt = (list, key) => list.reduce((a, s) => {
+        const t = (s.today || {})[String(key)];
+        return t ? { pnl: a.pnl + (t.pnl || 0), trades: a.trades + (t.trades || 0), open: a.open + (t.open ? 1 : 0) } : a;
+    }, { pnl: 0, trades: 0, open: 0 });
+
+    async function open(pf) {
+        if (typeof pf === 'string' && pf) return openSet(pf);
         const o = overlay(false);
         let q = '';
         const paint = async (fresh) => {
             let d;
             try { d = await load(fresh); } catch (e) { o.box.innerHTML = hdr('🧾 Brokers', '') + `<div class="sbk-body">${esc(e.message)}</div>`; return; }
+            const singles = d.strategies.filter(s => !s.portfolio), sets = pfGroups(d);
             const match = s => !q || (s.label + ' ' + s.group + ' ' + s.symbol).toLowerCase().includes(q);
-            const opts = (skip) => {
+            const opts = (skip, i) => {
                 const groups = {};
-                d.strategies.filter(s => !skip.has(s.n)).forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
-                return Object.entries(groups).map(([g, ss]) => `<optgroup label="${esc(g)}">${ss.map(s =>
+                singles.filter(s => !skip.has(s.n)).forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
+                const whole = sets.filter(st => setAt(st, i).length < st.list.length);
+                return (whole.length ? `<optgroup label="Whole tabs">${whole.map(st => `<option value="pf:${esc(st.id)}">${esc(st.title)} — all ${st.list.length} strategies</option>`).join('')}</optgroup>` : '')
+                    + Object.entries(groups).map(([g, ss]) => `<optgroup label="${esc(g)}">${ss.map(s =>
                     `<option value="${s.n}">${esc(s.label)}${s.mode === 'live' ? ' · live' : ''}</option>`).join('')}</optgroup>`).join('');
             };
             const card = b => {
-                const mine = d.strategies.filter(s => s.brokers.some(x => x.instance === b.instance));
-                const pnl = mine.reduce((t, s) => t + ((s.today || {})[String(b.instance)]?.pnl || 0), 0);
-                const shown = mine.filter(match);
+                const mine = singles.filter(s => s.brokers.some(x => x.instance === b.instance));
+                const mySets = sets.filter(st => setAt(st, b.instance).length);
+                const all = mine.concat(...mySets.map(st => setAt(st, b.instance)));
+                const pnl = todayAt(all, b.instance).pnl;
+                const setLine = st => {
+                    const at = setAt(st, b.instance), lots = setLots(st, b.instance), t = todayAt(at, b.instance);
+                    return `<li><span class="sbk-name" title="${esc(st.title)}"><b>${esc(st.title)}</b> · ${at.length === st.list.length ? 'all ' + at.length : at.length + ' of ' + st.list.length} strategies</span>
+                        ${t.open ? `<span class="sbk-tag sbk-tag-open">${t.open} OPEN</span>` : ''}${t.trades ? `<span class="${pnlCls(t.pnl)}">${inr(t.pnl)}</span>` : ''}
+                        <input type="number" min="1" max="${d.max_lots}" value="${lots || ''}" placeholder="mixed" title="Lots each, for every strategy of this tab"
+                               data-lotspf="${esc(st.id)}" data-i="${b.instance}" style="width:52px">
+                        <button type="button" class="sbk-btn-x" data-rmpf="${esc(st.id)}" data-i="${b.instance}" title="Remove ${esc(b.name)} from the whole tab">✕</button></li>`;
+                };
                 return `<div class="sbk-card${b.active ? '' : ' sbk-off'}">
                   <div class="sbk-card-h">${esc(b.name)} <small>${esc(b.type)} · Broker ${b.instance}${b.active ? '' : ' · switched OFF (BROKER_' + b.instance + '_ACTIVE) — its strategies trade paper'}</small>
-                    <span class="sbk-pnl ${pnlCls(pnl)}" title="Today, booked + open, across its strategies">${mine.length ? inr(pnl) : ''}</span></div>
-                  <div class="sbk-sub" style="margin-bottom:6px">${mine.length} strateg${mine.length === 1 ? 'y' : 'ies'} live here</div>
-                  <ul class="sbk-list">${shown.map(s => {
+                    <span class="sbk-pnl ${pnlCls(pnl)}" title="Today, booked + open, across its strategies">${all.length ? inr(pnl) : ''}</span></div>
+                  <div class="sbk-sub" style="margin-bottom:6px">${all.length} strateg${all.length === 1 ? 'y' : 'ies'} live here</div>
+                  <ul class="sbk-list">${mySets.map(setLine).join('')}${mine.filter(match).map(s => {
                       const a = s.brokers.find(x => x.instance === b.instance), t = (s.today || {})[String(b.instance)];
                       return `<li><span class="sbk-name" title="${esc(s.label)}">${esc(s.label)}</span>
                         ${t && t.open ? '<span class="sbk-tag sbk-tag-open">OPEN</span>' : ''}
@@ -80,13 +112,15 @@
                         <input type="number" min="1" max="${d.max_lots}" value="${a.lots || ''}" placeholder="lots" title="Lots at ${esc(b.name)}"
                                data-lots="${s.n}" data-i="${b.instance}" style="width:52px">
                         <button type="button" class="sbk-btn-x" data-rm="${s.n}" data-i="${b.instance}" title="Remove ${esc(b.name)} from this strategy">✕</button></li>`;
-                  }).join('') || '<li><span class="sbk-name sbk-sub">None — add a strategy below</span></li>'}</ul>
-                  <div class="sbk-add"><select data-addsel="${b.instance}"><option value="">+ Add a strategy…</option>${opts(new Set(mine.map(s => s.n)))}</select>
+                  }).join('') || (mySets.length ? '' : '<li><span class="sbk-name sbk-sub">None — add a strategy below</span></li>')}</ul>
+                  <div class="sbk-add"><select data-addsel="${b.instance}"><option value="">+ Add a strategy…</option>${opts(new Set(mine.map(s => s.n)), b.instance)}</select>
                     <input type="number" min="1" max="${d.max_lots}" value="1" data-addlots="${b.instance}" title="Lots">
                     <button type="button" class="sbk-btn sbk-btn-primary" data-add="${b.instance}">Add</button></div></div>`;
             };
-            const paper = d.strategies.filter(s => s.mode === 'paper');
-            const paperPnl = paper.reduce((t, s) => t + ((s.today || {}).paper?.pnl || 0), 0);
+            const paperSingles = singles.filter(s => s.mode === 'paper');
+            const paperSets = sets.map(st => ({ st, list: st.list.filter(s => s.mode === 'paper') })).filter(x => x.list.length);
+            const paperAll = paperSingles.concat(...paperSets.map(x => x.list));
+            const paperPnl = todayAt(paperAll, 'paper').pnl;
             const stale = d.strategies.flatMap(s => s.brokers.filter(x => !x.usable).map(x => `${s.label} → ${x.name} (${x.type}${d.brokers.find(b => b.instance === x.instance)?.active === false ? ', switched off' : ''})`));
             const stopped = d.strategies.filter(s => s.mode === 'live' && !s.enabled);
             o.box.innerHTML = hdr('🧾 Brokers — which account runs which strategy',
@@ -98,8 +132,8 @@
                   <div class="sbk-grid">${usable(d).map(card).join('')}
                     <div class="sbk-card sbk-paper"><div class="sbk-card-h">📝 Paper <small>no broker assigned</small>
                       <span class="sbk-pnl ${pnlCls(paperPnl)}" title="Today's paper P&L">${inr(paperPnl)}</span></div>
-                      <div class="sbk-sub" style="margin-bottom:6px">${paper.length} strateg${paper.length === 1 ? 'y' : 'ies'}</div>
-                      <ul class="sbk-list">${paper.filter(match).map(s => {
+                      <div class="sbk-sub" style="margin-bottom:6px">${paperAll.length} strateg${paperAll.length === 1 ? 'y' : 'ies'}</div>
+                      <ul class="sbk-list">${paperSets.map(x => `<li><span class="sbk-name"><b>${esc(x.st.title)}</b> · ${x.list.length === x.st.list.length ? 'all ' : ''}${x.list.length} strategies</span></li>`).join('')}${paperSingles.filter(match).map(s => {
                           const t = (s.today || {}).paper;
                           return `<li><span class="sbk-name" title="${esc(s.label)}">${esc(s.label)}</span>${t && t.open ? '<span class="sbk-tag sbk-tag-open">OPEN</span>' : ''}
                             ${t && t.trades ? `<span class="${pnlCls(t.pnl)}">${inr(t.pnl)}</span>` : ''}${s.enabled ? '' : '<span class="sbk-sub">stopped</span>'}</li>`;
@@ -109,6 +143,13 @@
             const t = e.target;
             if (t.closest('[data-x]')) return o.close();
             if (t.closest('[data-refresh]')) return paint(true);
+            const rmpf = t.closest('[data-rmpf]');
+            if (rmpf) {
+                const i = +rmpf.dataset.i, d = await load(), st = pfGroups(d).find(x => x.id === rmpf.dataset.rmpf), ns = setAt(st, i).map(s => s.n);
+                if (!confirm(`Remove ${brokerName(d, i)} from ${st.title} (all ${ns.length} strategies)?\n\nFrom their next entry those with no broker left trade PAPER.` + openNote(d, ns, i))) return;
+                try { await post('remove', { specs: ns, instance: i }); } catch (err) { alert(err.message); }
+                return paint(true);
+            }
             const rm = t.closest('[data-rm]');
             if (rm) {
                 const n = +rm.dataset.rm, i = +rm.dataset.i, d = await load();
@@ -119,10 +160,17 @@
             }
             const add = t.closest('[data-add]');
             if (add) {
-                const i = +add.dataset.add, n = +o.box.querySelector(`[data-addsel="${i}"]`).value;
+                const i = +add.dataset.add, v = o.box.querySelector(`[data-addsel="${i}"]`).value;
                 const lots = +o.box.querySelector(`[data-addlots="${i}"]`).value;
-                if (!n) return;
-                const d = await load(), s = d.strategies.find(x => x.n === n);
+                if (!v) return;
+                const d = await load();
+                if (v.startsWith('pf:')) {
+                    const st = pfGroups(d).find(x => x.id === v.slice(3)), ns = st.list.map(s => s.n);
+                    if (!confirm(`Trade ${st.title} — all ${ns.length} strategies — LIVE at ${brokerName(d, i)}, ${lots} lot(s) each?\n\nFrom each one's next entry, real orders go out there.`)) return;
+                    try { await post('assign', { specs: ns, instance: i, lots }); } catch (err) { alert(err.message); }
+                    return paint(true);
+                }
+                const n = +v, s = d.strategies.find(x => x.n === n);
                 if (!confirm(`Trade ${s.label} LIVE at ${brokerName(d, i)}, ${lots} lot(s)?\n\nFrom its next entry its ${s.symbol} options are bought and sold with real orders there.`)) return;
                 try { await post('assign', { specs: [n], instance: i, lots }); } catch (err) { alert(err.message); }
                 return paint(true);
@@ -133,10 +181,92 @@
             if (t.dataset.lots) {
                 try { await post('assign', { specs: [+t.dataset.lots], instance: +t.dataset.i, lots: +t.value }); } catch (err) { alert(err.message); }
                 paint(true);
+            } else if (t.dataset.lotspf) {
+                const i = +t.dataset.i, st = pfGroups(await load()).find(x => x.id === t.dataset.lotspf);
+                try { await post('assign', { specs: setAt(st, i).map(s => s.n), instance: i, lots: +t.value }); } catch (err) { alert(err.message); }
+                paint(true);
             }
         });
         o.box.addEventListener('input', e => { if (e.target.dataset.q !== undefined) { q = e.target.value.trim().toLowerCase(); paint(false).then(() => {
             const f = o.box.querySelector('[data-q]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); } });
+        o.box.innerHTML = hdr('🧾 Brokers', 'Loading…');
+        paint(true);
+    }
+
+    // ── 🧾 Brokers of a portfolio tab: the whole set at once ──────────────────────────────────────────
+    // One row per account. Add = every strategy of the tab trades there at those lots; the lots box re-sizes all of them;
+    // Remove takes the account off all of them. No per-strategy lists: the tab is one book.
+    async function openSet(pf) {
+        const o = overlay(false);
+        o.box.classList.add('sbk-set');
+        const paint = async (fresh) => {
+            let d;
+            try { d = await load(fresh); } catch (e) { o.box.innerHTML = hdr('🧾 Brokers', '') + `<div class="sbk-body">${esc(e.message)}</div>`; return; }
+            const st = pfGroups(d).find(x => x.id === pf);
+            if (!st) { o.box.innerHTML = hdr('🧾 Brokers', '') + '<div class="sbk-body">This tab has no strategies.</div>'; return; }
+            const N = st.list.length, accts = d.brokers.filter(b => b.eligible);
+            const on = accts.filter(b => b.active && setAt(st, b.instance).length);
+            const paperT = todayAt(st.list, 'paper');
+            const status = on.length
+                ? `<span class="sbk-pill sbk-pill-live">● LIVE</span><span>Real orders at <b>${on.map(b => esc(b.name)).join('</b>, <b>')}</b></span>`
+                : `<span class="sbk-pill sbk-pill-paper">● PAPER</span><span>No broker — all ${N} strategies trade on paper.</span>`;
+            const row = b => {
+                const at = setAt(st, b.instance), lots = setLots(st, b.instance), t = todayAt(at, b.instance);
+                const full = at.length === N, some = at.length && !full;
+                const state = !b.active ? `<span class="sbk-pill sbk-pill-off">Switched off</span>`
+                    : full ? `<span class="sbk-pill sbk-pill-live">Live · all ${N}</span>`
+                    : some ? `<span class="sbk-pill sbk-pill-part">Live · ${at.length} of ${N}</span>`
+                    : `<span class="sbk-pill sbk-pill-none">Not used</span>`;
+                const act = !b.active ? `<span class="sbk-sub">Turn it on in Settings (BROKER_${b.instance}_ACTIVE) to use it</span>`
+                    : at.length
+                        ? `${some ? `<button type="button" class="sbk-btn sbk-btn-primary" data-setadd="${b.instance}">Add to the other ${N - at.length}</button>` : ''}
+                           <button type="button" class="sbk-btn sbk-btn-danger" data-setrm="${b.instance}">Remove</button>`
+                        : `<button type="button" class="sbk-btn sbk-btn-primary" data-setadd="${b.instance}">▶ Trade all ${N} here</button>`;
+                return `<div class="sbk-set-row${b.active ? '' : ' sbk-off'}${at.length ? ' sbk-set-on' : ''}">
+                    <div class="sbk-set-name"><b>${esc(b.name)}</b><div class="sbk-sub">${esc(b.type)} · Broker ${b.instance}</div></div>
+                    <div>${state}</div>
+                    <label class="sbk-set-lots" title="Lots for EACH of the ${N} strategies">Lots each
+                        <input type="number" min="1" max="${d.max_lots}" value="${at.length ? (lots || '') : 1}" placeholder="mixed" data-setlots="${b.instance}" ${b.active ? '' : 'disabled'}></label>
+                    <div class="sbk-set-pnl">${at.length ? `<span class="${pnlCls(t.pnl)}">${inr(t.pnl)}</span><div class="sbk-sub">${t.trades} trade${t.trades === 1 ? '' : 's'} today${t.open ? ` · <b>${t.open} open</b>` : ''}</div>` : ''}</div>
+                    <div class="sbk-set-act">${act}</div></div>`;
+            };
+            const stopped = st.list.filter(s => !s.enabled).length;
+            o.box.innerHTML = hdr(`🧾 Brokers — ${esc(st.title)}`, `One setting for all ${N} strategies of this tab. Changes apply from each strategy’s next entry, no restart; an open position is still sold where it was bought.`)
+                + `<div class="sbk-body">
+                    <div class="sbk-set-status">${status}
+                        <span class="sbk-set-paper" title="Today on paper across the tab">Paper today <b class="${pnlCls(paperT.pnl)}">${inr(paperT.pnl)}</b></span>
+                        <button type="button" class="sbk-btn" data-refresh title="Reload">↻</button></div>
+                    ${stopped ? `<div class="sbk-warn">⚠ ${stopped} of the ${N} strategies are STOPPED on their sub-tab — they take no entries until ▶ Start.</div>` : ''}
+                    <div class="sbk-set-list">${accts.map(row).join('') || '<div class="sbk-warn">No zerodha / fyers account is configured.</div>'}</div>
+                    <div class="sbk-sub" style="margin-top:10px">Only zerodha / fyers accounts can trade these. Remove every account to go back to paper.</div></div>`;
+        };
+        o.box.addEventListener('click', async e => {
+            const t = e.target;
+            if (t.closest('[data-x]')) return o.close();
+            if (t.closest('[data-refresh]')) return paint(true);
+            const add = t.closest('[data-setadd]'), rm = t.closest('[data-setrm]');
+            if (!add && !rm) return;
+            const d = await load(), st = pfGroups(d).find(x => x.id === pf);
+            if (add) {
+                const i = +add.dataset.setadd, lots = +o.box.querySelector(`[data-setlots="${i}"]`).value || 1;
+                const ns = st.list.map(s => s.n), fresh = ns.length - setAt(st, i).length;
+                if (!confirm(`Trade ${st.title} LIVE at ${brokerName(d, i)}?\n\nAll ${ns.length} strategies, ${lots} lot(s) each${fresh < ns.length ? ` (${fresh} added, the rest re-sized)` : ''}. From each one's next entry, real orders go out there.`)) return;
+                try { await post('assign', { specs: ns, instance: i, lots }); } catch (err) { alert(err.message); }
+            } else {
+                const i = +rm.dataset.setrm, ns = setAt(st, i).map(s => s.n);
+                if (!confirm(`Remove ${brokerName(d, i)} from ${st.title} (${ns.length} strategies)?\n\nFrom their next entry they trade ${d.brokers.some(b => b.instance !== i && b.active && setAt(st, b.instance).length) ? 'at the other account(s) only' : 'PAPER'}.` + openNote(d, ns, i))) return;
+                try { await post('remove', { specs: ns, instance: i }); } catch (err) { alert(err.message); }
+            }
+            paint(true);
+        });
+        o.box.addEventListener('change', async e => {
+            const t = e.target;
+            if (!t.dataset.setlots) return;
+            const i = +t.dataset.setlots, d = await load(), st = pfGroups(d).find(x => x.id === pf), ns = setAt(st, i).map(s => s.n);
+            if (!ns.length) return;                 // not used yet: the box is the size for ▶ Trade all
+            try { await post('assign', { specs: ns, instance: i, lots: +t.value }); } catch (err) { alert(err.message); }
+            paint(true);
+        });
         o.box.innerHTML = hdr('🧾 Brokers', 'Loading…');
         paint(true);
     }
@@ -151,30 +281,40 @@
         catch (e) { o.box.innerHTML = hdr('🚀 Deploy', '') + `<div class="sbk-body">${esc(e.message)}</div>`; return; }
         const bs = usable(d);
         const info = n => d.strategies.find(s => s.n === n) || {};
+        // Where it goes: the strategies' own tabs, or a portfolio tab holding copies (🏆 All-round #1) — the one
+        // that covers more of the set is picked first.
+        const own = { id: '', title: 'their own tabs', found: res.found, missing: res.missing };
+        const targets = [own, ...(res.portfolios || [])];
+        let tgt = targets.reduce((a, t) => t.found.length > a.found.length ? t : a, own);
+        const pick = targets.length > 1 ? `<div class="sbk-row">Deploy to ${targets.map((t, k) => `<label title="${t.id ? 'The copies on this tab: their own books and brokers; the original tabs are not touched' : 'The tabs each strategy already runs on (Simple Trader, ST Touch Break …)'}">
+                <input type="radio" name="sbkTgt" value="${k}" data-tgt ${t === tgt ? 'checked' : ''}> ${esc(t.id ? t.title + ' tab' : 'their own tabs')} (${t.found.length})</label>`).join(' ')}</div>` : '';
         const paint = () => {
+            res = tgt;
             o.box.innerHTML = hdr('🚀 Deploy — ' + esc(title || 'this set'),
-                    `${rows.length} row${rows.length === 1 ? '' : 's'}: ${res.found.length} run on /algo, ${res.missing.length} backtest only`)
-                + `<div class="sbk-body">
+                    `${rows.length} row${rows.length === 1 ? '' : 's'}: ${res.found.length} run on ${tgt.id ? esc(tgt.title) : '/algo'}, ${res.missing.length} not there`)
+                + `<div class="sbk-body">${pick.replace(/ checked/g, '').replace(`value="${targets.indexOf(tgt)}"`, `value="${targets.indexOf(tgt)}" checked`)}
                   ${res.found.length ? `<div>Will trade at the broker you pick (each strategy's other brokers are kept):</div>
                     <ol class="sbk-found">${res.found.map(f => { const s = info(f.n);
                         return `<li>${esc(f.label)} ${s.brokers && s.brokers.length ? `<span class="sbk-sub">— now at ${s.brokers.map(b => esc(b.name)).join(', ')}</span>` : '<span class="sbk-sub">— now paper</span>'}</li>`; }).join('')}</ol>` : ''}
-                  ${res.missing.length ? `<div class="sbk-warn">⚠ ${res.missing.length} row${res.missing.length === 1 ? ' has' : 's have'} no live strategy on /algo (backtest-only) and cannot be deployed — they need a live tab first:
+                  ${res.missing.length ? `<div class="sbk-warn">⚠ ${res.missing.length} row${res.missing.length === 1 ? ' has' : 's have'} no live strategy ${tgt.id ? 'on the ' + esc(tgt.title) + ' tab' : 'on /algo (backtest-only)'} and cannot be deployed${tgt.id ? '' : ' — they need a live tab first'}:
                     <br>${res.missing.map(esc).join(' · ')}</div>` : ''}
                   ${res.found.length && bs.length ? `
                   <div class="sbk-row"><label>Broker <select data-b>${bs.map(b => `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)} · ${b.instance})${b.active ? '' : ' — switched off'}</option>`).join('')}</select></label>
                     <label>Lots each <input type="number" min="1" max="${d.max_lots}" value="1" data-l></label></div>
-                  <label class="sbk-row" title="Take this broker off every strategy not in this set, so it runs exactly these"><input type="checkbox" data-r> Replace: this broker runs ONLY this set</label>
+                  <label class="sbk-row" title="Take this broker off every strategy not in this set${tgt.id ? ' on the ' + esc(tgt.title) + ' tab (other tabs are not touched)' : ''}, so it runs exactly these"><input type="checkbox" data-r> Replace: this broker runs ONLY this set${tgt.id ? ' on that tab' : ''}</label>
                   <div class="sbk-row"><button type="button" class="sbk-btn sbk-btn-primary" data-go>🚀 Deploy ${res.found.length} strateg${res.found.length === 1 ? 'y' : 'ies'} LIVE</button>
                     <button type="button" class="sbk-btn" data-x>Cancel</button></div>` : !bs.length ? '<div class="sbk-warn">No zerodha / fyers account is configured.</div>' : ''}
                   <div class="sbk-sub">Live from each strategy's next entry, no restart. ✕ a broker in 🧾 Brokers on /algo to go back to paper.</div></div>`;
         };
         paint();
+        o.box.addEventListener('change', e => { if (e.target.dataset.tgt !== undefined) { tgt = targets[+e.target.value]; paint(); } });
         o.box.addEventListener('click', async e => {
             if (!e.target.closest('[data-go]')) return;
             const i = +o.box.querySelector('[data-b]').value, lots = +o.box.querySelector('[data-l]').value;
             const replace = o.box.querySelector('[data-r]').checked;
             const ns = res.found.map(f => f.n);
-            const drop = replace ? d.strategies.filter(s => !ns.includes(s.n) && s.brokers.some(b => b.instance === i)).map(s => s.n) : [];
+            const pool = tgt.id ? d.strategies.filter(s => s.portfolio === tgt.id) : d.strategies;
+            const drop = replace ? pool.filter(s => !ns.includes(s.n) && s.brokers.some(b => b.instance === i)).map(s => s.n) : [];
             if (!confirm(`Deploy ${ns.length} strateg${ns.length === 1 ? 'y' : 'ies'} LIVE at ${brokerName(d, i)}, ${lots} lot(s) each?\n\nFrom each one's next entry, real orders go out there.`
                 + (drop.length ? `\n\nReplace: ${brokerName(d, i)} is also REMOVED from ${drop.length} other strateg${drop.length === 1 ? 'y' : 'ies'}.` + openNote(d, drop, i) : ''))) return;
             try {
@@ -192,36 +332,94 @@
     async function chips(el, n, accounts, done) {
         if (!el || el.contains(document.activeElement)) return;
         let d;
-        try { d = await load(false); } catch (e) { d = { brokers: [], max_lots: 27 }; }
+        try { d = await load(false); } catch (e) { d = { brokers: [], strategies: [], max_lots: 27 }; }
         if (el.contains(document.activeElement)) return;
+        // A portfolio tab's strategy (🏆 All-round #1) has no brokers of its own: the chips are the TAB's, and adding or
+        // removing one applies to every strategy of it.
+        const me = (d.strategies || []).find(s => s.n === n), st = me && me.portfolio ? pfGroups(d).find(x => x.id === me.portfolio) : null;
+        const ns = st ? st.list.map(s => s.n) : [n];
+        const what = st ? `all ${ns.length} strategies of ${st.title}` : 'this strategy';
         const on = new Set((accounts || []).map(a => a.instance));
         const free = usable(d).filter(b => !on.has(b.instance));
         el.innerHTML = `<div class="sbk-chips">${(accounts || []).map(a => `<span class="sbk-chip${a.stoppable && a.lots ? '' : ' sbk-bad'}"
-                title="${a.stoppable ? '' : a.type + ' cannot trade this — remove it'}">${esc(a.name)} · ${a.lots ? a.lots + ' lot(s)' : 'no lots'}
-                <button type="button" class="sbk-btn-x" data-chiprm="${a.instance}" title="Remove — with no broker left this strategy trades paper">✕</button></span>`).join('')
-            || '<span class="sbk-sub">No broker — PAPER. Add one to trade live there.</span>'}
-            ${free.length ? `<span class="sbk-chip" style="padding:2px 4px"><select data-chipadd><option value="">+ Broker…</option>${free.map(b =>
+                title="${a.stoppable ? '' : a.type + ' cannot trade this — remove it'}">${esc(a.name)} · ${a.lots ? a.lots + ' lot(s)' : 'no lots'}${st ? ` · ${setAt(st, a.instance).length} of ${ns.length}` : ''}
+                <button type="button" class="sbk-btn-x" data-chiprm="${a.instance}" title="Remove from ${esc(what)}">✕</button></span>`).join('')
+            || `<span class="sbk-sub">No broker — PAPER.${st ? ` A broker added here trades ${esc(what)}.` : ' Add one to trade live there.'}</span>`}
+            ${free.length ? `<span class="sbk-chip" style="padding:2px 4px"><select data-chipadd><option value="">+ Broker${st ? ' for all ' + ns.length : ''}…</option>${free.map(b =>
                 `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)})${b.active ? '' : ' — off'}</option>`).join('')}</select>
-                <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots title="Lots" style="width:44px">
-                <button type="button" class="sbk-btn" data-chipgo>Add</button></span>` : ''}</div>`;
+                <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots title="Lots${st ? ' each' : ''}" style="width:44px">
+                <button type="button" class="sbk-btn" data-chipgo>Add</button></span>` : ''}
+            ${st ? `<button type="button" class="sbk-btn" data-chipset title="Every account of this tab in one view">🧾 Tab brokers</button>` : ''}</div>`;
         el.onclick = async e => {
+            if (e.target.closest('[data-chipset]')) return openSet(st.id);
             const rm = e.target.closest('[data-chiprm]');
             if (rm) {
                 const i = +rm.dataset.chiprm, left = (accounts || []).filter(a => a.instance !== i);
-                if (!confirm(`Remove ${brokerName(d, i)} from this strategy?\n\nFrom its next entry it ${left.length ? 'trades at ' + left.map(a => a.name).join(', ') + ' only' : 'trades PAPER'}. An open position there is still sold there.`)) return;
-                try { await post('remove', { specs: [n], instance: i }); } catch (err) { alert(err.message); }
+                const rmNs = st ? setAt(st, i).map(s => s.n) : [n];
+                if (!confirm(`Remove ${brokerName(d, i)} from ${what}?\n\nFrom ${st ? 'their' : 'its'} next entry ${st ? 'they trade' : 'it trades'} ${left.length ? 'at ' + left.map(a => a.name).join(', ') + ' only' : 'PAPER'}. An open position there is still sold there.`)) return;
+                try { await post('remove', { specs: rmNs, instance: i }); } catch (err) { alert(err.message); }
                 return done && done();
             }
             if (e.target.closest('[data-chipgo]')) {
                 const i = +el.querySelector('[data-chipadd]').value, lots = +el.querySelector('[data-chiplots]').value;
                 if (!i) return;
-                if (!confirm(`Trade this strategy LIVE at ${brokerName(d, i)}, ${lots} lot(s)?\n\nFrom its next entry, real orders go out there.`)) return;
-                try { await post('assign', { specs: [n], instance: i, lots }); } catch (err) { alert(err.message); }
+                if (!confirm(`Trade ${what} LIVE at ${brokerName(d, i)}, ${lots} lot(s)${st ? ' each' : ''}?\n\nFrom ${st ? 'each one\'s' : 'its'} next entry, real orders go out there.`)) return;
+                try { await post('assign', { specs: ns, instance: i, lots }); } catch (err) { alert(err.message); }
                 document.activeElement && document.activeElement.blur();
                 return done && done();
             }
         };
     }
 
-    window.StratBrokers = { open, deploy, chips };
+    // ── 🏆 the set bar on every sub-tab of a portfolio tab ─────────────────────────────────────────────
+    // What the whole tab is doing — paper / live and where, how many threads run, today's ₹ — and the tab-wide
+    // controls: 🧾 Brokers (openSet), ▶ Start all, ■ Stop all. Re-rendered on the sub-tab's 5 s status poll from a
+    // ≤ 10 s old overview; any change here refreshes at once.
+    async function setBar(el, pf, done) {
+        if (!el || el.contains(document.activeElement)) return;
+        let d;
+        try { d = await load(false, 10000); } catch (e) { el.innerHTML = `<span class="sbk-sub">${esc(e.message)}</span>`; return; }
+        const st = pfGroups(d).find(x => x.id === pf);
+        if (!st) { el.innerHTML = ''; return; }
+        const N = st.list.length, ns = st.list.map(s => s.n);
+        const on = d.brokers.filter(b => b.eligible && b.active && setAt(st, b.instance).length);
+        const run = st.list.filter(s => s.running).length, enabled = st.list.filter(s => s.enabled).length;
+        const paperT = todayAt(st.list, 'paper');
+        const liveT = on.reduce((a, b) => { const t = todayAt(setAt(st, b.instance), b.instance); return { pnl: a.pnl + t.pnl, trades: a.trades + t.trades, open: a.open + t.open }; }, { pnl: 0, trades: 0, open: 0 });
+        const runPill = run === N ? `<span class="sbk-pill sbk-pill-run">● Running ${run}/${N}</span>`
+            : run ? `<span class="sbk-pill sbk-pill-part">● Running ${run}/${N}</span>`
+            : enabled ? `<span class="sbk-pill sbk-pill-none" title="Enabled: the threads start 09:00-15:30 on trading days">Idle · ${enabled}/${N} on</span>`
+            : `<span class="sbk-pill sbk-pill-off">■ Stopped</span>`;
+        const modePill = on.length ? `<span class="sbk-pill sbk-pill-live">● LIVE</span>` : `<span class="sbk-pill sbk-pill-paper">● PAPER</span>`;
+        const where = on.length
+            ? on.map(b => { const at = setAt(st, b.instance), l = setLots(st, b.instance);
+                return `<span class="sbk-setbar-acct"><b>${esc(b.name)}</b> · ${l ? l + ' lot' + (l === 1 ? '' : 's') : 'mixed lots'}${at.length < N ? ` · ${at.length}/${N}` : ''}</span>`; }).join('')
+            : `<span class="sbk-sub">No broker — every strategy trades on paper</span>`;
+        el.innerHTML = `<div class="sbk-setbar-main">
+              <div class="sbk-setbar-title">${esc(st.title)}<span class="sbk-sub"> · ${N} strategies</span></div>
+              ${modePill}${runPill}
+              <div class="sbk-setbar-where">${where}</div>
+              <div class="sbk-setbar-pnl" title="Today across the tab">
+                ${on.length ? `<span>Live <b class="${pnlCls(liveT.pnl)}">${inr(liveT.pnl)}</b>${liveT.open ? ` · ${liveT.open} open` : ''}</span>` : ''}
+                <span>Paper <b class="${pnlCls(paperT.pnl)}">${inr(paperT.pnl)}</b> · ${paperT.trades} trade${paperT.trades === 1 ? '' : 's'}</span></div>
+              <div class="sbk-setbar-act">
+                <button type="button" class="sbk-btn" data-sb-brokers title="Add / remove a broker for all ${N} strategies">🧾 Brokers</button>
+                <button type="button" class="sbk-btn sbk-btn-go" data-sb-start ${run === N ? 'disabled' : ''} title="Enable all ${N} and start their threads (09:00-15:30 on trading days)">▶ Start all</button>
+                <button type="button" class="sbk-btn sbk-btn-danger" data-sb-stop ${!enabled && !run ? 'disabled' : ''} title="No new entries on any of the ${N}; an open position is NOT squared off">■ Stop all</button>
+              </div></div>`;
+        el.onclick = async e => {
+            if (e.target.closest('[data-sb-brokers]')) return openSet(pf);
+            const go = e.target.closest('[data-sb-start]'), stop = e.target.closest('[data-sb-stop]');
+            if (!go && !stop) return;
+            const open = st.list.filter(s => Object.values(s.today || {}).some(t => t && t.open)).length;
+            if (go && !confirm(`Start all ${N} strategies of ${st.title}?\n\n${on.length ? 'They trade LIVE at ' + on.map(b => b.name).join(', ') : 'They trade on PAPER (no broker)'} from their next signal.`)) return;
+            if (stop && !confirm(`Stop all ${N} strategies of ${st.title}?\n\nNo new entries until ▶ Start all.${open ? `\n\n${open} have an OPEN position: Stop does NOT square it off — close it from the Order Placement strip.` : ''}`)) return;
+            (go || stop).disabled = true;
+            try { await post(go ? 'start' : 'stop', { specs: ns }); } catch (err) { alert(err.message); }
+            cache = null;
+            return done ? done() : setBar(el, pf);
+        };
+    }
+
+    window.StratBrokers = { open, deploy, chips, setBar };
 })();

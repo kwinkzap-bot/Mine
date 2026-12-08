@@ -280,10 +280,10 @@ def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
     # 8-15 = Touch Break NIFTY, 16-18 + 67-68 = Hull Suite, 19-31 + 69 SENSEX, 32-40 BANKNIFTY (41-53 gone 2026-12-06), 54-66 3 SuperTrend,
-    # 70-73 ALL Indicators
-    nums = list(range(1, 41)) + list(range(54, 74))
+    # 70-73 ALL Indicators, 74-110 the 🏆 All-round #1 tab (copies, 2026-12-08)
+    nums = list(range(1, 41)) + list(range(54, 111))
     assert sorted(pr) == nums and all(pr[n].pfx == f'ST{n}' for n in nums)
-    assert len({p.state_file() for p in pr.values()}) == 60 and len({p.history_file() for p in pr.values()}) == 60
+    assert len({p.state_file() for p in pr.values()}) == 97 and len({p.history_file() for p in pr.values()}) == 97
     assert pr[32].symbol == 'BANKNIFTY' and pr[32].instrument == 'NFO' and pr[40].premium == 500
     assert pr[19].symbol == 'SENSEX' and pr[19].instrument == 'BFO' and pr[31].premium == 500
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'

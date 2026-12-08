@@ -32,6 +32,14 @@ for (let n = 1; n <= 7; n++) {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: 'sai', label: `ALL Indicators · ${i + 1}. ${m.tab}`, sai: true };
 });
+// 🏆 All-round #1 (specs 74-110), window.AR1_TABS: one tab, 37 copies of every family. Each sub-tab keeps its family's
+// rule line and fields (`kind`); `solo` = only the open sub-tab polls (37 at once would be 7 requests a second).
+(window.AR1_TABS || []).forEach(m => {
+    _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: m.symbol || 'NIFTY', pfx: 'ST' + m.n, simple: true,
+                     group: 'ar1', solo: true, label: `🏆 All-round #1 · ${m.serial}. ${m.family} · ${m.tab}`,
+                     touch: m.kind === 'mine', hull: m.kind === 'hull', tst: m.kind === 'tst', sai: m.kind === 'sai',
+                     fut: m.source === 4 || m.source === 5 };
+});
 Object.values(_STBB).forEach(c => Object.assign(c, { timer: null, mode: null, book: 'all', history: [] }));
 
 const _stbbEl = (c, id) => document.getElementById(c.p + id);
@@ -45,7 +53,7 @@ function _stbbClearTimers() { Object.values(_STBB).forEach(c => { clearTimeout(c
 const _stbbGroupOpen = () => Object.keys(_STBB).some(k => document.getElementById('algo-' + k + '-panel')?.classList.contains('active'));
 function _stbbActivate(key) {
     // the sub-tabs of one top tab load together; the other group's are not fetched
-    Object.keys(_STBB).filter(k => _STBB[k].group === _STBB[key].group)
+    Object.keys(_STBB).filter(k => _STBB[k].group === _STBB[key].group && (!_STBB[key].solo || k === key))
         .forEach(k => { _stbbFetchStatus(k); _stbbFetchHistory(k); });
 }
 
@@ -105,7 +113,7 @@ function _stbbRender(c, key, d) {
     } else if (c.touch) {
         const dir = s.direction === 'both' ? 'BUY (CE) and SELL (PE)' : (s.direction === 'short' ? 'SELL (PE) only' : 'BUY (CE) only');
         const atClose = s.min_body_pct > 0 || s.outside_bar === 'close';
-        _stbbEl(c, 'Rule').textContent = `${s.bar || 3}-minute NIFTY candles, entries ${s.entry_start || '10:00'}–${s.entry_end || '15:14'} · SuperTrend(${s.st_period}, ${s.st_mult}) · ${dir}, ${({ through: 'Through', both: 'Bounce + Through' })[s.modes] || 'Bounce'}: a candle whose wick touches the line `
+        _stbbEl(c, 'Rule').textContent = `${s.bar || 3}-minute ${c.sym || 'NIFTY'} candles, entries ${s.entry_start || '10:00'}–${s.entry_end || '15:14'} · SuperTrend(${s.st_period}, ${s.st_mult}) · ${dir}, ${({ through: 'Through', both: 'Bounce + Through' })[s.modes] || 'Bounce'}: a candle whose wick touches the line `
             + (s.touch_tol_pct ? `(within ${s.touch_tol_pct}% of it) ` : '')
             + `(wick ≥ ${s.min_wick_pct}% of its range) and closes on the trend side arms the NEXT candle`
             + (s.modes === 'through' ? ' for a break THROUGH the line (the touch low for a sell under an uptrend, the high for a buy under a downtrend); '
@@ -133,7 +141,10 @@ function _stbbRender(c, key, d) {
         + `no target, no stop — exits when SuperTrend turns against the trade, square-off 15:14`
         + (s.backstop_pct ? ` · broker backstop SL-M ${s.backstop_pct}% below the fill` : '');
 
-    if (window.StratBrokers) window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
+    if (window.StratBrokers) {
+        if (c.solo) window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key));   // the 🏆 tab: tab-wide
+        else window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
+    }
 
     const st = d.state || {};
     _stbbEl(c, 'Spot').textContent = st.spot ? `${c.sym}${c.fut ? ' spot' : ''} ${_stbbNum(st.spot)}` : (st.day ? (c.simple ? 'Waiting for the first closed candle' : 'Waiting for the first 3-minute candle (09:18)') : '');

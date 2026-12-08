@@ -1,0 +1,266 @@
+"""🏆 All-round #1 (specs 74-110, its own /algo tab, 2026-12-08): the 37 strategies of the 🧩 All groups popup's
+⚡ Optimize All-round #1 set, each a spec of its own — a copy of the live spec it came from, or the backtest-only
+🎓 ALL Indicators row itself. The original tabs must be exactly as they were. Scratch env only; no broker, no network."""
+import json
+import os
+import re
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from route_app import build_route_app  # noqa: E402
+
+from trading_app.algo.simple_trader import simple_trader_algo as algo  # noqa: E402
+from trading_app.app.utils.user_env import UserEnvManager  # noqa: E402
+from trading_app.service import simple_trader_live_engine as sim  # noqa: E402
+from trading_app.service import strategy_brokers as sbk  # noqa: E402
+
+AR1 = list(range(74, 111))
+SOURCES = (2, 3, 5, 7, 10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29, 66, 57, 58, 60, 70, 71)
+# the /backtest 🎓 rows (SAI_ROWS in backtest.js) that were backtest-only, in the order of specs 95-110
+NEW_ROWS = ('m3', 'c2', 'c5', 'b3', 'b4', 'd1', 'd3', 'e2', 'e3', 'e4', 'g1', 's1', 's2', 's5', 's6', 'w1')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _js_rows():
+    src = open(os.path.join(ROOT, 'static', 'js', 'backtest.js'), encoding='utf-8').read()
+    body = src[src.index('const SAI_ROWS = ['):]
+    body = body[body.index('[') + 1:]
+    depth, out, cur = 0, [], ''
+    for ch in body:
+        if ch == ']' and depth == 0:
+            break
+        if ch == '{':
+            depth += 1
+        if depth:
+            cur += ch
+        if ch == '}':
+            depth -= 1
+            if not depth:
+                out.append(cur)
+                cur = ''
+    rows = {}
+    for o in out:
+        o = re.sub(r'//[^\n]*', '', o)
+        o = re.sub(r"'([^']*)'", lambda m: json.dumps(m.group(1)), o)
+        o = re.sub(r'([{,]\s*)(\w+):', r'\1"\2":', o)
+        o = re.sub(r',\s*}', '}', o)
+        r = json.loads(o)
+        rows[r['n']] = r
+    return rows
+
+
+# ── the specs ───────────────────────────────────────────────────────────────
+
+def test_thirty_seven_specs_on_their_own_tab_numbered_1_to_37():
+    assert [n for n, _k, _p in sim.AR1_TABS] == AR1
+    assert [sim.ar1_serial(n) for n in AR1] == list(range(1, 38))
+    assert all(sim.SPECS[n].portfolio == 'ar1' for n in AR1)
+    assert all(k == f'ar1-{n}' and p == f'ar{n}' for n, k, p in sim.AR1_TABS)
+
+
+def test_the_original_tabs_are_untouched():
+    assert [n for n, _k, _p in sim.SAI_TABS] == [70, 71, 72, 73]
+    for tabs in (sim.MINE_TABS, sim.HULL_TABS, sim.TST_TABS, sim.SAI_TABS):
+        assert not any(sim.SPECS[n].portfolio for n, _k, _p in tabs)
+    assert all(not sim.SPECS[n].portfolio for n in sim.SPECS if n < 74)
+    assert algo._label(sim.SPECS[70]) == 'ALL Indicators · 1. NIFTY - Buy - 1m - #1'
+
+
+@pytest.mark.parametrize('n,src', list(zip(AR1, SOURCES)))
+def test_each_copy_is_its_source(n, src):
+    c, o = sim.SPECS[n], sim.SPECS[src]
+    assert c.source == src and c is not o
+    for f in ('name', 'cls', 'kind', 'group', 'symbol', 'data', 'bar', 'side', 'premium', 'entry_start',
+              'sl_pct', 'tsl_x', 'tsl_y', 'max_trades', 'params', 'fixed', 'rule'):
+        assert getattr(c, f) == getattr(o, f), f
+    assert c.params is not o.params and c.fixed is not o.fixed
+    assert c.tab == (o.tab or f'{o.symbol} - {o.name}')
+    assert sim.engine_kwargs(c, {}) == sim.engine_kwargs(o, {}) if c.kind in ('st', 'ema') else True
+
+
+@pytest.mark.parametrize('n,row', list(zip(range(95, 111), NEW_ROWS)))
+def test_each_new_all_indicators_spec_is_its_backtest_row(n, row):
+    r, sp = _js_rows()[row], sim.SPECS[n]
+    assert r.get('backtestOnly') and sp.source is None and sp.group == 'sai' and sp.kind == 'st'
+    tf = {'minute': 1, '2minute': 2, '3minute': 3, '5minute': 5, '15minute': 15}[r['timeframe']]
+    assert (sp.tab, sp.bar, sp.symbol) == (r['tab'], tf, r.get('symbol', 'NIFTY'))
+    assert sp.premium == r.get('premium', 250)
+    assert (sp.sl_pct, sp.tsl_x, sp.tsl_y) == (r.get('sl_pct', 15), r.get('tsl_x', 15), r.get('tsl_y', 10))
+    assert (sp.entry_start, sp.fixed['entry_end'], sp.fixed['exit_cutoff'], sp.max_trades) == \
+        (r['entry_start'], r['entry_end'], r['exit_cutoff'], r['max_trades_per_day'])
+    assert sp.fixed['stop_mode'] == r['stop_mode']
+    gates = set(r['gates'].split('+'))
+    for g, lab in (('st', 'ST'), ('rsi', 'RSI'), ('bb', 'BB'), ('wr', '%R'), ('cci', 'CCI'), ('ema', 'EMA'), ('pivot', 'PP')):
+        assert sp.fixed['use_' + g] == (lab in gates), g
+    assert sp.fixed['use_cpr_narrow'] == ('CPR' in gates)
+    p = sp.params
+    if 'ST' in gates:
+        assert (p['st_period'], p['st_mult']) == (r['st_period'], r['st_mult'])
+    if 'BB' in gates:
+        assert (p['bb_period'], p['bb_mult']) == (r['bb_period'], r['bb_mult'])
+    for key, lab in (('rsi_level', 'RSI'), ('wr_level', '%R'), ('cci_level', 'CCI'), ('cpr_narrow', 'CPR')):
+        if lab in gates:
+            assert p[key] == r[key], key
+
+
+# ── the threads ─────────────────────────────────────────────────────────────
+
+def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
+    from trading_app.app.routes import api
+    env = {}
+    monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': env.get(name, default))
+    monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': env.get(name, default))
+    monkeypatch.setattr(algo.base, '_accts', lambda u, p=None: [])
+    for n in AR1:
+        p = algo.PROFILES[n]
+        assert p.pfx == f'ST{n}' and api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
+        assert p.state_file().endswith(f'simple_trader_{n}_state.json')
+        assert p.label.startswith(f'🏆 All-round #1 · {n - 73}. ')
+        assert algo.mode('u', p) == 'paper'
+    assert algo.PROFILES[95].label == '🏆 All-round #1 · 22. ALL Indicators · NIFTY - Buy - 1m - #3'
+
+
+def test_the_event_blackout_group_is_the_familys():
+    from trading_app.app.utils import event_blackout as eb
+    assert [eb.group_of(f'ST{n}') for n in (74, 78, 89, 93, 95)] == ['st', 'stb', 'tst', 'sai', 'sai']
+
+
+def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
+    calls = []
+
+    class Feed:
+        def historical_data(self, *a, **k):
+            calls.append(a)
+            return [{'date': '2026-12-08 09:15:00', 'open': 1, 'high': 1, 'low': 1, 'close': 1, 'volume': 0}]
+
+    algo._SharedReads._cache.clear()
+    from datetime import date
+    feed, day = Feed(), date(2026, 12, 8)
+    for n in (93, 94, 95):            # three NIFTY 1-minute portfolio rows: one read
+        algo.SimpleTraderAlgo('u', algo.PROFILES[n])._history_rows(feed, day)
+    assert len(calls) == 1
+    algo.SimpleTraderAlgo('u', algo.PROFILES[70])._history_rows(feed, day)   # its own tab: reads as before
+    algo.SimpleTraderAlgo('u', algo.PROFILES[71])._history_rows(feed, day)
+    assert len(calls) == 3
+    algo._SharedReads._cache.clear()
+
+
+# ── brokers ─────────────────────────────────────────────────────────────────
+
+def _set_rows():
+    rows = [{'name': f'st{n}', 'spec': n} for n in SOURCES[:15]]
+    rows += [{'name': sim.SPECS[n].tab, 'kind': 'tst', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab}
+             for n in (66, 57, 58, 60)]
+    rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab}
+             for n in (70, 71)]
+    rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab,
+              'own': False} for n in range(95, 111)]
+    return rows
+
+
+def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
+    r = sbk.resolve(_set_rows())
+    assert [f['n'] for f in r['found']] == list(SOURCES) and len(r['missing']) == 16
+    (pf,) = r['portfolios']
+    assert pf['id'] == 'ar1' and pf['size'] == 37 and not pf['missing']
+    assert [f['n'] for f in pf['found']] == AR1
+
+
+def test_a_copy_is_never_mistaken_for_its_original():
+    sp = sim.SPECS[90]                 # the copy of 57 — same kind, symbol and tab
+    r = sbk.resolve([{'name': 'x', 'kind': 'tst', 'symbol': sp.symbol, 'tab': sp.tab}, {'name': 'y', 'spec': 90}])
+    assert [f['n'] for f in r['found']] == [57] and r['missing'] == ['y']
+
+
+BASE = """BROKER_1_TYPE=zerodha
+BROKER_1_NAME=Kite One
+BROKER_1_ACTIVE=true
+"""
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    path = tmp_path / 'ar1.env'
+    path.write_text(BASE + 'BROKER_1_ST8_ACTIVE=true\nBROKER_1_ST8_LOTS=1\nBROKER_1_ST80_ACTIVE=true\nBROKER_1_ST80_LOTS=1\n')
+    monkeypatch.setattr(UserEnvManager, 'get_user_env_file', staticmethod(lambda u: str(path)))
+    monkeypatch.setattr(sbk, '_today', lambda n: {})
+    UserEnvManager.clear_cache()
+    yield path
+    UserEnvManager.clear_cache()
+
+
+def test_replace_on_the_portfolio_leaves_the_original_tabs_alone(env):
+    r = sbk.assign('u', [74, 75], 1, 2, replace=True)
+    assert r['removed'] == [80]                  # the portfolio's other strategy, not spec 8
+    text = env.read_text()
+    assert 'BROKER_1_ST8_ACTIVE=true' in text and 'BROKER_1_ST80_ACTIVE=false' in text
+    assert 'BROKER_1_ST74_LOTS=2' in text and 'BROKER_1_ST75_ACTIVE=true' in text
+
+
+def test_replace_on_own_tabs_leaves_the_portfolio_alone(env):
+    r = sbk.assign('u', [9], 1, 1, replace=True)
+    assert r['removed'] == [8]
+    assert 'BROKER_1_ST80_ACTIVE=true' in env.read_text()
+
+
+def test_overview_marks_the_portfolio(env):
+    d = sbk.overview('u')
+    by = {s['n']: s for s in d['strategies']}
+    assert by[95]['portfolio'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[70]['portfolio'] == ''
+
+
+def test_each_portfolio_spec_has_its_routes():
+    app = build_route_app()
+    rules = {r.rule for r in app.url_map.iter_rules()}
+    for n in AR1:
+        for leaf in ('status', 'settings', 'history', 'start', 'stop'):
+            assert f'/api/algo/simple-trader-{n}/{leaf}' in rules
+
+
+# ── ▶ Start all / ■ Stop all ────────────────────────────────────────────────
+
+class _Thread:
+    def __init__(self):
+        self.alive = True
+
+    def is_running(self):
+        return self.alive
+
+    def stop(self):
+        self.alive = False
+
+
+def test_start_all_is_one_env_write_and_starts_each_thread(env, monkeypatch):
+    started, writes = [], []
+    real = UserEnvManager.save_user_vars
+    monkeypatch.setattr(UserEnvManager, 'save_user_vars', staticmethod(lambda u, v: writes.append(dict(v)) or real(u, v)))
+    monkeypatch.setattr(algo, 'ensure_running', lambda u, source='', p=None: started.append(p.spec.n) or True)
+    monkeypatch.setattr(algo, 'get_instance', lambda u, p=None: None)
+    r = sbk.set_running('u', AR1, True)
+    assert len(writes) == 1 and writes[0] == {f'ST{n}_ENABLED': 'true' for n in AR1}
+    assert started == AR1 and r['started'] == AR1 and r['enabled'] is True
+
+
+def test_stop_all_disables_every_one_and_stops_the_running_threads(env, monkeypatch):
+    threads = {n: _Thread() for n in AR1[:5]}
+    monkeypatch.setattr(algo, 'get_instance', lambda u, p=None: threads.get(p.spec.n))
+    monkeypatch.setattr(algo, 'ensure_running', lambda *a, **k: pytest.fail('stop must not start anything'))
+    r = sbk.set_running('u', AR1, False)
+    assert r['stopped'] == AR1[:5] and not r['running']
+    assert all(f'ST{n}_ENABLED=false' in env.read_text() for n in AR1)
+    assert 'ST8_ENABLED' not in env.read_text()          # the original tabs are not touched
+
+
+def test_the_route_takes_start_and_stop(env, monkeypatch):
+    monkeypatch.setattr(algo, 'ensure_running', lambda u, source='', p=None: False)
+    monkeypatch.setattr(algo, 'get_instance', lambda u, p=None: None)
+    app = build_route_app()
+    app.secret_key = 'test'
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s['user_authenticated'], s['username'] = True, 'u'
+    r = c.post('/api/algo/strategy-brokers/stop', json={'specs': AR1})
+    assert r.status_code == 200 and r.get_json()['enabled'] is False
+    assert sbk.overview('u')['strategies'][0].get('running') is False

@@ -598,6 +598,23 @@
         saiOpen();
     };
 
+    // 🏆 All-round #1: tabs = the page's ar1_tabs ({n, tab, symbol, family, side}) — every family in one book; a Both
+    // row's trades carry their own option_type.
+    let ar1Open = null;
+    const ar1Defs = tabs => tabs.map(t => ({ n: t.n, name: t.serial + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
+                                             side: t.side === 'short' ? 'PE' : 'CE', group: t.family }));
+    window.ar1CombinedOpen = function (tabs) {
+        if (!ar1Open) {
+            ar1Open = makeCombined({
+                title: 'Combined — 🏆 All-round #1 (Live Algos)',
+                subtitle: `Every booked trade of the ${tabs.length} 🏆 All-round #1 sub-tabs merged into one book.`,
+                csvName: 'combined_ar1_live.csv',
+                defs: ar1Defs(tabs),
+            });
+        }
+        ar1Open();
+    };
+
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
     // One popup per index (SENSEX / NIFTY), as ST Touch Break's.
     const tstOpen = {};
@@ -703,6 +720,7 @@
                 ...tst.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend · ' + (t.symbol || 'SENSEX') })),
                 ...sai.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'ALL Indicators' })),
+                ...ar1Defs(window.AR1_TABS || []).map(d => Object.assign(d, { name: d.group + ' · ' + d.name, group: '🏆 All-round #1' })),
             ];
             const mineDefs = defs.filter(d => (GROUP_OF[d.id] || 'option') === grp);
             const word = WORD[grp];

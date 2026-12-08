@@ -28,6 +28,7 @@ the books are the broker's fills. Paper day 1 of every strategy is the proof of 
 """
 
 import os
+import threading
 import time as _time
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
@@ -64,6 +65,8 @@ def _minute_before(hhmm) -> Optional[str]:
 def _label(spec: sim.Spec) -> str:
     """The title on this algo's alerts. A Touch Break row carries the serial /algo and /backtest show for it:
     its place among its index's tabs (sim.mine_serial), not its spec number."""
+    if spec.portfolio:                         # a copy on its own tab (🏆 All-round #1): that tab's serial
+        return f'{sim.PORTFOLIOS[spec.portfolio]} · {sim.ar1_serial(spec.n)}. {sim.family(spec)} · {spec.tab}'
     if spec.group == 'sai':
         serial = [n for n, _key, _p in sim.SAI_TABS].index(spec.n) + 1
         return f'ALL Indicators · {serial}. {spec.tab}'
@@ -75,6 +78,41 @@ def _label(spec: sim.Spec) -> str:
     if spec.kind != 'tb':
         return f'Simple Trader {spec.n}'
     return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'
+
+
+class _SharedReads:
+    """The 🏆 All-round #1 tab runs 37 threads, most on the same three indices and many copies of a tab that already
+    reads the same candles. Its threads share one read of a (feed, symbol, range) for `_SHARED_SECS`, so a candle close
+    costs a request per index, not per thread. A read that misses the candle's last minute is dropped by `_bars` and
+    the tick tries again. Only the portfolio threads use it; every other tab reads as before."""
+    _cache: Dict[Any, Any] = {}
+    _locks: Dict[Any, Any] = {}
+    _lock = threading.Lock()
+
+    def __init__(self, adapter):
+        self._a = adapter
+
+    def __getattr__(self, k):
+        return getattr(self._a, k)
+
+    def historical_data(self, *args, **kw):
+        key = (type(self._a).__name__, args, tuple(sorted(kw.items())))
+        with self._lock:                       # one lock per key: different indices do not wait on each other
+            klock = self._locks.setdefault(key, threading.Lock())
+        with klock:
+            hit = self._cache.get(key)
+            if hit and _time.monotonic() - hit[0] < _SHARED_SECS:
+                return hit[1]
+            rows = self._a.historical_data(*args, **kw)
+            if rows:
+                with self._lock:
+                    if len(self._cache) > 200:
+                        self._cache.clear()
+                    self._cache[key] = (_time.monotonic(), rows)
+            return rows
+
+
+_SHARED_SECS = 3.0
 
 
 class SimpleProfile(base.Profile):
@@ -165,6 +203,8 @@ class SimpleTraderAlgo(StBbRsiAlgo):
     # ── the hooks ──────────────────────────────────────────────────────
 
     def _history_rows(self, adapter, today: date) -> List[Dict[str, Any]]:
+        if self.spec.portfolio and adapter is not None:
+            adapter = _SharedReads(adapter)
         if self.spec.kind == 'hs':
             return self._hull_rows(adapter, today)
         if self.spec.data != 'fut':

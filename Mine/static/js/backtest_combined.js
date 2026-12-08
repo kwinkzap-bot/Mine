@@ -1014,7 +1014,8 @@ window.BtCombinedReport = function (o) {
         const v = k => (t[k] ?? SAI_DFLT[k]);
         return {
             id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: t.symbol || 'NIFTY',
-            live: t.backtestOnly ? null : { kind: 'sai', symbol: t.symbol || 'NIFTY', tab: t.tab },
+            // a backtest-only row has no tab of its own, but a portfolio tab (🏆 All-round #1) may hold it: `own: false`
+            live: { kind: 'sai', symbol: t.symbol || 'NIFTY', tab: t.tab, own: !t.backtestOnly },
             interval: t.timeframe, lot: t.lot || 65, side: 'CE',
             build: () => ({
                 premium: t.premium || 250, price_options: true, direction: 'long',

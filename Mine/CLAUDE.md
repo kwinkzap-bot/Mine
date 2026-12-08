@@ -384,6 +384,48 @@ next entry. The user: "anytime I can change/update/add/remove brokers; no broker
 
 Tests: `tests/test_strategy_brokers.py` (scratch env file; never env/Mine.env).
 
+## 🏆 All-round #1 tab (2026-12-08)
+
+The 🧩 All groups popup's ⚡ Optimize **🏆 All-round #1** set (37 rows) as its own /algo top tab, at the user's ask:
+"don't edit the existing one, use a new tab and include all the strategies". **Specs 74-110** of the Simple Trader chassis
+(`simple_trader_live_engine.AR1_TABS`, `PORTFOLIOS`, `ar1_serial`, `family`; page keys `ar1-<n>`, DOM `ar<n>`; flags
+`ST74-110_*`, `BROKER_<i>_ST74-110_ACTIVE|LOTS`; routes `/api/algo/simple-trader-{74…110}/*` (+185, api 681); files
+`simple_trader_<n>_*.json`). **Paper; no broker flags.** Serial order (1-37):
+
+* 1-4 Simple Trader 2 3 5 7 (74-77) · 5-15 ST Touch Break NIFTY 3 7, BANKNIFTY 3 4 6 7 8 9, SENSEX 1 7 11 = specs 10 14 34 35
+  37 38 39 40 19 25 29 (78-88) · 16-19 3 SuperTrend BANKNIFTY #29, SENSEX #31 #34 #40 = 66 57 58 60 (89-92) · 20-21 ALL
+  Indicators 70 71 (93-94) · 22-37 the 16 backtest-only 🎓 ALL Indicators rows m3 c2 c5 b3 b4 d1 d3 e2 e3 e4 g1 s1 s2 s5 s6 w1
+  (95-110: NIFTY ≈250, BANKNIFTY / SENSEX ≈500, each with its own premium SL / TSL — `_all_ind(..., symbol=, premium=,
+  sl_pct=, tsl_x=, tsl_y=)`).
+* **Each is a copy, not a link** (`_ar1_copy`: same engine, numbers, window, stops; `spec.source` names the original;
+  `spec.portfolio = 'ar1'`). Own threads, books and brokers, so a broker on this tab never touches the original tab, and vice
+  versa. The originals' `ST<n>_*` env overrides are not carried (there were none on 2026-12-08). Kind / group are the
+  family's, so settings, the rule line, ⚖ Compare and the event-blackout groups are the family's. The original tabs (MINE /
+  HULL / TST / SAI_TABS) exclude `portfolio` specs and are unchanged; the 16 🎓 rows stay `backtestOnly` on /backtest.
+* **Shared reads** (`simple_trader_algo._SharedReads`): the portfolio's threads share one `historical_data` read per (feed,
+  symbol, range) for 3 s, so a candle close costs a read per index, not per thread. Other tabs read as before.
+* Page: top tab 🏆 All-round #1 (`algo.html`, `ar1_tabs` from `pages.algo`); each sub-tab is `algo_simple.html` with its
+  family's `group` and `pf='ar1'` (a family-labelled sub-tab row, 🧩 Combined `ar1CombinedOpen`, 🧾 Brokers). Only the
+  open sub-tab polls (`solo`).
+* **Brokers are set-level on this tab** (the user, 2026-12-08: "if I add one broker it should apply to all the strategies"):
+  the tab's 🧾 Brokers (`StratBrokers.open('ar1')` → `openSet`) is one row per zerodha / fyers account — ▶ Trade all 37 here,
+  Lots each (re-sizes all), Remove, today's ₹, "12 of 37" + Add to the rest when partial (e.g. after a 🚀 Deploy). Each
+  sub-tab's broker chips act on all 37 too. The /algo header's 🧾 Brokers shows the tab as ONE line per account (lots, ✕)
+  and one "+ Add" option. The server still stores per-spec flags (`assign` / `remove` with all 37 numbers).
+* **The set bar** (`StratBrokers.setBar`, `#<p>SetBar` above every 🏆 sub-tab's header): the tab's PAPER / LIVE and where
+  (account · lots), Running k/37, today's live and paper ₹, 🧾 Brokers, **▶ Start all / ■ Stop all** (`POST
+  /api/algo/strategy-brokers/start|stop {specs}` → `strategy_brokers.set_running`: one env write of every `ST<n>_ENABLED`,
+  then each thread started / stopped; no new route rule). A 🏆 sub-tab has no Start / Stop or broker chips of its own;
+  its card is just the Rule. Stop does not square off an open position. Active Trade, ⚖ Compare and the
+  all-algos Combined list them.
+* **🚀 Deploy** (`strategy_brokers.resolve` → `portfolios`): the set maps to its own tabs (21 found, 16 backtest-only) AND to
+  this tab (37 found); the dialog offers both and picks the one covering more. `assign(replace=True)` replaces within the
+  set's own family only (portfolio tab or own tabs). 🎓 rows are sent with `own: false` when backtest-only.
+* **Not checked**: the 16 new specs re-run against their board's trades and ₹ (fields are held equal to `SAI_ROWS`); a live
+  2-minute candle; 37 extra threads' load on the server in market hours.
+
+Tests: `tests/test_all_round_portfolio.py`.
+
 ## CPR Logic live algo
 
 The /cpr-logic rule, run live on NIFTY options — the **CPR Logic** tab on

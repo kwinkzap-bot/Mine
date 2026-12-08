@@ -57,6 +57,9 @@ def _profiles():
 
 
 def group_of(spec) -> str:
+    if getattr(spec, 'portfolio', ''):
+        from trading_app.service.simple_trader_live_engine import PORTFOLIOS
+        return PORTFOLIOS.get(spec.portfolio, spec.portfolio)
     if spec.group == 'sai':
         return 'ALL Indicators'
     return {'tb': 'ST Touch Break', 'hs': 'Hull Suite', 'tst': '3 SuperTrend'}.get(spec.kind, 'Simple Trader')
@@ -138,8 +141,10 @@ def overview(username: str) -> Dict[str, Any]:
     for n, sp in specs.items():
         today = _today(n)
         rows.append({'n': n, 'label': profiles[n].label, 'group': group_of(sp), 'symbol': sp.symbol, 'tab': sp.tab,
+                     'portfolio': getattr(sp, 'portfolio', ''),
                      'brokers': asg[n], 'mode': _mode(asg[n]),
                      'enabled': str(env.get(f'ST{n}_ENABLED', 'true')).strip().lower() != 'false',
+                     'running': _running(username, n),
                      'today': today})
     return {'brokers': brokers(username, env), 'strategies': rows, 'max_lots': MAX_LOTS}
 
@@ -195,14 +200,49 @@ def _save(username: str, saves: Dict[str, str]) -> None:
         raise BrokerError('could not write the env file')
 
 
+def _running(username: str, n: int) -> bool:
+    from trading_app.algo.simple_trader import simple_trader_algo as sb
+    try:
+        inst = sb.get_instance(username, _profiles()[n])
+        return bool(inst and inst.is_running())
+    except Exception:
+        return False
+
+
+def set_running(username: str, ns: Iterable, on: bool) -> Dict[str, Any]:
+    """▶ Start all / ■ Stop all for a group of strategies (the 🏆 All-round #1 tab): ONE env write of every
+    ``ST<n>_ENABLED``, then each thread started (inside 09:00-15:30 on a trading day) or stopped — what each tab's own
+    Start / Stop does, for all of them at once. Stop takes no new entries; an open position is NOT squared off by it
+    (close it from the Order Placement strip)."""
+    from trading_app.algo.simple_trader import simple_trader_algo as sb
+    ns = _check_specs(ns)
+    _save(username, {f'ST{n}_ENABLED': 'true' if on else 'false' for n in ns})
+    started, stopped = [], []
+    for n in ns:
+        pr = _profiles()[n]
+        if on:
+            if sb.ensure_running(username, source='start-all', p=pr):
+                started.append(n)
+        else:
+            inst = sb.get_instance(username, pr)
+            if inst and inst.is_running():
+                inst.stop()
+                stopped.append(n)
+    _log(username, f"{'start' if on else 'stop'} all: {', '.join(f'ST{n}' for n in ns)}")
+    return {'specs': ns, 'enabled': bool(on), 'started': started, 'stopped': stopped,
+            'running': [n for n in ns if _running(username, n)]}
+
+
 def _open_at(n: int, i: int) -> bool:
     return bool((_today(n).get(str(i)) or {}).get('open'))
 
 
 def assign(username: str, ns: Iterable, instance, lots, replace: bool = False) -> Dict[str, Any]:
     """Put strategies ``ns`` on broker ``instance`` at ``lots`` each (a strategy already there just
-    takes the new size). With ``replace`` the broker is also taken off every OTHER strategy, so it
-    runs exactly this set. One atomic env write; applies from each strategy's next entry."""
+    takes the new size). With ``replace`` the broker is also taken off every OTHER strategy of the
+    same tab family — a set on a portfolio tab (🏆 All-round #1) replaces within that tab only, a set
+    of own-tab strategies within the own tabs only — so it runs exactly this set there. One atomic
+    env write; applies from each strategy's next entry."""
     env = _env(username)
     b = _check_slot(username, instance, env)
     ns, lots = _check_specs(ns), _check_lots(lots)
@@ -213,8 +253,10 @@ def assign(username: str, ns: Iterable, instance, lots, replace: bool = False) -
         saves[f'BROKER_{i}_ST{n}_LOTS'] = str(lots)
     removed = []
     if replace:
-        for n in _specs():
-            if n not in ns and _on(env.get(f'BROKER_{i}_ST{n}_ACTIVE')):
+        specs = _specs()
+        pfs = {getattr(specs[n], 'portfolio', '') for n in ns}
+        for n, sp in specs.items():
+            if getattr(sp, 'portfolio', '') in pfs and n not in ns and _on(env.get(f'BROKER_{i}_ST{n}_ACTIVE')):
                 saves[f'BROKER_{i}_ST{n}_ACTIVE'] = 'false'
                 removed.append(n)
     _save(username, saves)
@@ -253,29 +295,62 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """Map the rows of a ⚡ Optimize set (from /backtest's Combined popups) to live specs. A row is
     ``{name, spec}`` (Simple Trader 1-7, ST Touch Break: the spec number itself) or
     ``{name, kind, symbol, tab}`` (Hull Suite 'hs', 3 SuperTrend 'tst', ALL Indicators 'sai': the
-    live tab of that name on that index). A row with neither — a backtest-only row — has no live
-    strategy and comes back in ``missing``."""
+    live tab of that name on that index). ``found`` / ``missing`` are the strategies' OWN tabs — a
+    backtest-only row has none and comes back in ``missing``. ``portfolios`` (2026-12-08) lists each
+    portfolio tab (🏆 All-round #1) that holds a copy of at least one row: its ``found`` are those
+    copies (spec numbers of that tab), its ``missing`` the rows it lacks, so 🚀 Deploy can target it
+    instead and leave the original tabs alone."""
     specs = _specs()
-    by_tab = {}
+    by_tab, pf_tab, pf_src = {}, {}, {}
     for n, sp in specs.items():
-        kind = 'sai' if sp.group == 'sai' else sp.kind
-        by_tab[(kind, sp.symbol, _norm(sp.tab))] = n
-    found, missing = [], []
-    for r in rows or []:
-        n = None
+        key = ('sai' if sp.group == 'sai' else sp.kind, sp.symbol, _norm(sp.tab))
+        pf = getattr(sp, 'portfolio', '')
+        if not pf:
+            by_tab[key] = n
+        else:
+            pf_tab.setdefault(pf, {})[key] = n
+            if getattr(sp, 'source', None) is not None:
+                pf_src.setdefault(pf, {})[sp.source] = n
+
+    def own(r):
         if r.get('spec') is not None:
             try:
                 n = int(r['spec'])
             except (TypeError, ValueError):
-                n = None
-            n = n if n in specs else None
-        elif r.get('kind') and r.get('tab'):
-            n = by_tab.get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))
+                return None
+            return n if n in specs and not getattr(specs[n], 'portfolio', '') else None
+        if r.get('kind') and r.get('tab') and r.get('own', True) is not False:
+            return by_tab.get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))
+        return None
+
+    def name(r):
+        return str(r.get('name') or r.get('tab') or '?')
+
+    rows = list(rows or [])
+    found, missing = [], []
+    for r in rows:
+        n = own(r)
         if n is None:
-            missing.append(str(r.get('name') or r.get('tab') or '?'))
+            missing.append(name(r))
         elif n not in [f['n'] for f in found]:
             found.append({'n': n, 'name': str(r.get('name') or ''), 'label': _profiles()[n].label})
-    return {'found': found, 'missing': missing}
+    portfolios = []
+    from trading_app.service.simple_trader_live_engine import PORTFOLIOS
+    for pf, title in PORTFOLIOS.items():
+        pfound, pmiss = [], []
+        for r in rows:
+            n = own(r)
+            c = pf_src.get(pf, {}).get(n) if n is not None else None
+            if c is None and r.get('kind') and r.get('tab'):
+                c = pf_tab.get(pf, {}).get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))
+            if c is None:
+                pmiss.append(name(r))
+            elif c not in [f['n'] for f in pfound]:
+                pfound.append({'n': c, 'name': str(r.get('name') or ''), 'label': _profiles()[c].label})
+        if pfound:
+            portfolios.append({'id': pf, 'title': title, 'found': pfound, 'missing': pmiss,
+                               'size': sum(1 for sp in specs.values() if getattr(sp, 'portfolio', '') == pf)})
+    return {'found': found, 'missing': missing, 'portfolios': portfolios}
 
 
 def _norm(tab) -> str:

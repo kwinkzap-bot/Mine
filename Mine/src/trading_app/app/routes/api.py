@@ -15780,7 +15780,7 @@ def algo_strategy_brokers() -> EndpointResponse:
 @csrf.exempt
 def algo_strategy_brokers_change(action: str) -> EndpointResponse:
     """assign {specs, instance, lots, replace} · remove {specs, instance} · resolve {rows} (⚡ Optimize
-    set → live strategies). A change applies from each strategy's next entry; open positions are
+    set → live strategies) · start / stop {specs} (a group's ▶ Start all / ■ Stop all). A change applies from each strategy's next entry; open positions are
     still exited at the accounts that hold them."""
     try:
         from trading_app.service import strategy_brokers as sbk
@@ -15792,6 +15792,8 @@ def algo_strategy_brokers_change(action: str) -> EndpointResponse:
             out = sbk.unassign(username, d.get('specs') or [], d.get('instance'))
         elif action == 'resolve':
             out = sbk.resolve(d.get('rows') or [])
+        elif action in ('start', 'stop'):      # ▶ Start all / ■ Stop all of a group (🏆 All-round #1)
+            out = sbk.set_running(username, d.get('specs') or [], action == 'start')
         else:
             return jsonify({'success': False, 'error': f'unknown action {action}'}), 404
         return jsonify({'success': True, **out})
