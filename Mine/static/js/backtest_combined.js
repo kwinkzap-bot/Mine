@@ -7,8 +7,28 @@
  *                      groupLabel: 'Strategy', csvName }) → { paint() }
  *
  * A trade row: {sid, sname, color, symbol, side, strike, entry, exit, ep, xp, lots, reason, gross, brok,
- * nb (net), net (gross or net, per basis)}.
+ * nb (net), slip (₹ slippage, BtSlip), net (gross or net, per basis, less slip)}.
  */
+/* Slippage ₹ a trade (2026-12-08, the user: "allow option to keep slippage amount per trade"): one figure for every
+ * Combined popup, kept in this browser. Taken off each trade's ₹ on either P&L basis (on top of brokerage), so every
+ * card, the equity curve, the capital need and ⚡ Optimize read the book after it. 0 = none. */
+window.BtSlip = function () { const v = Number(localStorage.getItem('bt_combined_slip_v1')); return isFinite(v) && v > 0 ? v : 0; };
+window.BtSlipBox = function (id) {
+    return `<label title="Slippage ₹ taken off EVERY trade (entry + exit together), on top of brokerage — the same figure in every Combined popup, kept in this browser. 0 = none">Slippage ₹/trade <input type="number" id="${id}" min="0" step="10" style="width:64px"></label>`;
+};
+window.BtSlipWire = function (el, onChange) {
+    if (!el) return;
+    el.value = window.BtSlip() || 0;
+    el.addEventListener('change', () => {
+        const v = Math.max(0, Number(el.value) || 0);
+        el.value = v;
+        localStorage.setItem('bt_combined_slip_v1', String(v));
+        onChange();
+    });
+    // Another popup may have changed it: re-read when this one gets focus back.
+    el.addEventListener('focus', () => { el.value = window.BtSlip() || 0; });
+};
+
 window.BtCombinedReport = function (o) {
     'use strict';
     const box = o.box;
@@ -73,11 +93,11 @@ window.BtCombinedReport = function (o) {
     }
 
     function stats(rows) {
-        const s = { n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, gp: 0, gl: 0,
+        const s = { n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, slip: 0, gp: 0, gl: 0,
                     peak: 0, dd: 0, ddDays: 0, winStreak: 0, lossStreak: 0, best: null, worst: null };
         let w = 0, l = 0, cum = 0, peakIdx = -1;
         rows.forEach((r, i) => {
-            s.net += r.net; s.gross += r.gross; s.brok += r.brok;
+            s.net += r.net; s.gross += r.gross; s.brok += r.brok; s.slip += r.slip || 0;
             if (r.net > 0) { s.wins++; s.gp += r.net; w++; l = 0; }
             else if (r.net < 0) { s.losses++; s.gl += -r.net; l++; w = 0; }
             else { w = l = 0; }
@@ -221,9 +241,10 @@ window.BtCombinedReport = function (o) {
           ${rulesBar(raw.length, rows.length)}
           <div class="bc-meta">${esc(first)} → ${esc(last)} · ${esc(o.meta())}</div>
           <div class="bc-cards">
-            ${card(basis() === 'gross' ? 'Gross P&amp;L' : 'Net P&amp;L', inr(s.net, true), basis() === 'gross' ? 'before brokerage (as Quantman)' : 'after brokerage', cls(s.net))}
-            ${card(basis() === 'gross' ? 'Net P&amp;L' : 'Gross P&amp;L', inr(basis() === 'gross' ? s.gross - s.brok : s.gross, true), basis() === 'gross' ? 'after brokerage' : 'before brokerage')}
+            ${card(basis() === 'gross' ? 'Gross P&amp;L' : 'Net P&amp;L', inr(s.net, true), (basis() === 'gross' ? 'before brokerage (as Quantman)' : 'after brokerage') + (s.slip ? ' and slippage' : ''), cls(s.net))}
+            ${card(basis() === 'gross' ? 'Net P&amp;L' : 'Gross P&amp;L', inr(basis() === 'gross' ? s.gross - s.brok - s.slip : s.gross, true), basis() === 'gross' ? 'after brokerage' + (s.slip ? ' and slippage' : '') : 'before brokerage and slippage')}
             ${card('Brokerage', inr(-s.brok), 'all trades')}
+            ${s.slip ? card('Slippage', inr(-s.slip), s.n ? inr(s.slip / s.n) + ' a trade' : '') : ''}
             ${card('Trades', s.n, s.wins + ' wins · ' + s.losses + ' losses')}
             ${card('Win rate', s.winRate.toFixed(2) + '%', 'win:loss ' + s.wins + ':' + s.losses)}
             ${card('Profit factor', isFinite(s.pf) ? s.pf.toFixed(2) : '∞', 'gross win ÷ gross loss')}
@@ -313,10 +334,10 @@ window.BtCombinedReport = function (o) {
 
     function downloadCsv() {
         const rows = allRows();
-        const head = [o.groupLabel, 'Instrument', 'Type', 'Strike', 'Entry', 'Exit', 'Entry premium', 'Exit premium', 'Lots', 'Exit reason', 'Gross', 'Brokerage', 'Net'];
+        const head = [o.groupLabel, 'Instrument', 'Type', 'Strike', 'Entry', 'Exit', 'Entry premium', 'Exit premium', 'Lots', 'Exit reason', 'Gross', 'Brokerage', 'Slippage', 'Net'];
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const csv = [head.map(q).join(',')].concat(rows.map(r => [r.sname, r.symbol, r.side, r.strike, r.entry, r.exit, r.ep, r.xp, r.lots,
-            r.reason, r.gross.toFixed(2), r.brok.toFixed(2), r.nb.toFixed(2)].map(q).join(','))).join('\n');
+            r.reason, r.gross.toFixed(2), r.brok.toFixed(2), (r.slip || 0).toFixed(2), (r.nb - (r.slip || 0)).toFixed(2)].map(q).join(','))).join('\n');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
         a.download = o.csvName || 'combined.csv';
@@ -521,15 +542,17 @@ window.BtCombinedReport = function (o) {
             side: t.option_type || def.side || (t.side === 'SELL' || t.direction === 'SELL' ? 'PE' : 'CE'),
             strike: t.strike, entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
             ep: t.entry_premium, xp: t.exit_premium, lots: t.lots || lots(), prem: t.entry_premium, lotSize: def.lot,
-            gross, brok: gross - net, nb: net, net: basis === 'gross' ? gross : net, reason: t.exit_reason || '',
+            gross, brok: gross - net, nb: net, slip: window.BtSlip(), net: (basis === 'gross' ? gross : net) - window.BtSlip(), reason: t.exit_reason || '',
         };
     }
 
     function applyBasis() {
-        DEFS.forEach(d => state[d.id].trades.forEach(r => { r.net = basis === 'gross' ? r.gross : r.nb; }));
+        const sl = window.BtSlip();
+        DEFS.forEach(d => state[d.id].trades.forEach(r => { r.slip = sl; r.net = (basis === 'gross' ? r.gross : r.nb) - sl; }));
     }
 
     function book() {
+        applyBasis();
         const rows = [];
         DEFS.forEach(d => { if (selected.has(d.id)) state[d.id].trades.forEach(r => rows.push(r)); });
         rows.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid));
@@ -604,6 +627,7 @@ window.BtCombinedReport = function (o) {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         const key = from + '|' + to;
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
+        applyBasis();
         const done = DEFS.filter(d => state[d.id].status === 'done' && state[d.id].trades.length);
         const cand = done.map(d => ({ d, trades: state[d.id].trades.map(r => [r.entry, Number(r.net) || 0]) }))
             .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
@@ -728,13 +752,13 @@ window.BtCombinedReport = function (o) {
           <div class="bt-modal-box bc-box">
             <div class="bt-modal-hdr">
               <div class="bt-modal-hdr-text">
-                <div class="bt-modal-title">${esc(cfg.title)}</div>
-                <div class="bt-modal-subtitle">${esc(cfg.subtitle)}</div>
+                <div class="bt-modal-title" title="${esc(cfg.subtitle)}">${esc(cfg.title)}</div>
               </div>
               <div class="bc-dates">
                 <label>From <input type="date" id="${P}From"></label>
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
+                ${window.BtSlipBox(P + 'Slip')}
                 <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
@@ -762,6 +786,7 @@ window.BtCombinedReport = function (o) {
                 : (DEFS.some(d => state[d.id].status === 'done') ? 'No trades for the selected strategies — tick rows that have run, or press Run combined.' : 'Pick strategies above and press Run combined.'),
         });
         $(P + 'Basis').addEventListener('change', (e) => { basis = e.target.value; applyBasis(); report.resetPage(); paintResults(); });
+        window.BtSlipWire($(P + 'Slip'), () => { applyBasis(); report.resetPage(); paintResults(); });
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display !== 'none') close(); });
         $(P + 'Run').addEventListener('click', () => {
@@ -1352,11 +1377,12 @@ window.BtFoldH4 = (function () {
             entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
             ep: t.entry_premium != null ? t.entry_premium : t.entry_price, xp: t.exit_premium != null ? t.exit_premium : t.exit_price,
             lots: n, prem: t.entry_premium, lotSize: lotValue(),
-            gross, brok: gross - net, nb: net, net: basis === 'gross' ? gross : net, reason: t.exit_reason || '',
+            gross, brok: gross - net, nb: net, slip: window.BtSlip(), net: (basis === 'gross' ? gross : net) - window.BtSlip(), reason: t.exit_reason || '',
         };
     }
-    function applyBasis() { defs.forEach(d => state[d.id].trades.forEach(r => { r.net = basis === 'gross' ? r.gross : r.nb; })); }
+    function applyBasis() { const sl = window.BtSlip(); defs.forEach(d => state[d.id].trades.forEach(r => { r.slip = sl; r.net = (basis === 'gross' ? r.gross : r.nb) - sl; })); }
     function book() {
+        applyBasis();
         const rows = [];
         defs.forEach(d => { if (selected.has(d.id)) state[d.id].trades.forEach(r => rows.push(r)); });
         rows.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid));
@@ -1425,6 +1451,7 @@ window.BtFoldH4 = (function () {
     async function findBest() {
         const ok = await runSet(defs);
         if (!ok) return;
+        applyBasis();
         const items = defs.filter(d => state[d.id].status === 'done').map(d => ({ id: d.id, rows: state[d.id].trades }));
         if (!items.length) { bestNote = 'No row finished, so nothing to search.'; paintStatus(); return; }
         const best = window.BtCombinedOptimize(items);
@@ -1455,6 +1482,7 @@ window.BtFoldH4 = (function () {
                 <label>From <input type="date" id="bccFrom"></label>
                 <label>To <input type="date" id="bccTo"></label>
                 <label>P&amp;L <select id="bccBasis"><option value="net">Net of brokerage</option><option value="gross">Gross</option></select></label>
+                ${window.BtSlipBox('bccSlip')}
                 <button type="button" id="bccRbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="bccBest" class="bc-run" title="Backtest every row, then search for the set whose combined book has the best net P&amp;L ÷ max drawdown, and tick only those">⚡ Optimize</button>
                 <button type="button" id="bccCapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked rows live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
@@ -1482,6 +1510,7 @@ window.BtFoldH4 = (function () {
                 : 'Tick rows above and press Run combined, or ⚡ Optimize to pick the set for you.',
         });
         $('bccBasis').addEventListener('change', (e) => { basis = e.target.value; applyBasis(); report.resetPage(); paintResults(); });
+        window.BtSlipWire($('bccSlip'), () => { applyBasis(); report.resetPage(); paintResults(); });
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display !== 'none') close(); });
         $('bccRun').addEventListener('click', () => {

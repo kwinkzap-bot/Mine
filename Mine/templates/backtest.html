@@ -2779,6 +2779,8 @@
                         </div>
                         <div class="bc-dates">
                             <label>P&amp;L <select id="sbrCombBasis"><option value="net">Net of brokerage</option><option value="gross">Gross</option></select></label>
+                            <label title="Slippage ₹ taken off EVERY trade (entry + exit together), on top of brokerage — the same figure in every Combined popup, kept in this browser. 0 = none">Slippage ₹/trade
+                                <input type="number" id="sbrCombSlip" min="0" step="10" style="width:64px"></label>
                             <label title="Only combinations whose merged book wins at least this share of its trades are kept">Win % ≥
                                 <input type="number" id="sbrCombMinWin" value="40" min="0" max="100" step="1" style="width:52px"></label>
                             <button type="button" id="sbrCombOptimize" class="bc-run"

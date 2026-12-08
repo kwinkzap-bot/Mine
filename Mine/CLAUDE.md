@@ -677,6 +677,7 @@ ticked. Candle Breakout's own Combined popup still uses `BtCombinedOptimize`. Ch
 (`BtYearReturn`), worst trade ↓, win % ↑, trades at/under the median (`pickAllRound`). Columns Worst trade and Avg return a year.
 Column **Return a year · last 3 yrs** (both Optimize grids): net of trades entered in `BtLast3Years` (today − 3 yrs → today, inside From → To) ÷ those years ÷ the set's full Capital ₹.
 The same popups fold each strategy's data note (unpriced signals, last day not loaded) into one collapsed ⓘ line (2026-12-08); errors stay in view.
+**Slippage ₹/trade** (2026-12-08): a box beside P&L on every Combined popup (group, All groups, Candle Breakout, Best Params; `BtSlip` / `BtSlipBox` / `BtSlipWire`, localStorage `bt_combined_slip_v1`, one figure for all, default 0) — taken off every trade's ₹ on either basis, so cards (a Slippage card), equity, DD, 💰 capital, ⚡ Optimize and the CSV read after it.
 
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).

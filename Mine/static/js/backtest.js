@@ -6425,6 +6425,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const ROW_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777',
                             '#65a30d', '#0f766e', '#9333ea', '#ea580c', '#475569'];
         const B = { entry: 0, exit: 1, side: 2, strike: 3, ep: 4, xp: 5, lots: 6, reason: 7, gross: 8, net: 9 };
+        // A book entry's ₹ less the Slippage ₹/trade box (BtSlip, shared by every Combined popup).
+        const slip = () => (window.BtSlip ? window.BtSlip() : 0);
+        const eNet = (e) => (Number(e[B.net]) || 0) - slip(), eGross = (e) => (Number(e[B.gross]) || 0) - slip();
         const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         let boards = [], items = [], picks = new Set(), runKey = null;
         // ⚖ vs Live rows: the board's own group's live rows for its index, backtested on the board's dates and
@@ -6516,12 +6519,12 @@ document.addEventListener('DOMContentLoaded', function() {
             picked().forEach((it, k) => {
                 it.color = ROW_COLORS[k % ROW_COLORS.length];
                 it.r.book.forEach(e => {
-                    const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0;
+                    const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0, sl = slip();
                     // A 3 SuperTrend book names each trade's stock (field 10); the others are one index.
                     out.push({ sid: it.id, sname: it.name, color: it.color, symbol: e[10] || it.b.data.symbol || 'NIFTY',
                                side: e[B.side], strike: e[B.strike], entry: e[B.entry], exit: e[B.exit],
                                ep: e[B.ep], xp: e[B.xp], lots: e[B.lots], reason: e[B.reason],
-                               gross: g, brok: g - nb, nb, net: gross ? g : nb });
+                               gross: g, brok: g - nb, nb, slip: sl, net: (gross ? g : nb) - sl });
                 });
             });
             out.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid));
@@ -6754,7 +6757,7 @@ document.addEventListener('DOMContentLoaded', function() {
         function bookStats(list) {
             const all = [].concat(...list.map(it => it.r.book)).sort((a, b) => a[B.entry] < b[B.entry] ? -1 : a[B.entry] > b[B.entry] ? 1 : 0);
             let cum = 0, peak = 0, dd = 0;
-            all.forEach(e => { cum += Number(e[B.net]) || 0; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); });
+            all.forEach(e => { cum += eNet(e); peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); });
             return { net: cum, dd, score: dd > 0 ? cum / dd : (cum > 0 ? Infinity : 0) };
         }
 
@@ -6810,7 +6813,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const sig = new Set(), cand = [];
             let twins = 0, losers = 0;
             list.forEach(it => {
-                const trades = it.r.book.map(e => [e[B.entry], Number(gross ? e[B.gross] : e[B.net]) || 0]);
+                const trades = it.r.book.map(e => [e[B.entry], gross ? eGross(e) : eNet(e)]);
                 const net = trades.reduce((s, x) => s + x[1], 0);
                 const k = trades.length + '|' + trades[0][0] + '|' + trades[trades.length - 1][0] + '|' + net.toFixed(2);
                 if (sig.has(k)) { twins++; return; }
@@ -6931,7 +6934,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!w3) return '–';
                 const net3 = c.list.reduce((s, it) => s + it.r.book.reduce((a, e) => {
                     const d = String(e[B.entry] || '').slice(0, 10);
-                    return d >= w3[0] && d <= w3[1] ? a + (Number(e[B.net]) || 0) : a;
+                    return d >= w3[0] && d <= w3[1] ? a + eNet(e) : a;
                 }, 0), 0);
                 const r = window.BtYearReturn(net3, c.cap, w3[0], w3[1]);
                 return r ? `<span title="${inr0(net3)} net from ${w3[0]} to ${w3[1]} = ${inr0(r.perYear)} a year (÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr0(c.cap)}">${r.x.toFixed(2)}× · ${(r.x * 100).toFixed(0)} %</span>` : '–';
@@ -6990,8 +6993,8 @@ document.addEventListener('DOMContentLoaded', function() {
         function cmpStats(list, gross, lot) {
             const rows = [];
             list.forEach(it => it.r.book.forEach(e => {
-                const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0;
-                rows.push({ entry: String(e[B.entry] || ''), net: gross ? g : nb, gross: g, nb, brok: g - nb, who: itName(it) });
+                const g = Number(e[B.gross]) || 0, nb = Number(e[B.net]) || 0, sl = slip();
+                rows.push({ entry: String(e[B.entry] || ''), net: (gross ? g : nb) - sl, gross: g, nb, brok: g - nb, slip: sl, who: itName(it) });
             }));
             rows.sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
             const s = { rows: list.length, n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, gp: 0, gl: 0,
@@ -7464,6 +7467,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         optBtn?.addEventListener('click', optimize);
         basisSel?.addEventListener('change', paint);
+        if (window.BtSlipWire) window.BtSlipWire(document.getElementById('sbrCombSlip'), paint);
         document.getElementById('sbrOptCombinedClose')?.addEventListener('click', close);
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
