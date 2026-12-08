@@ -127,3 +127,10 @@
 .sbr-comb-outer { border: 1px solid var(--oip-border, #e5e7eb); border-radius: 8px; padding: 4px 10px 6px; margin: 0 0 8px; }
 .sbr-comb-outer-h { font-size: 13px; }
 .sbr-comb-outer-b { padding-left: 14px; }
+
+/* P&L breakdown: every box the same height, the rest scrolls inside it — title and column headers stay in view
+   (2026-12-08, the user: "all box are in different content size"). */
+.bc-grid3 > .bc-panel { height: 320px; overflow-y: auto; overflow-x: hidden; padding-top: 0; }
+.bc-grid3 > .bc-panel > h4 { position: sticky; top: 0; z-index: 2; margin: 0; padding: 10px 0 6px; height: 34px; box-sizing: border-box;
+    background: var(--oip-card-bg, #fff); }
+.bc-grid3 > .bc-panel .bc-tbl thead th { position: sticky; top: 34px; z-index: 1; background: var(--oip-card-bg, #fff); }

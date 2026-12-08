@@ -669,9 +669,14 @@ a brute recount, none dominated. Not yet seen in the page.
 **…and the group Combined popups' ⚡ Optimize lists the best 5 of each pick (same night, the user: "display best of 5 for all
 option like Lowest DD, best score")**: the generic popup in `backtest_combined.js` (🧩 All groups, 🎓 Simple Trader, 🧲 / 🌀 / 🟢
 group popups) dropped its greedy `BtCombinedOptimize` for `BtCombSearch` over every profitable strategy (on the P&L box's
-basis) and a grid (`${P}Opt`, `paintOpt`) of the front's best 5 by 🎯 Balanced, ⭐ Score, 💰 Net, 🛡 Lowest DD, 🏹 Win %, 🗓 Months +,
+basis) and a grid (`${P}Opt`, `paintOpt`) of the front's best 5 by 🎯 Balanced, ⭐ Score, 💰 Net, 🗓 Months + (🛡 Lowest DD / 🏹 Win % dropped 12-08),
 with Rows (count, names on hover), Capital ₹ (`BtCombinedCapitalNeed` = 💰 panel's total) and Tick these; 🎯 Balanced #1 is
 ticked. Candle Breakout's own Combined popup still uses `BtCombinedOptimize`. Checked headless in `node` on fake books.
+**🏆 All-round (2026-12-08)** heads that grid and its #1 is ticked: sets with EVERY month positive (else the most), cut to
+250 on the cheap aims, then ranked on seven equal aims by rank percentile — net ↑, capital ↓, max DD ↓, avg return a year ↑
+(`BtYearReturn`), worst trade ↓, win % ↑, trades at/under the median (`pickAllRound`). Columns Worst trade and Avg return a year.
+Column **Return a year · last 3 yrs** (both Optimize grids): net of trades entered in `BtLast3Years` (today − 3 yrs → today, inside From → To) ÷ those years ÷ the set's full Capital ₹.
+The same popups fold each strategy's data note (unpriced signals, last day not loaded) into one collapsed ⓘ line (2026-12-08); errors stay in view.
 
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).

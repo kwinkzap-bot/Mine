@@ -6657,6 +6657,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const stamp = c.at ? c.at.replace('T', ' ') : '—';
             const grows = c.perRow.some(p => p.maxLots > 1);
             const d = c.perDay;
+            // the years backtested: the boards' From → To, else the first to the last trade
+            const ents = [].concat(...list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
+            const yrFrom = list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
+            const yrTo = list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
             const card = (l, v, s, cls = '') => `<div class="bc-card ${cls}"><div class="bc-card-l">${l}</div>`
                 + `<div class="bc-card-v">${v}</div><div class="bc-card-s">${s}</div></div>`;
             // 3 SuperTrend rows are STOCK trades (each ≤ the Investment / Trade box), not option premium.
@@ -6673,6 +6677,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     ${card('② Drawdown buffer', inr(c.dd), 'worst fall of the merged net book')}
                     ${card('Net P&L of the book', `<span class="${c.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(c.net)}</span>`,
                            total > 0 ? `${(c.net / total * 100).toFixed(0)} % on the capital needed` : '')}
+                    ${window.BtYearReturnCard ? window.BtYearReturnCard(card, inr, c.net, total, yrFrom, yrTo) : ''}
+                    ${card('Days with a trade', d.days.toLocaleString('en-IN'), `${d.trades.toLocaleString('en-IN')} trades · ${d.days ? (d.trades / d.days).toFixed(2) : '0'} a day on average`)}
+                    ${card('Busiest day', d.busy ? `${d.busy.n} trades` : '—', d.busy ? esc(d.busy.day) : '')}
+                    ${card('Most open at once', `${c.maxOpen}`, c.maxOpenAt ? esc(c.maxOpenAt.replace('T', ' ')) : '')}
+                    ${card('Days 2+ rows traded', d.multi.toLocaleString('en-IN'), d.days ? `${(d.multi / d.days * 100).toFixed(0)} % of trading days` : '')}
                 </div>
                 <ul class="bc-cap-why">
                     <li><b>Why ①:</b> an option buy is paid in full when it is placed — the broker blocks the whole premium
@@ -6691,26 +6700,10 @@ document.addEventListener('DOMContentLoaded', function() {
                         a brokerage/charges allowance is already inside ② as the book is net. Option buying needs no SPAN margin
                         beyond the premium.</li>
                 </ul>
-                <h4 style="margin-top:14px">📅 Trades on the same day</h4>
-                <div class="bc-cards">
-                    ${card('Days with a trade', d.days.toLocaleString('en-IN'), `${d.trades.toLocaleString('en-IN')} trades · ${d.days ? (d.trades / d.days).toFixed(2) : '0'} a day on average`)}
-                    ${card('Busiest day', d.busy ? `${d.busy.n} trades` : '—', d.busy ? esc(d.busy.day) : '')}
-                    ${card('Most open at once', `${c.maxOpen}`, c.maxOpenAt ? esc(c.maxOpenAt.replace('T', ' ')) : '')}
-                    ${card('Days 2+ rows traded', d.multi.toLocaleString('en-IN'), d.days ? `${(d.multi / d.days * 100).toFixed(0)} % of trading days` : '')}
-                </div>
                 <div class="bc-scroll" style="margin-top:8px"><table class="bc-tbl">
                     <thead><tr><th>Trades that day</th><th>Days</th><th>Share of days</th></tr></thead>
                     <tbody>${['1', '2', '3', '4 or more'].map((l, i) => `<tr><td>${l}</td><td>${d.hist[i].toLocaleString('en-IN')}</td>`
                         + `<td>${d.days ? (d.hist[i] / d.days * 100).toFixed(1) : '0'} %</td></tr>`).join('')}</tbody>
-                </table></div>
-                ${d.busy ? `<div class="bc-meta">Busiest day ${esc(d.busy.day)}: ${[...d.busy.rows].map(([it, n]) => `${esc(it.name)} × ${n}`).join(', ')}.
-                    Trades on one day are not all open together — a row takes its next trade only after the last one closed —
-                    so the capital follows "Most open at once", not the day's count.</div>` : ''}
-                <div class="bc-scroll" style="margin-top:8px"><table class="bc-tbl">
-                    <thead><tr><th>Row</th><th>Trades</th><th>Days traded</th><th>Most trades in a day</th><th>Biggest single trade</th><th>Max lots</th><th>Open at the peak</th></tr></thead>
-                    <tbody>${c.perRow.map(p => `<tr><td><i class="bc-dot" style="background:${p.it.color}"></i>${esc(p.it.name)}</td>`
-                        + `<td>${p.trades}</td><td>${p.days}</td><td>${p.rowDay}${p.rowDayAt ? ` <small>(${esc(p.rowDayAt)})</small>` : ''}</td>`
-                        + `<td>${inr(p.max)}</td><td>${p.maxLots}</td><td>${c.who.includes(p.it) ? 'yes' : '—'}</td></tr>`).join('')}</tbody>
                 </table></div>`);
             if (window.BtFoldH4) window.BtFoldH4(capBox);
         }
@@ -6921,15 +6914,37 @@ document.addEventListener('DOMContentLoaded', function() {
             // (replaying every trade of the set) + the merged net book's worst drawdown.
             const capLot = Math.max(1, parseFloat(document.getElementById('pcLotValue')?.value) || 65);
             show.forEach(c => { if (c.cap === undefined) { const k = capitalNeeded(c.list, capLot); c.cap = k.peak + k.dd; } });
+            // 📈 Avg return a year of each set — the 💰 panel's card: net ÷ the years backtested ÷ capital needed.
+            const yrCell = (c) => {
+                const ents = [].concat(...c.list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
+                const f = c.list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
+                const t = c.list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
+                const r = window.BtYearReturn ? window.BtYearReturn(c.net, c.cap, f, t) : null;
+                return r ? `<span title="${inr0(r.perYear)} a year (net ÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr0(c.cap)}">${r.x.toFixed(2)}× · ${(r.x * 100).toFixed(0)} %</span>` : '–';
+            };
+            // …and on the last 3 years only (as of today, inside the boards' range): those trades' net ÷ those years ÷ capital.
+            const yr3Cell = (c) => {
+                const ents = [].concat(...c.list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
+                const f = c.list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
+                const t = c.list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
+                const w3 = window.BtLast3Years ? window.BtLast3Years(f, t) : null;
+                if (!w3) return '–';
+                const net3 = c.list.reduce((s, it) => s + it.r.book.reduce((a, e) => {
+                    const d = String(e[B.entry] || '').slice(0, 10);
+                    return d >= w3[0] && d <= w3[1] ? a + (Number(e[B.net]) || 0) : a;
+                }, 0), 0);
+                const r = window.BtYearReturn(net3, c.cap, w3[0], w3[1]);
+                return r ? `<span title="${inr0(net3)} net from ${w3[0]} to ${w3[1]} = ${inr0(r.perYear)} a year (÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr0(c.cap)}">${r.x.toFixed(2)}× · ${(r.x * 100).toFixed(0)} %</span>` : '–';
+            };
             if (optOut) optOut.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
-                <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="💰 Total capital needed to run the set live: the most premium open at once + its drawdown buffer (as the 💰 panel)">Capital ₹</th><th>Net ÷ DD</th><th title="Net ÷ max DD × win % ÷ 50 — the ⭐ mark">Score</th><th title="Months with a positive net, of the months the book traded in (the Month by month table)">Months +</th><th title="Net, max drawdown, win % and months positive each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
+                <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="💰 Total capital needed to run the set live: the most premium open at once + its drawdown buffer (as the 💰 panel)">Capital ₹</th><th title="Net ÷ the years backtested = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th><th title="Net ÷ max DD × win % ÷ 50 — the ⭐ mark">Score</th><th title="Months with a positive net, of the months the book traded in (the Month by month table)">Months +</th><th title="Net, max drawdown, win % and months positive each scaled 0-1 across the qualifying combinations, averaged">Balance</th><th></th></tr></thead>
                 <tbody>${show.map(c => `<tr${c === chosen ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
                     <td>${[c === chosen ? '✔ ticked' : '', c === balTop ? '🎯 balanced' : '', c === lowDD ? '🛡 lowest DD' : '',
                            c === best ? '⭐ best score' : '', c === hiNet ? '💰 highest net' : '',
                            c === hiWin ? '🏹 highest win %' : '', c === hiUp ? '🗓 most months +' : ''].filter(Boolean).join('<br>')}</td>
                     <td title="${c.list.map(it => esc(it.name + ' · ' + it.label)).join('\n')}" style="cursor:help">${c.list.length}</td>
                     <td>${c.n}</td><td>${(c.wins / c.n * 100).toFixed(1)}</td>
-                    <td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td><td>${inr0(c.cap)}</td>
+                    <td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td><td>${inr0(c.cap)}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td>
                     <td>${ratio(c) === Infinity ? '∞' : ratio(c).toFixed(2)}</td><td>${score(c) === Infinity ? '∞' : score(c).toFixed(2)}</td><td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
                     <td><button type="button" class="bc-run" data-front="${optFront.indexOf(c)}">Tick these</button></td></tr>`).join('')}</tbody>
                 </table></div>`;
