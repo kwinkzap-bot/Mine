@@ -272,8 +272,7 @@ def paper8(tmp_path, monkeypatch):
     fake = lambda u, name, default='': env.get(name, default)          # noqa: E731
     monkeypatch.setattr(algo, '_uvar', fake)
     monkeypatch.setattr(algo.base, '_uvar', fake)
-    monkeypatch.setattr(algo.base, 'accounts', lambda u, p=None: [{'instance': 1, 'type': 'zerodha', 'lots': 2,
-                                                                   'name': 'Z1', 'stoppable': True}])
+    monkeypatch.setattr(algo.base, 'accounts', lambda u, p=None: [])   # no broker = paper (2026-12-08)
     monkeypatch.setattr(algo.base, '_flag', lambda u, name, default='false': False)
     return env
 

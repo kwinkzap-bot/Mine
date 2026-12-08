@@ -75,9 +75,9 @@ function _stbbRender(c, key, d) {
     const s = d.settings || {};
     c.mode = s.mode;
     const badge = _stbbEl(c, 'ModeBadge');
-    badge.textContent = s.mode === 'live' ? (d.live_armed ? 'LIVE' : 'LIVE — NO ACCOUNT') : 'PAPER';
+    // Since 2026-12-08 the brokers decide: none assigned = PAPER, one or more = LIVE there (strategy_brokers.js).
+    badge.textContent = s.mode === 'live' ? (d.live_armed ? 'LIVE' : 'LIVE — LOTS MISSING') : 'PAPER';
     badge.className = 'dg-badge ' + (s.mode === 'live' ? (d.live_armed ? 'dg-badge--neg' : 'dg-badge--warn') : 'dg-badge--info');
-    document.querySelectorAll('#' + c.p + 'ModeToggle .rtp-period-tab').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
 
     const run = _stbbEl(c, 'RunBadge');
     run.className = 'ag-badge ' + (d.running ? 'active' : 'inactive');
@@ -89,7 +89,7 @@ function _stbbRender(c, key, d) {
     set(c.p + 'SlPct', s.sl_pct); set(c.p + 'TslX', s.tsl_x); set(c.p + 'TslY', s.tsl_y);
     if (c.touch) { set(c.p + 'StPeriod', s.st_period); set(c.p + 'StMult', s.st_mult); set(c.p + 'MinWick', s.min_wick_pct); set(c.p + 'MinBody', s.min_body_pct); set(c.p + 'OutsideBar', s.outside_bar); set(c.p + 'StopTouch', s.stop_touch ? 1 : 0); }
     _stbbEl(c, 'Sizing').textContent =
-        `Size is the flags: a live order is each account's BROKER_N_${c.pfx}_LOTS lots (at accounts with BROKER_N_${c.pfx}_ACTIVE=true); a paper trade takes ${d.paper_lots} lot(s).`;
+        `Brokers: none = PAPER (${d.paper_lots} lot(s) a trade); each broker added trades LIVE there at its own lots, from the next entry. An open position is still sold where it was bought.`;
     if (c.tst) {
         const dir = s.direction === 'both' ? 'BUY (CE) and SELL (PE)' : (s.direction === 'short' ? 'SELL (PE) only' : 'BUY (CE) only');
         _stbbEl(c, 'Rule').textContent = `${d.rule || ''} · ≈${Math.round(s.premium)} premium · ${dir}`
@@ -133,11 +133,7 @@ function _stbbRender(c, key, d) {
         + `no target, no stop — exits when SuperTrend turns against the trade, square-off 15:14`
         + (s.backstop_pct ? ` · broker backstop SL-M ${s.backstop_pct}% below the fill` : '');
 
-    const acc = d.accounts || [];
-    _stbbEl(c, 'Accounts').innerHTML = acc.length
-        ? acc.map(a => `<div class="ag-stat"><div class="ag-stat-label">${_stbbEsc(a.name)}</div>
-             <div class="ag-stat-value ${a.stoppable && a.lots ? '' : 'ag-neg'}">${a.stoppable ? (a.lots ? a.lots + ' lot(s)' : 'no BROKER_' + a.instance + '_' + c.pfx + '_LOTS') : a.type + ' — not supported'}</div></div>`).join('')
-        : `<div class="ag-empty">No account has BROKER_N_${c.pfx}_ACTIVE=true — paper only. Live needs one (zerodha / fyers) with BROKER_N_${c.pfx}_LOTS.</div>`;
+    if (window.StratBrokers) window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
 
     const st = d.state || {};
     _stbbEl(c, 'Spot').textContent = st.spot ? `${c.sym}${c.fut ? ' spot' : ''} ${_stbbNum(st.spot)}` : (st.day ? (c.simple ? 'Waiting for the first closed candle' : 'Waiting for the first 3-minute candle (09:18)') : '');
@@ -289,15 +285,6 @@ function _stbbSave(key, body) {
         if (!d.success) alert('Not saved: ' + (d.error || 'unknown error'));
         _stbbFetchStatus(key);
     }).catch(e => alert('Request failed: ' + e));
-}
-
-function _stbbSetMode(key, mode) {
-    const c = _STBB[key];
-    if (mode === c.mode) return;
-    if (mode === 'live' && c.simple && !confirm(`Switch ${_stbbLabel(c, key)} to LIVE? From the next entry, ${c.sym} options will be BOUGHT and SOLD with real orders at every account with BROKER_N_${c.pfx}_ACTIVE=true (size: BROKER_N_${c.pfx}_LOTS). ${c.tst ? 'The (10,4) SuperTrend stop, the entry-candle check and the target are watched by this app and sold at market; nothing rests at the broker unless SL % is above 0.' : c.hull ? 'The index stop, target and breakeven are watched by this app and sold at market; nothing rests at the broker unless SL % is above 0.' : c.touch ? 'The SuperTrend exit (and any premium stop-loss you set) is managed by this app; an SL-M rests at the broker only when SL % is above 0.' : 'A stop-loss SL-M rests at the broker; the trail and the strategy\'s exit are managed by this app.'}`)) return;
-    if (mode === 'live' && !c.simple && !confirm(`Switch ST + BB + RSI ${c.sym} to LIVE? From the next entry, ${c.sym} options will be BOUGHT and SOLD with real orders at every account with BROKER_N_${c.pfx}_ACTIVE=true. There is no stop-loss: the trade ends only when the SuperTrend turns or at 15:14.`)) return;
-    if (mode === 'paper' && !confirm(`Switch ${_stbbLabel(c, key)} to PAPER? New entries are only recorded. A live position already open keeps being managed until it is flat.`)) return;
-    _stbbSave(key, { mode });
 }
 
 function _stbbStart(key) {

@@ -10,11 +10,11 @@ This module is the thread around it: the clock, the candles, the option leg, the
 orders and the record. It is modelled on ``algo/cpr_logic/cpr_algo.py`` and keeps
 the same rules about real money:
 
-**Paper by default** — ``STBB_MODE=paper``. Every entry and exit is recorded at
-the option's real premium at that moment and no order is sent. ``STBB_MODE=live``
-(the Live/Paper toggle on the Algo tab, read at EACH ENTRY, never cached) buys
-and sells at market at every account carrying ``BROKER_N_STBB_ACTIVE=true`` —
-zerodha/fyers only. An account without ``BROKER_N_STBB_LOTS`` is refused, never
+**The brokers decide paper or live** (since 2026-12-08; ``STBB_MODE`` is no longer read).
+With no account assigned every entry and exit is recorded at the option's real premium
+and no order is sent. With one or more accounts carrying ``BROKER_N_STBB_ACTIVE=true``
+(zerodha/fyers, active; read at EACH ENTRY, never cached) it buys and sells at market
+at each of them. An account without ``BROKER_N_STBB_LOTS`` is refused, never
 guessed. A position already open keeps the mode it was entered with.
 
 **The trade is on the index; the order is an option.** Long (RSI above the level,
@@ -137,7 +137,11 @@ def _num(username, name, default: float) -> float:
 
 
 def mode(username, p: Profile = NIFTY) -> str:
-    return 'live' if _uvar(username, f'{p.pfx}_MODE', 'paper').lower() == 'live' else 'paper'
+    """The brokers decide (2026-12-08): LIVE when at least one zerodha / fyers account that is
+    active carries ``BROKER_N_<prefix>_ACTIVE=true``, PAPER when none does. ``<prefix>_MODE`` is
+    no longer read — assigning a broker is going live there, removing the last one is paper.
+    Read at each entry; a position already open keeps the legs it was entered with."""
+    return 'live' if any(a.get('stoppable') for a in _accts(username, p)) else 'paper'
 
 
 def direction(username, p: Profile = NIFTY) -> str:

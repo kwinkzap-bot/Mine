@@ -113,9 +113,8 @@ def paper(tmp_path, monkeypatch):
     monkeypatch.setattr(algo, 'STATE_FILE', str(tmp_path / 'state.json'))
     monkeypatch.setattr(algo, 'HISTORY_FILE', str(tmp_path / 'history.json'))
     env = {'STBB_MODE': 'paper', 'STBB_DIRECTION': 'long'}
-    # one account carrying the flags: BROKER_N_STBB_LOTS = 2
-    monkeypatch.setattr(algo, 'accounts', lambda u: [{'instance': 1, 'type': 'zerodha', 'lots': 2,
-                                                      'name': 'Z1', 'stoppable': True}])
+    # no broker assigned = paper (since 2026-12-08 the brokers decide), 1 lot
+    monkeypatch.setattr(algo, 'accounts', lambda u: [])
     monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': env.get(name, default))
     monkeypatch.setattr(algo, '_flag', lambda u, name, default='false': False)
     return env
@@ -134,7 +133,7 @@ def test_paper_thread_enters_then_exits_and_books_a_history_row(paper):
     t = a.state['day']['trades'][0]
     assert t['status'] == 'open' and t['mode'] == 'paper'
     assert t['option'] == {'symbol': 'NIFTY', 'strike': 23000, 'type': 'CE', 'quoted': 250.0}
-    assert t['legs']['paper']['lots'] == 2 and t['legs']['paper']['entry'] == 250.0
+    assert t['legs']['paper']['lots'] == 1 and t['legs']['paper']['entry'] == 250.0
     for k in range(i + 1, len(f)):
         a.tick(_now_for(f, k))
         if a.state['day']['trades'][0]['status'] == 'closed':
@@ -182,12 +181,13 @@ def test_an_unpriced_entry_is_retried_until_it_fills(paper, monkeypatch):
     assert t['pending_entry'] is False and t['legs']['paper']['open']
 
 
-def test_live_mode_is_never_chosen_without_the_toggle(paper):
-    assert algo.mode('u') == 'paper'
+def test_the_brokers_decide_paper_or_live_not_the_old_toggle(paper, monkeypatch):
     paper['STBB_MODE'] = 'live'
+    assert algo.mode('u') == 'paper'                       # no broker: paper whatever STBB_MODE says
+    monkeypatch.setattr(algo, 'accounts', lambda u: [{'instance': 5, 'type': 'kotak', 'lots': 1, 'stoppable': False}])
+    assert algo.mode('u') == 'paper'                       # an account the chassis cannot trade at does not count
+    monkeypatch.setattr(algo, 'accounts', lambda u: [{'instance': 1, 'type': 'zerodha', 'lots': 2, 'stoppable': True}])
     assert algo.mode('u') == 'live'
-    paper['STBB_MODE'] = 'anything else'
-    assert algo.mode('u') == 'paper'
 
 
 def test_there_is_no_compounding_or_lot_setting_left():

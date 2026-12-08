@@ -490,12 +490,14 @@ window.BtCombinedReport = function (o) {
               cpr_narrow: num('swxCprNarrow', 0.2),
           }) },
     ];
+    // Simple Trader 1-7 run live as specs 1-7 (🚀 Deploy maps a ⚡ Optimize set's rows to /algo through `live`).
+    SIMPLE_DEFS.forEach((d, i) => { d.live = { spec: i + 1 }; });
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
     // The payload is what stbApplyRow() + the BACKTEST button send for that row; only OPT P&L and Lots are the page's.
     const STB_DEFS = (window.MINE_LIVE_TABS || []).map((t, i) => {
       const sx = t.symbol === 'SENSEX', lot = ({ SENSEX: 20, BANKNIFTY: 30 })[t.symbol] || 65;
       return {
-        id: 'stb_' + t.n, name: `${t.serial || i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: t.symbol || 'NIFTY',
+        id: 'stb_' + t.n, name: `${t.serial || i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: t.symbol || 'NIFTY', live: { spec: t.n },
         interval: t.timeframe, lot, side: t.direction === 'short' ? 'PE' : 'CE', ...(sx ? { minStart: '2023-10-24' } : {}),
         build: () => ({
             direction: t.direction, modes: t.modes, stop_mode: t.stop_mode, outside_bar: t.outside_bar,
@@ -729,7 +731,8 @@ window.BtCombinedReport = function (o) {
             <td>${c.n}</td><td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
             <td class="bc-neg">${inr0(c.worst)}</td><td>${inr0(capOf(c))}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
             <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
-            <td><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button></td></tr>`;
+            <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers
+                ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}</td></tr>`;
         box.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
             <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
             <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th title="Net ÷ the years From → To = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th>
@@ -806,6 +809,12 @@ window.BtCombinedReport = function (o) {
         $(P + 'Best').addEventListener('click', findBest);
         $(P + 'Note').addEventListener('toggle', (e) => { if (e.target.classList.contains('bc-datanotes')) notesOpen = e.target.open; }, true);
         $(P + 'Opt').addEventListener('click', (e) => {
+            const dep = e.target.closest('[data-deploy]'), dc = dep && optFront[+dep.dataset.deploy];
+            if (dc) {           // 🚀 Deploy: this set's rows → their live /algo strategies → one broker (strategy_brokers.js)
+                window.StratBrokers.deploy(dc.list.map(d => ({ name: d.name, ...(d.live || {}) })),
+                    `${cfg.title.replace(/^Combined — /, '')} · ${dc.list.length} rows · ${(dc.net < 0 ? '−₹' : '₹') + Math.abs(Math.round(dc.net)).toLocaleString('en-IN')}`);
+                return;
+            }
             const b = e.target.closest('[data-opt]'), c = b && optFront[+b.dataset.opt];
             if (!c) return;
             selected.clear(); c.list.forEach(d => selected.add(d.id));
@@ -961,6 +970,7 @@ window.BtCombinedReport = function (o) {
     // row (hsApplyRow / tstApplyRow) + BACKTEST send; only OPT P&L and Lots are the page's.
     const hsDefs = () => (window.BT_HS_ROWS || []).map((t, i) => ({
         id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
+        live: t.backtestOnly ? null : { kind: 'hs', symbol: 'NIFTY', tab: t.tab },
         side: t.direction === 'long' ? 'CE' : t.direction === 'short' ? 'PE' : null,
         build: () => ({
             premium: 250, price_options: chk('hsPriceOptions', true), direction: t.direction,
@@ -980,7 +990,7 @@ window.BtCombinedReport = function (o) {
         const sym = t => t.symbol || 'SENSEX';
         return rows.map(t => ({
         id: 'tst_' + t.n, name: `${sym(t)} ${rows.filter(r => sym(r) === sym(t)).indexOf(t) + 1}. ${t.tab}`,
-        ep: 'triple-supertrend', statusEp: 'triple-supertrend/status',
+        ep: 'triple-supertrend', statusEp: 'triple-supertrend/status', live: t.backtestOnly ? null : { kind: 'tst', symbol: sym(t), tab: t.tab },
         symbol: sym(t), interval: t.timeframe || '5minute', lot: ({ SENSEX: 20, BANKNIFTY: 30 })[sym(t)] || 65,
         side: t.direction === 'sell' ? 'PE' : t.direction === 'buy' ? 'CE' : null,
         build: () => ({
@@ -1004,6 +1014,7 @@ window.BtCombinedReport = function (o) {
         const v = k => (t[k] ?? SAI_DFLT[k]);
         return {
             id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: t.symbol || 'NIFTY',
+            live: t.backtestOnly ? null : { kind: 'sai', symbol: t.symbol || 'NIFTY', tab: t.tab },
             interval: t.timeframe, lot: t.lot || 65, side: 'CE',
             build: () => ({
                 premium: t.premium || 250, price_options: true, direction: 'long',

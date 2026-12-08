@@ -38,14 +38,8 @@
     <div class="ag-header">
         <span class="ag-title">{% if group == 'mine' %}ST Touch Break · {{ names[n] }}{% elif group == 'hull' %}Hull Suite · {{ names[n] }}{% elif group == 'tst' %}3 SuperTrend · {{ names[n] }}{% elif group == 'sai' %}ALL Indicators · {{ names[n] }}{% else %}{{ names[n] }} · {{ symbol }}{% endif %}</span>
         <span id="{{ p }}ModeBadge" class="dg-badge dg-badge--warn">PAPER</span>
-        <!-- {{ pfx }}_MODE, read at every entry: Paper records the option leg at its real
-             premium and sends nothing; Live buys it at every account with
-             BROKER_N_{{ pfx }}_ACTIVE=true (zerodha / fyers). -->
-        <div class="rtp-period-tabs" id="{{ p }}ModeToggle" style="margin-left:0"
-             title="Paper: every entry and exit is recorded at the option's real premium — nothing is sent. Live: the option is bought at every account with BROKER_N_{{ pfx }}_ACTIVE=true. Applies from the next entry; an open position keeps its mode.">
-            <button class="rtp-period-tab" data-mode="paper" onclick="_stbbSetMode('{{ key }}', 'paper')">Paper</button>
-            <button class="rtp-period-tab" data-mode="live"  onclick="_stbbSetMode('{{ key }}', 'live')">Live</button>
-        </div>
+        <!-- Paper / Live follows the brokers (2026-12-08): none assigned = paper; each one in
+             Rule & Accounts' chips trades live there (static/js/strategy_brokers.js). -->
         <span id="{{ p }}RunBadge" class="ag-badge inactive">
             <span class="ag-badge-dot"></span>
             <span id="{{ p }}RunBadgeText">Stopped</span>
@@ -97,7 +91,7 @@
                 <input type="number" id="{{ p }}TslY" disabled min="0" max="100" step="0.5" onchange="_stbbSave('{{ key }}', {tsl_y:+this.value})"></label>
         </div>
         <div class="ag-card-body">
-            <div id="{{ p }}Sizing" style="margin-bottom:8px;font-size:11px;color:var(--ag-text-3)"></div><div class="ag-grid" id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
+            <div id="{{ p }}Sizing" style="margin-bottom:8px;font-size:11px;color:var(--ag-text-3)"></div><div id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
             <div id="{{ p }}Rule" style="margin-top:8px;font-size:11px;color:var(--ag-text-3)"></div></div>
     </div>
 

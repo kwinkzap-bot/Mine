@@ -356,6 +356,34 @@ dead then, **live again the moment `SC_MODE=live`**.
 
 Tests: `tests/test_second_candle_live.py` (fakes every broker call), `test_second_candle_paper_only.py`.
 
+## Strategy brokers — the brokers decide paper or live (2026-12-08)
+
+Every Simple Trader-chassis tab on /algo (Simple Trader 1-7, ST Touch Break, Hull Suite, 3 SuperTrend, ALL
+Indicators = spec `n`) trades **LIVE at exactly the accounts carrying `BROKER_<i>_ST<n>_ACTIVE=true`** (zerodha /
+fyers, `BROKER_<i>_ACTIVE` on) at their own `BROKER_<i>_ST<n>_LOTS`, and **PAPER when none does**
+(`st_bb_rsi_algo.mode`). **`ST<n>_MODE` is not read any more**; the tab's Paper/Live toggle is gone and its settings
+route answers 400 to `mode`. Read at each entry: adding or removing a broker needs no restart. An open position is
+untouched: `_leave` sells every leg it holds, so a removed broker is still exited there, an added one joins from the
+next entry. The user: "anytime I can change/update/add/remove brokers; no broker = paper".
+
+* `service/strategy_brokers.py` (`overview` / `assign` / `unassign` / `resolve`), routes `GET /api/algo/strategy-brokers`
+  and `POST …/strategy-brokers/<assign|remove|resolve>` (+2 rules). One atomic `save_user_vars` per change; removing
+  sets `_ACTIVE=false` and keeps `_LOTS`. Only zerodha / fyers slots can be assigned; lots 1-27.
+* Pages (`static/js/strategy_brokers.js` + `.css`): **🧾 Brokers** on the /algo Active Trade header — one card per
+  account (its strategies, lots, today's ₹, ✕, + Add) and a 📝 Paper card; **broker chips** in each tab's Rule &
+  Accounts card; **🚀 Deploy** beside Tick these on every group Combined popup's ⚡ Optimize grid — the set's rows →
+  live specs (`d.live`: `{spec}` for Simple Trader / Touch Break, `{kind, symbol, tab}` for Hull / 3 SuperTrend /
+  ALL Indicators, matched on the live tab name), one broker + lots, optional **Replace** (that broker runs only this
+  set). **Backtest-only rows have no live spec and are listed, not deployed** — they need a spec first.
+* **The one-time reset** `scripts/strategy_brokers_reset.py [--apply]` (after 15:45, before the restart that loads
+  this): every `BROKER_<i>_ST<n>_ACTIVE=true` → false (lots kept), `ST<n>_MODE` lines commented; backup
+  `scratch/Mine.env.bak-<date>-brokers`. Without it, every spec Broker 1 was flagged on while paper (19-40, 54-66)
+  would go live at once. Everything then starts paper; the user assigns brokers.
+* Not covered: per-broker loss caps / max open (the Combined popup's 🛡 book rules are backtest-only), Candle
+  Breakout's own Combined popup (no 🚀), and the other algos (SC, TMF, CPR, Straddle, EMA, TG keep their own mode flags).
+
+Tests: `tests/test_strategy_brokers.py` (scratch env file; never env/Mine.env).
+
 ## CPR Logic live algo
 
 The /cpr-logic rule, run live on NIFTY options — the **CPR Logic** tab on

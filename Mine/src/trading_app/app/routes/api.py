@@ -15636,7 +15636,7 @@ def _register_stbb_routes(path: str, symbol: str, endpoint_suffix: str, simple: 
             return jsonify({'success': False, 'error': str(e)}), 500
 
     def settings_save() -> EndpointResponse:
-        """Save the tab's choices: mode (paper/live), direction (long/short/both),
+        """Save the tab's choices: direction (long/short/both),
         max_trades and premium. Each is read at the next entry, so nothing needs a
         restart. A position already open keeps the mode it was entered with. Sizing is
         not a setting here: it is BROKER_N_<prefix>_LOTS at each account flagged
@@ -15647,8 +15647,10 @@ def _register_stbb_routes(path: str, symbol: str, endpoint_suffix: str, simple: 
             username = _user()
             data = request.get_json(silent=True) or {}
             saves = {}
-            for key, var, allowed in (('mode', f'{pr.pfx}_MODE', ('paper', 'live')),
-                                      ('direction', f'{pr.pfx}_DIRECTION', ('long', 'short', 'both'))):
+            if 'mode' in data:      # since 2026-12-08 the brokers decide: none assigned = paper
+                return jsonify({'success': False, 'error': 'Paper / Live follows the brokers now: assign a broker '
+                                'to trade live, remove every broker for paper (🧾 Brokers on /algo)'}), 400
+            for key, var, allowed in (('direction', f'{pr.pfx}_DIRECTION', ('long', 'short', 'both')),):
                 if key in data:
                     v = str(data[key]).strip().lower()
                     if v not in allowed:
@@ -15697,8 +15699,6 @@ def _register_stbb_routes(path: str, symbol: str, endpoint_suffix: str, simple: 
             for var, val in saves.items():
                 if not UserEnvManager.save_user_var(username, var, val):
                     return jsonify({'success': False, 'error': f'Failed to save {var}'}), 500
-            if f'{pr.pfx}_MODE' in saves:
-                logger.warning(f"[{path}/settings] {username} switched {pr.label} to {saves[f'{pr.pfx}_MODE'].upper()}")
             return jsonify({'success': True, 'saved': saves})
         except Exception as e:
             logger.error(f'[{path}/settings] {e}', exc_info=True)
@@ -15757,6 +15757,49 @@ def _register_stbb_routes(path: str, symbol: str, endpoint_suffix: str, simple: 
         view = limiter.exempt(view)
         view = csrf.exempt(view)
         api_bp.route(f'/algo/{path}/{suffix}', methods=[method], endpoint=endpoint)(view)
+
+
+@api_bp.route('/algo/strategy-brokers', methods=['GET'])
+@require_user_auth
+@limiter.exempt
+def algo_strategy_brokers() -> EndpointResponse:
+    """🧾 Brokers: every account slot, every Simple Trader-chassis strategy with the brokers it trades at
+    (none = paper) and today's ₹ per account (service/strategy_brokers.py)."""
+    try:
+        from trading_app.service import strategy_brokers as sbk
+        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+        return jsonify({'success': True, **sbk.overview(username)})
+    except Exception as e:
+        logger.error(f'[strategy-brokers] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/strategy-brokers/<action>', methods=['POST'])
+@require_user_auth
+@limiter.exempt
+@csrf.exempt
+def algo_strategy_brokers_change(action: str) -> EndpointResponse:
+    """assign {specs, instance, lots, replace} · remove {specs, instance} · resolve {rows} (⚡ Optimize
+    set → live strategies). A change applies from each strategy's next entry; open positions are
+    still exited at the accounts that hold them."""
+    try:
+        from trading_app.service import strategy_brokers as sbk
+        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+        d = request.get_json(silent=True) or {}
+        if action == 'assign':
+            out = sbk.assign(username, d.get('specs') or [], d.get('instance'), d.get('lots'), bool(d.get('replace')))
+        elif action == 'remove':
+            out = sbk.unassign(username, d.get('specs') or [], d.get('instance'))
+        elif action == 'resolve':
+            out = sbk.resolve(d.get('rows') or [])
+        else:
+            return jsonify({'success': False, 'error': f'unknown action {action}'}), 404
+        return jsonify({'success': True, **out})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[strategy-brokers/{action}] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 for _n in _ST_SPECS:        # Simple Trader 1-7 and 8-15 = ST Touch Break (Mine): /algo/simple-trader-<n>/{status,settings,history,start,stop}

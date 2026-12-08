@@ -1,0 +1,44 @@
+/* strategy_brokers.css — 🧾 Brokers view, 🚀 Deploy dialog and the per-tab broker chips
+   (static/js/strategy_brokers.js, service/strategy_brokers.py). */
+.sbk-overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0, 0, 0, .45); display: flex;
+    align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; }
+.sbk-box { background: var(--color-surface, #fff); color: var(--color-text, #111); border: 1px solid var(--color-border, #ddd);
+    border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); width: min(1100px, 100%); max-width: 100%; }
+.sbk-box.sbk-narrow { width: min(560px, 100%); }
+.sbk-hdr { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--color-border, #ddd); }
+.sbk-title { font-weight: 700; font-size: 15px; }
+.sbk-sub { font-size: 11px; color: var(--color-text-3, #777); margin-top: 2px; }
+.sbk-x { margin-left: auto; background: none; border: 0; font-size: 18px; cursor: pointer; color: inherit; }
+.sbk-body { padding: 14px 16px; font-size: 12px; }
+.sbk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.sbk-card { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: 10px; min-width: 0; }
+.sbk-card.sbk-paper { border-style: dashed; }
+.sbk-card.sbk-off { opacity: .6; }
+.sbk-card-h { display: flex; align-items: baseline; gap: 8px; font-weight: 700; margin-bottom: 6px; flex-wrap: wrap; }
+.sbk-card-h small { font-weight: 400; color: var(--color-text-3, #777); }
+.sbk-pnl { margin-left: auto; font-weight: 700; }
+.sbk-pos { color: var(--color-pos, #16a34a); }
+.sbk-neg { color: var(--color-neg, #dc2626); }
+.sbk-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.sbk-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--color-border-sub, #eee); }
+.sbk-list li span.sbk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbk-add { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.sbk-add select { flex: 1; min-width: 0; }
+.sbk input[type=number], .sbk-add input[type=number] { width: 56px; }
+.sbk-btn { border: 1px solid var(--color-border, #ccc); background: var(--color-surface, #fff); color: inherit; border-radius: 6px;
+    padding: 3px 9px; cursor: pointer; font-size: 12px; }
+.sbk-btn-primary { background: var(--color-accent, #2563eb); border-color: var(--color-accent, #2563eb); color: #fff; }
+.sbk-btn-x { border: 0; background: none; cursor: pointer; color: var(--color-neg, #dc2626); padding: 0 4px; font-size: 13px; }
+.sbk-tag { font-size: 10px; padding: 1px 6px; border-radius: 9px; font-weight: 700; }
+.sbk-tag-live { background: rgba(220, 38, 38, .12); color: var(--color-neg, #dc2626); }
+.sbk-tag-paper { background: rgba(37, 99, 235, .12); color: var(--color-accent, #2563eb); }
+.sbk-tag-open { background: rgba(234, 179, 8, .18); color: #a16207; }
+.sbk-warn { background: rgba(234, 179, 8, .12); border: 1px solid rgba(234, 179, 8, .4); border-radius: 6px; padding: 6px 8px; margin: 8px 0; }
+.sbk-filter { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+.sbk-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sbk-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--color-border, #ccc); border-radius: 14px;
+    padding: 2px 4px 2px 9px; font-size: 11px; }
+.sbk-chip.sbk-bad { border-color: var(--color-neg, #dc2626); }
+.sbk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.sbk-found { max-height: 220px; overflow-y: auto; margin: 6px 0; padding-left: 18px; }
+.sbk-run { margin-left: 4px; }

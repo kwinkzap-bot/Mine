@@ -57,6 +57,8 @@
             <button class="ag-btn ag-btn-strikes" id="activeCombinedBtn" style="margin-right:6px"
                     onclick="allAlgosCombinedOpen()"
                     title="Every live algo's booked trades merged into one book: pick the algos, see cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+            <button class="ag-btn ag-btn-strikes" id="sbkOpenBtn" style="margin-right:6px" onclick="StratBrokers.open()"
+                    title="Which broker account runs which strategy — none = paper, one or more = live there">🧾 Brokers</button>
             <button class="ag-btn ag-btn-strikes" id="ebOpenBtn" style="margin-right:6px" onclick="ebOpen()"
                     title="RBI policy and other event days: intraday algos take no new entry from the open until 30 min after the event">📅 Events</button>
             <button class="ag-btn ag-btn-strikes" id="activeRefreshBtn"
@@ -318,6 +320,8 @@
 <script src="{{ url_for('static', filename='js/algo_cpr.js') }}?v={{ sv('js/algo_cpr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
 <script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.HULL_TABS = {{ (hull_tabs or [])|tojson }}; window.TST_TABS = {{ (tst_tabs or [])|tojson }}; window.SAI_TABS = {{ (sai_tabs or [])|tojson }};</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
+<script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_stbb.js') }}?v={{ sv('js/algo_stbb.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_simple_combined.js') }}?v={{ sv('js/algo_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_ema_confluence.js') }}?v={{ sv('js/algo_ema_confluence.js') }}"></script>
