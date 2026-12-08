@@ -190,5 +190,6 @@ def test_each_row_is_its_own_algo_flags_files_and_paper_by_default(monkeypatch):
 
 def test_the_event_blackout_group_is_its_own():
     from trading_app.app.utils import event_blackout as eb
-    assert eb.group_of('ST70') == 'sai' and eb.group_of('ST73') == 'sai' and eb.group_of('ST1') == 'st'
-    assert 'sai' in dict(eb.GROUPS)
+    # off /algo since 2026-12-08: the groups are the /algo tabs now, so an own-tab spec reads as Simple Trader's
+    assert eb.group_of('ST70') == 'st' and eb.group_of('ST73') == 'st' and eb.group_of('ST1') == 'st'
+    assert 'sai' not in dict(eb.GROUPS) and 'st' in dict(eb.GROUPS)

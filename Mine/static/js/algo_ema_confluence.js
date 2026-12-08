@@ -84,6 +84,7 @@ function _emacRenderStatus(data) {
         runText.textContent = data.running ? 'Running'
                             : (data.enabled === false ? 'Stopped (manual)' : 'Stopped');
     }
+    agxRunSw('emacRunSw', data.enabled !== false);
 
     const upd = document.getElementById('emacLastUpd');
     if (upd) upd.textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });

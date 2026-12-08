@@ -37,6 +37,7 @@
     <aside class="agx-rail">
         <div class="agx-rail-h">
             <input type="search" class="agx-search" placeholder="Search {{ rl.rows|length }} strategies…" oninput="AgxRail.filter(this)">
+            <div class="agx-total" data-agx-total title="Today's P&amp;L of every strategy in this list"><span>Today · total</span><b>—</b></div>
         </div>
         <div class="agx-list">
             {% for r in rl.rows %}
@@ -59,14 +60,15 @@
     <!-- ── Strategy header ─────────────────────────────────────── -->
     <div class="ag-header agx-hdr">
         <div class="agx-hdr-t">
-            <div class="agx-crumb">{{ rl.fam }}{% if pf %} · {{ me.fam }}{% endif %} · #{{ me.serial }} of {{ rl.rows|length }} · spec {{ n }}</div>
             <span class="ag-title">{{ me.tab }}</span>
         </div>
         <span class="agx-pill">{{ symbol }}</span>
+        <span class="agx-swwrap" data-agx-sw></span>
         <span id="{{ p }}ModeBadge" class="dg-badge dg-badge--warn">PAPER</span>
         <!-- Paper / Live follows the brokers (2026-12-08): none assigned = paper; each one in
              the Brokers card's chips trades live there (static/js/strategy_brokers.js). -->
-        <span id="{{ p }}RunBadge" class="ag-badge inactive">
+        <!-- Running / Idle is not shown (2026-12-08, the user); algo_stbb.js still writes it, so it stays, hidden. -->
+        <span id="{{ p }}RunBadge" class="ag-badge inactive" style="display:none">
             <span class="ag-badge-dot"></span>
             <span id="{{ p }}RunBadgeText">Stopped</span>
         </span>
@@ -74,8 +76,7 @@
             <span class="ag-last-upd" id="{{ p }}LastUpd"></span>
             <!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
             <span class="agx-popbtns">
-                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule: signal, order, exit, limits">📜 Rule</button>
-                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'settings')" title="Max trades, premium, stops — locked until Edit">⚙ Settings</button>
+                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule (signal, order, exit, limits) and its settings (max trades, premium, stops — locked until Edit)">📜 Rule </button>
                 <button type="button" class="ag-btn ag-btn-strikes agx-bkbtn" data-agx-bk onclick="AgxPop.open(this, 'brokers')" title="Where the whole tab trades: no broker = paper">🧾 Brokers</button>
             </span>
             <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>
@@ -86,22 +87,16 @@
     </div>
 
     <div class="agx-pops">
-    <!-- ── Rule ─────────────────────────────────────────────────── -->
-    <div class="agx-pop" data-pop="rule" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Rule">
-    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
-    <div class="ag-card">
-        <div class="ag-card-hdr"><span class="ag-card-title">Rule</span></div>
-        <div class="ag-card-body"><div id="{{ p }}Rule" class="agx-rule"></div></div>
-    </div></div></div>
-
-    <!-- ── Settings ────────────────────────────────────────────── -->
-    <div class="agx-pop" data-pop="settings" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Settings">
+    <!-- ── Rule & Settings (one popup) ─────────────────────────── -->
+    <div class="agx-pop" data-pop="rule" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Rule and settings">
     <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
     <div class="ag-card">
         <div class="ag-card-hdr">
-            <span class="ag-card-title">Settings</span>
-            <button class="ag-btn ag-btn-strikes" style="margin-left:auto" id="{{ p }}EditBtn" onclick="_stbbToggleEdit('{{ key }}')" title="Unlock the fields to change them; lock again to prevent accidental edits">🔒 Locked — Edit</button>
+            <span class="ag-card-title">Rule </span>
+            <button class="ag-btn ag-btn-strikes" style="margin-left:auto" id="{{ p }}EditBtn" onclick="_stbbToggleEdit('{{ key }}')" title="Unlock the settings to change them; lock again to prevent accidental edits">🔒 Locked — Edit</button>
         </div>
+        <div class="ag-card-body"><div class="agx-sec">Rule</div><div id="{{ p }}Rule" class="agx-rule"></div></div>
+        <div class="agx-sec agx-sec-bar">Settings</div>
         <div class="ag-card-body agx-form">
             {% if group == 'hull' or group == 'tst' %}
             <label class="cpr-num" title="Both (the row's), BUY only (CE on a break up) or SELL only (PE on a break down). Read at each signal.">Direction

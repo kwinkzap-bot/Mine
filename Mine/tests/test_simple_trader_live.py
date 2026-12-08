@@ -545,3 +545,12 @@ def test_a_trade_every_account_refused_books_nothing(monkeypatch):
     t['status'] = 'closed'
     a._book_if_settled(t)
     assert rows == [] and t['booked']
+
+
+def test_backtest_page_reads_the_touch_break_rows_after_they_left_algo():
+    """/backtest's 🧲 group lists ST Touch Break's rows from MINE_TABS; those specs are in RETIRED since 2026-12-08,
+    and reading them from SPECS made /backtest answer 500 (KeyError: 8)."""
+    from trading_app.app.routes.pages import _mine_live_tabs
+    rows = _mine_live_tabs()
+    assert [r['n'] for r in rows] == [n for n, _k, _p in sim.MINE_TABS]
+    assert rows and all(r['n'] in sim.RETIRED and r['n'] not in sim.SPECS for r in rows)

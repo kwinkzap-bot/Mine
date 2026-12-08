@@ -64,6 +64,7 @@ function _strRender(d) {
     document.getElementById('strRunBadgeText').textContent = d.running
         ? (s.enabled ? 'Running' : 'Managing — no new entries')
         : (s.enabled ? 'Idle' : 'Stopped');
+    agxRunSw('strRunSw', !!s.enabled);
 
     _strSetBox('strCadence', s.cadence);
     _strFillEntryDays(s.cadence, s.entry_day);

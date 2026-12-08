@@ -199,6 +199,56 @@ def test_the_tab_can_no_longer_set_mode(client):
     assert r.status_code == 400 and 'brokers' in r.get_json()['error']
 
 
+
+# ── the tab's Live / Paper toggle (ALGO_<set>_SWITCH, 2026-12-08 night) ─────────────────────────────────────
+
+def test_the_toggle_on_paper_keeps_the_brokers_but_sends_no_order(env):
+    _, write = env
+    write('BROKER_1_SIMPLE_ACTIVE=true\nBROKER_1_SIMPLE_LOTS=1\nALGO_SIMPLE_SWITCH=paper\n')
+    assert all(_mode(n) == 'paper' for n in range(1, 8))
+    assert [a['instance'] for a in sb.accounts(USER, sb.PROFILES[1])] == [1]   # still assigned: open legs still exit there
+
+
+def test_the_toggle_unset_or_live_leaves_it_to_the_brokers(env):
+    _, write = env
+    write('BROKER_1_SIMPLE_ACTIVE=true\nBROKER_1_SIMPLE_LOTS=1\n')
+    assert _mode(1) == 'live'
+    write('BROKER_1_SIMPLE_ACTIVE=true\nBROKER_1_SIMPLE_LOTS=1\nALGO_SIMPLE_SWITCH=live\n')
+    assert _mode(1) == 'live'
+    write('ALGO_SIMPLE_SWITCH=live\n')                                          # Live with no broker is still paper
+    assert _mode(1) == 'paper'
+
+
+def test_the_toggle_is_per_tab(env):
+    _, write = env
+    write('BROKER_1_SIMPLE_ACTIVE=true\nBROKER_1_SIMPLE_LOTS=1\nBROKER_1_AR1_ACTIVE=true\nBROKER_1_AR1_LOTS=1\n'
+          'ALGO_AR1_SWITCH=paper\n')
+    assert _mode(1) == 'live' and _mode(74) == 'paper' and _mode(110) == 'paper'
+
+
+def test_set_switch_writes_one_flag_and_the_overview_shows_it(env):
+    path, _ = env
+    path.write_text(BASE + 'BROKER_1_BS1_ACTIVE=true\nBROKER_1_BS1_LOTS=1\n'); UserEnvManager.clear_cache()
+    out = sbk.set_switch(USER, [111], 'paper')
+    assert out['sets'] == ['BS1'] and out['switch'] == 'paper'
+    assert 'ALGO_BS1_SWITCH=paper' in path.read_text()
+    rows = {s['n']: s for s in sbk.overview(USER)['strategies']}
+    assert rows[120]['switch'] == 'paper' and rows[120]['mode'] == 'paper' and rows[120]['brokers']
+    with pytest.raises(ValueError):
+        sbk.set_switch(USER, [111], 'maybe')
+
+
+def test_route_mode_toggles_the_tab(client):
+    client.post('/api/algo/strategy-brokers/assign', json={'specs': [1], 'instance': 1, 'lots': 1})
+    r = client.post('/api/algo/strategy-brokers/mode', json={'specs': [2], 'mode': 'paper'})
+    assert r.status_code == 200 and r.get_json()['sets'] == ['SIMPLE']
+    d = client.get('/api/algo/strategy-brokers').get_json()
+    assert {s['mode'] for s in d['strategies'] if s['n'] <= 7} == {'paper'}
+    client.post('/api/algo/strategy-brokers/mode', json={'specs': [2], 'mode': 'live'})
+    d = client.get('/api/algo/strategy-brokers').get_json()
+    assert {s['mode'] for s in d['strategies'] if s['n'] <= 7} == {'live'}
+    assert client.post('/api/algo/strategy-brokers/mode', json={'specs': [2], 'mode': 'x'}).status_code == 400
+
 # ── the one-time env reset ──────────────────────────────────────────────────
 
 def test_reset_script_clears_every_flag_and_comments_the_mode():

@@ -125,7 +125,7 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
 
 def test_the_event_blackout_group_is_the_familys():
     from trading_app.app.utils import event_blackout as eb
-    assert [eb.group_of(f'ST{n}') for n in (74, 78, 89, 93, 95)] == ['st', 'stb', 'tst', 'sai', 'sai']
+    assert [eb.group_of(f'ST{n}') for n in (74, 78, 89, 93, 95)] == ['ar1'] * 5   # the tab, whatever the family
 
 
 def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):

@@ -73,6 +73,7 @@ function _tmfRenderStatus(data) {
         runText.textContent = data.running ? 'Running'
                             : (data.enabled === false ? 'Stopped (manual)' : 'Stopped');
     }
+    agxRunSw('tmfRunSw', data.enabled !== false);
 
     _tmfMode = data.mode === 'paper' ? 'paper' : 'live';
     const modeBadge = document.getElementById('tmfModeBadge');

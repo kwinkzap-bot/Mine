@@ -64,7 +64,7 @@
 .agx-shell {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;   /* the page's one spacing: same as .algo-inner and .agx-main */
     align-items: start;
 }
 .agx-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -88,6 +88,11 @@
     background: var(--ag-bg); color: var(--ag-text);
 }
 .agx-search:focus { outline: none; border-color: var(--ag-accent); }
+.agx-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 10px;
+    border-radius: 8px; background: var(--ag-bg); border: 1px solid var(--ag-border-sub); font-size: 11.5px; color: var(--ag-text-2); }
+.agx-total b { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ag-text); }
+.agx-total b.pos { color: var(--ag-pos); }
+.agx-total b.neg { color: var(--ag-neg); }
 .agx-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .agx-chip {
     padding: 2px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
@@ -142,8 +147,7 @@
 /* strategy header */
 .agx-hdr { gap: 10px; }
 .agx-hdr-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-right: 4px; }
-.agx-crumb { font-size: 11px; color: var(--ag-text-3); font-weight: 600; }
-.agx-hdr .ag-title { font-size: 1.15rem; }
+.agx-hdr .ag-title { font-size: 1rem; }
 .agx-pill {
     padding: 2px 9px; border-radius: 10px; font-size: 11px; font-weight: 700; letter-spacing: .03em;
     background: var(--ag-badge-inactive-bg); color: var(--ag-text-2);
@@ -153,8 +157,27 @@
 .agx-go   { color: var(--ag-pos) !important; }
 .agx-stop { color: var(--ag-neg) !important; }
 
+/* the tab's Live / Paper toggle (strategy header) */
+.agx-swwrap { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ag-text-2); }
+.agx-swwrap:empty { display: none; }
+.agx-sw { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--ag-border); border-radius: 8px; background: var(--ag-bg); }
+.agx-sw button { border: 0; background: none; padding: 3px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+    color: var(--ag-text-2); cursor: pointer; }
+.agx-sw button:hover { color: var(--ag-text); }
+.agx-sw button.on { background: var(--ag-accent); color: #fff; }
+.agx-sw button.on.live { background: #15803d; }
+.agx-sw-where b { color: var(--ag-text); }
+/* Start | Stop switch (every algo tab's header) */
+.agx-runsw button.on[data-run="start"] { background: #15803d; color: #fff; }
+.agx-runsw button.on[data-run="stop"]  { background: var(--ag-neg); color: #fff; }
+.agx-runsw button:disabled { cursor: default; opacity: 1; }
+.agx-runsw button:not(.on)[data-run="start"]:hover { color: #15803d; }
+.agx-runsw button:not(.on)[data-run="stop"]:hover  { color: var(--ag-neg); }
+
 /* Rule / Settings / Brokers — popups behind the header buttons */
 .agx-popbtns { display: inline-flex; gap: 6px; }
+/* the popups' holder is empty in the column (its children are fixed overlays): no gap of its own */
+.agx-pops { display: contents; }
 .agx-bkbtn.agx-bk-live { color: var(--ag-pos) !important; border-color: var(--ag-pos) !important; }
 .agx-pop {
     position: fixed; inset: 0; z-index: 1200;
@@ -166,6 +189,8 @@
 .agx-pop-box { position: relative; width: min(560px, 100%); }
 .agx-pop[data-pop="rule"] .agx-pop-box { width: min(680px, 100%); }
 .agx-pop-box > .ag-card { margin: 0; box-shadow: 0 18px 48px rgba(15, 23, 42, .28); }
+.agx-sec { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ag-text-3); margin-bottom: 8px; }
+.agx-sec-bar { margin: 0; padding: 10px 16px 0; border-top: 1px solid var(--ag-border-sub); }
 .agx-pop-x {
     position: absolute; top: 9px; right: 10px; z-index: 1;
     width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--ag-border);

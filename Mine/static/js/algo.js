@@ -757,20 +757,20 @@ function _cmpPnlHtml(p, big) {
 
 function _cmpRender(keys, results) {
     const tally = { match: 0, fill: 0, differs: 0, live_only: 0, backtest_only: 0, not_running: 0 };
-    const quiet = [], errors = [], blocks = [];
+    // An algo with no trade on either side today (or still being compared) is not listed (2026-12-08, the user).
+    const errors = [], blocks = [];
     keys.forEach((k, i) => {
         const r = results[i];
-        if (!r) { quiet.push(`${_cmpEsc(k.label)} <i>(running)</i>`); return; }
+        if (!r) return;
         if (!r.success) { errors.push(`${_cmpEsc(k.label)}: ${_cmpEsc(r.error || 'failed')}`); return; }
         Object.keys(tally).forEach(s => tally[s] += (r.summary || {})[s] || 0);
-        if (!(r.rows || []).length) { quiet.push(_cmpEsc(k.label)); return; }
+        if (!(r.rows || []).length) return;
         blocks.push(_cmpBlock(k, r));
     });
     const chip = (n, s) => `<span class="dg-badge dg-badge--${_CMP_STATUS[s][1]}" style="margin-right:6px">${_CMP_STATUS[s][0]}: ${n}</span>`;
     // "Not running" only when it happened: it is not a mismatch, just a day the algo was off.
     return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
-        + (quiet.length ? `<div class="ag-empty" style="text-align:left;padding:6px 0">No trades live or in the backtest today: ${quiet.join(' · ')}</div>` : '')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
         + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. P&L (top right) is 1 lot per trade before charges, on the same premiums the table shows. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
 }
@@ -943,6 +943,19 @@ function _algoSetStrikeMode(algo, sel) {
             alert('Request failed: ' + e);
             _algoLoadStrikeModes();
         });
+}
+
+// ── Start | Stop switch (2026-12-08 night): one toggle in place of two buttons, styled as Live | Paper ──
+// `on` = the algo is enabled (takes new entries). The side it is on is filled and inert; the other is the action.
+function agxRunSw(id, on) {
+    const el = typeof id === 'string' ? document.getElementById(id) : id;
+    if (!el) return;
+    el.querySelectorAll('[data-run]').forEach(b => {
+        const mine = (b.dataset.run === 'start') === !!on;
+        b.classList.toggle('on', mine);
+        b.disabled = mine;
+        b.setAttribute('aria-pressed', mine ? 'true' : 'false');
+    });
 }
 
 // ── Tab switching ─────────────────────────────────────────────────────────────

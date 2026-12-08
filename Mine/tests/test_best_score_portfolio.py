@@ -100,7 +100,7 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
         assert p.label.startswith(f'⭐ Best score #1 · {i + 1}. ')
         assert algo.mode('u', p) == 'paper'
     assert algo.PROFILES[137].label == '⭐ Best score #1 · 27. ALL Indicators · SENSEX - Buy - 1m - #3'
-    assert [eb.group_of(f'ST{n}') for n in (111, 115, 122, 125, 129)] == ['st', 'stb', 'tst', 'sai', 'sai']
+    assert [eb.group_of(f'ST{n}') for n in (111, 115, 122, 125, 129)] == ['bs1'] * 5   # the tab, whatever the family
 
 
 def test_each_spec_has_its_routes():

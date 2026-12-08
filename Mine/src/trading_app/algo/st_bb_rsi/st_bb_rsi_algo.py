@@ -137,11 +137,22 @@ def _num(username, name, default: float) -> float:
         return float(default)
 
 
+def switch(username, p: Profile = NIFTY) -> str:
+    """The tab's Live / Paper toggle (2026-12-08 night): ``ALGO_<set>_SWITCH`` = live | paper for a Simple Trader
+    set (SIMPLE / AR1 / BS1), live when unset — so the brokers alone decide, as before the toggle. Only a set has
+    one; the base profile (``bpfx == pfx``) is always 'live' here."""
+    if p.bpfx == p.pfx:
+        return 'live'
+    return 'paper' if _uvar(username, f'ALGO_{p.bpfx}_SWITCH', 'live').strip().lower() == 'paper' else 'live'
+
+
 def mode(username, p: Profile = NIFTY) -> str:
-    """The brokers decide (2026-12-08): LIVE when at least one zerodha / fyers account that is
-    active carries ``BROKER_N_<prefix>_ACTIVE=true``, PAPER when none does. ``<prefix>_MODE`` is
-    no longer read — assigning a broker is going live there, removing the last one is paper.
-    Read at each entry; a position already open keeps the legs it was entered with."""
+    """LIVE when the tab's toggle is Live AND at least one active zerodha / fyers account carries
+    ``BROKER_N_<set>_ACTIVE=true``; PAPER otherwise (toggle on Paper, or no broker). ``<prefix>_MODE`` is
+    not read. Read at each entry; a position already open keeps the legs it was entered with and is
+    still sold at those accounts (the leg decides, not the toggle)."""
+    if switch(username, p) == 'paper':
+        return 'paper'
     return 'live' if any(a.get('stoppable') for a in _accts(username, p)) else 'paper'
 
 

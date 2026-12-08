@@ -27,8 +27,10 @@ FAILS OPEN: an unreadable file blocks nothing (logged), as the trading calendar 
 
 ALLOW per algo group (the 📅 Events modal's switches, ``allow`` in the same file): a group set to
 allow trades through every event window as on any other day — read at each entry like the events.
-The groups are :data:`GROUPS`; the Simple Trader chassis's tags (``ST<n>``) map to theirs by the
-spec's kind. Default: every group blocked.
+The groups are :data:`GROUPS` — the /algo tabs (2026-12-08 night): a Simple Trader chassis tag (``ST<n>``) is
+its tab, Simple Trader (``st``) or the portfolio tab it belongs to (``ar1`` 🏆 All-round #1, ``bs1`` ⭐ Best score
+#1), whatever family the strategy is. The family groups (ST Touch Break, Hull Suite, 3 SuperTrend, ALL Indicators)
+went with their own tabs; a stale switch for one in the file is ignored. Default: every group blocked.
 """
 import json
 import logging
@@ -54,12 +56,10 @@ _cache: Dict[str, Any] = {'mtime': None, 'events': [], 'allow': {}}
 # (key, label) — every live intraday algo the blackout gates, in the order the modal lists them
 GROUPS = [
     ('sc', '2nd 30s Candle'), ('tmf', '30-Min Fakeout'), ('cpr', 'CPR Logic'),
-    ('st', 'Simple Trader'), ('stb', 'ST Touch Break'), ('hull', 'Hull Suite'), ('tst', '3 SuperTrend'),
-    ('sai', 'ALL Indicators'),
+    ('st', 'Simple Trader'), ('ar1', '🏆 All-round #1'), ('bs1', '⭐ Best score #1'),
     ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
 ]
 _GROUP_KEYS = {k for k, _ in GROUPS}
-_ST_KIND = {'tb': 'stb', 'hs': 'hull', 'tst': 'tst'}
 
 
 def group_of(who: str) -> Optional[str]:
@@ -80,8 +80,8 @@ def group_of(who: str) -> Optional[str]:
     if m:
         try:
             from trading_app.service.simple_trader_live_engine import SPECS
-            sp = SPECS.get(int(m.group(1)))
-            return getattr(sp, 'group', '') or _ST_KIND.get(getattr(sp, 'kind', None), 'st')
+            pf = getattr(SPECS.get(int(m.group(1))), 'portfolio', '')
+            return pf if pf in _GROUP_KEYS else 'st'
         except Exception:
             return 'st'
     return None

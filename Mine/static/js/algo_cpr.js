@@ -40,6 +40,7 @@ function _cprRender(d) {
     const run = document.getElementById('cprRunBadge');
     run.className = 'ag-badge ' + (d.running ? 'active' : 'inactive');
     document.getElementById('cprRunBadgeText').textContent = d.running ? 'Running' : (s.enabled ? 'Idle' : 'Stopped');
+    agxRunSw('cprRunSw', !!s.enabled);
 
     const lots = document.getElementById('cprLots'), max = document.getElementById('cprMaxLots');
     const cap = document.getElementById('cprCapital');

@@ -297,21 +297,34 @@ def test_groups_are_read_from_each_callers_tag():
     assert eb.group_of('SC') == 'sc' and eb.group_of('TMF HDFCAMC') == 'tmf'
     assert eb.group_of('CPR') == 'cpr' and eb.group_of('Straddle') == 'straddle'
     assert eb.group_of('TgCall NIFTY 23150 CE') == 'tg'
-    assert eb.group_of('ST1') == 'st' and eb.group_of('ST78') == 'stb'
-    assert eb.group_of('ST89') == 'tst' and eb.group_of('ST93') == 'sai'   # 🏆 copies (their own tabs retired 2026-12-08)
+    # a chassis strategy is its /algo tab, whatever its family (2026-12-08 night)
+    assert eb.group_of('ST1') == 'st' and eb.group_of('ST7') == 'st'
+    assert eb.group_of('ST78') == 'ar1' and eb.group_of('ST89') == 'ar1' and eb.group_of('ST110') == 'ar1'
+    assert eb.group_of('ST111') == 'bs1' and eb.group_of('ST139') == 'bs1'
+    assert [k for k, _ in eb.GROUPS] == ['sc', 'tmf', 'cpr', 'st', 'ar1', 'bs1', 'straddle', 'tg']
+
+
+def test_a_stale_family_switch_in_the_file_is_ignored(rbi):
+    eb.save(eb.load(), allow={'sc': True, 'stb': True})
+    try:
+        assert eb.allowed() == {'sc': True, 'tmf': False, 'cpr': False, 'st': False, 'ar1': False, 'bs1': False,
+                                'straddle': False, 'tg': False}
+        assert eb.blocked(at('2027-02-05', '10:05'), 'ST78')                # a Touch Break copy on 🏆: blocked
+    finally:
+        eb.save(eb.load(), allow={})                                       # the scratch file is shared
 
 
 def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rbi):
     now = at('2027-02-05', '10:05')
-    assert eb.allowed()['tst'] is False
+    assert eb.allowed()['ar1'] is False
     assert eb.blocked(now, 'ST89') and eb.blocked(now, 'SC')
-    eb.set_allow({'tst': True})
-    assert eb.blocked(now, 'ST89') is None
-    assert eb.blocked(now, 'SC') and eb.blocked(now, 'ST8')
+    eb.set_allow({'ar1': True})
+    assert eb.blocked(now, 'ST89') is None and eb.blocked(now, 'ST78') is None
+    assert eb.blocked(now, 'SC') and eb.blocked(now, 'ST1') and eb.blocked(now, 'ST111')
     # adding an event keeps the switches, and they can be turned back off
     eb.add({'date': '2027-04-09', 'start': '10:00', 'end': '10:15'})
-    assert eb.allowed()['tst'] is True
-    eb.set_allow({'tst': False})
+    assert eb.allowed()['ar1'] is True
+    eb.set_allow({'ar1': False})
     assert eb.blocked(now, 'ST89')
     with pytest.raises(ValueError):
         eb.set_allow({'nope': True})

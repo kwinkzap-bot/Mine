@@ -422,7 +422,39 @@
                 ${on.length ? `<span>Live <b class="${pnlCls(liveT.pnl)}">${inr(liveT.pnl)}</b>${liveT.open ? ` · ${liveT.open} open` : ''}</span>` : ''}
                 <span>Paper <b class="${pnlCls(paperT.pnl)}">${inr(paperT.pnl)}</b> · ${paperT.trades} trade${paperT.trades === 1 ? '' : 's'}</span></div>
               ${actEl ? '' : `<div class="sbk-setbar-act">${act('sbk-btn sbk-btn-go', 'sbk-btn sbk-btn-danger')}</div>`}</div>`;
-        if (actEl) actEl.innerHTML = act('ag-btn ag-btn-strikes agx-go', 'ag-btn ag-btn-strikes agx-stop');
+        // In the header: one Start all | Stop all switch (2026-12-08 night). All enabled = Start filled, none = Stop filled,
+        // some = neither (both clickable) with "k/N on" beside it.
+        if (actEl && !actEl.contains(document.activeElement)) {
+            const allOn = enabled === N, allOff = enabled === 0;
+            actEl.innerHTML = `<span class="agx-sw agx-runsw" role="group" aria-label="Start or stop all">
+                <button type="button" data-run="start" data-sb-start class="${allOn ? 'on' : ''}" ${allOn ? 'disabled aria-pressed="true"' : ''} title="Enable all ${N} and start their threads (09:00-15:30 on trading days)">▶ Start all</button>
+                <button type="button" data-run="stop" data-sb-stop class="${allOff ? 'on' : ''}" ${allOff ? 'disabled aria-pressed="true"' : ''} title="No new entries on any of the ${N}; an open position is NOT squared off">■ Stop all</button></span>${
+                allOn || allOff ? '' : `<span class="agx-sw-where">${enabled}/${N} on</span>`}`;
+        }
+        // The tab's Live / Paper toggle (ALGO_<set>_SWITCH): the brokers stay assigned either way; Paper sends no order.
+        const swEl = actEl && actEl.closest('.agx-hdr') && actEl.closest('.agx-hdr').querySelector('[data-agx-sw]');
+        if (swEl && !swEl.contains(document.activeElement)) {
+            const sw = (st.list[0] && st.list[0].switch) || 'live';
+            const at = on.map(b => `${b.name} × ${setLots(st, b.instance) || '?'} lot${setLots(st, b.instance) === 1 ? '' : 's'}`).join(', ');
+            swEl.innerHTML = `<span class="agx-sw" role="group" aria-label="Live or paper">
+                <button type="button" data-sw="live" class="${sw === 'live' ? 'on live' : ''}" title="Real orders at the brokers in 🧾 Brokers from each strategy's next entry">Live</button>
+                <button type="button" data-sw="paper" class="${sw === 'paper' ? 'on' : ''}" title="Paper: no order reaches a broker; the brokers stay assigned">Paper</button></span>
+                <span class="agx-sw-where">${on.length ? `Broker${sw === 'live' ? '' : ' (when Live)'}: <b>${esc(at)}</b>` : 'No broker — add one in 🧾 Brokers to go live'}</span>`;
+            swEl.onclick = async e => {
+                const b = e.target.closest('[data-sw]');
+                if (!b || b.dataset.sw === sw) return;
+                const to = b.dataset.sw;
+                const open = st.list.filter(s => Object.entries(s.today || {}).some(([k, t]) => k !== 'paper' && t && t.open)).length;
+                const msg = to === 'live'
+                    ? (on.length ? `Switch all ${N} strategies of ${st.title} to LIVE?\n\nFrom each one's next entry, real orders go to ${at}.`
+                                 : `Switch ${st.title} to Live?\n\nNo broker is assigned, so it still trades on paper until you add one in 🧾 Brokers.`)
+                    : `Switch all ${N} strategies of ${st.title} to PAPER?\n\nNo new order reaches a broker; the brokers stay assigned for when you switch back.${open ? `\n\n${open} have an OPEN live position: it is still managed and sold at its broker.` : ''}`;
+                if (!confirm(msg)) return;
+                try { await post('mode', { specs: ns, mode: to }); } catch (err) { alert(err.message); }
+                cache = null;
+                return done ? done() : setBar(el, pf, null, actEl);
+            };
+        }
         const onAct = async e => {
             if (e.target.closest('[data-sb-brokers]')) return openSet(pf);
             const go = e.target.closest('[data-sb-start]'), stop = e.target.closest('[data-sb-stop]');

@@ -96,8 +96,8 @@ header's **📅 Events** button (`GET|POST /api/algo/event-blackouts`, `DELETE �
 RBI 10:00-10:15 → trading from 10:45; `from_open` off blocks only start → end + resume. Exits and open positions
 are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. **Allow per algo group
 (2026-12-04)**: the 📅 Events modal's switches (`allow` in the same JSON, `POST …/event-blackouts {"allow": {"tst": true}}`,
-`eb.set_allow` / `allowed`; groups `eb.GROUPS`: sc tmf cpr st stb hull tst straddle tg, `group_of(who)` maps each caller's
-tag, `ST<n>` by its spec kind) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
+`eb.set_allow` / `allowed`; groups `eb.GROUPS` = the /algo tabs since 2026-12-08 night: sc tmf cpr st ar1 bs1 straddle tg, `group_of(who)` maps each
+caller's tag, `ST<n>` to its tab — `st` or its portfolio `ar1` / `bs1`, whatever the family; stale family keys in the file are ignored) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
 unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), SC (breakout in the
 window ends the day, `_stale_signal_date`), TMF `_fire_entry` (`done` + reason), CPR `_act` fill (`missed`), TG
 `take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`
@@ -787,6 +787,12 @@ more** — the 162 such lines (no ACTIVE was true) were removed from `env/Mine.e
 so every tab starts PAPER. Page: the Simple Trader tab has ▶ Start all / ■ Stop all in the header and one Brokers block
 ("for all 7"), as the portfolio tabs; the 🚀 Deploy dialog says a broker is common to the whole tab (no Replace box).
 Per-strategy settings (`ST<n>_*`) and Start/Stop flags (`ST<n>_ENABLED`, written all at once) are unchanged.
+
+**Live / Paper toggle per tab (same night).** `ALGO_<SIMPLE|AR1|BS1>_SWITCH` = live | paper (unset = live), the Live / Paper
+buttons in each chassis strategy header (`[data-agx-sw]`, drawn by `StratBrokers.setBar`), saved by `POST
+/api/algo/strategy-brokers/mode {specs, mode}` (no new rule) → `strategy_brokers.set_switch`. `st_bb_rsi_algo.mode` = paper when
+the switch is paper, else live when a usable broker is assigned. The brokers stay assigned on Paper; an open live leg is still
+sold at its broker. Read at each entry, no restart. Tests: `test_strategy_brokers.py` (toggle section).
 
 ## Retired from /algo: Hull Suite, 3 SuperTrend, ALL Indicators, ST Touch Break (2026-12-08)
 

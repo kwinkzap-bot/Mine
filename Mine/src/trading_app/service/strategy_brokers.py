@@ -122,9 +122,27 @@ def assignments(username: str, env: Optional[Dict[str, str]] = None) -> Dict[int
     return out
 
 
-def _mode(rows: List[Dict[str, Any]]) -> str:
-    """The same rule as ``st_bb_rsi_algo.mode``: live when a usable account is assigned."""
-    return 'live' if any(r['usable'] for r in rows) else 'paper'
+def _switch(env: Dict[str, str], key: str) -> str:
+    """The tab's Live / Paper toggle, ``ALGO_<KEY>_SWITCH`` (live when unset) — ``st_bb_rsi_algo.switch``."""
+    return 'paper' if str(env.get(f'ALGO_{key}_SWITCH', 'live')).strip().lower() == 'paper' else 'live'
+
+
+def _mode(rows: List[Dict[str, Any]], switch: str = 'live') -> str:
+    """The same rule as ``st_bb_rsi_algo.mode``: live when the toggle is Live and a usable account is assigned."""
+    return 'live' if switch == 'live' and any(r['usable'] for r in rows) else 'paper'
+
+
+def set_switch(username: str, ns: Iterable, to: str) -> Dict[str, Any]:
+    """A tab's Live / Paper toggle for the set(s) of strategies ``ns``: one env write of ``ALGO_<KEY>_SWITCH``.
+    The brokers stay assigned. From each strategy's next entry; an open live position is still sold at the
+    accounts that hold it."""
+    to = str(to or '').strip().lower()
+    if to not in ('live', 'paper'):
+        raise ValueError("mode must be 'live' or 'paper'")
+    keys = _keys(_check_specs(ns))
+    _save(username, {f'ALGO_{k}_SWITCH': to for k in keys})
+    _log(username, f"switch {to}: {', '.join(keys)}")
+    return {'sets': keys, 'switch': to, 'specs': _members(keys)}
 
 
 def _today(n: int) -> Dict[str, Any]:
@@ -163,7 +181,7 @@ def overview(username: str) -> Dict[str, Any]:
         today = _today(n)
         rows.append({'n': n, 'label': profiles[n].label, 'group': group_of(sp), 'symbol': sp.symbol, 'tab': sp.tab,
                      'portfolio': getattr(sp, 'portfolio', ''), 'set': set_of(sp), 'set_title': SETS[set_of(sp)],
-                     'brokers': asg[n], 'mode': _mode(asg[n]),
+                     'brokers': asg[n], 'switch': _switch(env, _key(n)), 'mode': _mode(asg[n], _switch(env, _key(n))),
                      'enabled': str(env.get(f'ST{n}_ENABLED', 'true')).strip().lower() != 'false',
                      'running': _running(username, n),
                      'today': today})

@@ -48,6 +48,16 @@
             pnl.className = 'agx-pnl' + (s.trades ? (s.pnl > 0 ? ' pos' : s.pnl < 0 ? ' neg' : '') : '');
             pnl.title = s.trades ? `Today: ${s.trades} trade${s.trades === 1 ? '' : 's'}${s.open ? ', one open' : ''}` : 'No trade today';
         });
+        // the list's total at the top: every strategy of the tab, booked + open, all accounts
+        document.querySelectorAll('[data-agx-total]').forEach(box => {
+            const rows = [...shell(box).querySelectorAll('.agx-row[data-agx-n]')].map(r => byN.get(+r.dataset.agxN)).filter(Boolean);
+            const trades = rows.reduce((a, s) => a + s.trades, 0), open = rows.filter(s => s.open).length;
+            const pnl = rows.reduce((a, s) => a + s.pnl, 0);
+            const b = box.querySelector('b'), lbl = box.querySelector('span');
+            b.textContent = trades ? inr(pnl) : '—';
+            b.className = trades ? (pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : '') : '';
+            lbl.textContent = trades ? `Today · ${trades} trade${trades === 1 ? '' : 's'}${open ? ` · ${open} open` : ''}` : 'Today · no trade yet';
+        });
         apply(activeShell());
     }
 

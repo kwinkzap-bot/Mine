@@ -29,8 +29,7 @@
             <span class="ag-badge-dot"></span>
             <span id="tmfRunBadgeText">Stopped</span>
         </span>
-        <button class="ag-btn ag-btn-strikes" id="tmfStartBtn" onclick="_tmfStart()">▶ Start</button>
-        <button class="ag-btn ag-btn-strikes" id="tmfStopBtn" onclick="_tmfStop()">■ Stop</button>
+        <span class="agx-sw agx-runsw" id="tmfRunSw" role="group" aria-label="Start or stop"><button type="button" data-run="start" id="tmfStartBtn" onclick="_tmfStart()" title="Allow new entries">▶ Start</button><button type="button" data-run="stop" id="tmfStopBtn" onclick="_tmfStop()" title="No new entries">■ Stop</button></span>
         <span class="ag-last-upd" id="tmfLastUpd" style="margin-left:auto"></span>
     </div>
 
