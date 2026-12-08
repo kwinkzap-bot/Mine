@@ -1,11 +1,16 @@
 """Which broker accounts each live Simple Trader-chassis strategy trades at (2026-12-08).
 
-Every row on /algo's Simple Trader, ST Touch Break, Hull Suite, 3 SuperTrend and ALL Indicators
-tabs is spec ``n`` of one chassis (``simple_trader_live_engine.SPECS``). Its brokers are the flags
-the order path already reads:
+Every row on /algo's Simple Trader, 🏆 All-round #1 and ⭐ Best score #1 tabs is spec ``n`` of one
+chassis (``simple_trader_live_engine.SPECS``). Since the evening of 2026-12-08 (the user: "Keep single
+active and lot flag for the Algo group … Add broker also its common for the group") a tab is ONE broker
+set: its strategies share one pair of flags, which the thread and the order path read
+(``sim.broker_key``: SIMPLE, AR1, BS1):
 
-    BROKER_<i>_ST<n>_ACTIVE=true     this account takes the strategy's orders
-    BROKER_<i>_ST<n>_LOTS=<lots>     at this size
+    BROKER_<i>_<KEY>_ACTIVE=true     this account takes every strategy of the tab
+    BROKER_<i>_<KEY>_LOTS=<lots>     each at this size
+
+Calls still name strategies (spec numbers); a change applies to the whole set each one belongs to.
+The old per-strategy ``BROKER_<i>_ST<n>_*`` flags are not read.
 
 and **the brokers decide paper or live** (``st_bb_rsi_algo.mode``): no account assigned = paper,
 one or more = live at exactly those. ``ST<n>_MODE`` is not read any more.
@@ -79,24 +84,39 @@ def brokers(username: str, env: Optional[Dict[str, str]] = None) -> List[Dict[st
     return out
 
 
-def _lots(env, i, n) -> Optional[int]:
+def _key(n: int) -> str:
+    from trading_app.service.simple_trader_live_engine import broker_key
+    return broker_key(_specs()[n])
+
+
+def _keys(ns: Iterable[int]) -> List[str]:
+    return list(dict.fromkeys(_key(n) for n in ns))
+
+
+def _members(keys: Iterable[str]) -> List[int]:
+    """Every spec of the broker sets ``keys``, in spec order."""
+    ks = set(keys)
+    return [n for n in _specs() if _key(n) in ks]
+
+
+def _lots(env, i, key: str) -> Optional[int]:
     try:
-        return int(str(env.get(f'BROKER_{i}_ST{n}_LOTS', '')).strip()) or None
+        return int(str(env.get(f'BROKER_{i}_{key}_LOTS', '')).strip()) or None
     except ValueError:
         return None
 
 
 def assignments(username: str, env: Optional[Dict[str, str]] = None) -> Dict[int, List[Dict[str, Any]]]:
-    """spec n → the accounts flagged for it (every typed slot with ``BROKER_i_ST<n>_ACTIVE=true``,
+    """spec n → the accounts flagged for its set (every typed slot with ``BROKER_i_<KEY>_ACTIVE=true``,
     eligible or not, so a stale flag on an unsupported account is shown rather than hidden)."""
     env = _env(username) if env is None else env
     slots = {b['instance']: b for b in brokers(username, env)}
     out: Dict[int, List[Dict[str, Any]]] = {}
     for n in _specs():
-        rows = []
+        rows, k = [], _key(n)
         for i, b in slots.items():
-            if _on(env.get(f'BROKER_{i}_ST{n}_ACTIVE')):
-                rows.append({'instance': i, 'name': b['name'], 'type': b['type'], 'lots': _lots(env, i, n),
+            if _on(env.get(f'BROKER_{i}_{k}_ACTIVE')):
+                rows.append({'instance': i, 'name': b['name'], 'type': b['type'], 'lots': _lots(env, i, k),
                              'usable': b['eligible'] and b['active']})
         out[n] = rows
     return out
@@ -137,11 +157,12 @@ def overview(username: str) -> Dict[str, Any]:
     env = _env(username)
     profiles, specs = _profiles(), _specs()
     asg = assignments(username, env)
+    from trading_app.service.simple_trader_live_engine import SETS, set_of
     rows = []
     for n, sp in specs.items():
         today = _today(n)
         rows.append({'n': n, 'label': profiles[n].label, 'group': group_of(sp), 'symbol': sp.symbol, 'tab': sp.tab,
-                     'portfolio': getattr(sp, 'portfolio', ''),
+                     'portfolio': getattr(sp, 'portfolio', ''), 'set': set_of(sp), 'set_title': SETS[set_of(sp)],
                      'brokers': asg[n], 'mode': _mode(asg[n]),
                      'enabled': str(env.get(f'ST{n}_ENABLED', 'true')).strip().lower() != 'false',
                      'running': _running(username, n),
@@ -238,50 +259,41 @@ def _open_at(n: int, i: int) -> bool:
 
 
 def assign(username: str, ns: Iterable, instance, lots, replace: bool = False) -> Dict[str, Any]:
-    """Put strategies ``ns`` on broker ``instance`` at ``lots`` each (a strategy already there just
-    takes the new size). With ``replace`` the broker is also taken off every OTHER strategy of the
-    same tab family — a set on a portfolio tab (🏆 All-round #1) replaces within that tab only, a set
-    of own-tab strategies within the own tabs only — so it runs exactly this set there. One atomic
-    env write; applies from each strategy's next entry."""
+    """Put broker ``instance`` on the set(s) of strategies ``ns`` at ``lots`` each: every strategy of each
+    set trades there (a set already there just takes the new size). ``replace`` is kept for callers: a set
+    has one broker list, so there is nothing else in it to take the broker off (``removed`` is empty).
+    One atomic env write; applies from each strategy's next entry."""
     env = _env(username)
     b = _check_slot(username, instance, env)
     ns, lots = _check_specs(ns), _check_lots(lots)
-    i = b['instance']
+    i, keys = b['instance'], _keys(ns)
     saves = {}
-    for n in ns:
-        saves[f'BROKER_{i}_ST{n}_ACTIVE'] = 'true'
-        saves[f'BROKER_{i}_ST{n}_LOTS'] = str(lots)
-    removed = []
-    if replace:
-        specs = _specs()
-        pfs = {getattr(specs[n], 'portfolio', '') for n in ns}
-        for n, sp in specs.items():
-            if getattr(sp, 'portfolio', '') in pfs and n not in ns and _on(env.get(f'BROKER_{i}_ST{n}_ACTIVE')):
-                saves[f'BROKER_{i}_ST{n}_ACTIVE'] = 'false'
-                removed.append(n)
+    for k in keys:
+        saves[f'BROKER_{i}_{k}_ACTIVE'] = 'true'
+        saves[f'BROKER_{i}_{k}_LOTS'] = str(lots)
     _save(username, saves)
-    _log(username, f"{b['name']} ← {len(ns)} strateg{'y' if len(ns) == 1 else 'ies'} at {lots} lot(s): "
-                   f"{', '.join(f'ST{n}' for n in ns)}" + (f"; removed {', '.join(f'ST{n}' for n in removed)}" if removed else ''))
-    return {'broker': b, 'assigned': ns, 'lots': lots, 'removed': removed,
-            'still_open': [n for n in removed if _open_at(n, i)]}
+    members = _members(keys)
+    _log(username, f"{b['name']} ← {', '.join(keys)} ({len(members)} strategies) at {lots} lot(s)")
+    return {'broker': b, 'assigned': members, 'sets': keys, 'lots': lots, 'removed': [], 'still_open': []}
 
 
 def unassign(username: str, ns: Iterable, instance) -> Dict[str, Any]:
-    """Take broker ``instance`` off strategies ``ns`` (its _LOTS is kept for a later re-assign). A
-    strategy left with no broker trades paper from its next entry. A position open there is still
-    sold there (``still_open`` lists them)."""
+    """Take broker ``instance`` off the set(s) of strategies ``ns`` (its _LOTS is kept for a later re-assign).
+    A set left with no broker trades paper from its next entry. A position open there is still sold there
+    (``still_open`` lists them)."""
     env = _env(username)
     try:
         i = int(instance)
     except (TypeError, ValueError):
         raise BrokerError('broker must be an account number')
     ns = _check_specs(ns)
-    saves = {f'BROKER_{i}_ST{n}_ACTIVE': 'false' for n in ns if _on(env.get(f'BROKER_{i}_ST{n}_ACTIVE'))}
+    keys = _keys(ns)
+    saves = {f'BROKER_{i}_{k}_ACTIVE': 'false' for k in keys if _on(env.get(f'BROKER_{i}_{k}_ACTIVE'))}
     _save(username, saves)
     if saves:
-        _log(username, f"Broker {i} removed from {', '.join(f'ST{n}' for n in ns)}")
-    return {'instance': i, 'removed': [n for n in ns if f'BROKER_{i}_ST{n}_ACTIVE' in saves],
-            'still_open': [n for n in ns if _open_at(n, i)]}
+        _log(username, f"Broker {i} removed from {', '.join(keys)}")
+    off = _members(k for k in keys if f'BROKER_{i}_{k}_ACTIVE' in saves)
+    return {'instance': i, 'removed': off, 'sets': keys, 'still_open': [n for n in off if _open_at(n, i)]}
 
 
 def _log(username: str, text: str) -> None:
@@ -326,6 +338,19 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     def name(r):
         return str(r.get('name') or r.get('tab') or '?')
 
+    from trading_app.service.simple_trader_live_engine import RETIRED
+
+    def source(r):
+        """The spec a row names, own tab or not: a strategy retired from /algo (2026-12-08) still has its copies."""
+        n = own(r)
+        if n is None and r.get('spec') is not None:
+            try:
+                n = int(r['spec'])
+            except (TypeError, ValueError):
+                return None
+            n = n if n in RETIRED else None
+        return n
+
     rows = list(rows or [])
     found, missing = [], []
     for r in rows:
@@ -339,7 +364,7 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     for pf, title in PORTFOLIOS.items():
         pfound, pmiss = [], []
         for r in rows:
-            n = own(r)
+            n = source(r)
             c = pf_src.get(pf, {}).get(n) if n is not None else None
             if c is None and r.get('kind') and r.get('tab'):
                 c = pf_tab.get(pf, {}).get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))

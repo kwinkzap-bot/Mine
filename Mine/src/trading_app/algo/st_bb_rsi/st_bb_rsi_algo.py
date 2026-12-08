@@ -67,6 +67,7 @@ class Profile:
 
     def __init__(self, symbol, key, pfx, premium, instrument, tag, label):
         self.symbol, self.key, self.pfx = symbol, key, pfx
+        self.bpfx = pfx                                    # the broker flags' key (a Simple Trader tab's set, 2026-12-08)
         self.premium, self.instrument = premium, instrument
         self.tag, self.label = tag, label                  # log tag, human title
 
@@ -177,10 +178,10 @@ def accounts(username, p: Profile = NIFTY) -> List[Dict[str, Any]]:
         b_type = _uvar(username, f'BROKER_{i}_TYPE').lower()
         if not b_type or not is_broker_active(username, i):
             continue
-        if not _flag(username, f'BROKER_{i}_{p.pfx}_ACTIVE'):
+        if not _flag(username, f'BROKER_{i}_{p.bpfx}_ACTIVE'):
             continue
         try:
-            lots = int(_uvar(username, f'BROKER_{i}_{p.pfx}_LOTS')) or None
+            lots = int(_uvar(username, f'BROKER_{i}_{p.bpfx}_LOTS')) or None
         except (TypeError, ValueError):
             lots = None
         out.append({'instance': i, 'type': b_type, 'lots': lots,
@@ -813,13 +814,13 @@ class StBbRsiAlgo:
         session_data = _session(self.username)
         accts = _accts(self.username, self.p)
         if not accts:
-            t['error'] = f'no account has BROKER_N_{self.p.pfx}_ACTIVE=true'
+            t['error'] = f'no account has BROKER_N_{self.p.bpfx}_ACTIVE=true'
             self._alert('stbb_order_failed', f'{self.p.label} — no account to trade', t['error'], t)
         for a in accts:
             key = str(a['instance'])
             if not a['stoppable'] or not a['lots']:
                 legs[key] = {'name': a['name'], 'instance': a['instance'], 'open': False,
-                             'error': 'not zerodha/fyers' if not a['stoppable'] else f'BROKER_N_{self.p.pfx}_LOTS unset'}
+                             'error': 'not zerodha/fyers' if not a['stoppable'] else f'BROKER_N_{self.p.bpfx}_LOTS unset'}
                 continue
             lots = a['lots']            # BROKER_N_STBB_LOTS — the account's own flag, nothing computed
             summary, qty, prices = [], 0, []

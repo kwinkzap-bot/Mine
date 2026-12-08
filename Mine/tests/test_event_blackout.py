@@ -297,7 +297,7 @@ def test_groups_are_read_from_each_callers_tag():
     assert eb.group_of('SC') == 'sc' and eb.group_of('TMF HDFCAMC') == 'tmf'
     assert eb.group_of('CPR') == 'cpr' and eb.group_of('Straddle') == 'straddle'
     assert eb.group_of('TgCall NIFTY 23150 CE') == 'tg'
-    assert eb.group_of('ST1') == 'st' and eb.group_of('ST8') == 'stb'
+    assert eb.group_of('ST1') == 'st' and eb.group_of('ST78') == 'stb'
     assert eb.group_of('ST89') == 'tst' and eb.group_of('ST93') == 'sai'   # 🏆 copies (their own tabs retired 2026-12-08)
 
 

@@ -52,10 +52,9 @@
 
     <div class="agx-main">
 
-    {% if pf %}<!-- StratBrokers.setBar still renders here (hidden at the user's ask, 2026-12-08): it draws ▶ Start all /
-         ■ Stop all into the header's {{ p }}SetAct. -->
+    <!-- StratBrokers.setBar still renders here (hidden at the user's ask, 2026-12-08): it draws ▶ Start all /
+         ■ Stop all into the header's {{ p }}SetAct. Every tab is one broker set, Simple Trader too. -->
     <div class="sbk-setbar" id="{{ p }}SetBar" hidden></div>
-    {% endif %}
 
     <!-- ── Strategy header ─────────────────────────────────────── -->
     <div class="ag-header agx-hdr">
@@ -73,9 +72,8 @@
         </span>
         <span class="agx-hdr-act">
             <span class="ag-last-upd" id="{{ p }}LastUpd"></span>
-            {% if pf %}<!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
-            <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>{% else %}<button class="ag-btn ag-btn-strikes agx-go" onclick="_stbbStart('{{ key }}')">▶ Start</button>
-            <button class="ag-btn ag-btn-strikes agx-stop" onclick="_stbbStop('{{ key }}')">■ Stop</button>{% endif %}
+            <!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
+            <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>
             <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the 🧩 All groups popup on /backtest (⚡ Optimize → {{ pf_title }}){% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
             <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, -1)" title="Previous strategy">‹</button>
             <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, 1)" title="Next strategy">›</button>
@@ -138,7 +136,7 @@
         <div class="ag-card-hdr"><span class="ag-card-title">Brokers</span></div>
         <div class="ag-card-body">
             <div id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
-            <div id="{{ p }}Sizing" class="agx-note" style="margin-top:8px"{% if pf %} hidden{% endif %}></div>
+            <div id="{{ p }}Sizing" class="agx-note" style="margin-top:8px" hidden></div>
         </div>
     </div>
     </div><!-- .agx-grid3 -->

@@ -267,12 +267,10 @@ def cpr_logic():
 @login_required
 def algo():
     """Live Algo trading page (2nd candle / swing momentum / TMF / EMA Confluence / CPR / ST+BB+RSI)."""
-    from trading_app.service.simple_trader_live_engine import MINE_TABS, PF_TABS, PORTFOLIOS, SPECS, family, mine_serial, pf_serial
-    mine_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar,
-                  'symbol': SPECS[n].symbol, 'serial': mine_serial(n)}
-                 for n, key, p in MINE_TABS]
-    # Hull Suite, 3 SuperTrend and ALL Indicators had their own top tabs until 2026-12-08 (retired: SPECS no longer holds
-    # them; simple_trader_live_engine.RETIRED). Their copies on the portfolio tabs below are unchanged.
+    from trading_app.service.simple_trader_live_engine import PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
+    # ST Touch Break, Hull Suite, 3 SuperTrend and ALL Indicators had their own top tabs until 2026-12-08 (retired: SPECS
+    # no longer holds them; simple_trader_live_engine.RETIRED). Their copies on the portfolio tabs below are unchanged.
+    mine_tabs = []
     # Portfolio tabs (2026-12-08: 🏆 All-round #1, ⭐ Best score #1): copies on one tab each; `kind` picks the sub-tab's
     # fields (the family's own template part).
     _grp = {'tb': 'mine', 'hs': 'hull', 'tst': 'tst'}

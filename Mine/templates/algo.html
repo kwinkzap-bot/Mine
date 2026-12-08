@@ -34,7 +34,6 @@
         <button class="ag-tab"        id="algo-tab-cpr" data-grp="option"             onclick="algoSwitch('cpr')">CPR Logic</button>
         <button class="ag-tab"        id="algo-tab-straddle" data-grp="selling"        onclick="algoSwitch('straddle')">ATM Straddle</button>
         <button class="ag-tab"        id="algo-tab-simple" data-grp="option"          onclick="algoSwitch('simple-1')">Simple Trader <span class="agx-cnt">7</span></button>
-        <button class="ag-tab"        id="algo-tab-mine" data-grp="option"            onclick="algoSwitch('mine-nifty')">ST Touch Break <span class="agx-cnt">{{ mine_tabs|length }}</span></button>
         {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option"             onclick="algoSwitch('{{ s.tabs[0].key }}')" title="The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers">{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span></button>{% endfor %}
         <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock"  onclick="algoSwitch('ema-confluence')">EMA Confluence</button>
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')">Swing Momentum</button>
@@ -259,10 +258,6 @@
     {% with key='simple-6', p='sim6', n=6, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='SENSEX', pfx='ST6' %}{% include 'algo_simple.html' %}{% endwith %}
     {% with key='simple-7', p='sim7', n=7, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='SENSEX', pfx='ST7' %}{% include 'algo_simple.html' %}{% endwith %}
 
-    {# The ST Touch Break group: an index row (NIFTY / SENSEX), then one sub-tab per row of that index
-       (simple_trader_live_engine.MINE_TABS; 8 = mine-nifty; SENSEX = specs 19-31). Each index numbers its own from 1. #}
-    {% for m in mine_tabs %}{% with key=m.key, p=m.p, n=m.n, group='mine', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
-    {% endfor %}
 
 
 

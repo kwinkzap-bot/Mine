@@ -7,6 +7,22 @@ import pytest
 
 from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
 from trading_app.service import st_touch_break_live_engine as tb
+from trading_app.service import simple_trader_live_engine as _sim
+
+# ST Touch Break's own specs left /algo on 2026-12-08 (simple_trader_live_engine.RETIRED); the engine still trades as the
+# 🏆 / ⭐ copies, so the live = backtest checks below keep holding it, on the specs as they were.
+
+
+def _prof(n):
+    from trading_app.algo.simple_trader import simple_trader_algo as a
+    return a.PROFILES.get(n) or a.SimpleProfile(_sim.SPECS.get(n) or _sim.RETIRED[n])
+
+
+@pytest.fixture(autouse=True)
+def _retired_specs_resolve(monkeypatch):
+    """The live engine reads its spec back from SPECS by number; these tests run the retired specs as they were."""
+    for n, sp in _sim.RETIRED.items():
+        monkeypatch.setitem(_sim.SPECS, n, sp)
 
 DAY = '2026-10-27'
 
@@ -282,25 +298,23 @@ def _at(hh, mm, ss=10):
 
 
 def test_profile_8_is_the_mine_algo_with_its_own_flags_and_files():
-    pr = algo.PROFILES[8]
-    assert pr.pfx == 'ST8' and pr.key == 'st8' and pr.label == 'ST Touch Break · 1. NIFTY - Both - 3m'
+    pr = _prof(8)
+    assert pr.pfx == 'ST8' and pr.key == 'st8' and pr.label == 'ST Touch Break · NIFTY - Both - 3m'
     assert pr.state_file().endswith('simple_trader_8_state.json') and pr.history_file().endswith('simple_trader_8_trades_history.json')
-    from trading_app.app.routes import api
-    assert api._STBB_FLAGS['st8'] == 'ST8'
 
 
 def test_settings_default_to_the_backtest_form_both_bounce_touch_stop_body_50_no_premium_stop(paper8, monkeypatch):
     # the Backtest form of 2026-10-28: "NIFTY - Both - 3m"
-    s = algo.settings('u', algo.PROFILES[8])
+    s = algo.settings('u', _prof(8))
     assert (s['mode'], s['direction'], s['premium'], s['sl_pct'], s['tsl_x']) == ('paper', 'both', 250, 0, 0)
     assert (s['st_period'], s['st_mult'], s['stop_touch'], s['min_wick_pct']) == (7, 1.5, 1, 40.0)
     assert (s['min_body_pct'], s['outside_bar'], s['max_trades']) == (50.0, 'close', 5)
-    assert algo.PROFILES[8].spec.entry_start == '10:00' and algo.PROFILES[8].spec.bar == 3
+    assert _prof(8).spec.entry_start == '10:00' and _prof(8).spec.bar == 3
     paper8.update(ST8_DIRECTION='long', ST8_ST_MULT='2.5', ST8_STOP_TOUCH='0', ST8_OUTSIDE_BAR='first')
-    s = algo.settings('u', algo.PROFILES[8])
+    s = algo.settings('u', _prof(8))
     assert s['direction'] == 'long' and s['st_mult'] == 2.5 and s['stop_touch'] == 0 and s['outside_bar'] == 'first'
     paper8.update(ST8_DIRECTION='sideways', ST8_OUTSIDE_BAR='middle')       # a bad value falls back to the default
-    s = algo.settings('u', algo.PROFILES[8])
+    s = algo.settings('u', _prof(8))
     assert s['direction'] == 'both' and s['outside_bar'] == 'close'
 
 
@@ -308,7 +322,7 @@ def test_paper_day_arm_then_cross_then_flip_books_a_history_row(paper8):
     paper8.update(ST8_MIN_BODY_PCT='0', ST8_OUTSIDE_BAR='first')           # the intrabar entry
     rows, _, line = _touch_setup()
     df = _bars(rows)
-    a = _FakeAlgo('u', algo.PROFILES[8], df)
+    a = _FakeAlgo('u', _prof(8), df)
     n = len(rows)
     touch_start = df.index[-1]
     close_at = touch_start + pd.Timedelta(minutes=3)                       # the touch candle's close
@@ -332,14 +346,14 @@ def test_paper_day_arm_then_cross_then_flip_books_a_history_row(paper8):
     # it traded through the stop line before closing past it: the backtest's touch exit comes first
     assert t['status'] == 'closed' and t['result'] == 'SuperTrend stop'
     assert t['legs']['paper']['exit'] == 262.0
-    hist = algo.load_history(algo.PROFILES[8])
+    hist = algo.load_history(_prof(8))
     assert len(hist) == 1 and hist[0]['result'] == 'SuperTrend stop' and hist[0]['pnl'] > 0 and hist[0]['mode'] == 'paper'
 
 
 def test_a_setup_that_expires_leaves_no_trade_and_no_order(paper8):
     rows, _, _ = _touch_setup()
     df = _bars(rows)
-    a = _FakeAlgo('u', algo.PROFILES[8], df)
+    a = _FakeAlgo('u', _prof(8), df)
     close_at = (df.index[-1] + pd.Timedelta(minutes=3)).to_pydatetime().replace(tzinfo=IST)
     a.tick(close_at + pd.Timedelta(seconds=10))
     t = a.state['day']['trades'][0]
@@ -348,11 +362,11 @@ def test_a_setup_that_expires_leaves_no_trade_and_no_order(paper8):
     a.spot = t['level'] - 1
     a.tick(close_at + pd.Timedelta(minutes=3, seconds=10))
     assert t['status'] == 'expired' and not t.get('legs')
-    assert algo.load_history(algo.PROFILES[8]) == []
+    assert algo.load_history(_prof(8)) == []
 
 
 def test_the_other_seven_never_poll_the_price_for_entries(paper8):
-    a = _FakeAlgo('u', algo.PROFILES[3], _bars(_uptrend()))
+    a = _FakeAlgo('u', _prof(3), _bars(_uptrend()))
     assert a._price_events(tb.new_day(DAY), _at(10, 0), {}) == []
 
 
@@ -507,8 +521,8 @@ def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, 
     fake = lambda u, name, default='': default                               # noqa: E731 — an empty env file
     monkeypatch.setattr(algo, '_uvar', fake)
     monkeypatch.setattr(algo.base, '_uvar', fake)
-    pr = algo.PROFILES[n]
-    assert pr.pfx == f'ST{n}' and pr.label == f'ST Touch Break · {serial}. {tab}' and pr.spec.tab == tab and pr.spec.kind == 'tb'
+    pr = _prof(n)
+    assert pr.pfx == f'ST{n}' and pr.label == f'ST Touch Break · {tab}' and pr.spec.tab == tab and pr.spec.kind == 'tb'
     assert pr.symbol == sym and pr.instrument == ('BFO' if sym == 'SENSEX' else 'NFO') and sim.mine_serial(n) == serial
     assert pr.state_file().endswith(f'simple_trader_{n}_state.json')
     s = algo.settings('u', pr)
@@ -527,7 +541,6 @@ def test_each_mine_row_is_its_own_paper_algo_with_the_rows_numbers(n, tmp_path, 
     assert algo.SimpleTraderAlgo._window(SimpleNamespace(spec=pr.spec)) == {
         'entry_start': start, 'entry_end': end, 'exit_cutoff': cutoff}
     from trading_app.app.routes import api
-    assert api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
 
 
 def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex():
@@ -535,7 +548,7 @@ def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex(
     assert not any(n in sim.SPECS for n in range(41, 54))         # the 2026-11-29 BANKNIFTY rows 41-53 are gone
     assert sim.MINE_TABS[0] == (8, 'mine-nifty', 'mnn')
     assert sim.MINE_SYMBOLS == ['NIFTY', 'BANKNIFTY', 'SENSEX']
-    assert 16 not in sim.SPECS and sim.RETIRED[16].kind == 'hs'   # 16-18 were Hull Suite, retired from /algo 2026-12-08
+    assert sim.RETIRED[16].kind == 'hs'            # 16-18 were Hull Suite, retired from /algo 2026-12-08
     assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 31
     assert sim.SPECS[9].tab == 'NIFTY - Sell - 5m - #15' and sim.SPECS[15].tab == 'NIFTY - Buy - 5m - #2'
     assert len({k for _, k, _ in sim.MINE_TABS}) == 31 and len({p for _, _, p in sim.MINE_TABS}) == 31
@@ -631,7 +644,7 @@ def test_a_through_setup_arms_the_side_that_breaks_through_the_line():
 def test_the_paper_thread_sells_after_a_minute_that_wicked_through_the_stop_unseen_by_the_poll(paper8):
     paper8.update(ST8_MIN_BODY_PCT='0', ST8_OUTSIDE_BAR='first')
     rows, _, _ = _touch_setup()
-    a = _FakeAlgo('u', algo.PROFILES[8], _bars(rows))
+    a = _FakeAlgo('u', _prof(8), _bars(rows))
     t0 = _bars(rows).index[-1] + pd.Timedelta(minutes=3)                    # the break candle's start
     at = lambda ts, s=10: (ts + pd.Timedelta(seconds=s)).to_pydatetime().replace(tzinfo=IST)   # noqa: E731
     a.tick(at(t0))
@@ -662,7 +675,7 @@ def test_the_touch_stop_is_polled_every_second_near_its_line():
     """2 Nov 2026 #4 Short: the index crossed 23,247.81 by 2 pts late in the 13:57 minute."""
     from datetime import datetime
     from trading_app.algo.simple_trader import simple_trader_algo as st
-    a = st.SimpleTraderAlgo('u', st.PROFILES[8])
+    a = st.SimpleTraderAlgo('u', _prof(8))
     now = datetime(2026, 11, 2, 13, 57, 30)
     t = {'n': 4, 'status': 'open', 'stop_line': 23247.81}
     a.state = {'day': {'last_bar': '2026-11-02 13:51:00', 'trades': [t]}, 'spot': 23240.0}

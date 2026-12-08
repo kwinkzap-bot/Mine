@@ -14186,8 +14186,9 @@ def route_scoped_exit(username, session_data, strategy, log_tag='exit-all'):
 
 
 # strategy key -> env prefix of the Simple Trader algos (1-7) and the Mine group (8-15, ST Touch Break).
-from trading_app.service.simple_trader_live_engine import SPECS as _ST_SPECS
-_STBB_FLAGS = {f'st{n}': f'ST{n}' for n in _ST_SPECS}
+from trading_app.service.simple_trader_live_engine import SPECS as _ST_SPECS, broker_key as _st_broker_key
+# strategy 'st<n>' → its broker flags' key: one set per /algo tab, BROKER_<i>_SIMPLE|AR1|BS1_ACTIVE (2026-12-08)
+_STBB_FLAGS = {f'st{n}': _st_broker_key(sp) for n, sp in _ST_SPECS.items()}
 
 
 def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, username, session_data,

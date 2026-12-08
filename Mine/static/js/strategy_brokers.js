@@ -53,11 +53,13 @@
         <div class="sbk-sub">${sub}</div></div><button type="button" class="sbk-x" data-x title="Close">✕</button></div>`;
 
     // ── 🧾 Brokers ──────────────────────────────────────────────────────────────────────────────
-    // A portfolio tab (🏆 All-round #1) is ONE unit everywhere: a broker is added to, re-sized on or removed from all
-    // of its strategies at once (openSet; in the all-strategies view it is one line, one ✕, one + Add option).
+    // Every /algo tab (Simple Trader, 🏆 All-round #1, ⭐ Best score #1) is ONE broker set since 2026-12-08: one pair of
+    // flags on the server (BROKER_<i>_SIMPLE|AR1|BS1_*), so a broker is added to, re-sized on or removed from all of its
+    // strategies at once (openSet; in the all-strategies view it is one line, one ✕, one + Add option).
     const pfGroups = d => {
         const g = {};
-        d.strategies.filter(s => s.portfolio).forEach(s => (g[s.portfolio] = g[s.portfolio] || { id: s.portfolio, title: s.group, list: [] }).list.push(s));
+        d.strategies.forEach(s => { const id = s.set || s.portfolio; if (!id) return;
+            (g[id] = g[id] || { id, title: s.set_title || s.group, list: [] }).list.push(s); });
         return Object.values(g);
     };
     const setAt = (set, i) => set.list.filter(s => s.brokers.some(x => x.instance === i));
@@ -77,7 +79,7 @@
         const paint = async (fresh) => {
             let d;
             try { d = await load(fresh); } catch (e) { o.box.innerHTML = hdr('🧾 Brokers', '') + `<div class="sbk-body">${esc(e.message)}</div>`; return; }
-            const singles = d.strategies.filter(s => !s.portfolio), sets = pfGroups(d);
+            const singles = d.strategies.filter(s => !(s.set || s.portfolio)), sets = pfGroups(d);
             const match = s => !q || (s.label + ' ' + s.group + ' ' + s.symbol).toLowerCase().includes(q);
             const opts = (skip, i) => {
                 const groups = {};
@@ -301,7 +303,7 @@
                   ${res.found.length && bs.length ? `
                   <div class="sbk-row"><label>Broker <select data-b>${bs.map(b => `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)} · ${b.instance})${b.active ? '' : ' — switched off'}</option>`).join('')}</select></label>
                     <label>Lots each <input type="number" min="1" max="${d.max_lots}" value="1" data-l></label></div>
-                  <label class="sbk-row" title="Take this broker off every strategy not in this set${tgt.id ? ' on the ' + esc(tgt.title) + ' tab (other tabs are not touched)' : ''}, so it runs exactly these"><input type="checkbox" data-r> Replace: this broker runs ONLY this set${tgt.id ? ' on that tab' : ''}</label>
+                  <div class="sbk-sub">A broker is common to a whole /algo tab: every strategy of ${tgt.id ? 'the ' + esc(tgt.title) + ' tab' : 'each tab above'} trades there, not only these.</div>
                   <div class="sbk-row"><button type="button" class="sbk-btn sbk-btn-primary" data-go>🚀 Deploy ${res.found.length} strateg${res.found.length === 1 ? 'y' : 'ies'} LIVE</button>
                     <button type="button" class="sbk-btn" data-x>Cancel</button></div>` : !bs.length ? '<div class="sbk-warn">No zerodha / fyers account is configured.</div>' : ''}
                   <div class="sbk-sub">Live from each strategy's next entry, no restart. ✕ a broker in 🧾 Brokers on /algo to go back to paper.</div></div>`;
@@ -311,14 +313,11 @@
         o.box.addEventListener('click', async e => {
             if (!e.target.closest('[data-go]')) return;
             const i = +o.box.querySelector('[data-b]').value, lots = +o.box.querySelector('[data-l]').value;
-            const replace = o.box.querySelector('[data-r]').checked;
             const ns = res.found.map(f => f.n);
-            const pool = tgt.id ? d.strategies.filter(s => s.portfolio === tgt.id) : d.strategies;
-            const drop = replace ? pool.filter(s => !ns.includes(s.n) && s.brokers.some(b => b.instance === i)).map(s => s.n) : [];
-            if (!confirm(`Deploy ${ns.length} strateg${ns.length === 1 ? 'y' : 'ies'} LIVE at ${brokerName(d, i)}, ${lots} lot(s) each?\n\nFrom each one's next entry, real orders go out there.`
-                + (drop.length ? `\n\nReplace: ${brokerName(d, i)} is also REMOVED from ${drop.length} other strateg${drop.length === 1 ? 'y' : 'ies'}.` + openNote(d, drop, i) : ''))) return;
+            const tabs = [...new Set(ns.map(n => info(n).set_title || info(n).group))];
+            if (!confirm(`Trade the whole ${tabs.join(' and ')} tab${tabs.length === 1 ? '' : 's'} LIVE at ${brokerName(d, i)}, ${lots} lot(s) each?\n\nA broker is common to a tab: every one of its strategies, not only these ${ns.length}, sends real orders there from its next entry.`)) return;
             try {
-                const r = await post('assign', { specs: ns, instance: i, lots, replace });
+                const r = await post('assign', { specs: ns, instance: i, lots });
                 o.box.querySelector('.sbk-body').innerHTML = `<div>✅ ${r.assigned.length} strateg${r.assigned.length === 1 ? 'y' : 'ies'} now live at <b>${esc(r.broker.name)}</b>, ${r.lots} lot(s) each${r.removed.length ? `; removed from ${r.removed.length} other${r.removed.length === 1 ? '' : 's'}` : ''}.</div>
                     ${r.still_open.length ? `<div class="sbk-warn">${r.still_open.length} removed strateg${r.still_open.length === 1 ? 'y has' : 'ies have'} an open position there — still managed until flat.</div>` : ''}
                     <div class="sbk-row"><a class="sbk-btn" href="/algo">Open /algo ↗</a><button type="button" class="sbk-btn" data-x>Close</button></div>`;
@@ -334,9 +333,9 @@
         let d;
         try { d = await load(false); } catch (e) { d = { brokers: [], strategies: [], max_lots: 27 }; }
         if (el.contains(document.activeElement)) return;
-        // A portfolio tab's strategy (🏆 All-round #1) has no brokers of its own: the chips are the TAB's, and adding or
-        // removing one applies to every strategy of it.
-        const me = (d.strategies || []).find(s => s.n === n), st = me && me.portfolio ? pfGroups(d).find(x => x.id === me.portfolio) : null;
+        // A strategy has no brokers of its own: the chips are its TAB's set, and adding or removing one applies to every
+        // strategy of it.
+        const me = (d.strategies || []).find(s => s.n === n), st = me && (me.set || me.portfolio) ? pfGroups(d).find(x => x.id === (me.set || me.portfolio)) : null;
         const ns = st ? st.list.map(s => s.n) : [n];
         const what = st ? `all ${ns.length} strategies of ${st.title}` : 'this strategy';
         const on = new Set((accounts || []).map(a => a.instance));

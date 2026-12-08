@@ -67,11 +67,9 @@ def _label(spec: sim.Spec) -> str:
     its place among its index's tabs (sim.mine_serial), not its spec number."""
     if spec.portfolio:                         # a copy on its own tab (🏆 All-round #1): that tab's serial
         return f'{sim.PORTFOLIOS[spec.portfolio]} · {sim.pf_serial(spec.n)}. {sim.family(spec)} · {spec.tab}'
-    if spec.group == 'sai' or spec.kind in ('hs', 'tst'):   # their own tabs were retired from /algo on 2026-12-08
+    if spec.group == 'sai' or spec.kind in ('hs', 'tst', 'tb'):   # their own tabs were retired from /algo on 2026-12-08
         return f'{sim.family(spec)} · {spec.tab}'
-    if spec.kind != 'tb':
-        return f'Simple Trader {spec.n}'
-    return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'
+    return f'Simple Trader {spec.n}'
 
 
 class _SharedReads:
@@ -118,6 +116,7 @@ class SimpleProfile(base.Profile):
                          f'ST{spec.n}', _label(spec))
         self.spec = spec
         self.rule = spec.rule
+        self.bpfx = sim.broker_key(spec)       # one broker set per /algo tab: BROKER_<i>_SIMPLE|AR1|BS1_* (2026-12-08)
 
     def state_file(self) -> str:
         return os.path.join(_DIR, f'simple_trader_{self.spec.n}_state.json')

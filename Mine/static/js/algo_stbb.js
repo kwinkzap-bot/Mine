@@ -11,7 +11,7 @@ for (let n = 1; n <= 7; n++) {
 // The ST Touch Break group (strategies 8-15 on NIFTY, 19-31 on SENSEX, of the same engine), one sub-tab each
 // under its index's row. The list is the page's (window.MINE_TABS, from simple_trader_live_engine.MINE_TABS);
 // 8 is 'mine-nifty'. Each index is its own group, so only the open index's tabs poll.
-(window.MINE_TABS || [{ n: 8, key: 'mine-nifty', p: 'mnn', tab: 'NIFTY - Both - 3m' }]).forEach((m, i) => {
+(window.MINE_TABS || []).forEach((m, i) => {
     const sym = m.symbol || 'NIFTY';
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym, pfx: 'ST' + m.n, simple: true,
                      group: 'mine-' + sym, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab}`, touch: true };
@@ -98,7 +98,7 @@ function _stbbRender(c, key, d) {
     set(c.p + 'SlPct', s.sl_pct); set(c.p + 'TslX', s.tsl_x); set(c.p + 'TslY', s.tsl_y);
     if (c.touch) { set(c.p + 'StPeriod', s.st_period); set(c.p + 'StMult', s.st_mult); set(c.p + 'MinWick', s.min_wick_pct); set(c.p + 'MinBody', s.min_body_pct); set(c.p + 'OutsideBar', s.outside_bar); set(c.p + 'StopTouch', s.stop_touch ? 1 : 0); }
     _stbbEl(c, 'Sizing').textContent =
-        `Brokers: none = PAPER (${d.paper_lots} lot(s) a trade); each broker added trades LIVE there at its own lots, from the next entry. An open position is still sold where it was bought.`;
+        `Brokers are common to the tab: none = PAPER (${d.paper_lots} lot(s) a trade); each broker added trades every strategy of the tab LIVE there at its lots, from the next entry. An open position is still sold where it was bought.`;
     if (c.tst) {
         const dir = s.direction === 'both' ? 'BUY (CE) and SELL (PE)' : (s.direction === 'short' ? 'SELL (PE) only' : 'BUY (CE) only');
         _stbbEl(c, 'Rule').textContent = `${d.rule || ''} · ≈${Math.round(s.premium)} premium · ${dir}`
@@ -145,7 +145,8 @@ function _stbbRender(c, key, d) {
     if (window.AgxRule) window.AgxRule(_stbbEl(c, 'Rule'));   // the Rule card's labelled rows (algo_rail.js)
 
     if (window.StratBrokers) {
-        if (c.solo) window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key), _stbbEl(c, 'SetAct'));   // the 🏆 tab: tab-wide
+        // every tab is one broker set (2026-12-08): ▶ Start all / ■ Stop all in the header act on all of its strategies
+        window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key), _stbbEl(c, 'SetAct'));
         // the Brokers card's chips — on a portfolio tab they add / remove a broker for every strategy of it
         window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
     }

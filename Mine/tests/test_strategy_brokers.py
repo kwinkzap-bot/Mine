@@ -49,74 +49,86 @@ def _mode(n):
 
 
 # ── the rule ────────────────────────────────────────────────────────────────
+# One broker set per /algo tab since 2026-12-08: Simple Trader 1-7 share BROKER_<i>_SIMPLE_*, the 🏆 tab BROKER_<i>_AR1_*,
+# the ⭐ tab BROKER_<i>_BS1_*. The per-strategy BROKER_<i>_ST<n>_* flags are not read.
 
 def test_no_broker_is_paper_even_with_the_old_mode_live(env):
     _, write = env
-    write('ST8_MODE=live\n')
-    assert _mode(8) == 'paper'
+    write('ST1_MODE=live\n')
+    assert _mode(1) == 'paper'
 
 
-def test_one_zerodha_or_fyers_broker_is_live(env):
+def test_one_zerodha_or_fyers_broker_is_live_for_the_whole_tab(env):
     _, write = env
-    write('BROKER_2_ST8_ACTIVE=true\nBROKER_2_ST8_LOTS=2\n')
-    assert _mode(8) == 'live'
-    assert _mode(9) == 'paper'
+    write('BROKER_2_SIMPLE_ACTIVE=true\nBROKER_2_SIMPLE_LOTS=2\n')
+    assert all(_mode(n) == 'live' for n in range(1, 8))
+    assert _mode(74) == 'paper' and _mode(111) == 'paper'            # other tabs are other sets
+    assert [(a['instance'], a['lots']) for a in sb.accounts(USER, sb.PROFILES[3])] == [(2, 2)]
+
+
+def test_the_old_per_strategy_flag_is_not_read(env):
+    _, write = env
+    write('BROKER_1_ST1_ACTIVE=true\nBROKER_1_ST1_LOTS=1\nBROKER_1_ST74_ACTIVE=true\nBROKER_1_ST74_LOTS=1\n')
+    assert _mode(1) == 'paper' and _mode(74) == 'paper'
 
 
 def test_an_unsupported_or_switched_off_broker_does_not_make_it_live(env):
     _, write = env
-    write('BROKER_5_ST8_ACTIVE=true\nBROKER_5_ST8_LOTS=1\nBROKER_7_ST8_ACTIVE=true\nBROKER_7_ST8_LOTS=1\n')
-    assert _mode(8) == 'paper'
+    write('BROKER_5_SIMPLE_ACTIVE=true\nBROKER_5_SIMPLE_LOTS=1\nBROKER_7_SIMPLE_ACTIVE=true\nBROKER_7_SIMPLE_LOTS=1\n')
+    assert _mode(1) == 'paper'
+
+
+def test_the_dispatcher_reads_the_tabs_flag():
+    from trading_app.app.routes import api
+    assert api._STBB_FLAGS['st1'] == api._STBB_FLAGS['st7'] == 'SIMPLE'
+    assert api._STBB_FLAGS['st74'] == 'AR1' and api._STBB_FLAGS['st139'] == 'BS1'
 
 
 # ── assign / remove ─────────────────────────────────────────────────────────
 
-def test_assign_writes_active_and_lots_and_goes_live(env):
+def test_assign_writes_one_pair_of_flags_for_the_tab(env):
     path, _ = env
-    r = sbk.assign(USER, [8, 1], 1, 3)
-    assert r['assigned'] == [8, 1] and r['lots'] == 3
+    r = sbk.assign(USER, [2], 1, 3)
+    assert r['assigned'] == list(range(1, 8)) and r['sets'] == ['SIMPLE'] and r['lots'] == 3
     text = path.read_text()
-    for n in (8, 1):
-        assert f'BROKER_1_ST{n}_ACTIVE=true' in text and f'BROKER_1_ST{n}_LOTS=3' in text
-    assert _mode(8) == 'live' and _mode(1) == 'live'
+    assert 'BROKER_1_SIMPLE_ACTIVE=true' in text and 'BROKER_1_SIMPLE_LOTS=3' in text and '_ST2_' not in text
+    assert all(_mode(n) == 'live' for n in range(1, 8)) and _mode(74) == 'paper'
     a = sbk.assignments(USER)
-    assert [(x['instance'], x['lots']) for x in a[8]] == [(1, 3)]
+    assert all([(x['instance'], x['lots']) for x in a[n]] == [(1, 3)] for n in range(1, 8))
 
 
 def test_two_brokers_each_keep_their_own_lots(env):
-    sbk.assign(USER, [8], 1, 1)
-    sbk.assign(USER, [8], 2, 4)
-    got = {x['instance']: x['lots'] for x in sbk.assignments(USER)[8]}
+    sbk.assign(USER, [1], 1, 1)
+    sbk.assign(USER, [1], 2, 4)
+    got = {x['instance']: x['lots'] for x in sbk.assignments(USER)[5]}
     assert got == {1: 1, 2: 4}
-    acc = {a['instance']: a['lots'] for a in sb.accounts(USER, sb.PROFILES[8])}
+    acc = {a['instance']: a['lots'] for a in sb.accounts(USER, sb.PROFILES[6])}
     assert acc == {1: 1, 2: 4}
 
 
 def test_removing_the_last_broker_is_paper_and_keeps_the_lots(env):
     path, _ = env
-    sbk.assign(USER, [8], 1, 2)
-    r = sbk.unassign(USER, [8], 1)
-    assert r['removed'] == [8]
-    assert _mode(8) == 'paper'
-    assert 'BROKER_1_ST8_LOTS=2' in path.read_text()
+    sbk.assign(USER, [1], 1, 2)
+    r = sbk.unassign(USER, [4], 1)
+    assert r['removed'] == list(range(1, 8))
+    assert all(_mode(n) == 'paper' for n in range(1, 8))
+    assert 'BROKER_1_SIMPLE_LOTS=2' in path.read_text()
 
 
-def test_replace_takes_the_broker_off_every_other_strategy(env):
-    sbk.assign(USER, [8, 9, 10], 1, 1)
-    sbk.assign(USER, [10], 2, 1)
-    r = sbk.assign(USER, [10, 1], 1, 2, replace=True)
-    assert sorted(r['removed']) == [8, 9]
-    on1 = sorted(n for n, rows in sbk.assignments(USER).items() if any(x['instance'] == 1 for x in rows))
-    assert on1 == [1, 10]
-    assert [x['instance'] for x in sbk.assignments(USER)[10]] == [1, 2]       # broker 2 untouched
+def test_a_set_on_two_tabs_writes_both(env):
+    r = sbk.assign(USER, [1, 74], 2, 1)
+    assert r['sets'] == ['SIMPLE', 'AR1'] and len(r['assigned']) == 7 + 37
+    assert _mode(111) == 'paper'
+    assert sbk.unassign(USER, [74], 2)['sets'] == ['AR1'] and _mode(1) == 'live' and _mode(74) == 'paper'
 
 
 @pytest.mark.parametrize('args, msg', [
-    (([8], 5, 1), 'zerodha / fyers'),
-    (([8], 9, 1), 'not configured'),
+    (([1], 5, 1), 'zerodha / fyers'),
+    (([1], 9, 1), 'not configured'),
     (([999], 1, 1), 'unknown strategy'),
-    (([8], 1, 0), 'lots'),
-    (([8], 1, 28), 'lots'),
+    (([8], 1, 1), 'unknown strategy'),            # ST Touch Break left /algo on 2026-12-08
+    (([1], 1, 0), 'lots'),
+    (([1], 1, 28), 'lots'),
     (([], 1, 1), 'no strategy'),
 ])
 def test_assign_refuses_bad_input(env, args, msg):
@@ -124,20 +136,21 @@ def test_assign_refuses_bad_input(env, args, msg):
         sbk.assign(USER, *args)
 
 
-def test_overview_lists_paper_and_live(env):
-    sbk.assign(USER, [8], 2, 1)
+def test_overview_lists_each_tab_as_one_set(env):
+    sbk.assign(USER, [1], 2, 1)
     d = sbk.overview(USER)
     by = {s['n']: s for s in d['strategies']}
-    assert by[8]['mode'] == 'live' and by[9]['mode'] == 'paper'
+    assert by[1]['mode'] == by[7]['mode'] == 'live' and by[74]['mode'] == 'paper'
     assert [b['instance'] for b in d['brokers'] if b['eligible']] == [1, 2, 7]
-    assert by[8]['group'] == 'ST Touch Break' and 16 not in by   # Hull Suite's own tabs retired 2026-12-08
+    assert (by[1]['set'], by[1]['set_title'], by[74]['set'], by[111]['set']) == ('simple', 'Simple Trader', 'ar1', 'bs1')
+    assert by[1]['group'] == 'Simple Trader' and 8 not in by and 16 not in by   # the other own tabs left /algo 2026-12-08
 
 
 # ── ⚡ Optimize rows → live strategies ───────────────────────────────────────
 
 def test_resolve_maps_specs_and_tabs_and_lists_backtest_only_rows():
     from trading_app.service import simple_trader_live_engine as sim
-    # Hull Suite / 3 SuperTrend / ALL Indicators have no tab of their own since 2026-12-08: such a row is missing here
+    # ST Touch Break / Hull Suite / 3 SuperTrend / ALL Indicators have no tab of their own since 2026-12-08: such a row is missing here
     # (a portfolio copy of it is still found, under r['portfolios'])
     hs = next(n for n, s in sim.RETIRED.items() if s.kind == 'hs')
     tst = next(n for n, s in sim.RETIRED.items() if s.kind == 'tst' and s.symbol == 'BANKNIFTY')
@@ -153,8 +166,8 @@ def test_resolve_maps_specs_and_tabs_and_lists_backtest_only_rows():
         {'name': 'dup', 'spec': 8},
     ]
     r = sbk.resolve(rows)
-    assert [f['n'] for f in r['found']] == [1, 8]
-    assert r['missing'] == ['Hull', '3ST', 'SAI', 'backtest only', 'wrong index']
+    assert [f['n'] for f in r['found']] == [1]        # ST Touch Break (8) left /algo too, the same evening
+    assert r['missing'] == ['Touch', 'Hull', '3ST', 'SAI', 'backtest only', 'wrong index', 'dup']
 
 
 # ── routes ──────────────────────────────────────────────────────────────────
@@ -171,18 +184,18 @@ def client(env):
 
 
 def test_routes_assign_list_remove(client):
-    r = client.post('/api/algo/strategy-brokers/assign', json={'specs': [8], 'instance': 1, 'lots': 2})
-    assert r.status_code == 200 and r.get_json()['assigned'] == [8]
+    r = client.post('/api/algo/strategy-brokers/assign', json={'specs': [3], 'instance': 1, 'lots': 2})
+    assert r.status_code == 200 and r.get_json()['assigned'] == list(range(1, 8))
     d = client.get('/api/algo/strategy-brokers').get_json()
-    assert next(s for s in d['strategies'] if s['n'] == 8)['mode'] == 'live'
-    r = client.post('/api/algo/strategy-brokers/remove', json={'specs': [8], 'instance': 1})
-    assert r.get_json()['removed'] == [8]
-    r = client.post('/api/algo/strategy-brokers/assign', json={'specs': [8], 'instance': 5, 'lots': 1})
+    assert next(s for s in d['strategies'] if s['n'] == 5)['mode'] == 'live'
+    r = client.post('/api/algo/strategy-brokers/remove', json={'specs': [3], 'instance': 1})
+    assert r.get_json()['removed'] == list(range(1, 8))
+    r = client.post('/api/algo/strategy-brokers/assign', json={'specs': [3], 'instance': 5, 'lots': 1})
     assert r.status_code == 400
 
 
 def test_the_tab_can_no_longer_set_mode(client):
-    r = client.post('/api/algo/simple-trader-8/settings', json={'mode': 'live'})
+    r = client.post('/api/algo/simple-trader-1/settings', json={'mode': 'live'})
     assert r.status_code == 400 and 'brokers' in r.get_json()['error']
 
 

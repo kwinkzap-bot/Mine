@@ -61,10 +61,10 @@ def test_thirty_seven_specs_on_their_own_tab_numbered_1_to_37():
 
 
 def test_the_original_tabs_are_untouched():
-    # Hull Suite / 3 SuperTrend / ALL Indicators' own tabs were retired on 2026-12-08; their copies here stay
+    # ST Touch Break / Hull Suite / 3 SuperTrend / ALL Indicators' own tabs were retired on 2026-12-08; their copies here stay
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
-    assert not any(sim.SPECS[n].portfolio for n, _k, _p in sim.MINE_TABS)
-    assert all(not sim.SPECS[n].portfolio for n in sim.SPECS if n < 74)
+    assert all(n in sim.RETIRED and not sim.RETIRED[n].portfolio for n, _k, _p in sim.MINE_TABS)   # /backtest's 🧲 list
+    assert [n for n in sim.SPECS if n < 74] == list(range(1, 8)) and not any(sim.SPECS[n].portfolio for n in range(1, 8))
     assert all(sim.SPECS[n].portfolio == 'bs1' for n in sim.SPECS if n > 110)
     assert algo._label(sim.RETIRED[70]) == 'ALL Indicators · NIFTY - Buy - 1m - #1'
 
@@ -116,7 +116,7 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
     monkeypatch.setattr(algo.base, '_accts', lambda u, p=None: [])
     for n in AR1:
         p = algo.PROFILES[n]
-        assert p.pfx == f'ST{n}' and api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
+        assert p.pfx == f'ST{n}' and p.bpfx == 'AR1' and api._STBB_FLAGS[f'st{n}'] == 'AR1'   # one broker set for the tab
         assert p.state_file().endswith(f'simple_trader_{n}_state.json')
         assert p.label.startswith(f'🏆 All-round #1 · {n - 73}. ')
         assert algo.mode('u', p) == 'paper'
@@ -152,7 +152,7 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
 
 def _set_rows():
     rows = [{'name': f'st{n}', 'spec': n} for n in SOURCES[:15]]
-    old = sim.RETIRED                   # 3 SuperTrend / ALL Indicators: own tabs retired 2026-12-08, copies here stay
+    old = sim.RETIRED                   # ST Touch Break / 3 SuperTrend / ALL Indicators: own tabs retired 2026-12-08
     rows += [{'name': old[n].tab, 'kind': 'tst', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (66, 57, 58, 60)]
     rows += [{'name': old[n].tab, 'kind': 'sai', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (70, 71)]
     rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab,
@@ -162,7 +162,7 @@ def _set_rows():
 
 def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
     r = sbk.resolve(_set_rows())
-    assert [f['n'] for f in r['found']] == [n for n in SOURCES if n in sim.SPECS] and len(r['missing']) == 22
+    assert [f['n'] for f in r['found']] == [2, 3, 5, 7] and len(r['missing']) == 33     # only Simple Trader keeps own tabs
     pf = next(p for p in r['portfolios'] if p['id'] == 'ar1')
     assert pf['id'] == 'ar1' and pf['size'] == 37 and not pf['missing']
     assert [f['n'] for f in pf['found']] == AR1
@@ -191,24 +191,21 @@ def env(tmp_path, monkeypatch):
     UserEnvManager.clear_cache()
 
 
-def test_replace_on_the_portfolio_leaves_the_original_tabs_alone(env):
+def test_a_broker_on_the_tab_is_one_flag_for_all_37_and_leaves_simple_trader_alone(env):
+    # one broker set per tab (2026-12-08): the old per-strategy ST8 / ST80 lines are left, and not read
     r = sbk.assign('u', [74, 75], 1, 2, replace=True)
-    assert r['removed'] == [80]                  # the portfolio's other strategy, not spec 8
+    assert r['assigned'] == AR1 and r['sets'] == ['AR1'] and r['removed'] == []
     text = env.read_text()
-    assert 'BROKER_1_ST8_ACTIVE=true' in text and 'BROKER_1_ST80_ACTIVE=false' in text
-    assert 'BROKER_1_ST74_LOTS=2' in text and 'BROKER_1_ST75_ACTIVE=true' in text
-
-
-def test_replace_on_own_tabs_leaves_the_portfolio_alone(env):
-    r = sbk.assign('u', [9], 1, 1, replace=True)
-    assert r['removed'] == [8]
-    assert 'BROKER_1_ST80_ACTIVE=true' in env.read_text()
+    assert 'BROKER_1_AR1_ACTIVE=true' in text and 'BROKER_1_AR1_LOTS=2' in text and 'BROKER_1_SIMPLE_ACTIVE' not in text
+    assert all(algo.mode('u', algo.PROFILES[n]) == 'live' for n in AR1)
+    assert algo.mode('u', algo.PROFILES[1]) == 'paper' and algo.mode('u', algo.PROFILES[111]) == 'paper'
 
 
 def test_overview_marks_the_portfolio(env):
     d = sbk.overview('u')
     by = {s['n']: s for s in d['strategies']}
-    assert by[95]['portfolio'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[8]['portfolio'] == '' and 70 not in by
+    assert by[95]['portfolio'] == by[95]['set'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[1]['portfolio'] == ''
+    assert 8 not in by and 70 not in by
 
 
 def test_each_portfolio_spec_has_its_routes():

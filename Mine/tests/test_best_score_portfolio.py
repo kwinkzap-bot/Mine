@@ -95,7 +95,7 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
     monkeypatch.setattr(algo.base, '_accts', lambda u, p=None: [])
     for i, n in enumerate(BS1):
         p = algo.PROFILES[n]
-        assert p.pfx == f'ST{n}' and api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
+        assert p.pfx == f'ST{n}' and p.bpfx == 'BS1' and api._STBB_FLAGS[f'st{n}'] == 'BS1'   # one broker set for the tab
         assert p.state_file().endswith(f'simple_trader_{n}_state.json')
         assert p.label.startswith(f'⭐ Best score #1 · {i + 1}. ')
         assert algo.mode('u', p) == 'paper'
@@ -119,7 +119,7 @@ def test_deploy_offers_this_tab_whole():
     pf = {p['id']: p for p in r['portfolios']}
     assert pf['bs1']['size'] == 29 and not pf['bs1']['missing'] and [f['n'] for f in pf['bs1']['found']] == BS1
     assert len(pf['ar1']['missing']) == 3                     # c3, b1, s3 are not on 🏆
-    assert len(r['missing']) == 18                           # + the 3 SuperTrend / ALL Indicators rows (own tabs retired 2026-12-08)
+    assert [f['n'] for f in r['found']] == [2, 3, 5, 7]      # own tabs: only Simple Trader's are left (2026-12-08)
 
 
 def test_overview_groups_it_under_its_title(tmp_path, monkeypatch):

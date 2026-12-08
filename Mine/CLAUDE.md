@@ -769,7 +769,33 @@ The same popups fold each strategy's data note (unpriced signals, last day not l
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
 
-## Retired from /algo: Hull Suite, 3 SuperTrend, ALL Indicators (2026-12-08)
+## One broker set per /algo tab (2026-12-08 evening)
+
+The user: "Keep single active and lot flag for the Algo group … Start all and Stop all … Add broker also its common for
+the group". Every chassis tab left on /algo — **Simple Trader (1-7), 🏆 All-round #1 (74-110), ⭐ Best score #1 (111-139)** —
+is ONE broker set with one pair of flags, `sim.broker_key(spec)` = `SIMPLE` | `AR1` | `BS1`:
+
+```
+BROKER_<i>_SIMPLE_ACTIVE=true   BROKER_<i>_SIMPLE_LOTS=1      # every Simple Trader strategy trades at account i
+BROKER_<i>_AR1_ACTIVE / _LOTS   BROKER_<i>_BS1_ACTIVE / _LOTS
+```
+
+Read in three places, all through that key: the thread (`Profile.bpfx` → `st_bb_rsi_algo.accounts` / `mode`), the order
+dispatcher (`api._STBB_FLAGS['st<n>']`) and `service/strategy_brokers` (`assign` / `unassign` take spec numbers and write
+their sets' flags; `overview` rows carry `set` / `set_title`; `replace` is a no-op). **`BROKER_<i>_ST<n>_*` is not read any
+more** — the 162 such lines (no ACTIVE was true) were removed from `env/Mine.env` (backup `scratch/Mine.env.bak-20261208-group`),
+so every tab starts PAPER. Page: the Simple Trader tab has ▶ Start all / ■ Stop all in the header and one Brokers block
+("for all 7"), as the portfolio tabs; the 🚀 Deploy dialog says a broker is common to the whole tab (no Replace box).
+Per-strategy settings (`ST<n>_*`) and Start/Stop flags (`ST<n>_ENABLED`, written all at once) are unchanged.
+
+## Retired from /algo: Hull Suite, 3 SuperTrend, ALL Indicators, ST Touch Break (2026-12-08)
+
+**ST Touch Break followed the same evening** ("Remove ST Touch Break also"): specs 8-15, 19-40, 69 → `RETIRED` too (−155 more
+rules; api 561, inventory 651), books `*.removed-20261208b.json`. `MINE_TABS` / `mine_serial` still list them, because
+/backtest's 🧲 group reads them (`pages._mine_live_tabs`); /algo passes `mine_tabs=[]`. 🚀 Deploy of a `{spec: n}` row whose
+own tab was retired still finds its 🏆 / ⭐ copy (`resolve`'s `source`). /backtest no longer marks the 🧲 / 🌀 / 🟢 / 🎓 rows
+⚡ LA. Only Simple Trader 1-7 keep an own tab.
+
 
 At the user's ask ("remove the Hull Suite, 3 SuperTrend, All Indicator and its all data. Remove only in the Algo route
 not in the backtest") their own /algo top tabs are gone: specs **16-18, 67-68 (Hull), 54-66 (3 SuperTrend), 70-73 (ALL

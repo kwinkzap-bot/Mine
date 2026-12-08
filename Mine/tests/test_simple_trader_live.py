@@ -279,24 +279,26 @@ def test_one_trade_a_day_for_strategy_1_and_five_for_the_rest():
 def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
-    # 8-15 = Touch Break NIFTY, 19-31 + 69 SENSEX, 32-40 BANKNIFTY (41-53 gone 2026-12-06), 74-110 🏆 All-round #1 and
-    # 111-139 ⭐ Best score #1 (copies, 2026-12-08). Hull Suite 16-18 + 67-68, 3 SuperTrend 54-66 and ALL Indicators 70-73
-    # were retired from /algo on 2026-12-08 (sim.RETIRED): no thread, no routes, no page.
-    nums = list(range(1, 16)) + list(range(19, 41)) + [69] + list(range(74, 140))
+    # 1-7 Simple Trader, 74-110 🏆 All-round #1 and 111-139 ⭐ Best score #1 (copies, 2026-12-08). ST Touch Break 8-15 /
+    # 19-40 / 69, Hull Suite 16-18 + 67-68, 3 SuperTrend 54-66 and ALL Indicators 70-73 were retired from /algo on
+    # 2026-12-08 (sim.RETIRED): no thread, no routes, no page.
+    nums = list(range(1, 8)) + list(range(74, 140))
     assert sorted(pr) == nums and all(pr[n].pfx == f'ST{n}' for n in nums)
-    assert len({p.state_file() for p in pr.values()}) == 104 and len({p.history_file() for p in pr.values()}) == 104
-    assert pr[32].symbol == 'BANKNIFTY' and pr[32].instrument == 'NFO' and pr[40].premium == 500
-    assert pr[19].symbol == 'SENSEX' and pr[19].instrument == 'BFO' and pr[31].premium == 500
+    assert len({p.state_file() for p in pr.values()}) == 73 and len({p.history_file() for p in pr.values()}) == 73
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'
+    # one broker set per tab: BROKER_<i>_SIMPLE|AR1|BS1_ACTIVE / _LOTS, read by the thread and the dispatcher alike
     for n in nums:
-        assert api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
+        key = 'SIMPLE' if n < 74 else 'AR1' if n < 111 else 'BS1'
+        assert pr[n].bpfx == key and api._STBB_FLAGS[f'st{n}'] == key
     assert 'stbb' not in api._STBB_FLAGS                  # the ST + BB + RSI tabs are gone
 
 
 def test_hull_3_supertrend_and_all_indicators_are_off_algo_but_their_copies_stay():
-    """2026-12-08, the user: remove Hull Suite, 3 SuperTrend and ALL Indicators from /algo, not from the backtest."""
+    """2026-12-08, the user: remove Hull Suite, 3 SuperTrend and ALL Indicators from /algo, not from the backtest — and
+    ST Touch Break the same evening."""
     from trading_app.app.routes import api
-    gone = [16, 17, 18, 67, 68] + list(range(54, 67)) + [70, 71, 72, 73]
+    gone = (list(range(8, 19)) + list(range(19, 41)) + list(range(54, 70)) + [70, 71, 72, 73])
+    assert sim.MINE_TABS and all(n in sim.RETIRED for n, _k, _p in sim.MINE_TABS)   # still listed for /backtest's 🧲
     assert sorted(sim.RETIRED) == sorted(gone)
     assert not any(n in sim.SPECS or n in algo.PROFILES or f'st{n}' in api._STBB_FLAGS for n in gone)
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []

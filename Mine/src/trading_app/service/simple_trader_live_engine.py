@@ -302,13 +302,15 @@ MINE_TABS = [(n, 'mine-nifty' if n == 8 else f'mine-{n}', 'mnn' if n == 8 else f
              for n, sp in sorted(SPECS.items(), key=lambda kv: (_MINE_ORDER.get(kv[1].symbol, 9), kv[0]))
              if sp.kind == 'tb']
 MINE_SYMBOLS = list(dict.fromkeys(SPECS[n].symbol for n, _k, _p in MINE_TABS))
+# MINE_TABS stays after ST Touch Break left /algo (2026-12-08, below): /backtest's 🧲 group lists its rows from it.
 
 
 def mine_serial(n: int) -> int:
     """The number /algo, /backtest and the alerts show for ST Touch Break spec `n`: its place among the
     tabs of its own index (NIFTY 1-8 = specs 8-15, SENSEX 1-14 = specs 19-31 + 69, BANKNIFTY 1-9 = specs 32-40)."""
-    sym = SPECS[n].symbol
-    return [m for m, _k, _p in MINE_TABS if SPECS[m].symbol == sym].index(n) + 1
+    spec = lambda m: SPECS.get(m) or RETIRED[m]     # noqa: E731 — retired from /algo on 2026-12-08; /backtest still lists them
+    sym = spec(n).symbol
+    return [m for m, _k, _p in MINE_TABS if spec(m).symbol == sym].index(n) + 1
 
 
 def _triple_st(n, tab, bar, direction, tol_pct, min_wick, color, confirm, break_days, buffer_pct, rr,
@@ -564,9 +566,29 @@ PF_TABS = {'ar1': AR1_TABS, 'bs1': BS1_TABS}
 # the templates the 🏆 / ⭐ copies above were built from (those copies, specs 74-139, keep trading on their own tabs).
 # Their books were archived as simple_trader_<n>_*.removed-20261208.json and their env lines removed (backup
 # scratch/Mine.env.bak-20261208-retire). /backtest is untouched: its 🌀 / 🟢 / 🎓 ★ rows are its own (backtest.js).
+# ST Touch Break's own specs (8-15, 19-40, 69) followed the same evening ("Remove ST Touch Break also"): archived
+# *.removed-20261208b.json, env backup scratch/Mine.env.bak-20261208-group. MINE_TABS keeps listing them for /backtest.
 RETIRED: Dict[int, 'Spec'] = {n: SPECS.pop(n) for n in [n for n, sp in SPECS.items()
-                                                         if not sp.portfolio and (sp.kind in ('hs', 'tst') or sp.group == 'sai')]}
+                                                         if not sp.portfolio and (sp.kind in ('hs', 'tst', 'tb') or sp.group == 'sai')]}
 HULL_TABS, TST_TABS, SAI_TABS = [], [], []
+
+# ── One broker set per /algo tab (2026-12-08) ────────────────────────────────────────────────────────────────────────
+# The user: "Keep single active and lot flag for the Algo group … Add broker also its common for the group". Every
+# strategy left on /algo belongs to one tab (SETS), and that tab has ONE pair of broker flags, read by the thread
+# (Profile.bpfx → st_bb_rsi_algo.accounts), the order dispatcher (api._STBB_FLAGS) and strategy_brokers:
+#     BROKER_<i>_<KEY>_ACTIVE=true   BROKER_<i>_<KEY>_LOTS=<lots>      KEY = SIMPLE | AR1 | BS1
+# The per-strategy BROKER_<i>_ST<n>_* flags are not read any more.
+SETS = {'simple': 'Simple Trader', **PORTFOLIOS}
+
+
+def set_of(spec) -> str:
+    """The /algo tab (broker set) a spec trades under: its portfolio, else 'simple'."""
+    return getattr(spec, 'portfolio', '') or 'simple'
+
+
+def broker_key(spec) -> str:
+    """The env-flag key of a spec's broker set: BROKER_<i>_<key>_ACTIVE / _LOTS."""
+    return set_of(spec).upper()
 
 
 def pf_serial(n: int) -> int:
@@ -758,5 +780,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'RETIRED', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'BS1_TABS', 'PF_TABS', 'pf_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+__all__ = ['SPECS', 'RETIRED', 'SETS', 'set_of', 'broker_key', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'BS1_TABS', 'PF_TABS', 'pf_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
            'engine_kwargs', 'brokerage_for', 'touch_stop']

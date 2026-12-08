@@ -1388,39 +1388,19 @@ document.addEventListener('DOMContentLoaded', function() {
         st_rsi_cpr_bb_sx: 'Simple Trader 6', st_rsi_cpr_bb_wr_sx: 'Simple Trader 7',
     };
     if (strategySelect) {
-        const mine = window.MINE_LIVE_TABS || [];
         [...strategySelect.options].forEach(opt => {
             let tab = null;
-            if (opt.dataset.stbRow) {
-                const i = mine.findIndex(t => String(t.n) === opt.dataset.stbRow);
-                tab = `ST Touch Break · ${(mine[i] || {}).serial || i + 1}. ${(mine[i] || {}).tab || ''}`;
-            } else if (opt.dataset.hsRow) {
-                const i = HS_ROWS.findIndex(t => String(t.n) === opt.dataset.hsRow);
-                tab = HS_ROWS[i].backtestOnly ? null : `Hull Suite · ${i + 1}. ${HS_ROWS[i].tab}`;
-            } else if (opt.dataset.tstRow) {
-                const i = TST_ROWS.findIndex(t => String(t.n) === opt.dataset.tstRow);
-                tab = `3 SuperTrend · ${tstSerial(TST_ROWS[i])}. ${TST_ROWS[i].tab}`;
-            } else if (opt.dataset.saiRow) {
-                const live = SAI_ROWS.filter(t => !t.backtestOnly);
-                const t = SAI_ROWS.find(r => String(r.n) === opt.dataset.saiRow);
-                tab = t && !t.backtestOnly ? `ALL Indicators · ${live.indexOf(t) + 1}. ${t.tab}` : null;
-            } else tab = ON_ALGO[opt.value] || null;
+            // The 🧲 ST Touch Break, 🌀 Hull Suite, 🟢 3 SuperTrend and 🎓 ALL Indicators rows left /algo on 2026-12-08
+            // (their copies trade on the 🏆 / ⭐ tabs): they are backtest rows only, so they carry no ⚡ LA.
+            if (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow) tab = null;
+            else tab = ON_ALGO[opt.value] || null;
             if (!tab || opt.dataset.liveAlgo) return;
             opt.dataset.liveAlgo = tab;
             opt.text += LIVE_ALGO_MARK;
             opt.title = `Runs live on /algo → ${tab}`;
         });
     }
-    if (strategyStatusSelect) {             // the groups whose every entry is a live algo
-        [...strategyStatusSelect.options].forEach(o => {
-            // 🎓 has backtest-only rows since 2026-12-07: its ⚡ goes only while every row is live
-            const allLive = o.value !== SAI_GROUP || SAI_ROWS.every(t => !t.backtestOnly);
-            if ((o.value === STB_GROUP || o.value === HS_GROUP || o.value === TST_GROUP || o.value === SAI_GROUP) && allLive && !o.text.includes('⚡')) {
-                o.text += '  ⚡';
-                o.title = 'Every entry in this group runs live on /algo';
-            }
-        });
-    }
+    // (the 🧲 / 🌀 / 🟢 / 🎓 groups' ⚡ "every entry is a live algo" mark went with their /algo tabs, 2026-12-08)
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
         : [];
@@ -7542,7 +7522,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             <button type="button" class="bt-saved-del" data-del="${esc(x.id)}" title="Remove from Saved">✕</button></td>
                         <td><small>${esc(stratName(x.strategy))}</small></td>
                         <td><b>${esc(x.board)} ${esc(x.tag)}</b></td>
-                        <td>${lt ? `<a href="/algo#${esc(lt.key)}" title="ST Touch Break tab on /algo">${lt.serial || window.MINE_LIVE_TABS.indexOf(lt) + 1}. ${esc(lt.tab)}</a>` : '<small>—</small>'}</td>
+                        <td>${lt ? `<span title="The 🧲 ST Touch Break row it matches (off /algo since 2026-12-08)">${lt.serial || window.MINE_LIVE_TABS.indexOf(lt) + 1}. ${esc(lt.tab)}</span>` : '<small>—</small>'}</td>
                         <td title="${esc(x.title)}">${esc(x.label)}</td>
                         <td>${p.total_trades ?? ''}</td>
                         <td>${p.win_rate != null ? ap + Number(p.win_rate).toFixed(0) + '%' : ''}</td>

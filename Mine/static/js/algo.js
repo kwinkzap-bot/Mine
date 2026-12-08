@@ -8,7 +8,7 @@ let _scLastActiveFlag  = false; // tracks last seen active flag
 let _activeTimer       = null;
 const _ALGO_TABS = ['active', 'sc', 'tmf', 'cpr', 'straddle',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
-    ...(window.MINE_TABS || [{ key: 'mine-nifty' }]).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
+    ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
     ...(window.PF_SETS || []).flatMap(s => s.tabs.map(m => Object.assign({ pf: s.id, pfTitle: s.title }, m))).map(m => m.key),
     'ema-confluence', 'swing-momentum'];
@@ -373,7 +373,7 @@ const _ACTIVE_SOURCES = [
         label: `Simple Trader ${n}`, url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
     // ST Touch Break shows the same serial (each index's own, 1-8 / 1-13) and tab name as its /algo sub-tab and its alerts.
-    ...(window.MINE_TABS || [{ n: 8, tab: 'NIFTY - Both - 3m' }]).map((m, i) => ({
+    ...(window.MINE_TABS || []).map((m, i) => ({
         label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
         histUrl: `/api/algo/simple-trader-${m.n}/history`, open: _legsOpen, done: _legsDone })),
     ...(window.HULL_TABS || []).map((m, i) => ({
@@ -625,7 +625,7 @@ const _CMP_ALL_KEYS = () => [
     { key: 'tmf', label: '30-Min Fakeout' },
     { key: 'cpr', label: 'CPR Logic' },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ key: 'st' + n, label: `Simple Trader ${n}` })),
-    ...(window.MINE_TABS || [{ n: 8, tab: 'NIFTY - Both - 3m' }]).map((m, i) =>
+    ...(window.MINE_TABS || []).map((m, i) =>
         ({ key: 'st' + m.n, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
     ...(window.HULL_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `Hull Suite · ${i + 1}. ${m.tab || ''}`.trim() })),    ...(window.TST_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `3 SuperTrend · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
     ...(window.SAI_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `ALL Indicators · ${i + 1}. ${m.tab || ''}`.trim() })),
