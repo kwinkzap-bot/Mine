@@ -663,7 +663,7 @@ body.ocean-theme .sm-gl-overlay {
 .ag-grp-bar {
     display: flex;
     gap: 4px;
-    padding: 6px 8px 0;
+    padding: 0;
     background: var(--ag-bg);
 }
 .ag-grp {

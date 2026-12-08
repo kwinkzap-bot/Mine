@@ -157,3 +157,21 @@
         el.innerHTML = html;
     };
 })();
+
+// ── Rule / Settings / Brokers popups (header buttons) ─────────────────────────────────────────────────
+// The three cards stay in the panel (their ids are filled by algo_stbb.js on every poll) inside hidden
+// .agx-pop overlays; a header button shows one. Esc or a click on the backdrop closes it.
+(function () {
+    const main = el => el.closest('.agx-main') || document.querySelector('.ag-panel.active .agx-main');
+    const closeAll = () => document.querySelectorAll('.agx-pop:not([hidden])').forEach(p => { p.hidden = true; });
+    window.AgxPop = {
+        open(btn, name) {
+            closeAll();
+            const p = main(btn) && main(btn).querySelector(`.agx-pop[data-pop="${name}"]`);
+            if (p) p.hidden = false;
+        },
+        close(btn) { const p = btn.closest('.agx-pop'); if (p) p.hidden = true; },
+        backdrop(e) { if (e.target.classList.contains('agx-pop')) e.target.hidden = true; },
+    };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
+})();

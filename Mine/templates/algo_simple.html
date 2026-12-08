@@ -73,6 +73,11 @@
         <span class="agx-hdr-act">
             <span class="ag-last-upd" id="{{ p }}LastUpd"></span>
             <!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
+            <span class="agx-popbtns">
+                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule: signal, order, exit, limits">📜 Rule</button>
+                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'settings')" title="Max trades, premium, stops — locked until Edit">⚙ Settings</button>
+                <button type="button" class="ag-btn ag-btn-strikes agx-bkbtn" data-agx-bk onclick="AgxPop.open(this, 'brokers')" title="Where the whole tab trades: no broker = paper">🧾 Brokers</button>
+            </span>
             <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>
             <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the 🧩 All groups popup on /backtest (⚡ Optimize → {{ pf_title }}){% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
             <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, -1)" title="Previous strategy">‹</button>
@@ -80,14 +85,18 @@
         </span>
     </div>
 
-    <div class="agx-grid3">
+    <div class="agx-pops">
     <!-- ── Rule ─────────────────────────────────────────────────── -->
+    <div class="agx-pop" data-pop="rule" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Rule">
+    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
     <div class="ag-card">
         <div class="ag-card-hdr"><span class="ag-card-title">Rule</span></div>
         <div class="ag-card-body"><div id="{{ p }}Rule" class="agx-rule"></div></div>
-    </div>
+    </div></div></div>
 
     <!-- ── Settings ────────────────────────────────────────────── -->
+    <div class="agx-pop" data-pop="settings" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Settings">
+    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
     <div class="ag-card">
         <div class="ag-card-hdr">
             <span class="ag-card-title">Settings</span>
@@ -129,17 +138,19 @@
             <label class="cpr-num" title="... the stop moves up Y % of the entry premium (0 = no trail)">TSL Y %
                 <input type="number" id="{{ p }}TslY" disabled min="0" max="100" step="0.5" onchange="_stbbSave('{{ key }}', {tsl_y:+this.value})"></label>
         </div>
-    </div>
+    </div></div></div>
 
     <!-- ── Brokers ─────────────────────────────────────────────── -->
+    <div class="agx-pop" data-pop="brokers" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Brokers">
+    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
     <div class="ag-card">
         <div class="ag-card-hdr"><span class="ag-card-title">Brokers</span></div>
         <div class="ag-card-body">
             <div id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
             <div id="{{ p }}Sizing" class="agx-note" style="margin-top:8px" hidden></div>
         </div>
-    </div>
-    </div><!-- .agx-grid3 -->
+    </div></div></div>
+    </div><!-- .agx-pops -->
 
     <!-- ── Today ───────────────────────────────────────────────── -->
     <div class="ag-card">

@@ -340,14 +340,31 @@
         const what = st ? `all ${ns.length} strategies of ${st.title}` : 'this strategy';
         const on = new Set((accounts || []).map(a => a.instance));
         const free = usable(d).filter(b => !on.has(b.instance));
-        el.innerHTML = `<div class="sbk-chips">${(accounts || []).map(a => `<span class="sbk-chip${a.stoppable && a.lots ? '' : ' sbk-bad'}"
-                title="${a.stoppable ? '' : a.type + ' cannot trade this — remove it'}">${esc(a.name)} · ${a.lots ? a.lots + ' lot(s)' : 'no lots'}${st && setAt(st, a.instance).length < ns.length ? ` · on ${setAt(st, a.instance).length} of ${ns.length}` : ''}
-                <button type="button" class="sbk-btn-x" data-chiprm="${a.instance}" title="Remove from ${esc(what)}">✕</button></span>`).join('')
-            || `<span class="sbk-sub">No broker — PAPER.${st ? ` A broker added here trades ${esc(what)}.` : ' Add one to trade live there.'}</span>`}
-            ${free.length ? `<span class="sbk-chip" style="padding:2px 4px"><select data-chipadd><option value="">+ Broker${st ? ' for all ' + ns.length : ''}…</option>${free.map(b =>
-                `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)})${b.active ? '' : ' — off'}</option>`).join('')}</select>
-                <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots title="Lots${st ? ' each' : ''}" style="width:44px">
-                <button type="button" class="sbk-btn" data-chipgo>Add</button></span>` : ''}
+        const acc = accounts || [], live = acc.filter(a => a.stoppable && a.lots);
+        const bk = el.closest('.agx-main') && el.closest('.agx-main').querySelector('[data-agx-bk]');
+        if (bk) { bk.textContent = live.length ? `🧾 Brokers · ${live.length} LIVE` : '🧾 Brokers · Paper'; bk.classList.toggle('agx-bk-live', !!live.length); }
+        const row = a => {
+            const at = st ? setAt(st, a.instance) : [], t = todayAt(st ? at : (d.strategies || []).filter(s => s.n === n), a.instance);
+            const part = st && at.length < ns.length ? ` · on ${at.length} of ${ns.length}` : '';
+            return `<div class="sbk-bk-acct${a.stoppable && a.lots ? '' : ' bad'}" title="${a.stoppable ? '' : esc(a.type) + ' cannot trade this — remove it'}">
+                <span class="sbk-bk-av">${esc((a.type || a.name || '?').slice(0, 2))}</span>
+                <span class="sbk-bk-name"><b>${esc(a.name)}</b><span>${esc(a.type || '')} · slot ${a.instance}${part}</span></span>
+                <span class="sbk-bk-lots">${a.lots ? a.lots + ' lot' + (a.lots === 1 ? '' : 's') + (st ? ' each' : '') : 'no lots'}</span>
+                <span class="sbk-bk-pnl ${pnlCls(t.pnl)}" title="Today at this broker${t.open ? ` · ${t.open} open` : ''}">${t.trades || t.open ? inr(t.pnl) : '—'}</span>
+                <button type="button" class="sbk-bk-rm" data-chiprm="${a.instance}" title="Remove from ${esc(what)}">✕</button></div>`;
+        };
+        el.innerHTML = `<div class="sbk-bk">
+            <div class="sbk-bk-mode${live.length ? ' live' : ''}"><span class="sbk-bk-dot"></span>
+              <div><b>${live.length ? `LIVE at ${live.length} broker${live.length === 1 ? '' : 's'}` : 'PAPER — no broker'}</b>
+              <span class="sbk-sub">${st ? `Common to ${esc(what)}: a broker added or removed here applies to every one of them.` : 'Add a broker to trade live there.'}</span></div></div>
+            ${acc.length ? `<div class="sbk-bk-list">${acc.map(row).join('')}</div>` : ''}
+            ${free.length ? `<div class="sbk-bk-add"><div class="sbk-bk-add-h">Add a broker</div>
+              <div class="sbk-bk-add-row"><select data-chipadd><option value="">Choose an account…</option>${free.map(b =>
+                `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)} · slot ${b.instance})${b.active ? '' : ' — off'}</option>`).join('')}</select>
+                <label>Lots${st ? ' each' : ''} <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots></label>
+                <button type="button" class="sbk-bk-go" data-chipgo>Add</button></div>
+              <span class="sbk-sub">Live from each strategy's next entry, no restart.</span></div>`
+              : `<span class="sbk-sub">Every zerodha / fyers account is already on this tab.</span>`}
 </div>`;
         el.onclick = async e => {
             if (e.target.closest('[data-chipset]')) return openSet(st.id);
