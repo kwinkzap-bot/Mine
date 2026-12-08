@@ -63,7 +63,7 @@ function _strRender(d) {
     run.className = 'ag-badge ' + (d.running ? 'active' : 'inactive');
     document.getElementById('strRunBadgeText').textContent = d.running
         ? (s.enabled ? 'Running' : 'Managing — no new entries')
-        : (s.enabled ? 'Idle (runs 09:00–15:30)' : 'Stopped');
+        : (s.enabled ? 'Idle' : 'Stopped');
 
     _strSetBox('strCadence', s.cadence);
     _strFillEntryDays(s.cadence, s.entry_day);

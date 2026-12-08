@@ -45,6 +45,14 @@
         "/private/tmp/claude-501/s/142432017480/scratchpad/harness/run.py"
       ],
       "port": 5055
+    },
+    {
+      "name": "algo-layout-harness",
+      "runtimeExecutable": "/Users/kavinkumar/Mine/.venv/bin/python",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/s/934584413653/scratchpad/harness.py"
+      ],
+      "port": 5077
     }
   ]
 }

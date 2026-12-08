@@ -8,6 +8,22 @@ import pytest
 from trading_app.algo.simple_trader import simple_trader_algo as algo
 from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
 from trading_app.service import simple_trader_live_engine as sim
+
+# Retired from /algo on 2026-12-08 (sim.RETIRED); the engines still run as the 🏆 / ⭐ portfolio copies, so the
+# live = backtest checks below keep holding them, on the specs as they were.
+SPECS = {**sim.SPECS, **sim.RETIRED}
+
+
+def _prof(n):
+    from trading_app.algo.simple_trader import simple_trader_algo as a
+    return a.PROFILES.get(n) or a.SimpleProfile(SPECS[n])
+
+
+@pytest.fixture(autouse=True)
+def _retired_specs_resolve(monkeypatch):
+    """The live engine reads its spec back from SPECS by number; these tests run the retired specs as they were."""
+    for n, sp in sim.RETIRED.items():
+        monkeypatch.setitem(sim.SPECS, n, sp)
 from trading_app.service import st_touch_break_live_engine as tb
 
 SAI = (70, 71, 72, 73)
@@ -34,7 +50,7 @@ LOOSE = dict(rsi_level=52, rsi_cap=100, bb_mult=0.3, wr_level=-70, cci_level=-10
 
 
 def _s(n):
-    sp = sim.SPECS[n]
+    sp = SPECS[n]
     return dict(sp.params, **LOOSE, spec=n, max_trades=sp.max_trades, entry_start=sp.entry_start,
                 entry_end=sp.fixed['entry_end'], exit_cutoff=sp.fixed['exit_cutoff'],
                 stop_touch=1 if sim.touch_stop(sp) else 0)
@@ -43,7 +59,7 @@ def _s(n):
 def _replay(n, bars, date):
     """One session's candles one at a time; an exit event closes the trade as the thread does (exit_time = the
     clock when it is acted on: the next candle's start for a candle-close exit)."""
-    sp, s = sim.SPECS[n], _s(n)
+    sp, s = SPECS[n], _s(n)
     day = sim.new_day(date)
     out = []
     for i in [i for i, t in enumerate(bars.index) if str(t.date()) == date]:
@@ -61,8 +77,9 @@ def _replay(n, bars, date):
 
 
 def test_the_four_rows_are_the_boards():
-    rows = {n: sim.SPECS[n] for n in SAI}
-    assert [n for n, _k, _p in sim.SAI_TABS] == list(SAI)
+    rows = {n: SPECS[n] for n in SAI}
+    assert sim.SAI_TABS == []
+    assert all(n in sim.RETIRED for n in SAI)   # off /algo since 2026-12-08 (test_simple_trader_live)
     assert all(sp.cls is StAllIndicatorsEngine and sp.kind == 'st' and sp.group == 'sai' for sp in rows.values())
     assert all(sp.symbol == 'NIFTY' and sp.side == 'long' and sp.premium == 250 for sp in rows.values())
     assert all((sp.sl_pct, sp.tsl_x, sp.tsl_y) == (15, 15, 10) for sp in rows.values())
@@ -77,16 +94,16 @@ def test_the_four_rows_are_the_boards():
 
 
 def test_engine_kwargs_carry_the_rows_window_and_stop():
-    kw = sim.engine_kwargs(sim.SPECS[70], {})
+    kw = sim.engine_kwargs(SPECS[70], {})
     assert kw['entry_end'] == '13:00' and kw['exit_cutoff'] == '15:14' and kw['stop_mode'] == 'close'
-    assert sim.engine_kwargs(sim.SPECS[72], {})['stop_mode'] == 'touch'
+    assert sim.engine_kwargs(SPECS[72], {})['stop_mode'] == 'touch'
     # the other kinds keep the 15:14 default
-    assert sim.engine_kwargs(sim.SPECS[1], {})['entry_end'] == '15:14'
+    assert sim.engine_kwargs(SPECS[1], {})['entry_end'] == '15:14'
 
 
 @pytest.mark.parametrize('n', SAI)
 def test_the_live_replay_takes_the_backtests_entries(n):
-    sp = sim.SPECS[n]
+    sp = SPECS[n]
     bars = _bars(sp.bar)
     trades, _ = sp.cls(bars.copy(), **sim.engine_kwargs(sp, _s(n))).run()
     dates = sorted({str(t.date()) for t in bars.index})[-4 if sp.bar == 1 else -8:]
@@ -99,7 +116,7 @@ def test_the_live_replay_takes_the_backtests_entries(n):
 
 
 def test_the_touch_row_exits_on_the_candle_that_traded_through_the_line():
-    sp = sim.SPECS[72]
+    sp = SPECS[72]
     bars = _bars(sp.bar)
     trades, _ = sp.cls(bars.copy(), **sim.engine_kwargs(sp, _s(72))).run()
     stops = {t['entry_time']: t for t in trades if t['exit_reason'] == 'SuperTrend stop'}
@@ -137,7 +154,7 @@ def test_the_touch_stop_is_watched_between_candles_from_the_candle_after_the_ent
 
 
 def test_after_a_touch_stop_the_same_candle_does_not_re_enter():
-    sp = sim.SPECS[72]
+    sp = SPECS[72]
     full = _bars(sp.bar)
     s = dict(_s(72), max_trades=5)
     sig = sp.cls(full.copy(), **sim.engine_kwargs(sp, s)).signals()['signal']
@@ -162,13 +179,13 @@ def test_each_row_is_its_own_algo_flags_files_and_paper_by_default(monkeypatch):
     monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': env.get(name, default))
     monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': env.get(name, default))
     for n in SAI:
-        p = algo.PROFILES[n]
-        assert p.pfx == f'ST{n}' and api._STBB_FLAGS[f'st{n}'] == f'ST{n}'
+        p = _prof(n)
+        assert p.pfx == f'ST{n}'
         assert p.state_file().endswith(f'simple_trader_{n}_state.json')
-        assert algo._label(p.spec).startswith(f'ALL Indicators · {SAI.index(n) + 1}. NIFTY - Buy - ')
+        assert algo._label(p.spec).startswith('ALL Indicators · NIFTY - Buy - ')
         s = algo.settings('u', p)
         assert s['mode'] == 'paper' and s['sl_pct'] == 15 and s['tsl_x'] == 15 and s['tsl_y'] == 10
-        assert s['entry_end'] == sim.SPECS[n].fixed['entry_end'] and s['stop_touch'] == (1 if n == 72 else 0)
+        assert s['entry_end'] == SPECS[n].fixed['entry_end'] and s['stop_touch'] == (1 if n == 72 else 0)
 
 
 def test_the_event_blackout_group_is_its_own():

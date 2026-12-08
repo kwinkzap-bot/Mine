@@ -8,6 +8,22 @@ from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import simple_trader_live_engine as sim
 
+# Retired from /algo on 2026-12-08 (sim.RETIRED); the engines still run as the 🏆 / ⭐ portfolio copies, so the
+# live = backtest checks below keep holding them, on the specs as they were.
+SPECS = {**sim.SPECS, **sim.RETIRED}
+
+
+def _prof(n):
+    from trading_app.algo.simple_trader import simple_trader_algo as a
+    return a.PROFILES.get(n) or a.SimpleProfile(SPECS[n])
+
+
+@pytest.fixture(autouse=True)
+def _retired_specs_resolve(monkeypatch):
+    """The live engine reads its spec back from SPECS by number; these tests run the retired specs as they were."""
+    for n, sp in sim.RETIRED.items():
+        monkeypatch.setitem(sim.SPECS, n, sp)
+
 ANCHOR = pd.Timedelta(hours=9, minutes=15)
 
 
@@ -77,7 +93,7 @@ def test_live_takes_the_backtests_trades_on_the_same_minutes(n):
     """Each row's own rule (shorter lines so 30 synthetic sessions trade): every backtest trade is entered live
     at the same minute and side and leaves for the same reason at the same minute. The one place they may part
     is a day two setups waited at once — the backtest books them in signal order, which needs hindsight."""
-    spec = sim.SPECS[n]
+    spec = SPECS[n]
     s = dict(spec.fixed, **spec.params, entry_start='09:30', max_trades=spec.max_trades)
     s.update(slow_len=60, medium_len=30, fast_len=12, pullback_bars=12)
     bar = spec.bar
@@ -189,8 +205,9 @@ def test_the_window_runs_out():
 
 
 def test_the_hull_tabs_are_the_five_ticked_rows_of_5_dec():
-    assert [n for n, _, _ in sim.HULL_TABS] == [16, 17, 18, 67, 68]
-    a, b, c, d, e = (sim.SPECS[n] for n in (16, 17, 18, 67, 68))
+    assert sim.HULL_TABS == []
+    assert all(n in sim.RETIRED for n in (16, 17, 18, 67, 68))   # off /algo since 2026-12-08 (test_simple_trader_live)
+    a, b, c, d, e = (SPECS[n] for n in (16, 17, 18, 67, 68))
     assert (a.bar, a.params['medium_len'], a.params['max_wait'], a.params['slope_bars'], a.params['stop_buffer'],
             a.params['breakeven_rr'], a.params['lock_to_rr'], a.fixed['stop_mode'], a.fixed['entry_end'],
             a.fixed['exit_cutoff'], a.max_trades) == (5, 100, 5, 2, 15.0, 0.75, 0.25, 'two_bar', '12:30', '15:15', 3)
@@ -210,12 +227,12 @@ def test_the_settings_and_label_of_a_hull_tab(monkeypatch):
     from trading_app.algo.simple_trader import simple_trader_algo as algo
     monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': {'ST17_DIRECTION': 'short'}.get(name, default))
     monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': default)
-    s = algo.settings('u', algo.PROFILES[17])
+    s = algo.settings('u', _prof(17))
     assert s['mode'] == 'paper' and s['direction'] == 'short' and s['bar'] == 5 and s['slow_slope'] is True
     assert s['slow_len'] == 300 and isinstance(s['slow_len'], int) and s['rr'] == 0
     assert s['sl_pct'] == 25 and s['trail_atr'] == 4 and s['breakeven_rr'] == 1.5
-    assert algo.PROFILES[16].label == 'Hull Suite · 1. NIFTY - Both - 5m - #11'
-    assert algo.PROFILES[68].label == 'Hull Suite · 5. NIFTY - Both - 15m - #23'
+    assert _prof(16).label == 'Hull Suite · NIFTY - Both - 5m - #11'
+    assert _prof(68).label == 'Hull Suite · NIFTY - Both - 15m - #23'
 
 
 # ── the thread, in paper mode (Simple Trader chassis, profile 16) ─────────────────────────────
@@ -280,7 +297,7 @@ def test_the_paper_thread_takes_the_backtests_trades_minute_by_minute(paper16):
     ticked a few seconds after every minute: every trade the backtest takes on those days is taken, in paper,
     at the same minute and side, and booked."""
     m = _minutes(days=16, seed=3)
-    pr = algo.PROFILES[16]
+    pr = _prof(16)
     s = algo.settings('u', pr)
     s.update(entry_start=pr.spec.entry_start, max_trades=s['max_trades'])
     s = dict(pr.spec.fixed, **s)

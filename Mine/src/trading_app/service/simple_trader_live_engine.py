@@ -380,14 +380,8 @@ for _sp in (
     SPECS[_sp.n] = _sp
 
 # The 3 SuperTrend top tab's sub-tabs: (spec number, page key, DOM prefix). One index row on the page (SENSEX 54-60,
-# NIFTY 61, BANKNIFTY 62-66), each index numbering its own (tst_serial), as ST Touch Break does.
+# NIFTY 61, BANKNIFTY 62-66), each index numbering its own, as ST Touch Break does.
 TST_TABS = [(n, f'tst-{n}', f'ts{n}') for n, sp in SPECS.items() if sp.kind == 'tst']
-
-
-def tst_serial(n: int) -> int:
-    """The number /algo, /backtest and the alerts show for 3 SuperTrend spec `n`: its place among its index's tabs."""
-    sym = SPECS[n].symbol
-    return [m for m, _k, _p in TST_TABS if SPECS[m].symbol == sym].index(n) + 1
 
 
 _SAI_GATES = ('st', 'rsi', 'bb', 'wr', 'cci', 'ema', 'pivot', 'cpr')
@@ -465,7 +459,7 @@ SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 
 # its own threads, books (simple_trader_<n>_*.json) and flags (ST<n>_*, BROKER_<i>_ST<n>_ACTIVE|LOTS): assigning a broker
 # here trades the set without touching the original tabs, and the original tabs' ST<n>_* overrides are NOT carried over
 # (a copy reads the backtest row's numbers). `portfolio` keeps them off MINE_TABS / HULL_TABS / TST_TABS / SAI_TABS.
-PORTFOLIOS = {'ar1': '🏆 All-round #1'}
+PORTFOLIOS = {'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1'}
 AR1_FIRST = 74
 AR1_SOURCES = (2, 3, 5, 7,                      # Simple Trader
                10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
@@ -481,14 +475,18 @@ def family(sp: 'Spec') -> str:
     return _KIND_NAME.get(sp.kind, 'Simple Trader')
 
 
-def _ar1_copy(n: int, src: int) -> 'Spec':
-    o = SPECS[src]
+def _pf_copy(n: int, o: 'Spec', pf: str, source) -> 'Spec':
+    """Spec `n` on portfolio tab `pf`: a copy of `o` (same engine, numbers, window, stops), its own params / fixed."""
     sp = copy.copy(o)
-    sp.n, sp.portfolio, sp.source = n, 'ar1', src
+    sp.n, sp.portfolio, sp.source = n, pf, source
     sp.params, sp.fixed = dict(o.params), dict(o.fixed)
     if not sp.tab:                              # Simple Trader 1-7 carry no tab name
         sp.tab = f'{sp.symbol} - {o.name}'
     return sp
+
+
+def _ar1_copy(n: int, src: int) -> 'Spec':
+    return _pf_copy(n, SPECS[src], 'ar1', src)
 
 
 def _ar1_new(n: int, sp: 'Spec') -> 'Spec':
@@ -496,6 +494,7 @@ def _ar1_new(n: int, sp: 'Spec') -> 'Spec':
     return sp
 
 
+_SAI_ROW_IDS = ('m3', 'c2', 'c5', 'b3', 'b4', 'd1', 'd3', 'e2', 'e3', 'e4', 'g1', 's1', 's2', 's5', 's6', 'w1')
 _AR1_NEW = (
     #   n   tab                                  bar gates                          len fac  bb  bbx rsi  %R   cci  cpr  stop     from     until  /day sq-off
     _all_ind(0, 'NIFTY - Buy - 1m - #3', 1, 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', 7, 1.5, 20, 3, 70, -30, 0, 0.2, 'close', '09:15', '15:14', 3, '15:14'),
@@ -528,6 +527,51 @@ for _i, _sp in enumerate(_AR1_NEW):
     SPECS[_n] = _ar1_new(_n, _sp)
 # The tab's sub-tabs in the set's order: (spec number, page key, DOM prefix).
 AR1_TABS = [(n, f'ar1-{n}', f'ar{n}') for n, sp in SPECS.items() if sp.portfolio == 'ar1']
+
+
+# ── ⭐ Best score #1: a second portfolio tab (2026-12-08) ──────────────────────────────────────────────────────────
+# The 🧩 All groups popup's ⚡ Optimize ⭐ Best score #1 set (29 rows), at the user's ask: "convert this Best Score #1 to
+# the Algo live in a separate tab as like in All-round #1". Specs 111-139, built exactly as 🏆's: a copy of the live spec
+# (`source`), or of the backtest-only 🎓 ALL Indicators row (`source` None) — the 10 rows 🏆 already holds are copied
+# from there, three (c3, b1, s3) are new. Own threads, books, flags and brokers; neither the original tabs nor 🏆 change.
+_SAI_ROWS = dict(zip(_SAI_ROW_IDS, (SPECS[AR1_FIRST + len(AR1_SOURCES) + i] for i in range(len(_SAI_ROW_IDS)))))
+_SAI_ROWS.update(
+    c3=_all_ind(0, 'NIFTY - Buy - 3m - #3 · SL 12', 3, 'ST+BB+%R+CCI+PP+CPR', 7, 2, 15, 3, 60, -40, 150, 0.2, 'close', '09:15', '15:14', 5, '15:14',
+                sl_pct=12, tsl_x=10, tsl_y=5),
+    b1=_all_ind(0, 'BANKNIFTY - Buy - 1m - #1', 1, 'ST+BB+EMA+PP+CPR', 7, 1.5, 20, 3.5, 60, -30, 100, 0.2, 'close', '09:15', '15:14', 2, '15:14',
+                symbol='BANKNIFTY', premium=500, sl_pct=12, tsl_x=10, tsl_y=5),
+    s3=_all_ind(0, 'SENSEX - Buy - 1m - #3', 1, 'ST+BB+%R+CCI+PP+CPR', 7, 2.5, 20, 3.5, 60, -40, 0, 0.2, 'touch', '09:15', '15:14', 5, '15:14',
+                symbol='SENSEX', premium=500, sl_pct=15, tsl_x=10, tsl_y=5),
+)
+BS1_FIRST = 111
+BS1_ROWS = (2, 3, 5, 7,                              # Simple Trader 2 3 5 7
+            10, 34, 37, 39, 19, 25, 29,             # ST Touch Break NIFTY 3 · BANKNIFTY 3 6 8 · SENSEX 1 7 11
+            66, 58, 60,                             # 3 SuperTrend BANKNIFTY #29 · SENSEX #34 #40
+            70, 71, 'c2', 'c3',                     # ALL Indicators NIFTY 1m #1 #2, 3m #2 #3 · SL 12
+            'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1',   # BANKNIFTY 1m #1 #3, 2m #1, 3m #2 #3 #4, 15m #1
+            's2', 's3', 's5', 's6')                 # SENSEX 1m #2 #3 #5 #6
+for _i, _r in enumerate(BS1_ROWS):
+    SPECS[BS1_FIRST + _i] = (_pf_copy(BS1_FIRST + _i, SPECS[_r], 'bs1', _r) if isinstance(_r, int)
+                             else _pf_copy(BS1_FIRST + _i, _SAI_ROWS[_r], 'bs1', None))
+BS1_TABS = [(n, f'bs1-{n}', f'bs{n}') for n, sp in SPECS.items() if sp.portfolio == 'bs1']
+# Every portfolio tab's sub-tabs, by id.
+PF_TABS = {'ar1': AR1_TABS, 'bs1': BS1_TABS}
+
+# ── Retired from /algo (2026-12-08) ──────────────────────────────────────────────────────────────────────────────────
+# The user: "remove the Hull Suite, 3 SuperTrend, All Indicator and its all data … only in the Algo route not in the
+# backtest". Their own live specs (Hull Suite 16-18 + 67-68, 3 SuperTrend 54-66, ALL Indicators 70-73) leave SPECS, so no
+# thread, /api/algo/simple-trader-<n> route, broker flag, Compare key or /algo tab is made for them. They stay here only as
+# the templates the 🏆 / ⭐ copies above were built from (those copies, specs 74-139, keep trading on their own tabs).
+# Their books were archived as simple_trader_<n>_*.removed-20261208.json and their env lines removed (backup
+# scratch/Mine.env.bak-20261208-retire). /backtest is untouched: its 🌀 / 🟢 / 🎓 ★ rows are its own (backtest.js).
+RETIRED: Dict[int, 'Spec'] = {n: SPECS.pop(n) for n in [n for n, sp in SPECS.items()
+                                                         if not sp.portfolio and (sp.kind in ('hs', 'tst') or sp.group == 'sai')]}
+HULL_TABS, TST_TABS, SAI_TABS = [], [], []
+
+
+def pf_serial(n: int) -> int:
+    """The number spec `n` carries on its portfolio tab (1 … the set's size)."""
+    return [m for m, _k, _p in PF_TABS[SPECS[n].portfolio]].index(n) + 1
 
 
 def ar1_serial(n: int) -> int:
@@ -714,5 +758,5 @@ def option_type(t: Dict[str, Any]) -> str:
     return 'CE' if t['type'] == 'Long' else 'PE'
 
 
-__all__ = ['SPECS', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'tst_serial', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
+__all__ = ['SPECS', 'RETIRED', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'BS1_TABS', 'PF_TABS', 'pf_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
            'engine_kwargs', 'brokerage_for', 'touch_stop']

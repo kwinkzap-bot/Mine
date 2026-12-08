@@ -298,21 +298,21 @@ def test_groups_are_read_from_each_callers_tag():
     assert eb.group_of('CPR') == 'cpr' and eb.group_of('Straddle') == 'straddle'
     assert eb.group_of('TgCall NIFTY 23150 CE') == 'tg'
     assert eb.group_of('ST1') == 'st' and eb.group_of('ST8') == 'stb'
-    assert eb.group_of('ST16') == 'hull' and eb.group_of('ST54') == 'tst'
+    assert eb.group_of('ST89') == 'tst' and eb.group_of('ST93') == 'sai'   # 🏆 copies (their own tabs retired 2026-12-08)
 
 
 def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rbi):
     now = at('2027-02-05', '10:05')
     assert eb.allowed()['tst'] is False
-    assert eb.blocked(now, 'ST54') and eb.blocked(now, 'SC')
+    assert eb.blocked(now, 'ST89') and eb.blocked(now, 'SC')
     eb.set_allow({'tst': True})
-    assert eb.blocked(now, 'ST54') is None
+    assert eb.blocked(now, 'ST89') is None
     assert eb.blocked(now, 'SC') and eb.blocked(now, 'ST8')
     # adding an event keeps the switches, and they can be turned back off
     eb.add({'date': '2027-04-09', 'start': '10:00', 'end': '10:15'})
     assert eb.allowed()['tst'] is True
     eb.set_allow({'tst': False})
-    assert eb.blocked(now, 'ST54')
+    assert eb.blocked(now, 'ST89')
     with pytest.raises(ValueError):
         eb.set_allow({'nope': True})
 

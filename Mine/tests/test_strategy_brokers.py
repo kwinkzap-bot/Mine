@@ -73,12 +73,12 @@ def test_an_unsupported_or_switched_off_broker_does_not_make_it_live(env):
 
 def test_assign_writes_active_and_lots_and_goes_live(env):
     path, _ = env
-    r = sbk.assign(USER, [8, 16], 1, 3)
-    assert r['assigned'] == [8, 16] and r['lots'] == 3
+    r = sbk.assign(USER, [8, 1], 1, 3)
+    assert r['assigned'] == [8, 1] and r['lots'] == 3
     text = path.read_text()
-    for n in (8, 16):
+    for n in (8, 1):
         assert f'BROKER_1_ST{n}_ACTIVE=true' in text and f'BROKER_1_ST{n}_LOTS=3' in text
-    assert _mode(8) == 'live' and _mode(16) == 'live'
+    assert _mode(8) == 'live' and _mode(1) == 'live'
     a = sbk.assignments(USER)
     assert [(x['instance'], x['lots']) for x in a[8]] == [(1, 3)]
 
@@ -104,10 +104,10 @@ def test_removing_the_last_broker_is_paper_and_keeps_the_lots(env):
 def test_replace_takes_the_broker_off_every_other_strategy(env):
     sbk.assign(USER, [8, 9, 10], 1, 1)
     sbk.assign(USER, [10], 2, 1)
-    r = sbk.assign(USER, [10, 16], 1, 2, replace=True)
+    r = sbk.assign(USER, [10, 1], 1, 2, replace=True)
     assert sorted(r['removed']) == [8, 9]
     on1 = sorted(n for n, rows in sbk.assignments(USER).items() if any(x['instance'] == 1 for x in rows))
-    assert on1 == [10, 16]
+    assert on1 == [1, 10]
     assert [x['instance'] for x in sbk.assignments(USER)[10]] == [1, 2]       # broker 2 untouched
 
 
@@ -130,29 +130,31 @@ def test_overview_lists_paper_and_live(env):
     by = {s['n']: s for s in d['strategies']}
     assert by[8]['mode'] == 'live' and by[9]['mode'] == 'paper'
     assert [b['instance'] for b in d['brokers'] if b['eligible']] == [1, 2, 7]
-    assert by[8]['group'] == 'ST Touch Break' and by[16]['group'] == 'Hull Suite'
+    assert by[8]['group'] == 'ST Touch Break' and 16 not in by   # Hull Suite's own tabs retired 2026-12-08
 
 
 # ── ⚡ Optimize rows → live strategies ───────────────────────────────────────
 
 def test_resolve_maps_specs_and_tabs_and_lists_backtest_only_rows():
     from trading_app.service import simple_trader_live_engine as sim
-    hs = next(n for n, s in sim.SPECS.items() if s.kind == 'hs')
-    tst = next(n for n, s in sim.SPECS.items() if s.kind == 'tst' and s.symbol == 'BANKNIFTY')
-    sai = next(n for n, s in sim.SPECS.items() if s.group == 'sai')
+    # Hull Suite / 3 SuperTrend / ALL Indicators have no tab of their own since 2026-12-08: such a row is missing here
+    # (a portfolio copy of it is still found, under r['portfolios'])
+    hs = next(n for n, s in sim.RETIRED.items() if s.kind == 'hs')
+    tst = next(n for n, s in sim.RETIRED.items() if s.kind == 'tst' and s.symbol == 'BANKNIFTY')
+    sai = next(n for n, s in sim.RETIRED.items() if s.group == 'sai')
     rows = [
         {'name': 'ST 1', 'spec': 1},
         {'name': 'Touch', 'spec': 8},
-        {'name': 'Hull', 'kind': 'hs', 'symbol': 'NIFTY', 'tab': sim.SPECS[hs].tab},
-        {'name': '3ST', 'kind': 'tst', 'symbol': 'BANKNIFTY', 'tab': '  ' + sim.SPECS[tst].tab.upper()},
-        {'name': 'SAI', 'kind': 'sai', 'symbol': 'NIFTY', 'tab': sim.SPECS[sai].tab},
+        {'name': 'Hull', 'kind': 'hs', 'symbol': 'NIFTY', 'tab': sim.RETIRED[hs].tab},
+        {'name': '3ST', 'kind': 'tst', 'symbol': 'BANKNIFTY', 'tab': '  ' + sim.RETIRED[tst].tab.upper()},
+        {'name': 'SAI', 'kind': 'sai', 'symbol': 'NIFTY', 'tab': sim.RETIRED[sai].tab},
         {'name': 'backtest only'},
-        {'name': 'wrong index', 'kind': 'sai', 'symbol': 'SENSEX', 'tab': sim.SPECS[sai].tab},
+        {'name': 'wrong index', 'kind': 'sai', 'symbol': 'SENSEX', 'tab': sim.RETIRED[sai].tab},
         {'name': 'dup', 'spec': 8},
     ]
     r = sbk.resolve(rows)
-    assert [f['n'] for f in r['found']] == [1, 8, hs, tst, sai]
-    assert r['missing'] == ['backtest only', 'wrong index']
+    assert [f['n'] for f in r['found']] == [1, 8]
+    assert r['missing'] == ['Hull', '3ST', 'SAI', 'backtest only', 'wrong index']
 
 
 # ── routes ──────────────────────────────────────────────────────────────────

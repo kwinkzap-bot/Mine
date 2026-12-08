@@ -32,14 +32,15 @@ for (let n = 1; n <= 7; n++) {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: 'sai', label: `ALL Indicators · ${i + 1}. ${m.tab}`, sai: true };
 });
-// 🏆 All-round #1 (specs 74-110), window.AR1_TABS: one tab, 37 copies of every family. Each sub-tab keeps its family's
+// 🏆 All-round #1 (specs 74-110): one tab, 37 copies of every family. Each sub-tab keeps its family's
 // rule line and fields (`kind`); `solo` = only the open sub-tab polls (37 at once would be 7 requests a second).
-(window.AR1_TABS || []).forEach(m => {
+// ⭐ Best score #1 (specs 111-139) the same way: window.PF_SETS holds every portfolio tab, `group` = its id.
+(window.PF_SETS || []).forEach(s => s.tabs.forEach(m => {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: m.symbol || 'NIFTY', pfx: 'ST' + m.n, simple: true,
-                     group: 'ar1', solo: true, label: `🏆 All-round #1 · ${m.serial}. ${m.family} · ${m.tab}`,
+                     group: s.id, solo: true, label: `${s.title} · ${m.serial}. ${m.family} · ${m.tab}`,
                      touch: m.kind === 'mine', hull: m.kind === 'hull', tst: m.kind === 'tst', sai: m.kind === 'sai',
                      fut: m.source === 4 || m.source === 5 };
-});
+}));
 Object.values(_STBB).forEach(c => Object.assign(c, { timer: null, mode: null, book: 'all', history: [] }));
 
 const _stbbEl = (c, id) => document.getElementById(c.p + id);
@@ -89,7 +90,7 @@ function _stbbRender(c, key, d) {
 
     const run = _stbbEl(c, 'RunBadge');
     run.className = 'ag-badge ' + (d.running ? 'active' : 'inactive');
-    _stbbEl(c, 'RunBadgeText').textContent = d.running ? 'Running' : (s.enabled ? 'Idle (runs 09:00–15:30)' : 'Stopped');
+    _stbbEl(c, 'RunBadgeText').textContent = d.running ? 'Running' : (s.enabled ? 'Idle' : 'Stopped');
 
     const set = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
     if (d.symbol) c.sym = d.symbol;
@@ -141,9 +142,12 @@ function _stbbRender(c, key, d) {
         + `no target, no stop — exits when SuperTrend turns against the trade, square-off 15:14`
         + (s.backstop_pct ? ` · broker backstop SL-M ${s.backstop_pct}% below the fill` : '');
 
+    if (window.AgxRule) window.AgxRule(_stbbEl(c, 'Rule'));   // the Rule card's labelled rows (algo_rail.js)
+
     if (window.StratBrokers) {
-        if (c.solo) window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key));   // the 🏆 tab: tab-wide
-        else window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
+        if (c.solo) window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key), _stbbEl(c, 'SetAct'));   // the 🏆 tab: tab-wide
+        // the Brokers card's chips — on a portfolio tab they add / remove a broker for every strategy of it
+        window.StratBrokers.chips(_stbbEl(c, 'Accounts'), +c.pfx.slice(2), d.accounts || [], () => _stbbFetchStatus(key));
     }
 
     const st = d.state || {};

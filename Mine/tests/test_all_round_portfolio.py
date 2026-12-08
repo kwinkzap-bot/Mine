@@ -61,16 +61,17 @@ def test_thirty_seven_specs_on_their_own_tab_numbered_1_to_37():
 
 
 def test_the_original_tabs_are_untouched():
-    assert [n for n, _k, _p in sim.SAI_TABS] == [70, 71, 72, 73]
-    for tabs in (sim.MINE_TABS, sim.HULL_TABS, sim.TST_TABS, sim.SAI_TABS):
-        assert not any(sim.SPECS[n].portfolio for n, _k, _p in tabs)
+    # Hull Suite / 3 SuperTrend / ALL Indicators' own tabs were retired on 2026-12-08; their copies here stay
+    assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
+    assert not any(sim.SPECS[n].portfolio for n, _k, _p in sim.MINE_TABS)
     assert all(not sim.SPECS[n].portfolio for n in sim.SPECS if n < 74)
-    assert algo._label(sim.SPECS[70]) == 'ALL Indicators · 1. NIFTY - Buy - 1m - #1'
+    assert all(sim.SPECS[n].portfolio == 'bs1' for n in sim.SPECS if n > 110)
+    assert algo._label(sim.RETIRED[70]) == 'ALL Indicators · NIFTY - Buy - 1m - #1'
 
 
 @pytest.mark.parametrize('n,src', list(zip(AR1, SOURCES)))
 def test_each_copy_is_its_source(n, src):
-    c, o = sim.SPECS[n], sim.SPECS[src]
+    c, o = sim.SPECS[n], sim.SPECS.get(src) or sim.RETIRED[src]   # a retired source still templates its copy
     assert c.source == src and c is not o
     for f in ('name', 'cls', 'kind', 'group', 'symbol', 'data', 'bar', 'side', 'premium', 'entry_start',
               'sl_pct', 'tsl_x', 'tsl_y', 'max_trades', 'params', 'fixed', 'rule'):
@@ -141,8 +142,8 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
     for n in (93, 94, 95):            # three NIFTY 1-minute portfolio rows: one read
         algo.SimpleTraderAlgo('u', algo.PROFILES[n])._history_rows(feed, day)
     assert len(calls) == 1
-    algo.SimpleTraderAlgo('u', algo.PROFILES[70])._history_rows(feed, day)   # its own tab: reads as before
-    algo.SimpleTraderAlgo('u', algo.PROFILES[71])._history_rows(feed, day)
+    algo.SimpleTraderAlgo('u', algo.SimpleProfile(sim.RETIRED[70]))._history_rows(feed, day)   # not a portfolio's: reads as before
+    algo.SimpleTraderAlgo('u', algo.SimpleProfile(sim.RETIRED[71]))._history_rows(feed, day)
     assert len(calls) == 3
     algo._SharedReads._cache.clear()
 
@@ -151,10 +152,9 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
 
 def _set_rows():
     rows = [{'name': f'st{n}', 'spec': n} for n in SOURCES[:15]]
-    rows += [{'name': sim.SPECS[n].tab, 'kind': 'tst', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab}
-             for n in (66, 57, 58, 60)]
-    rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab}
-             for n in (70, 71)]
+    old = sim.RETIRED                   # 3 SuperTrend / ALL Indicators: own tabs retired 2026-12-08, copies here stay
+    rows += [{'name': old[n].tab, 'kind': 'tst', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (66, 57, 58, 60)]
+    rows += [{'name': old[n].tab, 'kind': 'sai', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (70, 71)]
     rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab,
               'own': False} for n in range(95, 111)]
     return rows
@@ -162,8 +162,8 @@ def _set_rows():
 
 def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
     r = sbk.resolve(_set_rows())
-    assert [f['n'] for f in r['found']] == list(SOURCES) and len(r['missing']) == 16
-    (pf,) = r['portfolios']
+    assert [f['n'] for f in r['found']] == [n for n in SOURCES if n in sim.SPECS] and len(r['missing']) == 22
+    pf = next(p for p in r['portfolios'] if p['id'] == 'ar1')
     assert pf['id'] == 'ar1' and pf['size'] == 37 and not pf['missing']
     assert [f['n'] for f in pf['found']] == AR1
 
@@ -171,7 +171,7 @@ def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
 def test_a_copy_is_never_mistaken_for_its_original():
     sp = sim.SPECS[90]                 # the copy of 57 — same kind, symbol and tab
     r = sbk.resolve([{'name': 'x', 'kind': 'tst', 'symbol': sp.symbol, 'tab': sp.tab}, {'name': 'y', 'spec': 90}])
-    assert [f['n'] for f in r['found']] == [57] and r['missing'] == ['y']
+    assert r['found'] == [] and r['missing'] == ['x', 'y']        # 57's own tab was retired 2026-12-08
 
 
 BASE = """BROKER_1_TYPE=zerodha
@@ -208,7 +208,7 @@ def test_replace_on_own_tabs_leaves_the_portfolio_alone(env):
 def test_overview_marks_the_portfolio(env):
     d = sbk.overview('u')
     by = {s['n']: s for s in d['strategies']}
-    assert by[95]['portfolio'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[70]['portfolio'] == ''
+    assert by[95]['portfolio'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[8]['portfolio'] == '' and 70 not in by
 
 
 def test_each_portfolio_spec_has_its_routes():

@@ -1,67 +1,101 @@
     <!-- ════════════════════════════════════════════════════════ -->
-    <!-- Simple Trader {{ n }} — the Backtest page's Simple Trader   -->
-    <!-- strategy {{ n }} run live on index options. One template,    -->
-    <!-- seven tabs (algo_simple.html + static/js/algo_stbb.js; the   -->
-    <!-- thread is algo/simple_trader/).                               -->
+    <!-- Simple Trader-chassis strategy {{ n }} ({{ key }}): Simple Trader 1-7, ST Touch Break, Hull Suite,   -->
+    <!-- 3 SuperTrend, ALL Indicators and the portfolio tabs. One template, one sub-tab each              -->
+    <!-- (static/js/algo_stbb.js; the thread is algo/simple_trader/).                                     -->
+    <!-- Layout (2026-12-08): a strategy list on the left (static/js/algo_rail.js) and the strategy's     -->
+    <!-- header, Rule / Settings / Brokers, Today and Trade History on the right (static/css/algo_v2.css). -->
+    <!-- Every id below is the one algo_stbb.js writes to.                                                 -->
     <!-- ════════════════════════════════════════════════════════ -->
     <div class="ag-panel" id="algo-{{ key }}-panel">
 
-    {% if pf %}{% set pf_tabs = ar1_tabs %}
-    {% elif group == 'mine' %}{% set idx_tabs = mine_tabs|selectattr('symbol', 'equalto', symbol)|list %}
-    <div class="ag-subtabs ag-index-tabs">
-        {% for sym in mine_tabs|map(attribute='symbol')|unique %}{% set first = mine_tabs|selectattr('symbol', 'equalto', sym)|first %}<button class="ag-subtab{% if sym == symbol %} active{% endif %}" onclick="algoSwitch('{{ first.key }}')" title="ST Touch Break on {{ sym }} options">{{ sym }}</button>
-        {% endfor %}
-    </div>
-    {% elif group == 'tst' %}{% set idx_tabs = tst_tabs|selectattr('symbol', 'equalto', symbol)|list %}
-    <div class="ag-subtabs ag-index-tabs">
-        {% for sym in tst_tabs|map(attribute='symbol')|unique %}{% set first = tst_tabs|selectattr('symbol', 'equalto', sym)|first %}<button class="ag-subtab{% if sym == symbol %} active{% endif %}" onclick="algoSwitch('{{ first.key }}')" title="3 SuperTrend on {{ sym }} options">{{ sym }}</button>
-        {% endfor %}
-    </div>
+    {# The rows of the list: every strategy of this top tab, in its sub-tab order. #}
+    {% set rl = namespace(rows=[], fam='', combined='') %}
+    {% if pf %}
+        {% for m in pf_tabs %}{% set rl.rows = rl.rows + [{'key': m.key, 'n': m.n, 'serial': m.serial, 'tab': m.tab, 'fam': m.family, 'sym': m.symbol}] %}{% endfor %}
+        {% set rl.fam = pf_title %}{% set rl.combined = 'pfCombinedOpen(' ~ (pf|tojson) ~ ', ' ~ (pf_title|tojson) ~ ', ' ~ (pf_tabs|tojson) ~ ')' %}
+    {% elif group == 'mine' %}
+        {% for m in mine_tabs %}{% set rl.rows = rl.rows + [{'key': m.key, 'n': m.n, 'serial': m.serial, 'tab': m.tab, 'fam': m.symbol, 'sym': m.symbol}] %}{% endfor %}
+        {% set rl.fam = 'ST Touch Break' %}{% set rl.combined = 'mineCombinedOpen(' ~ (mine_tabs|tojson) ~ ')' %}
+    {% elif group == 'tst' %}
+        {% for m in tst_tabs %}{% set rl.rows = rl.rows + [{'key': m.key, 'n': m.n, 'serial': m.serial, 'tab': m.tab, 'fam': m.symbol, 'sym': m.symbol}] %}{% endfor %}
+        {% set rl.fam = '3 SuperTrend' %}{% set rl.combined = 'tstCombinedOpen(' ~ (tst_tabs|tojson) ~ ')' %}
+    {% elif group == 'hull' %}
+        {% for m in hull_tabs %}{% set rl.rows = rl.rows + [{'key': m.key, 'n': m.n, 'serial': loop.index, 'tab': m.tab, 'fam': 'NIFTY', 'sym': 'NIFTY'}] %}{% endfor %}
+        {% set rl.fam = 'Hull Suite' %}{% set rl.combined = 'hullCombinedOpen(' ~ (hull_tabs|tojson) ~ ')' %}
+    {% elif group == 'sai' %}
+        {% for m in sai_tabs %}{% set rl.rows = rl.rows + [{'key': m.key, 'n': m.n, 'serial': loop.index, 'tab': m.tab, 'fam': 'NIFTY', 'sym': 'NIFTY'}] %}{% endfor %}
+        {% set rl.fam = 'ALL Indicators' %}{% set rl.combined = 'saiCombinedOpen(' ~ (sai_tabs|tojson) ~ ')' %}
+    {% else %}
+        {% for i in range(1, 8) %}{% set s = 'SENSEX' if i > 5 else 'NIFTY' %}{% set rl.rows = rl.rows + [{'key': 'simple-' ~ i, 'n': i, 'serial': i, 'tab': names[i], 'fam': s, 'sym': s}] %}{% endfor %}
+        {% set rl.fam = 'Simple Trader' %}{% set rl.combined = 'simpleCombinedOpen()' %}
     {% endif %}
-    <div class="ag-subtabs">
-        {% if pf %}{% for m in pf_tabs %}{% if loop.first or m.family != loop.previtem.family %}<span class="ag-pf-fam" style="align-self:center;font-size:11px;opacity:.65;margin:0 2px 0 8px">{{ m.family }}</span>{% endif %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="{{ ar1_title }} · {{ m.serial }}. {{ m.family }} · {{ m.tab }} (flags ST{{ m.n }}_*{% if m.source %}; a copy of spec {{ m.source }}{% endif %})">{{ m.serial }}. {{ m.tab }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='ar1CombinedOpen({{ pf_tabs|tojson }})' title="All {{ pf_tabs|length }} {{ ar1_title }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% elif group == 'mine' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ST Touch Break · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='mineCombinedOpen({{ idx_tabs|tojson }})' title="All the live ST Touch Break {{ symbol }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% elif group == 'hull' %}{% for m in hull_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="Hull Suite · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='hullCombinedOpen({{ hull_tabs|tojson }})' title="All the live Hull Suite algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% elif group == 'sai' %}{% for m in sai_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="ALL Indicators · {{ loop.index }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ loop.index }}. {{ m.tab }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='saiCombinedOpen({{ sai_tabs|tojson }})' title="All the live ALL Indicators algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% elif group == 'tst' %}{% for m in idx_tabs %}<button class="ag-subtab{% if key == m.key %} active{% endif %}" onclick="algoSwitch('{{ m.key }}')" title="3 SuperTrend · {{ m.serial }}. {{ m.tab }} (flags ST{{ m.n }}_*)">{{ m.serial }}. {{ m.tab }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick='tstCombinedOpen({{ idx_tabs|tojson }})' title="All the live 3 SuperTrend {{ symbol }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
-        {% else %}{% for n in range(1, 8) %}<button class="ag-subtab{% if key == 'simple-' ~ n %} active{% endif %}" onclick="algoSwitch('simple-{{ n }}')" title="{{ names[n] }}">{{ n }}</button>
-        {% endfor %}
-        <button class="ag-btn ag-btn-strikes" style="margin-left:auto" onclick="simpleCombinedOpen()" title="All seven live Simple Trader algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>{% endif %}
-    </div>
+    {% set me = rl.rows|selectattr('key', 'equalto', key)|first %}
 
-    {% if pf %}<!-- The whole tab: paper / live, threads, today's ₹, 🧾 Brokers, ▶ Start all / ■ Stop all (StratBrokers.setBar). -->
-    <div class="sbk-setbar" id="{{ p }}SetBar"><span class="sbk-sub">Loading…</span></div>
+    <div class="agx-shell" data-agx-panel="{{ key }}">
+
+    <!-- ── Strategy list ───────────────────────────────────────── -->
+    <aside class="agx-rail">
+        <div class="agx-rail-h">
+            <input type="search" class="agx-search" placeholder="Search {{ rl.rows|length }} strategies…" oninput="AgxRail.filter(this)">
+        </div>
+        <div class="agx-list">
+            {% for r in rl.rows %}
+            {% if loop.first or r.fam != loop.previtem.fam %}<div class="agx-fam"><span>{{ r.fam }}</span><span>{{ rl.rows|selectattr('fam', 'equalto', r.fam)|list|length }}</span></div>{% endif %}
+<button class="agx-row{% if r.key == key %} on{% endif %}" data-key="{{ r.key }}" data-agx-n="{{ r.n }}" data-sym="{{ r.sym }}"><i>{{ r.serial }}</i><b><s></s>{{ r.tab }}</b><u>—</u></button>
+            {% endfor %}
+            <div class="agx-none" hidden>No strategy matches</div>
+        </div>
+        <div class="agx-rail-f">
+            <button type="button" class="ag-btn ag-btn-strikes" onclick='{{ rl.combined }}' title="All {{ rl.rows|length }} {{ rl.fam }} algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+        </div>
+    </aside>
+
+    <div class="agx-main">
+
+    {% if pf %}<!-- StratBrokers.setBar still renders here (hidden at the user's ask, 2026-12-08): it draws ▶ Start all /
+         ■ Stop all into the header's {{ p }}SetAct. -->
+    <div class="sbk-setbar" id="{{ p }}SetBar" hidden></div>
     {% endif %}
-    <div class="ag-header">
-        <span class="ag-title">{% if pf %}{{ ar1_title }} · {{ names[n] }}{% elif group == 'mine' %}ST Touch Break · {{ names[n] }}{% elif group == 'hull' %}Hull Suite · {{ names[n] }}{% elif group == 'tst' %}3 SuperTrend · {{ names[n] }}{% elif group == 'sai' %}ALL Indicators · {{ names[n] }}{% else %}{{ names[n] }} · {{ symbol }}{% endif %}</span>
+
+    <!-- ── Strategy header ─────────────────────────────────────── -->
+    <div class="ag-header agx-hdr">
+        <div class="agx-hdr-t">
+            <div class="agx-crumb">{{ rl.fam }}{% if pf %} · {{ me.fam }}{% endif %} · #{{ me.serial }} of {{ rl.rows|length }} · spec {{ n }}</div>
+            <span class="ag-title">{{ me.tab }}</span>
+        </div>
+        <span class="agx-pill">{{ symbol }}</span>
         <span id="{{ p }}ModeBadge" class="dg-badge dg-badge--warn">PAPER</span>
         <!-- Paper / Live follows the brokers (2026-12-08): none assigned = paper; each one in
-             Rule & Accounts' chips trades live there (static/js/strategy_brokers.js). -->
+             the Brokers card's chips trades live there (static/js/strategy_brokers.js). -->
         <span id="{{ p }}RunBadge" class="ag-badge inactive">
             <span class="ag-badge-dot"></span>
             <span id="{{ p }}RunBadgeText">Stopped</span>
         </span>
-        {% if not pf %}<button class="ag-btn ag-btn-strikes" onclick="_stbbStart('{{ key }}')">▶ Start</button>
-        <button class="ag-btn ag-btn-strikes" onclick="_stbbStop('{{ key }}')">■ Stop</button>{% endif %}
-        <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the 🧩 All groups popup on /backtest (⚡ Optimize → 🏆 All-round #1){% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
-        <span class="ag-last-upd" id="{{ p }}LastUpd" style="margin-left:auto"></span>
+        <span class="agx-hdr-act">
+            <span class="ag-last-upd" id="{{ p }}LastUpd"></span>
+            {% if pf %}<!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
+            <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>{% else %}<button class="ag-btn ag-btn-strikes agx-go" onclick="_stbbStart('{{ key }}')">▶ Start</button>
+            <button class="ag-btn ag-btn-strikes agx-stop" onclick="_stbbStop('{{ key }}')">■ Stop</button>{% endif %}
+            <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the 🧩 All groups popup on /backtest (⚡ Optimize → {{ pf_title }}){% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, -1)" title="Previous strategy">‹</button>
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, 1)" title="Next strategy">›</button>
+        </span>
     </div>
 
-    <!-- ── Rule + sizing ───────────────────────────────────────── -->
+    <div class="agx-grid3">
+    <!-- ── Rule ─────────────────────────────────────────────────── -->
+    <div class="ag-card">
+        <div class="ag-card-hdr"><span class="ag-card-title">Rule</span></div>
+        <div class="ag-card-body"><div id="{{ p }}Rule" class="agx-rule"></div></div>
+    </div>
+
+    <!-- ── Settings ────────────────────────────────────────────── -->
     <div class="ag-card">
         <div class="ag-card-hdr">
-            <span class="ag-card-title">{% if pf %}Rule{% else %}Rule &amp; Accounts{% endif %}</span>
-            <button class="ag-btn ag-btn-strikes" id="{{ p }}EditBtn" onclick="_stbbToggleEdit('{{ key }}')" title="Unlock the fields to change them; lock again to prevent accidental edits">🔒 Locked — Edit</button>
+            <span class="ag-card-title">Settings</span>
+            <button class="ag-btn ag-btn-strikes" style="margin-left:auto" id="{{ p }}EditBtn" onclick="_stbbToggleEdit('{{ key }}')" title="Unlock the fields to change them; lock again to prevent accidental edits">🔒 Locked — Edit</button>
+        </div>
+        <div class="ag-card-body agx-form">
             {% if group == 'hull' or group == 'tst' %}
             <label class="cpr-num" title="Both (the row's), BUY only (CE on a break up) or SELL only (PE on a break down). Read at each signal.">Direction
                 <select id="{{ p }}Direction" disabled onchange="_stbbSave('{{ key }}', {direction:this.value})">
@@ -97,25 +131,30 @@
             <label class="cpr-num" title="... the stop moves up Y % of the entry premium (0 = no trail)">TSL Y %
                 <input type="number" id="{{ p }}TslY" disabled min="0" max="100" step="0.5" onchange="_stbbSave('{{ key }}', {tsl_y:+this.value})"></label>
         </div>
-        <div class="ag-card-body">
-            {% if pf %}<div id="{{ p }}Sizing" hidden></div><div id="{{ p }}Accounts" hidden></div>
-            <div id="{{ p }}Rule" class="sbk-rule"></div>{% else %}
-            <div id="{{ p }}Sizing" style="margin-bottom:8px;font-size:11px;color:var(--ag-text-3)"></div><div id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
-            <div id="{{ p }}Rule" style="margin-top:8px;font-size:11px;color:var(--ag-text-3)"></div>{% endif %}</div>
     </div>
+
+    <!-- ── Brokers ─────────────────────────────────────────────── -->
+    <div class="ag-card">
+        <div class="ag-card-hdr"><span class="ag-card-title">Brokers</span></div>
+        <div class="ag-card-body">
+            <div id="{{ p }}Accounts"><div class="ag-empty">…</div></div>
+            <div id="{{ p }}Sizing" class="agx-note" style="margin-top:8px"{% if pf %} hidden{% endif %}></div>
+        </div>
+    </div>
+    </div><!-- .agx-grid3 -->
 
     <!-- ── Today ───────────────────────────────────────────────── -->
     <div class="ag-card">
         <div class="ag-card-hdr">
             <span class="ag-card-title">Today</span>
-            <span id="{{ p }}Spot" style="margin-left:12px;font-size:11px;color:var(--ag-text-3)"></span>
+            <span id="{{ p }}Spot" class="agx-spot"></span>
             <span class="ag-card-hdr-actions" style="margin-left:auto">
                 <button class="ag-btn ag-btn-strikes" onclick="_stbbFetchStatus('{{ key }}')">↻ Refresh</button>
             </span>
         </div>
         <div class="ag-card-body">
             <div id="{{ p }}Trades"><div class="ag-empty">No signal yet today</div></div>
-            <div class="cpr-log" id="{{ p }}Log"></div>
+            <div class="cpr-log agx-timeline" id="{{ p }}Log"></div>
         </div>
     </div>
 
@@ -128,9 +167,12 @@
                 <button class="rtp-period-tab"        data-book="paper" onclick="_stbbSetBook('{{ key }}', 'paper')">Paper</button>
                 <button class="rtp-period-tab"        data-book="live"  onclick="_stbbSetBook('{{ key }}', 'live')">Live</button>
             </div>
-            <span id="{{ p }}HistSummary" style="margin-left:auto;font-size:11px;font-weight:700"></span>
+            <span id="{{ p }}HistSummary" class="agx-histsum"></span>
         </div>
         <div id="{{ p }}HistBody"><div class="ag-empty">No completed trades</div></div>
     </div>
 
-    </div><!-- #algo-simple-panel -->
+    </div><!-- .agx-main -->
+    </div><!-- .agx-shell -->
+
+    </div><!-- #algo-{{ key }}-panel -->

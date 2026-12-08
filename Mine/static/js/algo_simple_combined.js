@@ -553,21 +553,23 @@
 
     // Mine: tabs = the page's mine_tabs ({n, tab}), passed by the button so the list is the server's.
     const mineOpen = {};
-    // One popup per index (NIFTY / SENSEX): `tabs` are that index's sub-tabs.
+    // `tabs` are the sub-tabs to merge: one index's, or (the strategy list's 🧩 Combined, 2026-12-08) every index's,
+    // the popup's chips split by index as it always does. One popup per set of indexes.
+    const symsOf = (tabs, dflt) => [...new Set(tabs.map(t => t.symbol || dflt))];
     window.mineCombinedOpen = function (tabs) {
-        const sym = (tabs[0] && tabs[0].symbol) || 'NIFTY';
-        if (!mineOpen[sym]) {
-            mineOpen[sym] = makeCombined({
-                title: `Combined — ST Touch Break ${sym} (Live Algos)`,
-                subtitle: `Every booked trade of the ${tabs.length} ST Touch Break ${sym} sub-tabs merged into one book.`,
-                csvName: `combined_mine_live_${sym.toLowerCase()}.csv`,
+        const syms = symsOf(tabs, 'NIFTY'), k = syms.join('+'), one = syms.length === 1;
+        if (!mineOpen[k]) {
+            mineOpen[k] = makeCombined({
+                title: `Combined — ST Touch Break${one ? ' ' + syms[0] : ''} (Live Algos)`,
+                subtitle: `Every booked trade of the ${tabs.length} ST Touch Break sub-tabs${one ? '' : ' (' + syms.join(', ') + ')'} merged into one book.`,
+                csvName: `combined_mine_live_${syms.join('_').toLowerCase()}.csv`,
                 defs: tabs.map((t, i) => ({
                     n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE',      // a Both tab's rows carry their own option_type
                 })),
             });
         }
-        mineOpen[sym]();
+        mineOpen[k]();
     };
 
     // Hull Suite: tabs = the page's hull_tabs ({n, tab}); both directions, so each row carries its own option_type.
@@ -598,38 +600,38 @@
         saiOpen();
     };
 
-    // 🏆 All-round #1: tabs = the page's ar1_tabs ({n, tab, symbol, family, side}) — every family in one book; a Both
-    // row's trades carry their own option_type.
-    let ar1Open = null;
-    const ar1Defs = tabs => tabs.map(t => ({ n: t.n, name: t.serial + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
-                                             side: t.side === 'short' ? 'PE' : 'CE', group: t.family }));
-    window.ar1CombinedOpen = function (tabs) {
-        if (!ar1Open) {
-            ar1Open = makeCombined({
-                title: 'Combined — 🏆 All-round #1 (Live Algos)',
-                subtitle: `Every booked trade of the ${tabs.length} 🏆 All-round #1 sub-tabs merged into one book.`,
-                csvName: 'combined_ar1_live.csv',
-                defs: ar1Defs(tabs),
+    // Portfolio tabs (🏆 All-round #1, ⭐ Best score #1): tabs = the set's sub-tabs ({n, tab, symbol, family, side}) —
+    // every family in one book; a Both row's trades carry their own option_type. One popup per tab.
+    const pfOpen = {};
+    const pfDefs = tabs => tabs.map(t => ({ n: t.n, name: t.serial + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
+                                            side: t.side === 'short' ? 'PE' : 'CE', group: t.family }));
+    window.pfCombinedOpen = function (pf, title, tabs) {
+        if (!pfOpen[pf]) {
+            pfOpen[pf] = makeCombined({
+                title: `Combined — ${title} (Live Algos)`,
+                subtitle: `Every booked trade of the ${tabs.length} ${title} sub-tabs merged into one book.`,
+                csvName: `combined_${pf}_live.csv`,
+                defs: pfDefs(tabs),
             });
         }
-        ar1Open();
+        pfOpen[pf]();
     };
 
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
-    // One popup per index (SENSEX / NIFTY), as ST Touch Break's.
+    // One index's or every index's (the strategy list's 🧩 Combined), as ST Touch Break's.
     const tstOpen = {};
     window.tstCombinedOpen = function (tabs) {
-        const sym = (tabs[0] && tabs[0].symbol) || 'SENSEX';
-        if (!tstOpen[sym]) {
-            tstOpen[sym] = makeCombined({
-                title: `Combined — 3 SuperTrend ${sym} (Live Algos)`,
-                subtitle: `Every booked trade of the ${tabs.length} 3 SuperTrend ${sym} sub-tabs merged into one book.`,
-                csvName: `combined_tst_live_${sym.toLowerCase()}.csv`,
+        const syms = symsOf(tabs, 'SENSEX'), k = syms.join('+'), one = syms.length === 1;
+        if (!tstOpen[k]) {
+            tstOpen[k] = makeCombined({
+                title: `Combined — 3 SuperTrend${one ? ' ' + syms[0] : ''} (Live Algos)`,
+                subtitle: `Every booked trade of the ${tabs.length} 3 SuperTrend sub-tabs${one ? '' : ' (' + syms.join(', ') + ')'} merged into one book.`,
+                csvName: `combined_tst_live_${syms.join('_').toLowerCase()}.csv`,
                 defs: tabs.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                                             side: / - Sell - /.test(t.tab) ? 'PE' : 'CE' })),
             });
         }
-        tstOpen[sym]();
+        tstOpen[k]();
     };
 
     // ── Every live algo in one book (the Active Trade tab's 🧩 Combined) ──────────────────────
@@ -720,7 +722,7 @@
                 ...tst.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'SENSEX',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: '3 SuperTrend · ' + (t.symbol || 'SENSEX') })),
                 ...sai.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'ALL Indicators' })),
-                ...ar1Defs(window.AR1_TABS || []).map(d => Object.assign(d, { name: d.group + ' · ' + d.name, group: '🏆 All-round #1' })),
+                ...(window.PF_SETS || []).flatMap(st => pfDefs(st.tabs).map(d => Object.assign(d, { name: d.group + ' · ' + d.name, group: st.title }))),
             ];
             const mineDefs = defs.filter(d => (GROUP_OF[d.id] || 'option') === grp);
             const word = WORD[grp];

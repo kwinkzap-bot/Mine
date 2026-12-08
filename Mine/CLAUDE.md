@@ -426,6 +426,23 @@ The 🧩 All groups popup's ⚡ Optimize **🏆 All-round #1** set (37 rows) as 
 
 Tests: `tests/test_all_round_portfolio.py`.
 
+## ⭐ Best score #1 tab (2026-12-08)
+
+The same popup's ⚡ Optimize **⭐ Best score #1** set (29 rows) as a second portfolio tab, at the user's ask ("as like in
+All-round #1"). **Specs 111-139** (`BS1_TABS`, `BS1_ROWS`; page keys `bs1-<n>`, DOM `bs<n>`; flags `ST111-139_*`; routes +145,
+api 826). **Paper; no broker flags.** Serial order: 1-4 Simple Trader 2 3 5 7 · 5-11 ST Touch Break NIFTY 3, BANKNIFTY 3 6 8,
+SENSEX 1 7 11 (= specs 10 34 37 39 19 25 29) · 12-14 3 SuperTrend BANKNIFTY #29, SENSEX #34 #40 (66 58 60) · 15-29 ALL
+Indicators 70 71 + 🎓 rows c2 c3 b1 b3 d1 e2 e3 e4 g1 s2 s3 s5 s6 (c3 / b1 / s3 are new specs; the other ten are copies of
+🏆's). Copies again (`_pf_copy`), so a spec on both 🏆 and ⭐ is two threads with two books.
+
+The portfolio code is generic since this tab: `PORTFOLIOS` (title), `PF_TABS` (sub-tabs by id), `pf_serial(n)`; the page gets
+`pf_sets` (`window.PF_SETS`), `algo_simple.html` takes `pf` / `pf_tabs` / `pf_title`, 🧩 Combined is `pfCombinedOpen(pf, title,
+tabs)`. A third tab = a `PORTFOLIOS` entry, its rows, its `PF_TABS` line, and the `<id>-` page-key prefix in `algo.js`'s two
+`startsWith` lists. Brokers, the set bar, ▶ Start all / ■ Stop all and 🚀 Deploy (which now lists both tabs) were already
+per-portfolio. /algo is ~2 MB of HTML with the 66 portfolio panels. **Not checked**: the three new rows re-run against their board.
+
+Tests: `tests/test_best_score_portfolio.py`.
+
 ## CPR Logic live algo
 
 The /cpr-logic rule, run live on NIFTY options — the **CPR Logic** tab on
@@ -752,7 +769,21 @@ The same popups fold each strategy's data note (unpriced signals, last day not l
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
 
-## Hull Suite live algo (/algo Hull Suite tab, 2026-11-26)
+## Retired from /algo: Hull Suite, 3 SuperTrend, ALL Indicators (2026-12-08)
+
+At the user's ask ("remove the Hull Suite, 3 SuperTrend, All Indicator and its all data. Remove only in the Algo route
+not in the backtest") their own /algo top tabs are gone: specs **16-18, 67-68 (Hull), 54-66 (3 SuperTrend), 70-73 (ALL
+Indicators)** are popped from `SPECS` into `simple_trader_live_engine.RETIRED` after the portfolio copies are built, so no
+thread, no `/api/algo/simple-trader-<n>/*` routes (−110 rules, inventory 806), no tab, no ⚖ Compare / Brokers entry, and
+`HULL_TABS` / `TST_TABS` / `SAI_TABS` are `[]` (the page JS guards stay). **The 🏆 / ⭐ portfolio copies of them are
+unchanged** — `RETIRED` is their template; 🚀 Deploy still finds a {kind, tab} row's copy by tab name and reports the own
+tab as missing. Books archived `simple_trader_<n>_*.removed-20261208.json`; the `BROKER_1_ST54-66_*` lines (all false)
+removed from `env/Mine.env` (backup `scratch/Mine.env.bak-20261208-retire`). Backtests, the /backtest ★ groups and their
+Combined popups are untouched. The three sections below describe them as they ran live; their engine tests still hold
+live = backtest on `RETIRED` (an autouse fixture puts the specs back for those files). Do not reuse these spec numbers.
+Tests: `test_simple_trader_live.py::test_hull_3_supertrend_and_all_indicators_are_off_algo_but_their_copies_stay`.
+
+## Hull Suite live algo (/algo Hull Suite tab, 2026-11-26) — retired 2026-12-08, above
 
 **/backtest marks what runs on /algo** (2026-11-26): `ON_ALGO` in `backtest.js` (plus every 🧲 / 🌀 ★ row) appends
 `⚡ LA` (Live Algo) to the option and names the tab in its tooltip; the 🧲 and 🌀 groups get `⚡`. A new live algo whose
@@ -808,7 +839,7 @@ all: slow 300, fast 20, pullback 12, slow agrees, no target, 4 × ATR trail, pre
 Tests: `tests/test_hull_suite_live.py` (live = backtest on synthetic minutes for each row and for lock + trail, each decision,
 the paper thread end to end). Routes 614 → 624 (+10 for 67-68).
 
-## 3 SuperTrend live algo (/algo 3 SuperTrend tab, 2026-12-02)
+## 3 SuperTrend live algo (/algo 3 SuperTrend tab, 2026-12-02) — retired 2026-12-08
 
 The seven rows ticked on the /backtest 3 SuperTrend Touch Find Best Params 🧩 Combined popup (SENSEX, 2020-01-01 →
 2026-12-02, intraday, 1 lot) run live on SENSEX options — the **3 SuperTrend** top tab on /algo, one sub-tab each, and the
@@ -864,7 +895,7 @@ exercised.** They are **strategies 54-60 of the Simple Trader chassis** (`simple
 Tests: `tests/test_triple_supertrend_live.py` (live = backtest on synthetic minutes, each decision, the specs/flags, the
 paper thread end to end).
 
-## ALL Indicators live algo (/algo ALL Indicators tab, 2026-12-06)
+## ALL Indicators live algo (/algo ALL Indicators tab, 2026-12-06) — retired 2026-12-08
 
 The four intraday rows ticked on the /backtest ALL Indicators (`st_all_indicators`) Find Best Params board (NIFTY
 2020-01-01 → 2026-12-06, ≈250 CE, premium SL 15 % + trail 15 / 10, 1 lot) are the /backtest **🎓 ALL Indicators ★** group

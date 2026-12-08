@@ -66,15 +66,9 @@ def _label(spec: sim.Spec) -> str:
     """The title on this algo's alerts. A Touch Break row carries the serial /algo and /backtest show for it:
     its place among its index's tabs (sim.mine_serial), not its spec number."""
     if spec.portfolio:                         # a copy on its own tab (🏆 All-round #1): that tab's serial
-        return f'{sim.PORTFOLIOS[spec.portfolio]} · {sim.ar1_serial(spec.n)}. {sim.family(spec)} · {spec.tab}'
-    if spec.group == 'sai':
-        serial = [n for n, _key, _p in sim.SAI_TABS].index(spec.n) + 1
-        return f'ALL Indicators · {serial}. {spec.tab}'
-    if spec.kind == 'hs':
-        serial = [n for n, _key, _p in sim.HULL_TABS].index(spec.n) + 1
-        return f'Hull Suite · {serial}. {spec.tab}'
-    if spec.kind == 'tst':
-        return f'3 SuperTrend · {sim.tst_serial(spec.n)}. {spec.tab}'
+        return f'{sim.PORTFOLIOS[spec.portfolio]} · {sim.pf_serial(spec.n)}. {sim.family(spec)} · {spec.tab}'
+    if spec.group == 'sai' or spec.kind in ('hs', 'tst'):   # their own tabs were retired from /algo on 2026-12-08
+        return f'{sim.family(spec)} · {spec.tab}'
     if spec.kind != 'tb':
         return f'Simple Trader {spec.n}'
     return f'ST Touch Break · {sim.mine_serial(spec.n)}. {spec.tab}'

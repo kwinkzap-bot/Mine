@@ -535,7 +535,7 @@ def test_the_mine_tabs_are_8_and_the_seven_saved_rows_then_banknifty_and_sensex(
     assert not any(n in sim.SPECS for n in range(41, 54))         # the 2026-11-29 BANKNIFTY rows 41-53 are gone
     assert sim.MINE_TABS[0] == (8, 'mine-nifty', 'mnn')
     assert sim.MINE_SYMBOLS == ['NIFTY', 'BANKNIFTY', 'SENSEX']
-    assert sim.SPECS[16].kind == 'hs'                       # the 2026-10-29 rows are gone; 16-18 are Hull Suite now
+    assert 16 not in sim.SPECS and sim.RETIRED[16].kind == 'hs'   # 16-18 were Hull Suite, retired from /algo 2026-12-08
     assert len({sim.SPECS[n].tab for n, _, _ in sim.MINE_TABS}) == 31
     assert sim.SPECS[9].tab == 'NIFTY - Sell - 5m - #15' and sim.SPECS[15].tab == 'NIFTY - Buy - 5m - #2'
     assert len({k for _, k, _ in sim.MINE_TABS}) == 31 and len({p for _, _, p in sim.MINE_TABS}) == 31

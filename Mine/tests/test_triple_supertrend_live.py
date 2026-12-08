@@ -7,6 +7,22 @@ import pytest
 
 from trading_app.Backtest.triple_supertrend_engine import run_intraday
 from trading_app.service import simple_trader_live_engine as sim
+
+# Retired from /algo on 2026-12-08 (sim.RETIRED); the engines still run as the 🏆 / ⭐ portfolio copies, so the
+# live = backtest checks below keep holding them, on the specs as they were.
+SPECS = {**sim.SPECS, **sim.RETIRED}
+
+
+def _prof(n):
+    from trading_app.algo.simple_trader import simple_trader_algo as a
+    return a.PROFILES.get(n) or a.SimpleProfile(SPECS[n])
+
+
+@pytest.fixture(autouse=True)
+def _retired_specs_resolve(monkeypatch):
+    """The live engine reads its spec back from SPECS by number; these tests run the retired specs as they were."""
+    for n, sp in sim.RETIRED.items():
+        monkeypatch.setitem(sim.SPECS, n, sp)
 from trading_app.service import triple_supertrend_live_engine as tsl
 
 ANCHOR = pd.Timedelta(hours=9, minutes=15)
@@ -36,7 +52,7 @@ def _bars(m, bar):
 
 
 def _settings(n, **over):
-    sp = sim.SPECS[n]
+    sp = SPECS[n]
     return dict(sp.fixed, **sp.params, max_trades=sp.max_trades, **over)
 
 
@@ -101,7 +117,7 @@ def test_live_takes_the_backtests_trades_on_the_same_minutes(n):
     same reason at the same minute. They may part only on a day two setups waited at once — the backtest walks
     them in signal order, live takes the first to break."""
     s = _settings(n)
-    bar = sim.SPECS[n].bar
+    bar = SPECS[n].bar
     m = _minutes()
     bars = _bars(m, bar)
     start, end = '2026-03-09', '2026-04-30'
@@ -193,58 +209,56 @@ def test_the_entry_candle_closing_under_a_line_is_invalid_and_a_later_close_unde
 
 
 def test_specs_54_to_60_are_the_seven_ticked_rows():
-    assert [n for n, _, _ in sim.TST_TABS] == list(range(54, 67))
-    assert [sim.SPECS[n].tab for n in range(54, 61)] == [
+    assert sim.TST_TABS == []
+    assert all(n in sim.RETIRED for n in range(54, 67))   # off /algo since 2026-12-08 (test_simple_trader_live)
+    assert [SPECS[n].tab for n in range(54, 61)] == [
         'SENSEX - Both - 5m - #2', 'SENSEX - Both - 5m - #21', 'SENSEX - Both - 5m - #24', 'SENSEX - Sell - 5m - #31',
         'SENSEX - Sell - 5m - #34', 'SENSEX - Sell - 5m - #37', 'SENSEX - Sell - 5m - #40']
-    rows = {n: (sim.SPECS[n].fixed['direction'], sim.SPECS[n].params['tol_pct'], sim.SPECS[n].params['min_wick_pct'],
-                sim.SPECS[n].fixed['color'], sim.SPECS[n].params['confirm_days'], sim.SPECS[n].params['break_days'],
-                sim.SPECS[n].params['buffer_pct'], sim.SPECS[n].params['rr']) for n in range(54, 61)}
+    rows = {n: (SPECS[n].fixed['direction'], SPECS[n].params['tol_pct'], SPECS[n].params['min_wick_pct'],
+                SPECS[n].fixed['color'], SPECS[n].params['confirm_days'], SPECS[n].params['break_days'],
+                SPECS[n].params['buffer_pct'], SPECS[n].params['rr']) for n in range(54, 61)}
     assert rows == {54: ('both', 0.1, 0.0, 'match', 1, 1, 0.02, 0.0), 55: ('both', 0.0, 0.0, 'match', 0, 2, 0.05, 3.0),
                     56: ('both', 0.0, 40.0, 'any', 0, 2, 0.05, 3.0), 57: ('short', 0.0, 0.0, 'match', 0, 2, 0.0, 0.0),
                     58: ('short', 0.0, 0.0, 'match', 0, 1, 0.0, 0.0), 59: ('short', 0.0, 0.0, 'match', 0, 2, 0.05, 3.0),
                     60: ('short', 0.0, 0.0, 'match', 0, 1, 0.0, 3.0)}
     for n in range(54, 61):
-        sp = sim.SPECS[n]
+        sp = SPECS[n]
         assert (sp.symbol, sp.bar, sp.premium, sp.sl_pct, sp.kind) == ('SENSEX', 5, 500, 0, 'tst')
         assert (sp.fixed['entry_end'], sp.fixed['exit_cutoff']) == ('15:00', '15:15')
         assert (sp.fixed['vwap_side'], sp.fixed['min_adx']) == (False, 0)      # priced without the trend filters
-        assert sim.tst_serial(n) == n - 53
 
 
 def test_spec_61_is_the_nifty_boards_row_2_with_the_trend_filters():
     """2026-12-03: the NIFTY board's row #2, 3-minute, VWAP side + ADX > 20 on (re-run equal to its 1,855 trades;
     2,980 with the filters off — they are part of the row)."""
-    sp = sim.SPECS[61]
+    sp = SPECS[61]
     assert (sp.symbol, sp.bar, sp.premium, sp.kind, sp.tab) == ('NIFTY', 3, 250, 'tst', 'NIFTY - Both - 3m - #2')
     assert (sp.fixed['direction'], sp.fixed['color'], sp.fixed['vwap_side'], sp.fixed['min_adx']) == ('both', 'match', True, 20)
     assert {k: sp.params[k] for k in ('tol_pct', 'min_wick_pct', 'confirm_days', 'break_days', 'buffer_pct', 'rr')} == \
         {'tol_pct': 0.1, 'min_wick_pct': 0.0, 'confirm_days': 0, 'break_days': 2, 'buffer_pct': 0.02, 'rr': 3.0}
-    assert sim.tst_serial(61) == 1                                       # NIFTY numbers its own
     assert 'VWAP' in sp.rule and 'ADX(14) above 20' in sp.rule
 
 
 def test_specs_62_to_66_are_the_banknifty_boards_ticked_rows():
     """2026-12-04: the five rows ticked on the BANKNIFTY board (VWAP side + ADX > 20, square-off 14:15): #12 is
     all five 3-minute. Entries stop at the square-off, as the backtest's entry_end = min(15:00, square-off)."""
-    assert [sim.SPECS[n].tab for n in range(62, 67)] == [
+    assert [SPECS[n].tab for n in range(62, 67)] == [
         'BANKNIFTY - Both - 3m - #12', 'BANKNIFTY - Sell - 3m - #25', 'BANKNIFTY - Sell - 3m - #26',
         'BANKNIFTY - Sell - 3m - #27', 'BANKNIFTY - Sell - 3m - #29']
-    rows = {n: (sim.SPECS[n].bar, sim.SPECS[n].fixed['direction'], sim.SPECS[n].params['tol_pct'],
-                sim.SPECS[n].params['min_wick_pct'], sim.SPECS[n].fixed['color'], sim.SPECS[n].params['confirm_days'],
-                sim.SPECS[n].params['break_days'], sim.SPECS[n].params['buffer_pct'], sim.SPECS[n].params['rr'])
+    rows = {n: (SPECS[n].bar, SPECS[n].fixed['direction'], SPECS[n].params['tol_pct'],
+                SPECS[n].params['min_wick_pct'], SPECS[n].fixed['color'], SPECS[n].params['confirm_days'],
+                SPECS[n].params['break_days'], SPECS[n].params['buffer_pct'], SPECS[n].params['rr'])
             for n in range(62, 67)}
     assert rows == {62: (3, 'both', 0.1, 0.0, 'match', 2, 1, 0.02, 3.0), 63: (3, 'short', 0.1, 40.0, 'any', 2, 1, 0.05, 3.0),
                     64: (3, 'short', 0.1, 40.0, 'any', 1, 1, 0.05, 3.0), 65: (3, 'short', 0.1, 25.0, 'any', 1, 1, 0.05, 3.0),
                     66: (3, 'short', 0.1, 40.0, 'any', 2, 1, 0.05, 2.0)}
     for n in range(62, 67):
-        sp = sim.SPECS[n]
+        sp = SPECS[n]
         assert (sp.symbol, sp.premium, sp.sl_pct, sp.kind) == ('BANKNIFTY', 500, 0, 'tst')
         assert (sp.fixed['entry_end'], sp.fixed['exit_cutoff']) == ('14:15', '14:15')
         assert (sp.fixed['vwap_side'], sp.fixed['min_adx']) == (True, 20)
-        assert sim.tst_serial(n) == n - 61                               # BANKNIFTY numbers its own
         assert '14:15' in sp.rule and '15:15' not in sp.rule
-    assert sim.SPECS[54].fixed['exit_cutoff'] == '15:15'                   # the earlier rows keep 15:15
+    assert SPECS[54].fixed['exit_cutoff'] == '15:15'                   # the earlier rows keep 15:15
 
 
 def test_a_signal_the_trend_filters_drop_arms_nothing():
@@ -269,17 +283,16 @@ def test_the_settings_label_and_flags_of_a_tst_tab(monkeypatch):
     from trading_app.app.routes import api
     monkeypatch.setattr(algo, '_uvar', lambda u, name, default='': {'ST56_COLOR': 'match'}.get(name, default))
     monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': default)
-    s = algo.settings('u', algo.PROFILES[56])
+    s = algo.settings('u', _prof(56))
     assert s['mode'] == 'paper' and s['direction'] == 'both' and s['bar'] == 5 and s['color'] == 'match'
     assert s['confirm_days'] == 0 and isinstance(s['break_days'], int) and s['rr'] == 3.0
-    assert algo.PROFILES[54].label == '3 SuperTrend · 1. SENSEX - Both - 5m - #2'
-    assert algo.PROFILES[60].instrument == 'BFO' and algo.PROFILES[60].pfx == 'ST60'
-    assert all(api._STBB_FLAGS[f'st{n}'] == f'ST{n}' for n in range(54, 67))
-    assert algo.PROFILES[66].label == '3 SuperTrend · 5. BANKNIFTY - Sell - 3m - #29' and algo.PROFILES[66].instrument == 'NFO'
-    s66 = algo.settings('u', algo.PROFILES[66])
+    assert _prof(54).label == '3 SuperTrend · SENSEX - Both - 5m - #2'
+    assert _prof(60).instrument == 'BFO' and _prof(60).pfx == 'ST60'
+    assert _prof(66).label == '3 SuperTrend · BANKNIFTY - Sell - 3m - #29' and _prof(66).instrument == 'NFO'
+    s66 = algo.settings('u', _prof(66))
     assert s66['entry_end'] == s66['exit_cutoff'] == '14:15' and s66['vwap_side'] is True and s66['premium'] == 500
-    assert algo.PROFILES[61].label == '3 SuperTrend · 1. NIFTY - Both - 3m - #2' and algo.PROFILES[61].instrument == 'NFO'
-    s61 = algo.settings('u', algo.PROFILES[61])
+    assert _prof(61).label == '3 SuperTrend · NIFTY - Both - 3m - #2' and _prof(61).instrument == 'NFO'
+    s61 = algo.settings('u', _prof(61))
     assert s61['bar'] == 3 and s61['vwap_side'] is True and s61['min_adx'] == 20 and s61['premium'] == 250
     assert s['vwap_side'] is False and s['min_adx'] == 0
 
@@ -347,7 +360,7 @@ def test_the_paper_thread_takes_the_backtests_trades_minute_by_minute(paper54):
     ticked a few seconds after every minute: every trade the backtest takes on those days is taken, in paper,
     off the same signal candle and side, ends for the same reason, and is booked."""
     m = _minutes(days=24, seed=3)
-    pr = algo.PROFILES[54]
+    pr = _prof(54)
     s = dict(pr.spec.fixed, **algo.settings('u', pr))
     days = sorted({str(d.date()) for d in m.index})[-8:]
     bt = _backtest(m, _bars(m, 5), s, 5, days[0], days[-1])

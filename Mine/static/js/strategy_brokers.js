@@ -342,14 +342,14 @@
         const on = new Set((accounts || []).map(a => a.instance));
         const free = usable(d).filter(b => !on.has(b.instance));
         el.innerHTML = `<div class="sbk-chips">${(accounts || []).map(a => `<span class="sbk-chip${a.stoppable && a.lots ? '' : ' sbk-bad'}"
-                title="${a.stoppable ? '' : a.type + ' cannot trade this — remove it'}">${esc(a.name)} · ${a.lots ? a.lots + ' lot(s)' : 'no lots'}${st ? ` · ${setAt(st, a.instance).length} of ${ns.length}` : ''}
+                title="${a.stoppable ? '' : a.type + ' cannot trade this — remove it'}">${esc(a.name)} · ${a.lots ? a.lots + ' lot(s)' : 'no lots'}${st && setAt(st, a.instance).length < ns.length ? ` · on ${setAt(st, a.instance).length} of ${ns.length}` : ''}
                 <button type="button" class="sbk-btn-x" data-chiprm="${a.instance}" title="Remove from ${esc(what)}">✕</button></span>`).join('')
             || `<span class="sbk-sub">No broker — PAPER.${st ? ` A broker added here trades ${esc(what)}.` : ' Add one to trade live there.'}</span>`}
             ${free.length ? `<span class="sbk-chip" style="padding:2px 4px"><select data-chipadd><option value="">+ Broker${st ? ' for all ' + ns.length : ''}…</option>${free.map(b =>
                 `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)})${b.active ? '' : ' — off'}</option>`).join('')}</select>
                 <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots title="Lots${st ? ' each' : ''}" style="width:44px">
                 <button type="button" class="sbk-btn" data-chipgo>Add</button></span>` : ''}
-            ${st ? `<button type="button" class="sbk-btn" data-chipset title="Every account of this tab in one view">🧾 Tab brokers</button>` : ''}</div>`;
+</div>`;
         el.onclick = async e => {
             if (e.target.closest('[data-chipset]')) return openSet(st.id);
             const rm = e.target.closest('[data-chiprm]');
@@ -375,7 +375,8 @@
     // What the whole tab is doing — paper / live and where, how many threads run, today's ₹ — and the tab-wide
     // controls: 🧾 Brokers (openSet), ▶ Start all, ■ Stop all. Re-rendered on the sub-tab's 5 s status poll from a
     // ≤ 10 s old overview; any change here refreshes at once.
-    async function setBar(el, pf, done) {
+    // `actEl` (optional): where ▶ Start all / ■ Stop all go instead of the bar — the strategy header on /algo.
+    async function setBar(el, pf, done, actEl) {
         if (!el || el.contains(document.activeElement)) return;
         let d;
         try { d = await load(false, 10000); } catch (e) { el.innerHTML = `<span class="sbk-sub">${esc(e.message)}</span>`; return; }
@@ -395,6 +396,8 @@
             ? on.map(b => { const at = setAt(st, b.instance), l = setLots(st, b.instance);
                 return `<span class="sbk-setbar-acct"><b>${esc(b.name)}</b> · ${l ? l + ' lot' + (l === 1 ? '' : 's') : 'mixed lots'}${at.length < N ? ` · ${at.length}/${N}` : ''}</span>`; }).join('')
             : `<span class="sbk-sub">No broker — every strategy trades on paper</span>`;
+        const act = (goCls, stopCls) => `<button type="button" class="${goCls}" data-sb-start ${run === N ? 'disabled' : ''} title="Enable all ${N} and start their threads (09:00-15:30 on trading days)">▶ Start all</button>
+                <button type="button" class="${stopCls}" data-sb-stop ${!enabled && !run ? 'disabled' : ''} title="No new entries on any of the ${N}; an open position is NOT squared off">■ Stop all</button>`;
         el.innerHTML = `<div class="sbk-setbar-main">
               <div class="sbk-setbar-title">${esc(st.title)}<span class="sbk-sub"> · ${N} strategies</span></div>
               ${modePill}${runPill}
@@ -402,12 +405,9 @@
               <div class="sbk-setbar-pnl" title="Today across the tab">
                 ${on.length ? `<span>Live <b class="${pnlCls(liveT.pnl)}">${inr(liveT.pnl)}</b>${liveT.open ? ` · ${liveT.open} open` : ''}</span>` : ''}
                 <span>Paper <b class="${pnlCls(paperT.pnl)}">${inr(paperT.pnl)}</b> · ${paperT.trades} trade${paperT.trades === 1 ? '' : 's'}</span></div>
-              <div class="sbk-setbar-act">
-                <button type="button" class="sbk-btn" data-sb-brokers title="Add / remove a broker for all ${N} strategies">🧾 Brokers</button>
-                <button type="button" class="sbk-btn sbk-btn-go" data-sb-start ${run === N ? 'disabled' : ''} title="Enable all ${N} and start their threads (09:00-15:30 on trading days)">▶ Start all</button>
-                <button type="button" class="sbk-btn sbk-btn-danger" data-sb-stop ${!enabled && !run ? 'disabled' : ''} title="No new entries on any of the ${N}; an open position is NOT squared off">■ Stop all</button>
-              </div></div>`;
-        el.onclick = async e => {
+              ${actEl ? '' : `<div class="sbk-setbar-act">${act('sbk-btn sbk-btn-go', 'sbk-btn sbk-btn-danger')}</div>`}</div>`;
+        if (actEl) actEl.innerHTML = act('ag-btn ag-btn-strikes agx-go', 'ag-btn ag-btn-strikes agx-stop');
+        const onAct = async e => {
             if (e.target.closest('[data-sb-brokers]')) return openSet(pf);
             const go = e.target.closest('[data-sb-start]'), stop = e.target.closest('[data-sb-stop]');
             if (!go && !stop) return;
@@ -417,8 +417,10 @@
             (go || stop).disabled = true;
             try { await post(go ? 'start' : 'stop', { specs: ns }); } catch (err) { alert(err.message); }
             cache = null;
-            return done ? done() : setBar(el, pf);
+            return done ? done() : setBar(el, pf, null, actEl);
         };
+        el.onclick = onAct;
+        if (actEl) actEl.onclick = onAct;
     }
 
     window.StratBrokers = { open, deploy, chips, setBar };

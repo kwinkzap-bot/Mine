@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/oi_profile.css') }}?v={{ sv('css/oi_profile.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v={{ sv('css/dashboard.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/backtest_combined.css') }}?v={{ sv('css/backtest_combined.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/algo_v2.css') }}?v={{ sv('css/algo_v2.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -32,12 +33,9 @@
         <button class="ag-tab"        id="algo-tab-tmf" data-grp="stock"             onclick="algoSwitch('tmf')">30-Min Fakeout</button>
         <button class="ag-tab"        id="algo-tab-cpr" data-grp="option"             onclick="algoSwitch('cpr')">CPR Logic</button>
         <button class="ag-tab"        id="algo-tab-straddle" data-grp="selling"        onclick="algoSwitch('straddle')">ATM Straddle</button>
-        <button class="ag-tab"        id="algo-tab-simple" data-grp="option"          onclick="algoSwitch('simple-1')">Simple Trader</button>
-        <button class="ag-tab"        id="algo-tab-mine" data-grp="option"            onclick="algoSwitch('mine-nifty')">ST Touch Break</button>
-        {% if hull_tabs %}<button class="ag-tab"        id="algo-tab-hull" data-grp="option"            onclick="algoSwitch('{{ hull_tabs[0].key }}')">Hull Suite</button>{% endif %}
-        {% if tst_tabs %}<button class="ag-tab"        id="algo-tab-tst" data-grp="option"             onclick="algoSwitch('{{ tst_tabs[0].key }}')">3 SuperTrend</button>{% endif %}
-        {% if sai_tabs %}<button class="ag-tab"        id="algo-tab-sai" data-grp="option"             onclick="algoSwitch('{{ sai_tabs[0].key }}')">ALL Indicators</button>{% endif %}
-        {% if ar1_tabs %}<button class="ag-tab"        id="algo-tab-ar1" data-grp="option"             onclick="algoSwitch('{{ ar1_tabs[0].key }}')" title="The 🧩 All groups popup's ⚡ Optimize 🏆 All-round #1 set: {{ ar1_tabs|length }} strategies, each a copy with its own books and brokers">{{ ar1_title }}</button>{% endif %}
+        <button class="ag-tab"        id="algo-tab-simple" data-grp="option"          onclick="algoSwitch('simple-1')">Simple Trader <span class="agx-cnt">7</span></button>
+        <button class="ag-tab"        id="algo-tab-mine" data-grp="option"            onclick="algoSwitch('mine-nifty')">ST Touch Break <span class="agx-cnt">{{ mine_tabs|length }}</span></button>
+        {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option"             onclick="algoSwitch('{{ s.tabs[0].key }}')" title="The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers">{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span></button>{% endfor %}
         <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock"  onclick="algoSwitch('ema-confluence')">EMA Confluence</button>
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')">Swing Momentum</button>
     </div>
@@ -266,21 +264,13 @@
     {% for m in mine_tabs %}{% with key=m.key, p=m.p, n=m.n, group='mine', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
     {% endfor %}
 
-    {# The Hull Suite group: the /backtest 🌀 Hull Suite ★ rows, one sub-tab each (simple_trader_live_engine.HULL_TABS, specs 16-18 + 67-68). #}
-    {% for m in hull_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='hull', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol='NIFTY', pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
-    {% endfor %}
 
-    {# The 3 SuperTrend group: the /backtest 🟢 3 SuperTrend ★ rows, one sub-tab each (simple_trader_live_engine.TST_TABS: SENSEX 54-60, NIFTY 61, BANKNIFTY 62-66). #}
-    {% for m in tst_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='tst', names={m.n: m.serial ~ '. ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
-    {% endfor %}
 
-    {# The ALL Indicators group: the /backtest 🎓 ALL Indicators ★ group's rows, one sub-tab each (simple_trader_live_engine.SAI_TABS, specs 70-73). #}
-    {% for m in sai_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group='sai', names={m.n: loop.index ~ '. ' ~ m.tab}, symbol='NIFTY', pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
-    {% endfor %}
-    {# 🏆 All-round #1: the 37 strategies of that ⚡ Optimize set, one sub-tab each (simple_trader_live_engine.AR1_TABS, specs 74-110).
-       Each sub-tab is its family's own fields (group = m.kind); `pf` swaps the sub-tab row for the portfolio's. #}
-    {% for m in ar1_tabs or [] %}{% with key=m.key, p=m.p, n=m.n, group=m.kind, pf='ar1', names={m.n: m.serial ~ '. ' ~ m.family ~ ' · ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
-    {% endfor %}
+    {# Portfolio tabs (🏆 All-round #1 specs 74-110, ⭐ Best score #1 specs 111-139; simple_trader_live_engine.PF_TABS): the
+       strategies of one ⚡ Optimize set, one sub-tab each. Each sub-tab is its family's own fields (group = m.kind); `pf`
+       swaps the sub-tab row for the portfolio's. #}
+    {% for s in pf_sets or [] %}{% for m in s.tabs %}{% with key=m.key, p=m.p, n=m.n, group=m.kind, pf=s.id, pf_tabs=s.tabs, pf_title=s.title, names={m.n: m.serial ~ '. ' ~ m.family ~ ' · ' ~ m.tab}, symbol=m.symbol, pfx='ST' ~ m.n %}{% include 'algo_simple.html' %}{% endwith %}
+    {% endfor %}{% endfor %}
     {% include 'algo_ema_confluence.html' %}
 
     <!-- ════════════════════════════════════════════════════════ -->
@@ -324,13 +314,14 @@
 <script src="{{ url_for('static', filename='js/algo_tmf.js') }}?v={{ sv('js/algo_tmf.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_cpr.js') }}?v={{ sv('js/algo_cpr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
-<script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.HULL_TABS = {{ (hull_tabs or [])|tojson }}; window.TST_TABS = {{ (tst_tabs or [])|tojson }}; window.SAI_TABS = {{ (sai_tabs or [])|tojson }}; window.AR1_TABS = {{ (ar1_tabs or [])|tojson }};</script>
+<script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }};</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_stbb.js') }}?v={{ sv('js/algo_stbb.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_simple_combined.js') }}?v={{ sv('js/algo_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_ema_confluence.js') }}?v={{ sv('js/algo_ema_confluence.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo.js') }}?v={{ sv('js/algo.js') }}"></script>
+<script src="{{ url_for('static', filename='js/algo_rail.js') }}?v={{ sv('js/algo_rail.js') }}"></script>
 <script src="{{ url_for('static', filename='js/event_blackout.js') }}?v={{ sv('js/event_blackout.js') }}"></script>
 
 <!-- 📅 Event blackouts (static/js/event_blackout.js, app/utils/event_blackout.py) -->

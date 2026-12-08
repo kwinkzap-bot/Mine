@@ -267,27 +267,23 @@ def cpr_logic():
 @login_required
 def algo():
     """Live Algo trading page (2nd candle / swing momentum / TMF / EMA Confluence / CPR / ST+BB+RSI)."""
-    from trading_app.service.simple_trader_live_engine import (AR1_TABS, HULL_TABS, MINE_TABS, PORTFOLIOS, SAI_TABS, SPECS,
-                                                               TST_TABS, ar1_serial, family, mine_serial, tst_serial)
+    from trading_app.service.simple_trader_live_engine import MINE_TABS, PF_TABS, PORTFOLIOS, SPECS, family, mine_serial, pf_serial
     mine_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar,
                   'symbol': SPECS[n].symbol, 'serial': mine_serial(n)}
                  for n, key, p in MINE_TABS]
-    hull_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar}
-                 for n, key, p in HULL_TABS]
-    tst_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar, 'symbol': SPECS[n].symbol,
-                 'serial': tst_serial(n)}
-                for n, key, p in TST_TABS]
-    sai_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar}
-                for n, key, p in SAI_TABS]
-    # 🏆 All-round #1 (2026-12-08): 37 copies on one tab; `kind` picks the sub-tab's fields (the family's own template part).
+    # Hull Suite, 3 SuperTrend and ALL Indicators had their own top tabs until 2026-12-08 (retired: SPECS no longer holds
+    # them; simple_trader_live_engine.RETIRED). Their copies on the portfolio tabs below are unchanged.
+    # Portfolio tabs (2026-12-08: 🏆 All-round #1, ⭐ Best score #1): copies on one tab each; `kind` picks the sub-tab's
+    # fields (the family's own template part).
     _grp = {'tb': 'mine', 'hs': 'hull', 'tst': 'tst'}
-    ar1_tabs = [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar, 'symbol': SPECS[n].symbol,
-                 'serial': ar1_serial(n), 'family': family(SPECS[n]), 'source': SPECS[n].source,
-                 'kind': 'sai' if SPECS[n].group == 'sai' else _grp.get(SPECS[n].kind, 'simple'),
-                 'side': SPECS[n].fixed.get('direction') or SPECS[n].side}
-                for n, key, p in AR1_TABS]
-    return render_template('algo.html', mine_tabs=mine_tabs, hull_tabs=hull_tabs, tst_tabs=tst_tabs, sai_tabs=sai_tabs,
-                           ar1_tabs=ar1_tabs, ar1_title=PORTFOLIOS['ar1'])
+    pf_sets = [{'id': pf, 'title': PORTFOLIOS[pf],
+                'tabs': [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar, 'symbol': SPECS[n].symbol,
+                          'serial': pf_serial(n), 'family': family(SPECS[n]), 'source': SPECS[n].source,
+                          'kind': 'sai' if SPECS[n].group == 'sai' else _grp.get(SPECS[n].kind, 'simple'),
+                          'side': SPECS[n].fixed.get('direction') or SPECS[n].side}
+                         for n, key, p in tabs]}
+               for pf, tabs in PF_TABS.items() if tabs]
+    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets)
 
 
 @pages_bp.route('/trading')
