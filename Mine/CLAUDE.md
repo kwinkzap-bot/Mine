@@ -666,6 +666,12 @@ non-dominated on four aims (net, DD, win %, positive months); the beam keeps a q
 positive months. Pick gained **Most months positive** (highest share, ties by Score) and **Balanced** averages all four
 aims; the result table has a Months + column and a 🗓 most months + mark. Checked in `node`: every front row's count equals
 a brute recount, none dominated. Not yet seen in the page.
+**…and the group Combined popups' ⚡ Optimize lists the best 5 of each pick (same night, the user: "display best of 5 for all
+option like Lowest DD, best score")**: the generic popup in `backtest_combined.js` (🧩 All groups, 🎓 Simple Trader, 🧲 / 🌀 / 🟢
+group popups) dropped its greedy `BtCombinedOptimize` for `BtCombSearch` over every profitable strategy (on the P&L box's
+basis) and a grid (`${P}Opt`, `paintOpt`) of the front's best 5 by 🎯 Balanced, ⭐ Score, 💰 Net, 🛡 Lowest DD, 🏹 Win %, 🗓 Months +,
+with Rows (count, names on hover), Capital ₹ (`BtCombinedCapitalNeed` = 💰 panel's total) and Tick these; 🎯 Balanced #1 is
+ticked. Candle Breakout's own Combined popup still uses `BtCombinedOptimize`. Checked headless in `node` on fake books.
 
 Tests: `tests/test_st_touch_break_live.py` (engine, paper thread, settings, that every candle the
 backtest trades is armed live, and the same per row for 9-16).
@@ -800,6 +806,25 @@ spec tab                     tf  gates                          ST     BB     RS
 from 09:15, 5 a day, square-off 15:14, long only
 ```
 
+* **13 more 🎓 rows, backtest only (2026-12-07, the user ticked 15 rows on the re-built board: 1m #1-#5, 3m #1-#6, 5m #1,
+  15m #1 #4 #5)**: 1m #1 / #2 are the live m1 / m2 already in the group, so `SAI_ROWS` gained 13 rows marked `backtestOnly`
+  (no ⚡ LA, no /algo tab; the group's ⚡ is dropped while any row is backtest-only), each with its own `sl_pct` / `tsl_x` /
+  `tsl_y` (the board's fitted stop: 1m 15 / 15-10, 3m and 5m 12 / 10-5, 15m #1 #4 10 / 10-5, 15m #5 15 / 10-5), which
+  `saiApplyRow` and `saiDefs` (All groups popup) now send. Labels end `· SL <n>` where the same rule already sits in the
+  group with another stop (3m #2 = t3's rule, 3m #5 = t1's). Board (trades · net ₹): 1m #3 296 · ₹1,20,179; #4 298 ·
+  ₹1,19,446; #5 297 · ₹1,19,322; 3m #1 242 · ₹2,04,895; #2 248 · ₹2,07,517; #3 245 · ₹2,06,256; #4 239 · ₹2,03,634; #5 251 ·
+  ₹1,88,301; #6 248 · ₹1,81,278; 5m #1 712 · ₹2,99,290; 15m #1 697 · ₹2,36,337; #4 580 · ₹2,02,124; #5 749 · ₹2,21,574 — each
+  re-run offline (store minutes + option cache, priced as BACKTEST) equal to its board figure.
+* **14 BANKNIFTY 🎓 rows, backtest only (2026-12-07 evening, the user ticked 1m #1-#5, 2m #1 #3, 3m #1-#5 + ★ Default, 15m #1
+  on a BANKNIFTY board — 2020-01-01 → 2026-12-07, ≈500 monthly, lot 30)**: `SAI_ROWS` rows `b1-b5 d1 d3 e1-e5 es g1`, tabs
+  `BANKNIFTY - Buy - <tf> - #n`, `backtestOnly`. Rows now carry `symbol` / `premium` / `lot` (default NIFTY / 250 / the
+  symbol's lot), which `saiApplyRow` (sets the symbol, lot value, premium) and `saiDefs` (All groups popup) read. Each re-run
+  offline on BANKNIFTY equal to its board's trades and ₹ (e.g. 2m #1 513 · ₹3,39,701; 3m ★ 585 · ₹2,67,449).
+* **16 SENSEX 🎓 rows, backtest only (2026-12-07 night; 1m #1-#6, 2m #1 #3 #5, 3m #1 #3 #6 + ★ Default, 5m #1 #3 #5;
+  ≈500, lot 20, 2020-01-01 → 2026-12-07)**: rows `s1-s6 w1 w3 w5 u1 u3 u6 us v1 v3 v5` (a row id must be unique — the live
+  NIFTY rows hold `t1` / `t3`). ALL Indicators' Find Best Params does NOT move a SENSEX start to 2024-05-27 (only Touch
+  Break's does), so the board ran 2020-26 with every pre-mid-2024 trade unpriced and dropped: 46-114 trades a row (★ 295).
+  Each re-run offline equal to its board figure.
 * **Live = specs 70-73 of the Simple Trader chassis**, kind `'st'` with `Spec.group = 'sai'` (`_all_ind` in
   `simple_trader_live_engine`, `SAI_TABS`, page keys `sai-<n>`, DOM `sa<n>`, flags `ST70-73_*`, routes
   `/api/algo/simple-trader-{70…73}/*` — +20 rules, files `simple_trader_7{0…3}_*.json`). **Paper; no broker flags; the live

@@ -595,17 +595,74 @@ window.BtCombinedReport = function (o) {
         return !cancelled;
     }
 
-    // ⚡ Optimize: every strategy not yet run is run, then the Combined — Best Params search ticks the set.
-    let bestNote = '';
+    // ⚡ Optimize: every strategy not yet run is run, then the Combined — Best Params search (BtCombSearch: the
+    // combinations not beaten on net, drawdown, win % and positive months together) and a grid of the best 5 for each
+    // pick — 🎯 Balanced, ⭐ Best score, 💰 Highest net, 🛡 Lowest DD, 🏹 Highest win %, 🗓 Most months + (2026-12-07,
+    // the user: "display best of 5 for all option"). The 🎯 Balanced #1 is ticked; Tick these ticks another.
+    let bestNote = '', optFront = [];
     async function findBest() {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         const key = from + '|' + to;
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
-        const items = DEFS.filter(d => state[d.id].status === 'done').map(d => ({ id: d.id, rows: state[d.id].trades }));
-        const best = window.BtCombinedOptimize(items);
-        bestNote = window.BtCombinedOptimize.note(best, items.length, 'strategy').replace(/strategys/g, 'strategies');
-        if (best.ids.length) { selected.clear(); best.ids.forEach(id => selected.add(id)); }
-        report.resetPage(); paintStatus(); paintResults();
+        const done = DEFS.filter(d => state[d.id].status === 'done' && state[d.id].trades.length);
+        const cand = done.map(d => ({ d, trades: state[d.id].trades.map(r => [r.entry, Number(r.net) || 0]) }))
+            .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
+        optFront = [];
+        if (!cand.length) { bestNote = 'No strategy made a profit — nothing to combine.'; paintStatus(); paintOpt(); return; }
+        $(P + 'Best').disabled = true;
+        let res;
+        try {
+            res = await window.BtCombSearch(cand, { minWin: 0, onProgress: (k, of) => {
+                $(P + 'Note').textContent = `⚡ Searching ${cand.length} strategies… ${Math.round(k / of * 100)} %`;
+            } });
+        } finally { $(P + 'Best').disabled = false; }
+        const score = (c) => (c.dd > 0 ? c.net / c.dd : 1e9) * (c.wins / c.n * 100) / 50;
+        optFront = res.front.map(c => ({ ...c, list: c.idx.map(j => cand[j].d), win: c.wins / c.n * 100, sc: score(c) }));
+        const span = (f) => { const v = optFront.map(f); return [Math.min(...v), Math.max(...v)]; };
+        const part = (v, [lo, hi]) => hi > lo ? (v - lo) / (hi - lo) : 1;
+        const sn = span(c => c.net), sd = span(c => c.dd), sw = span(c => c.win), su = span(c => c.upPct || 0);
+        optFront.forEach(c => { c.bal = (part(c.net, sn) + 1 - part(c.dd, sd) + part(c.win, sw) + part(c.upPct || 0, su)) / 4 * 100; });
+        const top = [...optFront].sort((a, b) => b.bal - a.bal)[0];
+        selected.clear(); top.list.forEach(d => selected.add(d.id));
+        bestNote = `⚡ Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
+                : `searched (beam) ${res.evals.toLocaleString('en-IN')} combinations of`} ${cand.length} profitable strategies`
+            + ` (${done.length - cand.length} losing left out): ${optFront.length} are not beaten on net, drawdown, win % and positive`
+            + ` months together. The best 5 of each pick are below; ticked: 🎯 Balanced #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`;
+        report.resetPage(); paintStatus(); paintResults(); paintOpt();
+    }
+    const OPT_PICKS = [
+        ['🎯 Balanced', 'net, drawdown, win % and months positive, each scaled 0-1 and averaged', (a, b) => b.bal - a.bal],
+        ['⭐ Best score', 'net ÷ max DD × win % ÷ 50', (a, b) => b.sc - a.sc],
+        ['💰 Highest net', 'net ₹', (a, b) => b.net - a.net],
+        ['🛡 Lowest DD', 'max drawdown, then net', (a, b) => a.dd - b.dd || b.net - a.net],
+        ['🏹 Highest win %', 'win rate, then net', (a, b) => b.win - a.win || b.net - a.net],
+        ['🗓 Most months +', 'share of months positive, then score', (a, b) => (b.upPct || 0) - (a.upPct || 0) || b.sc - a.sc],
+    ];
+    function paintOpt() {
+        const box = modal && $(P + 'Opt');
+        if (!box) return;
+        if (!optFront.length) { box.innerHTML = ''; return; }
+        const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
+        const same = (c) => c.list.length === selected.size && c.list.every(d => selected.has(d.id));
+        const capOf = (c) => {
+            if (c.cap === undefined) c.cap = window.BtCombinedCapitalNeed(c.list.map(d => ({ rows: state[d.id].trades })));
+            return c.cap;
+        };
+        const row = (c, i) => `<tr${same(c) ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
+            <td>#${i + 1}${same(c) ? ' ✔' : ''}</td>
+            <td title="${esc(c.list.map(d => d.name).join('\n'))}" style="cursor:help">${c.list.length}</td>
+            <td>${c.n}</td><td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
+            <td>${inr0(capOf(c))}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
+            <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
+            <td><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button></td></tr>`;
+        box.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
+            <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th>
+            <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th>Net ÷ DD</th>
+            <th title="Net ÷ max DD × win % ÷ 50">Score</th><th title="Months with a positive net, of the months the book traded in">Months +</th>
+            <th title="Net, max DD, win % and months positive each scaled 0-1 across the combinations, averaged">Balance</th><th></th></tr></thead>
+            <tbody>${OPT_PICKS.map(([name, how, cmp]) => `<tr><td colspan="12" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
+                <span style="font-weight:400;opacity:.65">— best 5 by ${esc(how)}</span></td></tr>`
+                + [...optFront].sort(cmp).slice(0, 5).map(row).join('')).join('')}</tbody></table></div>`;
     }
 
     // ── DOM ─────────────────────────────────────────────────────────────────────────────────
@@ -625,7 +682,7 @@ window.BtCombinedReport = function (o) {
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
                 <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
-                <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search for the set whose combined book has the best net P&amp;L ÷ max drawdown, and tick only those">⚡ Optimize</button>
+                <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, lowest DD, win %, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
                 <button type="button" id="${P}Run" class="bc-run">Run combined</button>
               </div>
@@ -634,6 +691,7 @@ window.BtCombinedReport = function (o) {
             <div class="bt-modal-body bc-body">
               <div class="bc-strats" id="${P}Strats"></div>
               <div id="${P}Note" class="bc-note"></div>
+              <div id="${P}Opt"></div>
               <div id="${P}Cap" class="bc-cap" style="display:none"></div>
               <div id="${P}Results"></div>
             </div>
@@ -664,9 +722,15 @@ window.BtCombinedReport = function (o) {
             else if (!id) return;
             else e.target.checked ? selected.add(id) : selected.delete(id);
             bestNote = '';
-            report.resetPage(); paintStatus(); paintResults();
+            report.resetPage(); paintStatus(); paintResults(); paintOpt();
         });
         $(P + 'Best').addEventListener('click', findBest);
+        $(P + 'Opt').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-opt]'), c = b && optFront[+b.dataset.opt];
+            if (!c) return;
+            selected.clear(); c.list.forEach(d => selected.add(d.id));
+            report.resetPage(); paintStatus(); paintResults(); paintOpt();
+        });
         $(P + 'Rbi').addEventListener('click', () => window.BtRbi && window.BtRbi.show(rbiRows(), cfg.title));
         $(P + 'CapBtn').addEventListener('click', () => {
             capOpen = !capOpen;
@@ -846,7 +910,7 @@ window.BtCombinedReport = function (o) {
     };
     // 🎓 ALL Indicators ★ (window.BT_SAI_ROWS, set by backtest.js like the two above): the payload is what picking the row
     // (saiApplyRow) + BACKTEST send — the row's gates and numbers, the page's for what it does not set, ≈250 CE, premium SL
-    // 15 % + trail 15 / 10. All intraday (the 1-hour / 1-day rows were removed on 2026-12-07).
+    // 15 % + trail 15 / 10 unless the row carries its own (the 2026-12-07 rows). All intraday (the 1-hour / 1-day rows were removed on 2026-12-07).
     const SAI_GATE = { st: 'ST', rsi: 'RSI', bb: 'BB', wr: '%R', cci: 'CCI', ema: 'EMA', pivot: 'PP' };
     const SAI_DFLT = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
         cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
@@ -854,19 +918,19 @@ window.BtCombinedReport = function (o) {
         const g = String(t.gates || '').split('+');
         const v = k => (t[k] ?? SAI_DFLT[k]);
         return {
-            id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: 'NIFTY',
-            interval: t.timeframe, lot: 65, side: 'CE',
+            id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: t.symbol || 'NIFTY',
+            interval: t.timeframe, lot: t.lot || 65, side: 'CE',
             build: () => ({
-                premium: 250, price_options: true, direction: 'long',
+                premium: t.premium || 250, price_options: true, direction: 'long',
                 st_period: v('st_period'), st_mult: v('st_mult'), rsi_period: 14, rsi_level: v('rsi_level'), rsi_cap: 85,
                 wr_period: 14, wr_level: v('wr_level'), bb_period: v('bb_period'), bb_mult: v('bb_mult'),
                 cci_period: 20, cci_level: v('cci_level'), ema_period: 200,
                 ...Object.fromEntries(Object.entries(SAI_GATE).map(([k, lbl]) => ['use_' + k, g.includes(lbl)])),
                 cpr_narrow: g.includes('CPR') ? v('cpr_narrow') : 0, stop_mode: v('stop_mode'),
-                sl_pct: 15, tsl_x: 15, tsl_y: 10,
+                sl_pct: t.sl_pct ?? 15, tsl_x: t.tsl_x ?? 15, tsl_y: t.tsl_y ?? 10,      // the row's own stop
                 entry_start: v('entry_start'), entry_end: v('entry_end'), exit_cutoff: v('exit_cutoff'),
                 max_trades_per_day: v('max_trades_per_day'),
-                lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 0,
+                lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 0,
             }),
         };
     });
@@ -987,6 +1051,26 @@ window.BtCombinedOptimize.note = function (r, n, noun) {
         + `give net ${inr0(r.net)} on a max drawdown of ${inr0(r.dd)} (net ÷ DD ${isFinite(r.score) ? r.score.toFixed(2) : '∞'}`
         + (c > 1 ? `; the best single ${noun} alone: ${isFinite(r.single.score) ? r.single.score.toFixed(2) : '∞'}` : `; no ${noun} added to it improved that`)
         + '). Only those are ticked.';
+};
+
+/* 💰 The capital a set needs, as one number — BtCombinedCapital's "Total capital needed": the most premium open at
+ * once (entry premium × lots × lot size, an exit freeing its premium before an entry at the same stamp) + the merged
+ * NET book's worst drawdown. list: [{rows: [{entry, exit, prem, lots, lotSize, nb}]}] */
+window.BtCombinedCapitalNeed = function (list) {
+    const ev = [];
+    list.forEach(it => it.rows.forEach(e => {
+        const ep = Number(e.prem);
+        if (!(ep > 0) || !e.entry) return;
+        const cost = ep * Math.max(1, Number(e.lots) || 1) * (e.lotSize || 1);
+        ev.push({ t: e.entry, d: cost, open: true }, { t: e.exit || e.entry, d: -cost, open: false });
+    }));
+    ev.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : (a.open === b.open ? 0 : a.open ? 1 : -1));
+    let cur = 0, peak = 0;
+    ev.forEach(x => { cur += x.d; if (cur > peak) peak = cur; });
+    const all = [].concat(...list.map(it => it.rows)).sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
+    let cum = 0, hi = 0, dd = 0;
+    all.forEach(e => { cum += Number(e.nb) || 0; hi = Math.max(hi, cum); dd = Math.max(dd, hi - cum); });
+    return peak + dd;
 };
 
 /* 💰 Capital needed for a Combined popup — the same reading as "Combined — Best Params"
