@@ -43,7 +43,7 @@ import os
 import threading
 import time
 from datetime import date, datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from trading_app.app.utils.logger import logger
 from trading_app.service import cpr_backtest_service as cpr_bt
@@ -902,15 +902,19 @@ def _plus_minutes(hhmm: str, mins: int) -> str:
 
 def _premium_stop(bars: List[Dict[str, Any]], entry: float, t_in: str, t_out: str,
                   sl_pct: float, tsl_x: float, tsl_y: float,
-                  carry: Optional[Dict[str, float]] = None) -> Optional[Dict[str, Any]]:
+                  carry: Optional[Dict[str, float]] = None, tgt_pct: float = 0.0) -> Optional[Dict[str, Any]]:
     """First bar after `t_in` and up to `t_out` whose low reaches the stop — see legs_at.
     `carry` lets a position held over several sessions keep its (trailed) stop from one
-    session's call to the next: it is read at the start and written back at the end."""
+    session's call to the next: it is read at the start and written back at the end.
+    `tgt_pct` > 0 adds a premium TARGET `tgt_pct` % over the entry (Index Contribution, 2026-12-09): a bar's high
+    at it sells there (at the open if it opened past it); the stop is tested first on a bar that reaches both.
+    `sl_pct` 0 with a target = target only. Default 0: every other caller is unchanged."""
     def tick_up(v: float) -> float:        # Quantman's stop prices sit on the 0.05 tick, rounded UP
         return math.ceil(round(v / 0.05, 6)) * 0.05
 
-    base = tick_up(entry * (1.0 - sl_pct / 100.0))
+    base = tick_up(entry * (1.0 - sl_pct / 100.0)) if sl_pct > 0 else -math.inf
     stop = max(base, carry['stop']) if carry and 'stop' in carry else base
+    target = math.floor(round(entry * (1.0 + tgt_pct / 100.0) / 0.05, 6)) * 0.05 if tgt_pct > 0 else math.inf
     try:
         for b in bars:
             if b['time'] <= t_in:
@@ -920,6 +924,8 @@ def _premium_stop(bars: List[Dict[str, Any]], entry: float, t_in: str, t_out: st
             if b['low'] <= stop:
                 return {'price': round(min(b['open'], stop), 2), 'time': b['time'],
                         'kind': 'Trailing SL' if stop > base else 'Stop Loss'}
+            if b['high'] >= target:
+                return {'price': round(max(b['open'], target), 2), 'time': b['time'], 'kind': 'Target'}
             if tsl_x > 0 and tsl_y > 0:
                 steps = int(((b['high'] / entry - 1.0) * 100.0) // tsl_x)
                 if steps > 0:
@@ -960,8 +966,14 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             premium: Optional[float] = None, span_min: int = 1,
             source: str = 'spot', trading_days: Optional[List[date]] = None,
             sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
-            cache_only: bool = False) -> Dict[str, Any]:
+            cache_only: bool = False, tgt_pct: float = 0.0,
+            alt_exits: Optional[List[Tuple[float, float]]] = None) -> Dict[str, Any]:
     """Price one option leg per trade in `trades`.
+
+    `tgt_pct` adds a premium target to the premium stop (see _premium_stop). `alt_exits` = [(sl %, target %), …]
+    also decides each of those pairs on the same bars and leaves them on the leg as `alt` — [{'exit', 'time',
+    'kind'} or None (no hit: the leg's own exit)] — so a sweep reads many premium exits off one pricing pass,
+    each equal to a call with that pair. `exit_plain` is the exit before any premium stop / target.
 
     `cache_only` reads expired contracts from the disk cache alone — never a
     Breeze request — as when Breeze has no session (OptionCacheMiss leaves a
@@ -1056,8 +1068,14 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             if b_out:
                 leg['exit'] = round(_px(b_out, t.get('exit_mid'), t.get('exit_frac'),
                                         t.get('exit_path')), 2)
-            if sl_pct > 0 and leg['entry'] is not None and t_out:
-                hit = _premium_stop(bars, leg['entry'], t_in, t_out, sl_pct, tsl_x, tsl_y)
+            leg['exit_plain'] = leg['exit']
+            if alt_exits and leg['entry'] is not None and t_out:
+                leg['alt'] = []
+                for a_sl, a_tg in alt_exits:
+                    h = _premium_stop(bars, leg['entry'], t_in, t_out, a_sl, 0.0, 0.0, tgt_pct=a_tg)
+                    leg['alt'].append({'exit': h['price'], 'time': h['time'], 'kind': h['kind']} if h else None)
+            if (sl_pct > 0 or tgt_pct > 0) and leg['entry'] is not None and t_out:
+                hit = _premium_stop(bars, leg['entry'], t_in, t_out, sl_pct, tsl_x, tsl_y, tgt_pct=tgt_pct)
                 if hit:
                     leg.update(exit=hit['price'], exit_time=hit['time'], stop=hit['kind'])
             if leg['entry'] is not None and leg['exit'] is not None:

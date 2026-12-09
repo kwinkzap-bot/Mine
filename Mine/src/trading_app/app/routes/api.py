@@ -11464,6 +11464,370 @@ def triple_supertrend_status(task_id):
     return jsonify({'success': True, 'status': 'complete', 'elapsed': elapsed, **task['payload']})
 
 
+# ── 🧮 Index Contribution Top 5 (⛏️ Mine, 2026-12-09) ─────────────────────────
+# The /index-contributors chart as a rule: at 09:20 the side whose line is on top (green = positive points → long CE,
+# red → short PE), its top 5 stocks by points, each bought on its ATM option when the 09:20 candle breaks the 09:15
+# candle's high / low; out on SL / target % (1 : 2) of the stock, a strong opposite candle, or 15:15.
+# Rule: Backtest/index_contrib_engine.py (disk store only — the Fyers 1-minute files; no fetch). Polled on the
+# 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>), so the page reads it through the same loop.
+_ICT_DEFAULT_START = '2025-01-01'
+
+
+def _ict_params(data: dict) -> dict:
+    from trading_app.Backtest.index_contrib_engine import DEFAULTS
+    p = dict(DEFAULTS)
+    num = lambda k, lo, hi: min(hi, max(lo, float(data[k]))) if data.get(k) not in (None, '') else p[k]
+    p.update(decide_at=str(data.get('decide_at') or p['decide_at'])[:5],
+             top_n=int(num('top_n', 1, 20)), min_lead=num('min_lead', 0, 1000),
+             tf=int(num('tf', 1, 15)), ref=data.get('ref') if data.get('ref') in ('after', 'open') else p['ref'],
+             break_bars=int(num('break_bars', 1, 6)), buffer_pct=num('buffer_pct', 0, 2),
+             exit_on=data.get('exit_on') if data.get('exit_on') in ('premium', 'stock') else p['exit_on'],
+             sl_pct=num('sl_pct', 0.05, 90), target_pct=num('target_pct', 0.05, 500),
+             strong_exit=bool(data.get('strong_exit', p['strong_exit'])),
+             strong_body_pct=num('strong_body_pct', 0, 100), strong_min_pct=num('strong_min_pct', 0, 5),
+             square_off=str(data.get('square_off') or p['square_off'])[:5],
+             direction=data.get('direction') if data.get('direction') in ('both', 'long', 'short') else 'both',
+             refit=data.get('refit') if data.get('refit') in ('month', 'week') else p['refit'])
+    if not ('09:20' <= p['decide_at'] <= '14:30') or not ('10:00' <= p['square_off'] <= '15:25'):
+        raise ValueError('Decide at must be 09:20-14:30 and square-off 10:00-15:25')
+    if p['exit_on'] == 'premium' and not bool(data.get('price_options', True)):
+        raise ValueError('SL / target on the option premium need "Price on options" ticked')
+    return p
+
+
+def _ict_price(ice, attach, prep, by_sym: Dict[str, list], cache_only: bool, **kw):
+    """Price each symbol's trades on its ATM CE / PE — one attach_option_legs call per symbol, with the stock's own
+    1-minute bars and the index session calendar — the one path BACKTEST and Find Best Params share.
+    Yields (symbol, priced trades, info)."""
+    for sym, ts in by_sym.items():
+        mins = prep.minutes(sym, sorted({t['entry_time'][:10] for t in ts}))
+        pr, info = attach(sym, ts, None, 1, calendar=list(prep.calendar), index_minutes=mins,
+                          cache_only=cache_only, **kw)
+        yield sym, pr, info
+
+
+@api_bp.route('/backtest/index-contrib', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_index_contrib_backtest_api():
+    """Start an Index Contribution Top 5 backtest; returns {'task_id'} to poll at
+    /backtest/triple-supertrend/status/<task_id>.
+
+    Body: start_date, end_date; decide_at ('09:20'); top_n (5); min_lead (points the winning line must lead by, 0);
+    tf (candle minutes, 5); ref 'open' (the 09:15 candle, default) | 'after' (the first candle from decide_at); break_bars (1);
+    buffer_pct (0); sl_pct (0.5) / target_pct (1.0) of the stock; strong_exit (true), strong_body_pct (60),
+    strong_min_pct (0.1); square_off ('15:15'); direction 'both' | 'long' | 'short'; refit 'month' | 'week';
+    price_options (true: the stock's ATM CE / PE through attach_option_legs; false: stock points × lot); lots (1)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = (data.get('start_date') or _ICT_DEFAULT_START)[:10]
+    end = (data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    try:
+        params = _ict_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+    price_options = bool(data.get('price_options', True))
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': 0, 'unit': 'stocks read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import index_contrib_engine as ice
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs, brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+        from trading_app.service import index_contrib as icx
+        from trading_app.service.cpr_option_service import lot_size
+
+        def _prog(done, total, what):
+            task['progress'] = {'done': done, 'total': total, 'unit': 'stocks read'}
+        try:
+            syms = [c['symbol'] for c in icx.constituents('NIFTY')]
+            res = ice.run(syms, start, end, params, progress=_prog)
+            trades = res['trades']
+            premium_exits = params['exit_on'] == 'premium'
+            leg_kw = dict(sl_pct=params['sl_pct'], tgt_pct=params['target_pct']) if premium_exits else {}
+            warning = []
+            basis = 'stock'
+            # Breeze is shared with the live algos: in market hours only cached option minutes are read.
+            cache_only = _sc_option_leg_cap() == _SC_OPTION_LEGS_MARKET      # 09:00-15:45 on a weekday
+            priced_all: list = []
+            unpriced = 0
+            if price_options and trades:
+                by_sym: Dict[str, list] = {}
+                for t in trades:
+                    by_sym.setdefault(t['symbol'], []).append(t)
+                task['progress'] = {'done': 0, 'total': len(trades), 'unit': 'option legs'}
+                done = 0
+                for sym, ts in by_sym.items():
+                    try:
+                        _s, pr, info = next(_ict_price(ice, attach_option_legs, res['prep'], {sym: ts}, cache_only, **leg_kw))
+                        lot = int(info.get('lot') or lot_size(sym) or 1)
+                        for t in pr:
+                            t['symbol'] = sym
+                            t['lot_size'] = lot
+                            # entry / exit are the option's: the contract and its premiums; the stock's move rides beside
+                            t['stock_pnl'] = t.get('index_pnl')
+                            t['option'] = f"{sym} {t.get('strike')} {t.get('option_type')} {t.get('expiry') or ''}".strip()
+                        unpriced += int(info.get('unpriced') or 0) + int(info.get('truncated') or 0)
+                        priced_all += pr
+                    except Exception as e:
+                        logger.warning('[IndexContrib] %s option pricing failed: %s', sym, e)
+                        unpriced += len(ts)
+                    done += len(ts)
+                    task['progress'] = {'done': done, 'total': len(trades), 'unit': 'option legs'}
+                basis = 'stock_option'
+                if unpriced:
+                    warning.append(f'{unpriced} of {len(trades)} trades had no option candles'
+                                   + (' in the cache (market hours: Breeze is not asked — run after 15:45 to fetch)'
+                                      if cache_only else '') + ' — left out.')
+            else:
+                for t in trades:
+                    t['lot_size'] = int(lot_size(t['symbol']) or 1)
+                priced_all = trades
+            brok = brokerage_for(lots)
+            for t in priced_all:
+                qty = lots * t['lot_size']
+                t['qty'] = qty
+                t['capital'] = round(float(t.get('entry_premium') or t['entry_price']) * qty, 2)
+                t['brokerage'] = brok
+                t['sl_risk_rupees'] = t['capital'] if basis == 'stock_option' else round(
+                    abs(t['entry_price'] - t['sl_price']) * qty, 2)
+                t['gross_pnl_rupees'] = round(t['pnl'] * qty, 2)
+                t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+                # WIN / LOSS on the ₹ booked (after brokerage), as the Find Best Params board counts it
+                t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
+            kept, ev = _ebf.split(priced_all)
+            kept.sort(key=lambda t: (t['entry_time'], t.get('rank', 0)))
+            n = len(kept)
+            summary = summarize_trades(kept)
+            st = ice.stats([t['pnl_rupees'] for t in kept])          # the board's figures, from the same ₹ list
+            gross = ice.stats([t['gross_pnl_rupees'] for t in kept])
+            days = [d for d in res['days'] if d['date'] >= start]
+            sided = [d for d in days if d.get('side')]
+            r2 = [v['r2'] for v in res['fits'].values()]
+            if res['no_data']:
+                warning.append(f"No stored minutes for {', '.join(res['no_data'])}.")
+            summary.update({
+                'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'],
+                'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
+                'avg_win_rupees': st['avg_win'], 'avg_loss_rupees': st['avg_loss'],
+                'profit_factor_rupees': st['pf'], 'max_drawdown_rupees': -st['dd'],
+                'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'],
+                'score': ice.score_of(st['net'], st['dd'], st['win']),
+                'capital_per_trade': round(sum(t['capital'] for t in kept) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2), 'pnl_basis': basis, 'lots': lots,
+                'targets': sum(1 for t in kept if t['exit_reason'].startswith('Target')),
+                'stops': sum(1 for t in kept if t['exit_reason'].startswith('Stop')),
+                'strong_exits': sum(1 for t in kept if t['exit_reason'] == 'Strong candle'),
+                'time_exits': sum(1 for t in kept if t['exit_reason'].startswith('Square-off')),
+                'avg_days_held': 0.0, 'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0,
+                'symbols_scanned': len(syms), 'symbols_with_trades': len({t['symbol'] for t in kept}),
+                'symbols_no_data': len(res['no_data']), 'symbols_failed': 0, 'multi_symbol': True,
+                'sessions': len(days), 'long_days': sum(1 for d in sided if d['side'] == 'long'),
+                'short_days': sum(1 for d in sided if d['side'] == 'short'),
+                'fit_r2': round(sum(r2) / len(r2), 3) if r2 else None,
+                **{k: v for k, v in params.items()}, 'cagr_pct': 0.0,
+                'warning': ' '.join(warning) or None,
+            })
+            task['payload'] = {'trades': kept, 'summary': summary, 'days': days[-400:],
+                               **_ebf.payload(ev, start, None, lots)}
+            task['status'] = 'complete'
+            logger.info('[IndexContrib] %s..%s: %d trades on %d sessions (%s)', start, end, n, len(days), basis)
+        except Exception as e:
+            logger.error(f'[IndexContrib] run failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'ict-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+_ICT_VERIFY_ROWS = 15            # the board's leaders re-priced on the stock options
+_ICT_MIN_COVER = 0.9             # a row ranks on the option only with ≥ 90 % of its trades priced
+_ICT_PREMIUM_LEAD = 25           # premium SL / target: the entry settings priced with every premium pair
+
+
+@api_bp.route('/backtest/index-contrib/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_index_contrib_api():
+    """⚡ Find Best Params for Index Contribution Top 5; polled on /backtest/triple-supertrend/status/<id>.
+
+    The page's decide_at / ref / tf / refit are the rule; index_contrib_engine.SWEEP_GRID is walked (top N, min lead,
+    direction, break within, buffer, SL %, R:R, strong candle, square-off — 11,664 combos) on stock ₹ (points × lot ×
+    lots − brokerage), ranked on Score = (net ÷ max DD) × (win % ÷ 50), ≥ 30 trades. With price_options the best
+    rows' trades are re-priced on the stock's ATM CE / PE (each unique trade once; only cached option minutes in
+    market hours, else the newest up to the leg cap fetched) and the board is ranked on that."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = (data.get('start_date') or _ICT_DEFAULT_START)[:10]
+    end = (data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    try:
+        params = _ict_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+    price_options = bool(data.get('price_options', True))
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': 0, 'unit': 'stocks read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import index_contrib_engine as ice
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs, brokerage_for
+        from trading_app.service import index_contrib as icx
+        from trading_app.service.cpr_option_service import lot_size
+
+        def _prog(unit):
+            def f(done, total, what):
+                task['progress'] = {'done': done, 'total': total, 'unit': unit}
+            return f
+        try:
+            syms = [c['symbol'] for c in icx.constituents('NIFTY')]
+            prep = ice.prepare(syms, start, end, params, progress=_prog('stocks read'),
+                               max_n=max(ice.SWEEP_GRID['top_n']))
+            lot_of = {sym: int(lot_size(sym) or 1) for sym in syms}
+            brok = brokerage_for(lots)
+            res = ice.sweep(prep, {sym: lot_of[sym] * lots for sym in syms}, cost=brok,
+                            progress=_prog('stock-days walked'),
+                            skip=lambda ts: _ebf.event_for(ts) is not None)     # RBI-day windows, as BACKTEST
+            rows = res['rows']
+            for r in rows:
+                r['basis'] = 'stock'
+            premium_exits = params['exit_on'] == 'premium'
+            page_pair = (float(params['sl_pct']), float(params['target_pct']))
+            pairs = ([(sl, round(sl * rr, 4)) for sl in ice.PREMIUM_GRID['sl_pct'] for rr in ice.PREMIUM_GRID['rr']]
+                     if premium_exits else [])
+            if premium_exits and page_pair not in pairs:
+                pairs.append(page_pair)
+            strong_of = lambda: (f"{params['strong_body_pct']:g}/{params['strong_min_pct']:g}"
+                                 if params['strong_exit'] else 'off')
+            # the page's own settings, as a ★ reference row
+            mine, _ev = _ebf.split(ice.run(syms, start, end, params, prep=prep)['trades'])
+            mine.sort(key=lambda t: (t['entry_time'], t['rank']))
+            star = dict(top_n=params['top_n'], min_lead=params['min_lead'], direction=params['direction'],
+                        break_bars=params['break_bars'], buffer_pct=params['buffer_pct'], sl_pct=params['sl_pct'],
+                        rr=round(params['target_pct'] / params['sl_pct'], 3), target_pct=params['target_pct'],
+                        strong=strong_of(), square_off=params['square_off'], star=True, _trades=mine)
+            notes = []
+            key = lambda t: (t['symbol'], t['entry_time'], t['exit_time'], t['direction'])
+            book = lambda pnl, sym: round(round(pnl * lot_of.get(sym, 1) * lots, 2) - brok, 2)   # as BACKTEST books
+            priced: Dict[Tuple, dict] = {}
+            lead = sorted(rows, key=lambda r: (-r['score'], -r['net']))[:(_ICT_PREMIUM_LEAD if premium_exits
+                                                                          else _ICT_VERIFY_ROWS)]
+            if price_options:
+                pool: Dict[Tuple, dict] = {}
+                for r in lead + [star]:
+                    for t in r['_trades']:
+                        pool.setdefault(key(t), t)
+                cache_only_all = _sc_option_leg_cap() == _SC_OPTION_LEGS_MARKET
+                newest = sorted(pool, key=lambda k: k[1], reverse=True)[:_sc_option_leg_cap()]
+                live = set() if cache_only_all else set(newest)
+                done = 0
+                task['progress'] = {'done': 0, 'total': len(pool), 'unit': 'option legs'}
+                for co in (True, False):
+                    by_sym: Dict[str, list] = {}
+                    for k, t in pool.items():
+                        if (k not in live) == co:
+                            by_sym.setdefault(k[0], []).append(dict(t))
+                    for sym, ts in by_sym.items():
+                        try:
+                            for _s, pr, _info in _ict_price(ice, attach_option_legs, prep, {sym: ts}, co,
+                                                            **({'alt_exits': pairs} if pairs else {})):
+                                for x in pr:
+                                    priced[key(x)] = x
+                        except Exception as e:
+                            logger.warning('[IndexContrib] optimise: %s option pricing failed: %s', sym, e)
+                        done += len(ts)
+                        task['progress'] = {'done': done, 'total': len(pool), 'unit': 'option legs'}
+                miss = len(pool) - len(priced)
+                if miss:
+                    notes.append(f'{miss} of {len(pool)} option legs unpriced'
+                                 + (' (market hours: cached option minutes only — re-run after 15:45)'
+                                    if cache_only_all else ''))
+
+            def premium_row(r, k, sl, tg):
+                """Row r's trades with premium SL sl % / target tg % — what BACKTEST books for those boxes."""
+                rs, kinds = [], {'Target': 0, 'Stop Loss': 0, 'Strong candle': 0, 'time': 0}
+                for t in r['_trades']:
+                    x = priced.get(key(t))
+                    if x is None:
+                        continue
+                    alt = (x.get('alt_exits') or [None] * len(pairs))[k]
+                    ex = alt['exit'] if alt else x['exit_plain']
+                    rs.append(book(round(ex - x['entry_premium'], 2), t['symbol']))
+                    kind = alt['kind'] if alt else ('Strong candle' if t['exit_reason'] == 'Strong candle' else 'time')
+                    kinds[kind] = kinds.get(kind, 0) + 1
+                st = ice.stats(rs)
+                out = {kk: r[kk] for kk in ('top_n', 'min_lead', 'direction', 'break_bars', 'buffer_pct', 'strong',
+                                            'square_off')}
+                out.update(sl_pct=sl, rr=round(tg / sl, 3), target_pct=tg, **st,
+                           score=ice.score_of(st['net'], st['dd'], st['win']), basis='premium',
+                           opt_priced=len(rs), trades_n=len(r['_trades']),
+                           covered=len(rs) >= _ICT_MIN_COVER * len(r['_trades']),
+                           targets=kinds['Target'], stops=kinds['Stop Loss'] + kinds.get('Trailing SL', 0),
+                           strong_exits=kinds['Strong candle'], time_exits=kinds['time'])
+                if r.get('star'):
+                    out['star'] = True
+                return out
+
+            if premium_exits:
+                # one row per (entry setting, premium SL / target pair); the stock walk only ranked the entries
+                board = [premium_row(r, k, sl, tg) for r in lead for k, (sl, tg) in enumerate(pairs)] if price_options else []
+                board.sort(key=lambda r: (not r['covered'], -r['score'], -r['net']))
+                rows = board[:60]
+                star = premium_row(star, pairs.index(page_pair), *page_pair) if price_options else {**star, 'trades': 0}
+                star.pop('_trades', None)
+            else:
+                for r in lead:
+                    rs = [book(priced[key(t)]['pnl'], t['symbol']) for t in r['_trades'] if key(t) in priced]
+                    r['opt_priced'] = len(rs)
+                    if not price_options or len(rs) < _ICT_MIN_COVER * len(r['_trades']):
+                        continue          # too few legs priced to stand for the row: shown as "k / n priced"
+                    st = ice.stats(rs)
+                    r.update(opt_trades=st['trades'], opt_win=st['win'], opt_net=st['net'], opt_dd=st['dd'],
+                             opt_worst=st['worst'], opt_pf=st['pf'], opt_avg=st['avg'],
+                             opt_score=ice.score_of(st['net'], st['dd'], st['win']), basis='stock_option')
+                rows.sort(key=lambda r: (-(r.get('opt_score') if r.get('opt_score') is not None else -1),
+                                         -r['score'], -r['net']))
+                st = ice.stats([book(t['pnl'], t['symbol']) for t in star.pop('_trades')])
+                star.update(**st, score=ice.score_of(st['net'], st['dd'], st['win']), basis='stock')
+            for r in rows:
+                if '_trades' in r:
+                    r['trades_n'] = len(r.pop('_trades') or [])
+            task['payload'] = {'rows': rows, 'star': star, 'combos': res['combos'] * max(1, len(pairs)),
+                               'meta': {'start': start, 'end': end, 'lots': lots, 'decide_at': params['decide_at'],
+                                        'ref': params['ref'], 'tf': params['tf'], 'refit': params['refit'],
+                                        'exit_on': params['exit_on'], 'entries_priced': len(lead) if price_options else 0,
+                                        'pairs': len(pairs),
+                                        'sessions': len(prep.days), 'notes': notes,
+                                        'verified': min(_ICT_VERIFY_ROWS, len(rows)) if price_options else 0}}
+            task['status'] = 'complete'
+            logger.info('[IndexContrib] optimise %s..%s: %d combos, %d rows', start, end, res['combos'], len(rows))
+        except Exception as e:
+            logger.error(f'[IndexContrib] optimise failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'ict-opt-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
 
 # ── NIFTY monthly ATM Straddle backtest (the page's ⚖️ ATM Straddle) ────────
 # Last Friday of the month at 15:15, sell the ATM CE + PE of NEXT month's

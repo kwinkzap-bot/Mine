@@ -61,25 +61,31 @@
         apply(activeShell());
     }
 
+    // Reads strategy_brokers.js's one shared overview (the tab bar, the set bar and the open sub-tab's 5 s status
+    // poll update the same copy), so this list's ₹ always equals theirs; `ingest` runs on every new copy.
+    function ingest(d) {
+        if (!d || !d.success) return;
+        (d.strategies || []).forEach(s => {
+            const t = Object.values(s.today || {});
+            const trades = t.reduce((a, x) => a + (x.trades || 0), 0);
+            byN.set(s.n, {
+                run: !!s.running, enabled: !!s.enabled, live: s.mode === 'live',
+                open: t.some(x => x && x.open), today: trades > 0, trades,
+                pnl: t.reduce((a, x) => a + (x.pnl || 0), 0),
+            });
+        });
+        if (activeShell()) paint();
+    }
+    if (window.StratBrokers && window.StratBrokers.listen) window.StratBrokers.listen(ingest);
+
     async function refresh() {
         clearTimeout(timer);
-        if (!activeShell()) return;                       // only while a chassis tab is open
+        if (!activeShell()) { timer = null; return; }     // only while a chassis tab is open
         try {
-            const d = await fetch(API).then(r => r.json());
-            if (d && d.success) {
-                (d.strategies || []).forEach(s => {
-                    const t = Object.values(s.today || {});
-                    const trades = t.reduce((a, x) => a + (x.trades || 0), 0);
-                    byN.set(s.n, {
-                        run: !!s.running, enabled: !!s.enabled, live: s.mode === 'live',
-                        open: t.some(x => x && x.open), today: trades > 0, trades,
-                        pnl: t.reduce((a, x) => a + (x.pnl || 0), 0),
-                    });
-                });
-                paint();
-            }
+            if (window.StratBrokers && window.StratBrokers.load) await window.StratBrokers.load(false, 9000);
+            else ingest(await fetch(API, { cache: 'no-store' }).then(r => r.json()));
         } catch (e) { /* the list keeps its last reading */ }
-        timer = setTimeout(refresh, 15000);
+        timer = setTimeout(refresh, 10000);
     }
 
     // Rows carry no onclick of their own (126 panels × up to 37 rows): one listener for every list.

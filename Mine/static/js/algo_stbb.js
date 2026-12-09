@@ -144,6 +144,9 @@ function _stbbRender(c, key, d) {
 
     if (window.AgxRule) window.AgxRule(_stbbEl(c, 'Rule'));   // the Rule card's labelled rows (algo_rail.js)
 
+    // the same ₹ in the strategy list, the tab bar and the set bar (strategy_brokers.js's one shared overview) —
+    // patched before setBar below reads it, so the set bar's ₹ is this poll's too
+    if (window.StratBrokers && window.StratBrokers.patchToday) window.StratBrokers.patchToday(+c.pfx.slice(2), (d.state || {}).day);
     if (window.StratBrokers) {
         // every tab is one broker set (2026-12-08): ▶ Start all / ■ Stop all in the header act on all of its strategies
         window.StratBrokers.setBar(_stbbEl(c, 'SetBar'), c.group, () => _stbbFetchStatus(key), _stbbEl(c, 'SetAct'));

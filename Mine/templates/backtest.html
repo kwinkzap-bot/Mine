@@ -27,7 +27,7 @@
                 <option value="testing">🧪 Testing</option>
             </select>
             <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
-                <option value="triple_st" selected>🟢 3 SuperTrend Touch (Daily)</option>
+                <option value="triple_st">🟢 3 SuperTrend Touch (Daily)</option>
                 <option value="second_candle">🕒 Candle Breakout</option>
                 <option value="option_breakout">🎯 30-Sec Option Breakout</option>
                 <option value="expiry_breakout">📅 Monthly Expiry Breakout</option>
@@ -37,6 +37,7 @@
                 <option value="hilega_milega">🌀 Hilega Milega (RSI + VWMA)</option>
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
+                <option value="index_contrib" selected>🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
@@ -2335,6 +2336,27 @@
                  R3/S3 → enter 10:15, SL at that hour's other extreme, target
                  1:R. See Backtest/weekly_cpr_breakout_engine.py. -->
             <!-- 3 SuperTrend Touch — the /scanners 🟢 touch traded (Backtest/triple_supertrend_engine.py) -->
+            <!-- 🧮 Index Contribution Top 5 (2026-12-09): Backtest/index_contrib_engine.py, POST /api/backtest/index-contrib -->
+            <div id="indexContribParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="ictDecide" title="The minute the side is read off the NIFTY Index Contribution chart (Intraday: points since the 09:15 candle close) — on the bars closed by then">Decide at</label><input type="time" id="ictDecide" value="09:20" step="60"></div>
+                <div class="form-group"><label for="ictTopN" title="How many of the winning side’s biggest contributors are traded">Top stocks</label><input type="number" id="ictTopN" value="5" min="1" max="20"></div>
+                <div class="form-group"><label for="ictLead" title="The line on top must lead the other by this many index points, else no trade that day">Min lead (pts)</label><input type="number" id="ictLead" value="0" min="0" step="1"></div>
+                <div class="form-group"><label for="ictDir">Direction</label><select id="ictDir"><option value="both" selected>Both (green → CE, red → PE)</option><option value="long">Green days only (CE)</option><option value="short">Red days only (PE)</option></select></div>
+                <div class="form-group"><label for="ictTf" title="The reference candle and the strong-candle exit read this timeframe">Candle</label><select id="ictTf"><option value="3">3 min</option><option value="5" selected>5 min</option><option value="15">15 min</option></select></div>
+                <div class="form-group"><label for="ictRef" title="Whose high (long) / low (short) the next candle must break">Reference candle</label><select id="ictRef"><option value="open" selected>The first 5-min candle (09:15)</option><option value="after">First candle from Decide at</option></select></div>
+                <div class="form-group"><label for="ictBreak">Break within</label><select id="ictBreak"><option value="1" selected>Next candle</option><option value="2">2 candles</option><option value="3">3 candles</option></select></div>
+                <div class="form-group"><label for="ictBuffer" title="The break must clear the high / low by this %">Buffer %</label><input type="number" id="ictBuffer" value="0" min="0" max="2" step="0.05"></div>
+                <div class="form-group"><label for="ictExitOn" title="Option premium: the SL % / Target % are of the option premium bought, read on the option's own 1-minute bars. Stock price: % of the stock's price at the fill.">SL / Target on</label><select id="ictExitOn"><option value="premium" selected>Option premium</option><option value="stock">Stock price</option></select></div>
+                <div class="form-group"><label for="ictSl" id="ictSlLbl" title="Stop, % under the option premium bought">SL % (premium)</label><input type="number" id="ictSl" value="10" min="0.05" max="90" step="0.05"></div>
+                <div class="form-group"><label for="ictTarget" id="ictTargetLbl" title="Target, % over the option premium bought — 1 : 2 against the SL by default">Target % (premium)</label><input type="number" id="ictTarget" value="20" min="0.05" max="500" step="0.05"></div>
+                <div class="form-group"><label for="ictStrong" title="Exit at the close of a candle against the trade (red for a long) with a strong body">Strong candle exit</label><select id="ictStrong"><option value="true" selected>On</option><option value="false">Off</option></select></div>
+                <div class="form-group"><label for="ictBody">Strong body % of range</label><input type="number" id="ictBody" value="60" min="0" max="100" step="5"></div>
+                <div class="form-group"><label for="ictMinBody" title="So a tiny candle is not “strong”">Strong body % of price</label><input type="number" id="ictMinBody" value="0.1" min="0" max="5" step="0.05"></div>
+                <div class="form-group"><label for="ictSquare">Square-off</label><input type="time" id="ictSquare" value="15:15" step="60"></div>
+                <div class="form-group"><label for="ictRefit" title="Each stock’s multiplier in NIFTY, fitted on the 4 sessions before each month (week), as the Index Contributors page fits it">Weights refit</label><select id="ictRefit"><option value="month" selected>Monthly</option><option value="week">Weekly</option></select></div>
+                <div class="form-group"><label for="ictOptions" title="On: each trade bought on the stock’s ATM CE (long) / PE (short), ICICI option minutes (cache only in market hours). Off: stock points × lot.">Price on options</label><input type="checkbox" id="ictOptions" checked></div>
+                <div class="form-group"><label for="ictLots">Lots</label><input type="number" id="ictLots" value="1" min="1" max="27"></div>
+            </div>
             <div id="tripleStParamsRow" class="form-row" style="display:none">
                 <div class="form-group">
                     <label for="tstTimeframe" title="3 / 5 / 15 minutes: the rule on the index's intraday candles (NIFTY by default), squared off at 15:15, booked on the CE (BUY) / PE (SELL) nearest ≈₹250 for NIFTY, ≈₹500 for BANKNIFTY and SENSEX, from ICICI's option candles. Daily: every F&amp;O stock on daily candles, ₹ per trade in the stock.">Timeframe</label>
@@ -2691,6 +2713,24 @@
                 </div>
                 <div class="opt-table-wrap">
                     <div id="tstOptGrid"></div>
+                </div>
+            </div>
+
+            <!-- 🧮 Index Contribution Top 5 ⚡ Find Best Params (POST /api/backtest/index-contrib/optimise) -->
+            <div id="ictOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">🧮 Index Contribution Top 5 Best Params</h4>
+                        <button id="ictRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                        <span style="position:relative;display:inline-block;">
+                            <button id="ictColsBtn" type="button" class="btn-recalculate" title="Show / hide columns (remembered in this browser)">☰ Columns</button>
+                            <div id="ictColsMenu" style="display:none;position:absolute;z-index:50;top:110%;left:0;background:var(--card-bg,#fff);border:1px solid var(--border-color,#d0d7de);border-radius:8px;padding:8px 10px;box-shadow:0 6px 20px rgba(0,0,0,.15);max-height:360px;overflow:auto;"></div>
+                        </span>
+                    </div>
+                    <small id="ictOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="ictOptGrid"></div>
                 </div>
             </div>
 

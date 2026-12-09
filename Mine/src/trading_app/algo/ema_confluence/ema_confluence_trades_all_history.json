@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "NAUKRI",
+    "direction": "SELL",
+    "mode": "paper",
+    "qty": 550,
+    "lot_size": 550,
+    "entry_price": 1160.2,
+    "exit_price": 1261.4,
+    "spot_entry_price": 1178.6,
+    "spot_exit_price": 1253.2,
+    "sl_price": 1253.2,
+    "target_price": 1001.81,
+    "pnl": -55660.0,
+    "reason": "SL",
+    "signal_date": "2026-10-08",
+    "entry_time": "2026-11-18T12:00:05.645805",
+    "exit_time": "2026-12-09T12:02:27.113899",
+    "date": "2026-12-09"
+  },
+  {
     "symbol": "INDUSINDBK",
     "direction": "SELL",
     "mode": "paper",

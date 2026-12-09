@@ -12,7 +12,13 @@
    Polled every 30 s while the page is visible. Display only: a failed read leaves the tab as it was. */
 (function () {
     const POLL_MS = 30000;
-    const getJson = url => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    // a read that hangs is given up after 8 s, so one slow route never stops the 30 s poll for good
+    const getJson = url => {
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const kill = ctl && setTimeout(() => ctl.abort(), 8000);
+        return fetch(url, { cache: 'no-store', signal: ctl && ctl.signal }).then(r => r.ok ? r.json() : null)
+            .catch(() => null).finally(() => clearTimeout(kill));
+    };
     const inr = v => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
     const today = () => (typeof _activeTodayStr === 'function' ? _activeTodayStr() : new Date().toISOString().slice(0, 10));
     let timer = null;
@@ -40,9 +46,18 @@
         }
     }
 
+    // Simple Trader / 🏆 / ⭐: strategy_brokers.js's one shared overview — the same copy the strategy list and the set
+    // bar read, and that the open sub-tab's 5 s poll patches — repainted on every new copy (paintSets via listen).
+    let lastOpen = {};
     async function sets() {
-        const d = await getJson('/api/algo/strategy-brokers');
-        if (!d || !d.strategies) return { open: {} };
+        let d = null;
+        if (window.StratBrokers && window.StratBrokers.load) { try { d = await window.StratBrokers.load(false, 9000); } catch (e) { d = null; } }
+        else d = await getJson('/api/algo/strategy-brokers');
+        if (!d || !d.strategies) return { open: lastOpen };
+        return paintSets(d);
+    }
+    function paintSets(d) {
+        if (!d || !d.strategies) return { open: lastOpen };
         const by = {};
         d.strategies.forEach(s => {
             const k = s.set || s.portfolio || 'simple';
@@ -60,6 +75,7 @@
             paint(document.querySelector(`.agx-tabbar [data-tb="set:${k}"]`), { live: a.live, run: a.run, pnl, trades, open: o });
             open[k] = a.live$[2] + a.paper$[2];
         });
+        lastOpen = open;
         return { open };
     }
 
@@ -122,5 +138,6 @@
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    if (window.StratBrokers && window.StratBrokers.listen) window.StratBrokers.listen(paintSets);
     window.AgxTabbar = { refresh };
 })();

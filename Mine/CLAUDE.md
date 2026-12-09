@@ -1146,7 +1146,7 @@ SuperTrend (10,3) (10,3.5) (10,4) — the app's one `st_bb_rsi_engine.supertrend
 
 Tests: `tests/test_triple_supertrend_scanner.py`.
 
-## 3 SuperTrend Touch backtest (/backtest default since 2026-11-30)
+## 3 SuperTrend Touch backtest (/backtest default 2026-11-30 → 12-09)
 
 `Backtest/triple_supertrend_engine.py`, routes `/api/backtest/triple-supertrend{,/status/<id>}`, option
 `triple_st` (⛏️ Mine group; the two `selected` options in `templates/backtest.html` are now Mine +
@@ -1372,6 +1372,69 @@ body on Kite and 66 % on Fyers (50 % asked), so live's 14:36 short showed "live 
 the same minute is `fill` whatever the index (ST6 SENSEX, 41 pts), another strike of the same type is `fill` (a quote
 pick), and the route returns `lot` (SENSEX 20, BANKNIFTY 30) for the ₹ totals. That day: 10 trades, 1 match, 9 fill.
 Tests: `tests/test_live_vs_backtest.py` (SC/TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
+
+## 🧮 Index Contribution Top 5 backtest (`index_contrib`, ⛏️ Mine, 2026-12-09)
+
+The user: "At 9:30 check the graph — green line on top → positive side, red → negative side; the top 5 stocks; first 5-min
+candle broken on the next candle → entry; target / SL 1 : 2 % or a strong-body opposite candle; entry on the stock options."
+`Backtest/index_contrib_engine.py` (pure), route `POST /api/backtest/index-contrib` (background task on `_tst_tasks`, polled on
+`/backtest/triple-supertrend/status/<id>`; +1 rule, inventory 652), params row `#indexContribParamsRow` (`ict*` ids), JS
+`runIndexContrib`, results through the multi-symbol ₹ view (`isWcb` includes it). **Backtest only.** **The /backtest default selection since the same day** (the `selected` option in `templates/backtest.html`, replacing 3 SuperTrend Touch).
+
+* **Points** = k × (price − the 09:15 candle's close), the /index-contributors Intraday mode; k fitted by NNLS on 4 sessions
+  before each month (`refit`, weekly a choice) on the **Fyers 1-minute store** (`fyers_<SYM>.pkl`, disk only, no fetch — the
+  page itself reads Kite). Fit R² 0.93-0.99 over 2025-26. Constituents = TODAY's NIFTY 50 (survivorship).
+* **Side at 09:20** (the user corrected 09:30 → 09:20 the same day) on the bars closed by then (the 09:19 close); `min_lead`
+  points needed. Top N of that side by points.
+* **Entry**: each stock's first 5-minute candle, 09:15-09:19 (`ref='open'`; `'after'` = the first candle from Decide at), must be
+  broken STRICTLY by the next candle, 09:20-09:24 (`break_bars`), filled at the level on the crossing minute (its open on a gap).
+* **Exit** on the stock: SL `sl_pct` 0.5 % / target 1 % touched on 1-minute bars (stop first), a strong opposite candle (body ≥ 60 %
+  of range and ≥ 0.1 % of price) at its close, 15:15. Booked on the stock's ATM CE / PE via `attach_option_legs(premium=None)`,
+  cache-only 09:00-15:45 (it still reads a few ICICI stock-history calls for the strike), else stock points × lot.
+* **2025-01-01 → 2026-12-08, stock points, no costs, 09:20 defaults**: 1,383 trades, 39.8 % win, avg +0.007 % a trade — flat
+  (strong candle 877 exits, stop 324, target 182). Strong exit off: +0.016 %; off + 1 % / 2 %: 47.8 %, +0.031 %; break within 2:
+  +0.014 %. (The first 09:30 / first-candle-after version: 993 trades, −0.007 %.) Option ₹ not yet run
+  (needs after-hours Breeze).
+
+* **⚡ Find Best Params** (same day, `POST /api/backtest/index-contrib/optimise`, +1 rule, api 563, inventory 653; panel
+  `#ictOptimisePanel`, JS `runIctOptimise` / `renderIctBoard` / `applyIctRow`, one payload `ictPayload()` for both runs). The
+  page's Decide at / Reference / Candle / Refit are the rule; `SWEEP_GRID` walks top N 3/5/7 × min lead 0/10/25 × direction ×
+  break 1-3 × buffer 0/0.1 × SL 0.3-1 % × R:R 1.5/2/3 × strong off/60-0.1/75-0.25 × square-off 14:30/15:15 = 11,664 combos, ≥ 30
+  trades, Score = (net ÷ DD) × (win % ÷ 50) on stock ₹ (pts × lot × lots − brokerage). `prepare(max_n=7)` reads once; each
+  stock-day is entered once per (break, buffer) and every exit comes off running min / max arrays (`_exits`); top N / lead /
+  direction are masks. A test holds every row = `run()` of `combo_params(row)` (and 40 random rows on real 2026 data matched trade
+  for trade). With Price on options the best 15 rows' trades are re-priced on the stock's ATM CE / PE (each unique trade once,
+  cache-only 09:00-15:45) and the board ranks on Opt Score. ★ = the page's own settings. ~60 s for 2025-26 before pricing.
+  **First board, 2025-01-01 → 2026-12-08, stock ₹ (option pricing not yet run)**: the 09:20 defaults −₹48.5 k, DD ₹1.68 L, PF
+  0.97. Every leader is **red days only, lead ≥ 25 points, SL 0.3 % / 1.5 R**: top 3, buffer 0.1 %, strong 60/0.1 → 98 trades, 50 %,
+  +₹51 k, DD ₹10 k (halves +₹21.6 k / +₹29.6 k); top 5, break within 2, strong off → 194 trades, 50.5 %, +₹84 k, DD ₹19.5 k
+  (+₹28 k / +₹56 k). In-sample; ~1 trade a week.
+* **Board = BACKTEST (fixed the same afternoon, the user: "Find Best Params and backtest data should match")**. They differed
+  twice: BACKTEST dropped RBI-day entries and the sweep did not (`sweep(skip=_ebf.event_for)` now), and BACKTEST counted a win on
+  stock POINTS (`summarize_trades` reads `result`) while the board counted ₹ after brokerage — BACKTEST's ₹ cards (wins, win %,
+  net, Max DD, PF, avg, worst) now come from `ice.stats` on the same ₹ list and each trade's `result` is its ₹ sign. Test: the
+  board's rows via the routes, then BACKTEST with options off = the row's trades / win % / net / DD / PF; 30 real 2026 rows
+  matched. The board's stock columns are "Price on options" OFF; a row ranks on the option only with ≥ 90 % of its legs
+  priced (`_ICT_MIN_COVER`, column Opt priced k / n — in market hours most are not), and **USE ticks / unticks the box to the
+  row's basis**. Columns: Max DD ₹, Avg ₹ / trade, Worst ₹ beside Net; **☰ Columns** hides any (localStorage `bt_ict_cols_v1`).
+* **The trade list is the option's (same day, the user: "entry and exit should be the respective stock option")**: priced on
+  options, the table is `ICT_OPTION_COLS` — Stock, Type, Option (`<STOCK> <strike> CE/PE`, expiry), Entry Time, Option Entry ₹,
+  Exit Time, Option Exit ₹, Exit, Option P&L pts, Qty, Premium Paid, Brokerage, P&L ₹, and the stock's entry → exit last (SL /
+  target / rank on hover). The route sets `option` and `stock_pnl` on each priced trade. The break, SL % and target % are still
+  read on the STOCK's price, as asked first; the option only books them.
+
+* **SL / target on the OPTION PREMIUM (default since the same evening, the user: "move to premium")**: box **SL / Target on**
+  (`ictExitOn`, `exit_on` = `premium` | `stock`); premium defaults SL 10 % / target 20 % (1 : 2), stock 0.5 % / 1 %. The stock
+  still decides the entry, the strong-candle exit and the square-off; the premium SL / target are walked on the option's own
+  1-minute bars by `cpr_option_service._premium_stop(..., tgt_pct=)` (new keyword, default 0 — Simple Trader live, Hilega
+  Milega and every other caller unchanged; the stop is tested first on a bar reaching both, a gap fills at the open), through
+  `legs_at` / `attach_option_legs(tgt_pct=, alt_exits=)`. Premium needs "Price on options" (400 otherwise). **Find Best Params on
+  premium**: the stock walk ranks the entry settings (its SL / target set to never hit), the best `_ICT_PREMIUM_LEAD` (25) are priced
+  ONCE with `alt_exits` = every `PREMIUM_GRID` pair (SL 10/15/20/25/30 % × R:R 1/1.5/2/3, plus the page's) and the board is one row
+  per (entry, pair), basis `premium`, rows with ≥ 90 % of legs priced first; USE sets SL / Target on. A test holds those rows =
+  BACKTEST (trades, win %, net, DD, targets, stops) on a synthetic premium. Not yet run on real option data (market hours).
+
+Tests: `tests/test_index_contrib_engine.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 

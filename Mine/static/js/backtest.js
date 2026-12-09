@@ -849,6 +849,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const wcbParamsRow  = document.getElementById('weeklyCprBreakoutParamsRow');
         const tstParamsRow  = document.getElementById('tripleStParamsRow');
         if (tstParamsRow)  tstParamsRow.style.display  = 'none';
+        const ictParamsRow  = document.getElementById('indexContribParamsRow');
+        if (ictParamsRow)  ictParamsRow.style.display  = 'none';
+        { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -918,7 +921,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1211,6 +1214,12 @@ document.addEventListener('DOMContentLoaded', function() {
             if (startDateInput) startDateInput.value = '2026-01-01';
             updatePcInvestment();
 
+        } else if (val === 'index_contrib') {
+            // NIFTY's 50 stocks, read off the Fyers 1-minute store; the rule picks the stocks, so no Symbol / Timeframe box.
+            if (ictParamsRow) ictParamsRow.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2025-01-01';
         } else if (val === 'triple_st') {
             if (tstParamsRow) tstParamsRow.style.display = 'grid';
             // The page's own Timeframe box is not used: the row's Timeframe picks 3 / 5 / 15
@@ -1352,7 +1361,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
+        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1752,6 +1761,13 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
             ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
             ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:15. All on a touch.']] },
+        index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
+            ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each month, as the page fits them.'],
+            ['Side', 'At Decide at (09:20, on the bars closed by then): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
+            ['Stocks', 'The top 5 contributors of that side by points.'],
+            ['Entry', 'Each stock\'s first 5-minute candle of the day (09:15-09:19) is the reference; the next candle (09:20) must trade above its high (CE) / below its low (PE) — filled at that level on the 1-minute bar that crossed it. No break, no trade.'],
+            ['Exit', 'On the OPTION PREMIUM (default; "SL / Target on"): SL 10 % under / target 20 % over the premium bought (1 : 2), touched on the option\'s own 1-minute bars, the stop first when one bar reaches both. Or the close of a strong stock candle against the trade (body ≥ 60 % of its range and ≥ 0.1 % of price), or 15:15. "Stock price" puts SL / target on the stock instead (0.5 % / 1 %).'],
+            ['Option', 'Booked on the stock\'s ATM CE / PE bought at the entry minute and sold at the exit minute (ICICI option minutes; only cached ones in market hours). ₹ = premium points × lot × lots − brokerage.']] },
         triple_st: { sub: 'Daily rejection candle off SuperTrend (10,3) (10,3.5) (10,4)', steps: [
             ['Trend', 'All three SuperTrends green (BUY) or all three red (SELL), on daily candles.'],
             ['Touch', 'The day\'s low reaches a green line (high reaches a red line), within the touch tolerance, and the day closes beyond all three lines — any candle shape.'],
@@ -2248,6 +2264,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'triple_st') {
             await runTripleSt();
+            return;
+        }
+        if (_strat === 'index_contrib') {
+            await runIndexContrib();
             return;
         }
         const symbol = symbolSearch.value.toUpperCase();
@@ -3476,6 +3496,220 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ── 🧮 Index Contribution Top 5 — start + poll (polled on the 3 SuperTrend status route) ──
+    let _ictRun = 0;
+    async function runIndexContrib() {
+        const payload = ictPayload();
+        const myRun = ++_ictRun;
+        resultsArea.style.display = 'none';
+        const btTradesSec = document.getElementById('btTradesSection');
+        const periodSec   = document.getElementById('periodBreakdownSection');
+        if (btTradesSec) btTradesSec.style.display = 'none';
+        if (periodSec)   periodSec.style.display   = 'none';
+        _showOptLoader('Running Index Contribution Top 5', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/index-contrib', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _ictRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _ictRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Running Index Contribution Top 5', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            const s = data.summary || {};
+            if (s.warning) window.showNotification(s.warning, 'info');
+            window.showNotification(`${s.sessions || 0} sessions: ${s.long_days || 0} green-on-top, ${s.short_days || 0} red-on-top · weight fit R² ${s.fit_r2 ?? '—'}`, 'info');
+            displayResults(data);
+        } catch (err) {
+            if (myRun !== _ictRun) return;
+            _hideOptLoader();
+            console.error('Index Contribution error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
+    // ── 🧮 Index Contribution ⚡ Find Best Params ──
+    // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
+    // the leaders on the stock options and ranks on that (Score = net ÷ max DD × win % ÷ 50). USE fills the boxes.
+    function ictPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            decide_at: v('ictDecide', '09:20'), top_n: parseInt(v('ictTopN', 5)), min_lead: parseFloat(v('ictLead', 0)),
+            direction: v('ictDir', 'both'), tf: parseInt(v('ictTf', 5)), ref: v('ictRef', 'open'),
+            break_bars: parseInt(v('ictBreak', 1)), buffer_pct: parseFloat(v('ictBuffer', 0)),
+            exit_on: v('ictExitOn', 'premium'),
+            sl_pct: parseFloat(v('ictSl', 10)), target_pct: parseFloat(v('ictTarget', 20)),
+            strong_exit: v('ictStrong', 'true') === 'true', strong_body_pct: parseFloat(v('ictBody', 60)),
+            strong_min_pct: parseFloat(v('ictMinBody', 0.1)), square_off: v('ictSquare', '15:15'), refit: v('ictRefit', 'month'),
+            price_options: !!document.getElementById('ictOptions')?.checked, lots: Math.max(1, parseInt(v('ictLots', 1))),
+        };
+    }
+    // SL / Target on: the boxes' meaning (and a sensible default) follows it
+    function ictExitOnChanged(reset) {
+        const on = document.getElementById('ictExitOn')?.value || 'premium';
+        const prem = on === 'premium';
+        const sl = document.getElementById('ictSl'), tg = document.getElementById('ictTarget');
+        const sll = document.getElementById('ictSlLbl'), tgl = document.getElementById('ictTargetLbl');
+        if (sll) { sll.textContent = prem ? 'SL % (premium)' : 'SL % (stock)'; sll.title = prem ? 'Stop, % under the option premium bought' : 'Stop on the STOCK price, % from the fill'; }
+        if (tgl) { tgl.textContent = prem ? 'Target % (premium)' : 'Target % (stock)'; tgl.title = prem ? 'Target, % over the option premium bought — 1 : 2 against the SL by default' : 'Target on the STOCK price — 1 : 2 against the SL by default'; }
+        if (reset && sl && tg) { sl.value = prem ? 10 : 0.5; tg.value = prem ? 20 : 1; }
+        if (prem) { const box = document.getElementById('ictOptions'); if (box) box.checked = true; }
+    }
+    document.getElementById('ictExitOn')?.addEventListener('change', () => ictExitOnChanged(true));
+    document.getElementById('ictOptions')?.addEventListener('change', e => {
+        const on = document.getElementById('ictExitOn');
+        if (!e.target.checked && on && on.value === 'premium') {
+            on.value = 'stock'; ictExitOnChanged(true);
+            window.showNotification('SL / Target moved to the stock price — a premium exit needs option prices', 'info');
+        }
+    });
+    function applyIctRow(r) {
+        const set = (id, val) => { const el = document.getElementById(id); if (el != null && val != null) el.value = String(val); };
+        if (r.basis) { set('ictExitOn', r.basis === 'premium' ? 'premium' : 'stock'); ictExitOnChanged(false); }
+        set('ictTopN', r.top_n); set('ictLead', r.min_lead); set('ictDir', r.direction);
+        set('ictBreak', r.break_bars); set('ictBuffer', r.buffer_pct); set('ictSl', r.sl_pct);
+        set('ictTarget', +(r.sl_pct * r.rr).toFixed(4)); set('ictSquare', r.square_off);
+        if (r.strong === 'off') set('ictStrong', 'false');
+        else { const [b, m] = String(r.strong).split('/'); set('ictStrong', 'true'); set('ictBody', b); set('ictMinBody', m); }
+        // the board row's basis: option ₹ when it was ranked on the option, else stock ₹ — so BACKTEST reads the same figures
+        const onOpt = r.opt_trades != null || r.basis === 'premium';
+        const box = document.getElementById('ictOptions'); if (box) box.checked = onOpt;
+        window.showNotification(`Settings filled — BACKTEST will read the row's ${r.basis === 'premium' ? 'Net ₹ / Max DD ₹ (option, premium SL / target)' : onOpt ? 'Opt' : 'stock (Net ₹ / Max DD ₹)'} figures`
+            + (onOpt ? '' : ' with "Price on options" off'), 'success');
+        document.getElementById('indexContribParamsRow')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    let _ictOptRun = 0;
+    async function runIctOptimise() {
+        const payload = ictPayload();
+        const myRun = ++_ictOptRun;
+        const panel = document.getElementById('ictOptimisePanel');
+        _showOptLoader('Index Contribution — Find Best Params', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/index-contrib/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Find Best Params failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _ictOptRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _ictOptRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Index Contribution — Find Best Params', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Find Best Params failed');
+            renderIctBoard(data);
+            if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } catch (err) {
+            if (myRun !== _ictOptRun) return;
+            _hideOptLoader();
+            console.error('Index Contribution optimise error:', err);
+            window.showNotification(err.message || 'Find Best Params failed', 'error');
+        }
+    }
+    const ICT_COLS_KEY = 'bt_ict_cols_v1';
+    let _ictBoard = null;
+    function _ictHidden() { try { return new Set(JSON.parse(localStorage.getItem(ICT_COLS_KEY) || '[]')); } catch (e) { return new Set(); } }
+    function renderIctBoard(data) {
+        _ictBoard = data;
+        const m = data.meta || {};
+        const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
+        const prem = m.exit_on === 'premium';
+        const optRows = rows.filter(r => r.opt_trades != null).length;
+        const tried = (data.rows || []).filter(r => r.opt_priced != null);
+        const covered = (data.rows || []).filter(r => r.covered).length;
+        const meta = document.getElementById('ictOptMeta');
+        if (meta) meta.textContent = `${m.start} → ${m.end} · ${m.sessions || 0} sessions · decide ${m.decide_at} · `
+            + `${m.ref === 'open' ? '09:15 candle' : 'first candle from ' + m.decide_at} · ${m.tf}m · ${(data.combos || 0).toLocaleString('en-IN')} ${prem ? 'entry settings walked on the stock · ' : 'combos '}`
+            + `${prem ? '' : '≥ 30 trades · '}${m.lots} lot · RBI-day entries dropped, as BACKTEST · `
+            + (prem ? `SL / target on the PREMIUM: the best ${m.entries_priced || 0} entry settings (stock walk) × ${m.pairs || 0} premium SL / target pairs, `
+                      + `booked on the option as BACKTEST books it — ${covered} of ${tried.length} rows have ≥ 90 % of legs priced (ranked first)`
+               : optRows ? `ranked on the option (${optRows} of ${tried.length} re-priced rows had ≥ 90 % of legs)`
+                         : 'ranked on the stock (no row had ≥ 90 % of its option legs priced)')
+            + (m.notes && m.notes.length ? ' · ⚠ ' + m.notes.join(' · ') : '') + ' · in-sample';
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const neg = v => v == null ? '—' : (v ? '−₹' + R(v) : '₹0');
+        const dash = v => v == null ? '—' : v;
+        const all = [
+            { key: '_use', label: 'Use', fixed: true, render: (_, r) => `<button class="btn-recalculate ict-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', fixed: true, render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The page\'s own settings' : '' },
+            { key: 'top_n', label: 'Top', sortable: true }, { key: 'min_lead', label: 'Lead', sortable: true },
+            { key: 'direction', label: 'Side', sortable: true }, { key: 'break_bars', label: 'Break', sortable: true },
+            { key: 'buffer_pct', label: 'Buf %', sortable: true }, { key: 'sl_pct', label: 'SL %', sortable: true },
+            { key: 'target_pct', label: 'Tgt %', sortable: true }, { key: 'strong', label: 'Strong', sortable: true },
+            { key: 'square_off', label: 'Sq-off', sortable: true },
+            { key: 'opt_priced', label: 'Opt priced', opt: true, align: 'right', sortable: true,
+              render: (_, r) => r.opt_priced == null ? '—' : `${r.opt_priced} / ${r.trades_n ?? r.trades}`,
+              title: () => 'Trades whose option legs were found (cached option minutes only in market hours). Under 90 % the row is not ranked on the option.' },
+            { key: 'opt_score', label: 'Opt Score', opt: true, align: 'right', strong: true, sortable: true, format: dash },
+            { key: 'opt_trades', label: 'Opt trades', opt: true, align: 'right', sortable: true, format: dash },
+            { key: 'opt_win', label: 'Opt win %', opt: true, align: 'right', sortable: true, format: dash },
+            { key: 'opt_net', label: 'Opt net ₹', opt: true, align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'opt_dd', label: 'Opt Max DD ₹', opt: true, align: 'right', sortable: true, format: neg, tone: v => v ? 'neg' : '' },
+            { key: 'opt_avg', label: 'Opt avg ₹', opt: true, align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'opt_worst', label: 'Opt worst ₹', opt: true, align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: prem ? 'Net ₹ (option)' : 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign,
+              thTitle: prem ? 'Option premium points × lot × lots − brokerage, exits at the premium SL / target — what BACKTEST shows for these boxes'
+                            : 'Stock points × lot × lots − brokerage — what BACKTEST shows with "Price on options" off' },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: neg, tone: v => v ? 'neg' : '' },
+            { key: 'avg', label: 'Avg ₹ / trade', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true },
+            { key: 'targets', label: 'T / SL / Strong / Time', render: (_, r) => r._star ? '—' : `${r.targets} / ${r.stops} / ${r.strong_exits} / ${r.time_exits}` },
+        ];
+        const hidden = _ictHidden();
+        // option columns: "Opt priced" whenever rows were priced; the Opt figures only where a row carries them
+        const shown = all.filter(c => c.fixed || (!hidden.has(c.key)
+            && !(c.opt && (c.key === 'opt_priced' ? !tried.length : !optRows))));
+        const grid = document.getElementById('ictOptGrid');
+        DataGrid.mountSortable(grid, { columns: shown, rows, empty: 'No combination reached 30 trades',
+            rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => { const b = e.target.closest('.ict-use'); if (b) applyIctRow(rows[+b.dataset.i]); };
+        // ☰ Columns: tick to show / untick to hide; kept in this browser
+        let menu = document.getElementById('ictColsMenu');
+        const btn = document.getElementById('ictColsBtn');
+        if (menu && btn) {
+            menu.innerHTML = all.filter(c => !c.fixed).map(c =>
+                `<label style="display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:12px;padding:2px 0">`
+                + `<input type="checkbox" data-k="${c.key}" ${hidden.has(c.key) ? '' : 'checked'}>${DataGrid.escape ? DataGrid.escape(c.label) : c.label}</label>`).join('')
+                + `<div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="btn-recalculate" data-all="1">Show all</button>`
+                + `<button type="button" class="btn-recalculate" data-opt="1">Hide option cols</button></div>`;
+            menu.onchange = e => {
+                const k = e.target.dataset.k; if (!k) return;
+                const h = _ictHidden(); e.target.checked ? h.delete(k) : h.add(k);
+                localStorage.setItem(ICT_COLS_KEY, JSON.stringify([...h])); renderIctBoard(_ictBoard);
+            };
+            menu.onclick = e => {
+                if (e.target.dataset.all) localStorage.setItem(ICT_COLS_KEY, '[]');
+                else if (e.target.dataset.opt) localStorage.setItem(ICT_COLS_KEY, JSON.stringify([...new Set([..._ictHidden(), ...all.filter(c => c.opt).map(c => c.key)])]));
+                else return;
+                renderIctBoard(_ictBoard);
+            };
+            btn.onclick = e => { e.stopPropagation(); menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; };
+        }
+    }
+    document.addEventListener('click', e => {
+        const menu = document.getElementById('ictColsMenu');
+        if (menu && menu.style.display !== 'none' && !menu.contains(e.target) && e.target.id !== 'ictColsBtn') menu.style.display = 'none';
+    });
+    document.getElementById('ictRecalcOptBtn')?.addEventListener('click', () => runIctOptimise());
+
     // ── 30-Sec Option Breakout — start + poll ───────────────────────────
     // The server fetches one contract's premiums per Breeze request at 1.5
     // req/s, so a run is minutes, not seconds. It answers with a task id and
@@ -4064,7 +4298,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst);
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -4766,6 +5000,35 @@ document.addEventListener('DOMContentLoaded', function() {
           format: v => '₹' + Math.round(v || 0).toLocaleString('en-IN'), tone: DataGrid.sign },
     ];
 
+    // 🧮 Index Contribution Top 5 booked on the stock's ATM option: entry and exit ARE the option — its contract,
+    // the premium bought and sold at, its points and ₹. The stock's own move (which the break, SL % and target %
+    // are read on) rides at the end, its SL / target on hover.
+    const ICT_OPTION_COLS = [
+        { key: 'symbol', label: 'Stock', sortable: true, strong: true },
+        TRADES_COLS[1],
+        { label: 'Option', sortable: true, sortValue: t => `${t.symbol} ${t.option_type || ''}${t.strike || 0}`,
+          render: (_, t) => DataGrid.badge(`${t.symbol || ''} ${t.strike ?? '—'} ${t.option_type || ''}`.trim(),
+                                           t.option_type === 'PE' ? 'neg' : 'pos'),
+          title: (_, t) => t.expiry ? `Expiry ${t.expiry}` : '' },
+        { key: 'expiry', label: 'Expiry', sortable: true, format: v => v || '—' },
+        TRADES_COLS[0],
+        { key: 'entry_premium', label: 'Option Entry ₹', sortable: true, strong: true, format: v => v == null ? '—' : (+v).toFixed(2) },
+        { key: 'exit_time', label: 'Exit Time', sortable: true, sortValue: t => new Date(t.exit_time).getTime(), format: v => formatDate(v) },
+        { key: 'exit_premium', label: 'Option Exit ₹', sortable: true, strong: true, format: v => v == null ? '—' : (+v).toFixed(2) },
+        { label: 'Exit', sortable: true, sortValue: t => t.exit_reason || '-', format: (_, t) => t.exit_reason || t.result || '-' },
+        { key: 'pnl', label: 'Option P&L (pts)', sortable: true, format: v => (v || 0).toFixed(2), tone: DataGrid.sign },
+        { key: 'qty', label: 'Quantity', sortable: true },
+        { key: 'sl_risk_rupees', label: 'Premium Paid (₹)', sortable: true, format: v => '₹' + Math.round(v || 0).toLocaleString('en-IN') },
+        { key: 'brokerage', label: 'Brokerage (₹)', sortable: true, format: v => '-₹' + Math.round(v || 0).toLocaleString('en-IN') },
+        { key: 'pnl_rupees', label: 'P&L (₹)', sortable: true, strong: true,
+          format: v => '₹' + Math.round(v || 0).toLocaleString('en-IN'), tone: DataGrid.sign },
+        { label: 'Stock entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
+          format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}`,
+          title: (_, t) => `Stock move ${(+(t.stock_pnl ?? 0)).toFixed(2)} pts`
+              + (t.sl_price != null ? ` · stock SL ${t.sl_price} · target ${t.target_price}` : ' · SL / target on the premium')
+              + ` · rank ${t.rank ?? '—'} (${t.points ?? '—'} index pts at the decision)` },
+    ];
+
     // Weekly CPR Breakout booked on the stock's option: the Entry/Exit Price
     // columns stay the STOCK's (the signal), these show the contract bought
     // and its premiums, and the stock's own move beside the option P&L.
@@ -5049,6 +5312,9 @@ document.addEventListener('DOMContentLoaded', function() {
                        columns[columns.length - 4],
                        { ...columns[columns.length - 3], label: 'Premium Paid (₹)' },
                        ...columns.slice(-2)];
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
+                   && strategySelect && strategySelect.value === 'index_contrib') {
+            columns = ICT_OPTION_COLS;
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option') {
             // Option legs go in ahead of Quantity; "SL Risk" on a bought
             // option is the premium paid, so it is relabelled.
@@ -5907,6 +6173,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'ema_pullback') runEmaOptimise(false);
         else if (strat === 'weekly_cpr_breakout') runWcbOptimise(false);
         else if (strat === 'triple_st') runTstOptimise(false);
+        else if (strat === 'index_contrib') runIctOptimise();
         else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);

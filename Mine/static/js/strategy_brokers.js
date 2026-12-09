@@ -15,14 +15,51 @@
     const inr = v => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v || 0)).toLocaleString('en-IN');
     const pnlCls = v => v > 0 ? 'sbk-pos' : v < 0 ? 'sbk-neg' : '';
 
-    let cache = null, cacheAt = 0;
+    // ONE copy of the overview for the whole page (2026-12-09): the tab bar's ₹, the strategy list's ₹, the set bar
+    // and the Brokers dialogs all read it, so they never show different figures. A read in flight is shared, a read
+    // that hangs is abandoned after 8 s (so no poller stalls on it), and every fresh copy is pushed to `listen`ers.
+    // The open sub-tab's 5 s status poll also patches its own strategy's `today` in (patchToday), so the open
+    // trade's ₹ moves everywhere at the Today card's pace, not at the slowest poller's.
+    let cache = null, cacheAt = 0, inflight = null;
+    const listeners = [];
+    const notify = () => listeners.forEach(fn => { try { fn(cache); } catch (e) { /* display only */ } });
     async function load(fresh, maxAge) {
         if (!fresh && cache && Date.now() - cacheAt < (maxAge || 30000)) return cache;
-        const d = await fetch(API).then(r => r.json());
-        if (!d.success) throw new Error(d.error || 'could not load the brokers');
-        cache = d; cacheAt = Date.now();
-        return d;
+        if (inflight) return inflight;
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const kill = ctl && setTimeout(() => ctl.abort(), 8000);
+        inflight = fetch(API, { cache: 'no-store', signal: ctl && ctl.signal }).then(r => r.json()).then(d => {
+            if (!d.success) throw new Error(d.error || 'could not load the brokers');
+            cache = d; cacheAt = Date.now();
+            notify();
+            return d;
+        }).finally(() => { clearTimeout(kill); inflight = null; });
+        return inflight;
     }
+    // service/strategy_brokers._today, read off a status payload's state.day: per account ₹ (booked, else open MTM).
+    function todayOf(day) {
+        const acc = {};
+        const now = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);   // IST date
+        if (!day || String(day.date || '').slice(0, 10) !== now) return acc;
+        (day.trades || []).forEach(t => Object.entries(t.legs || {}).forEach(([k, leg]) => {
+            const a = acc[k] || (acc[k] = { pnl: 0, trades: 0, open: false });
+            if (leg.entry == null || !(leg.qty || leg.lots)) return;
+            a.trades += 1;
+            a.pnl += +(leg.pnl != null ? leg.pnl : leg.mtm) || 0;
+            a.open = a.open || !!leg.open;
+        }));
+        return acc;
+    }
+    function patchToday(n, day) {
+        if (!cache || !cache.strategies) return;
+        const s = cache.strategies.find(x => x.n === n);
+        if (!s) return;
+        const t = todayOf(day);
+        if (JSON.stringify(t) === JSON.stringify(s.today || {})) return;
+        s.today = t;
+        notify();
+    }
+    const listen = fn => { listeners.push(fn); if (cache) fn(cache); };
     async function post(action, body) {
         const d = await fetch(API + '/' + action, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -471,5 +508,5 @@
         if (actEl) actEl.onclick = onAct;
     }
 
-    window.StratBrokers = { open, deploy, chips, setBar };
+    window.StratBrokers = { open, deploy, chips, setBar, load, listen, patchToday };
 })();
