@@ -296,5 +296,38 @@
     },
     "pnl": -971.75,
     "unconfirmed": null
+  },
+  {
+    "date": "2026-12-09",
+    "n": 1,
+    "mode": "paper",
+    "strategy": "Between the CPRs",
+    "side": "BUY",
+    "setup_time": "09:35",
+    "entry": 26027.0,
+    "sl": 25947.0,
+    "target": 26094.0,
+    "index_fill": 26027.85,
+    "fill_time": "09:42",
+    "index_exit": 25946.05,
+    "exit_time": "10:22",
+    "result": "SL",
+    "pts": -81.8,
+    "locked_at": null,
+    "strike": 26100,
+    "option_type": "CE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 190.3,
+        "exit": 141.5,
+        "pnl": -3172.0,
+        "exit_reason": null
+      }
+    },
+    "pnl": -3172.0,
+    "unconfirmed": null
   }
 ]

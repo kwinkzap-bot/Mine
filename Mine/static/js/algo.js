@@ -359,6 +359,25 @@ function _emacDone(src, t) {
     });
 }
 
+// CPR Logic's status carries no current premium for an open leg (only its entry), so its LTP / P&L
+// read '…' until the exit. Before the reader runs, each open leg is marked to the option's last price
+// (GET /api/option-ltp, read-only): `ltp`, and `mtm` = (ltp − entry) × qty — what _activeLegs reads.
+function _cprMarkLegs(data) {
+    const trades = (((data || {}).state || {}).day || {}).trades || [];
+    const open = trades.filter(t => t.status === 'open' && t.option);
+    return Promise.all(open.map(t =>
+        fetch(`/api/option-ltp?symbol=NIFTY&strike=${t.option.strike}&option_type=${t.option.type}`)
+            .then(r => r.ok ? r.json() : null).catch(() => null)
+            .then(d => {
+                if (!d || !d.success || !(d.ltp > 0)) return;
+                Object.values(t.legs || {}).forEach(l => {
+                    if (!l.open || l.entry == null) return;
+                    l.ltp = d.ltp;
+                    l.mtm = +((d.ltp - l.entry) * (Number(l.qty) || (Number(l.lots) || 1) * _ACTIVE_LOT)).toFixed(2);
+                });
+            }))).then(() => data);
+}
+
 // `group` is the Option / Stock group whose Active Trade tab reads the source (default option).
 const _ACTIVE_SOURCES = [
     { label: '2nd 30s Candle', url: '/api/algo/sc/status', histUrl: '/api/algo/sc/history',
@@ -368,7 +387,7 @@ const _ACTIVE_SOURCES = [
     { label: 'EMA Confluence', group: 'stock', url: '/api/algo/ema-confluence/status',
       histUrl: '/api/algo/ema-confluence/history', open: _emacOpen, done: _emacDone },
     { label: 'CPR Logic', kind: 'cpr', url: '/api/algo/cpr-logic/status', histUrl: '/api/algo/cpr-logic/history',
-      open: _legsOpen, done: _legsDone },
+      open: _legsOpen, done: _legsDone, mark: _cprMarkLegs },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
         label: `Simple Trader ${n}`, url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
@@ -452,7 +471,8 @@ function _activeFetchAll(btn) {
     const getJson = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
     const group = _algoGroup;
     const reqs = _ACTIVE_SOURCES.filter(s => (s.group || 'option') === group).map(s =>
-        Promise.all([getJson(s.url), getJson(s.histUrl)]).then(([data, hist]) => ({ src: s, data, hist })));
+        Promise.all([getJson(s.url).then(d => d && s.mark ? s.mark(d) : d), getJson(s.histUrl)])
+            .then(([data, hist]) => ({ src: s, data, hist })));
     Promise.all(reqs).then(results => {
         if (group !== _algoGroup) return;   // the group was switched while this was in flight
         const today = _activeTodayStr();

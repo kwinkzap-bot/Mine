@@ -66,23 +66,53 @@ function _cprRender(d) {
           + (st.spot ? ` · NIFTY ${_cprNum(st.spot)}` : '')
         : (st.day ? 'Waiting for the 09:15 candle to close' : '');
     document.getElementById('cprLastUpd').textContent = st.updated ? 'updated ' + st.updated : '';
-    _cprRenderTrades((st.day && st.day.trades) || []);
+    _cprRenderTrades((st.day && st.day.trades) || [], st.spot);
+    _cprMarkOpen((st.day && st.day.trades) || [], st.spot);
     const log = (st.log || []).slice(-30).reverse();
     document.getElementById('cprLog').innerHTML = log.map(l => `<div><b>${_cprEsc(l.t)}</b> ${_cprEsc(l.text)}</div>`).join('');
 }
 
 const _CPR_STATUS = { armed: ['Waiting for entry', 'warn'], open: ['In trade', 'info'], closed: ['Closed', 'neutral'], expired: ['No fill', 'neutral'] };
 
-function _cprRenderTrades(trades) {
+// An open leg has no exit yet, so the status payload carries no P&L for it. The page marks it to the
+// option's last price (GET /api/option-ltp, read-only) and the index's: running, not booked (≈ in the grid).
+const _CPR_LOT = 65;                       // NIFTY lot — the thread's own fallback when a paper leg has no qty
+const _cprLtp = {};                        // 'strike|CE' → last price
+let _cprLtpAt = 0;
+
+function _cprMarkOpen(trades, spot) {
+    const open = trades.filter(t => t.option && Object.values(t.legs || {}).some(l => l.open));
+    if (!open.length || Date.now() - _cprLtpAt < 4000) return;
+    _cprLtpAt = Date.now();
+    Promise.all(open.map(t => {
+        const k = `${t.option.strike}|${t.option.type}`;
+        return fetch(`/api/option-ltp?symbol=NIFTY&strike=${t.option.strike}&option_type=${t.option.type}`)
+            .then(r => r.json()).then(d => { if (d.success && d.ltp > 0) _cprLtp[k] = d.ltp; }).catch(() => {});
+    })).then(() => _cprRenderTrades(trades, spot));
+}
+
+function _cprRenderTrades(trades, spot) {
     const rows = trades.map(t => {
         const legs = Object.values(t.legs || {});
-        const pnl = legs.reduce((a, l) => a + (l.pnl || 0), 0);
+        const ltp = t.option ? _cprLtp[`${t.option.strike}|${t.option.type}`] : null;
+        let pnl = 0, any = false, running = false;
+        legs.forEach(l => {
+            if (l.pnl != null) { pnl += l.pnl; any = true; }
+            else if (l.open && ltp && l.entry != null) {
+                pnl += (ltp - l.entry) * (l.qty || (l.lots || 1) * _CPR_LOT); any = true; running = true;
+            }
+        });
+        // index points of a trade still open, from its fill to the last NIFTY read
+        const runPts = t.pts == null && t.status === 'open' && t.fill != null && spot
+            ? (t.trade === 'SELL' ? t.fill - spot : spot - t.fill) : null;
         return Object.assign({}, t, {
             leg: t.option ? `NIFTY ${t.option.strike} ${t.option.type}` : (t.missed ? 'missed' : '—'),
             lots: legs.map(l => `${l.name}: ${l.lots ?? '—'}`).join(', ') || '—',
-            prem: legs.length ? legs.map(l => `${_cprNum(l.entry)} → ${l.exit != null ? _cprNum(l.exit) : '…'}`
+            prem: legs.length ? legs.map(l => `${_cprNum(l.entry)} → ${l.exit != null ? _cprNum(l.exit) : (l.open && ltp ? _cprNum(ltp) + ' (now)' : '…')}`
                                          + (/backstop/.test(l.exit_reason || '') ? ' (backstop SL)' : '')).join(', ') : '—',
-            pnl_inr: legs.some(l => l.pnl != null) ? pnl : null,
+            pnl_inr: any ? pnl : null,
+            _running: running,
+            _runPts: runPts,
         });
     });
     document.getElementById('cprTrades').innerHTML = DataGrid.render({
@@ -102,9 +132,12 @@ function _cprRenderTrades(trades) {
             { key: 'leg', label: 'Option' },
             { key: 'lots', label: 'Lots' },
             { key: 'prem', label: 'Premium' },
-            { key: 'pts', label: 'Pts', format: (v, t) => v == null ? '—'
-                  : `${v > 0 ? '+' : ''}${_cprNum(v)} (${t.result}, out ${_cprNum(t.exit)} ${t.exit_time})`, tone: DataGrid.sign },
-            { key: 'pnl_inr', label: 'P&L', strong: true, format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
+            { key: 'pts', label: 'Pts', format: (v, t) => v != null
+                  ? `${v > 0 ? '+' : ''}${_cprNum(v)} (${t.result}, out ${_cprNum(t.exit)} ${t.exit_time})`
+                  : t._runPts != null ? `≈ ${t._runPts > 0 ? '+' : ''}${_cprNum(Math.round(t._runPts * 100) / 100)} (open)` : '—',
+              tone: (v, t) => DataGrid.sign(v != null ? v : t._runPts) },
+            { key: 'pnl_inr', label: 'P&L', strong: true,
+              format: (v, t) => v == null ? '—' : (t._running ? '≈ ' : '') + DataGrid.inr(v), tone: DataGrid.sign },
         ],
     });
 }

@@ -66,7 +66,7 @@
               tsl_x: num('stbTslX', 0), tsl_y: num('stbTslY', 0), compounding: false,
               start_capital: num('stbCapital', 25000), per_lot: 0, lots: lotsBox(), lot_value: LOT[sym],
           }) },
-        { key: 'hs', name: '🌀 Hull Suite', short: 'Hull', strategy: 'hull_suite', bt: 'hull-suite',
+        { key: 'hs', name: '〰️ Hull Suite', short: 'Hull', strategy: 'hull_suite', bt: 'hull-suite',
           base: (sym) => ({
               interval: '5minute', premium: PREMIUM[sym], price_options: true, direction: val('hsDirection', 'both'),
               slow_len: num('hsSlow', 200), medium_len: num('hsMedium', 100), fast_len: num('hsFast', 50),
@@ -78,7 +78,7 @@
               exit_cutoff: val('hsExitCutoff', '15:15'), max_trades_per_day: num('hsMaxTrades', 2),
               lots: lotsBox(), lot_value: LOT[sym], compounding: false, start_capital: 25000, per_lot: 0,
           }) },
-        { key: 'tst', name: '🟢 3 SuperTrend', short: '3ST', tst: true, bt: 'triple-supertrend', btStatus: 'triple-supertrend/status',
+        { key: 'tst', name: '🟢 3 SuperTrend Touch', short: '3ST', tst: true, bt: 'triple-supertrend', btStatus: 'triple-supertrend/status',
           base: (sym) => ({
               timeframe: '5minute', capital: 10000, max_open: 0, compound: false, lots: lotsBox(),
               vwap_side: val('tstVwap', 'true') === 'true', min_adx: Math.max(0, num('tstMinAdx', 20)),
@@ -253,7 +253,7 @@
             prefix: 'bcf' + combinedN, defs, title: 'Combined — All Find Best Params', basis: 'net', from, to,
             lazy: true, grouped: true, compact: true, runLabel: '▶ Backtest all rows',
             runTitle: 'BACKTEST every ticked row again on these dates, each with its own index, timeframe and numbers (the rows open with the trades their Find Best Params board priced)',
-            subtitle: 'The best rows of every Find Best Params board (Simple Trader 1-7, ST Touch Break, Hull Suite, 3 SuperTrend, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows re-runs each as BACKTEST. ₹ = premium points × lots × lot size.',
+            subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ⛏️ Mine: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows re-runs each as BACKTEST. ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_find_best_params.csv',
         });
         combined.open();
@@ -271,7 +271,7 @@
           <div class="bt-modal-box bc-box">
             <div class="bt-modal-hdr">
               <div class="bt-modal-hdr-text">
-                <div class="bt-modal-title" title="Find Best Params for every ticked group on every ticked index, then backtest and optimize the rows together">🔎 All Find Best Params</div>
+                <div class="bt-modal-title" title="Find Best Params for every ticked strategy on every ticked index, then backtest and optimize the rows together">🔎 All Find Best Params</div>
               </div>
               <div class="bc-dates">
                 <label>From <input type="date" id="bafFrom" value="2020-01-01"></label>
@@ -279,7 +279,7 @@
                 <label title="Lots every sweep and backtest is priced at">Lots <input type="number" id="bafLots" min="1" max="27" value="${Math.max(1, parseInt(val('pcLots', 1), 10) || 1)}" style="width:52px"></label>
                 <label title="How many of each board's best rows to list (a board = one direction / timeframe of one group on one index)">Rows / board
                   <select id="bafTop"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option><option value="all">All</option></select></label>
-                <button type="button" id="bafFind" class="bc-run" title="Run each ticked group's Find Best Params on each ticked index, one after another">⚡ Find Best Params</button>
+                <button type="button" id="bafFind" class="bc-run" title="Run each ticked strategy's Find Best Params on each ticked index, one after another">⚡ Find Best Params</button>
                 <button type="button" id="bafRun" class="bc-run bc-run-alt" disabled title="Open the ticked rows in one Combined popup and BACKTEST each of them again">▶ Backtest rows</button>
                 <button type="button" id="bafOpt" class="bc-run bc-run-alt" disabled title="Open the ticked rows in one Combined popup and search the combinations that merge best (best 5 of each pick)">⚡ Optimize</button>
               </div>
@@ -287,10 +287,11 @@
             </div>
             <div class="bt-modal-body bc-body">
               <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start;margin-bottom:10px">
-                <div><b style="font-size:12px;opacity:.7">GROUPS</b><div id="bafGroups" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
-                  ${GROUPS.map(g => `<label class="bc-chip done"><input type="checkbox" data-g="${g.key}" checked><b>${esc(g.name)}</b></label>`).join('')}</div></div>
                 ${SIMPLE.length ? `<div id="bafSubsWrap"><b style="font-size:12px;opacity:.7">🎓 SIMPLE TRADER</b><div id="bafSubs" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+                  <label class="bc-chip done" title="Every ticked Simple Trader strategy below"><input type="checkbox" data-g="st" checked><b>All</b></label>
                   ${SIMPLE.map(d => `<label class="bc-chip done" title="${esc(d.name)} — its own Find Best Params on each ticked index"><input type="checkbox" data-sub="${d.id}" checked><b>${esc(d.name.split('.')[0])}</b></label>`).join('')}</div></div>` : ''}
+                <div><b style="font-size:12px;opacity:.7" title="The strategies of the ⛏️ Mine group on the page">⛏️ MINE</b><div id="bafGroups" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+                  ${GROUPS.filter(g => g.key !== 'st').map(g => `<label class="bc-chip done"><input type="checkbox" data-g="${g.key}" checked><b>${esc(g.name)}</b></label>`).join('')}</div></div>
                 <div><b style="font-size:12px;opacity:.7">INDEX</b><div id="bafSyms" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
                   ${SYMBOLS.map(s => `<label class="bc-chip done"><input type="checkbox" data-s="${s}" checked><b>${s}</b></label>`).join('')}</div></div>
               </div>
@@ -311,7 +312,7 @@
         $('bafFind').addEventListener('click', findAll);
         // The strategy row only matters while 🎓 Simple Trader is ticked.
         const stBox = modal.querySelector('[data-g="st"]');
-        const subsVis = () => { const w = $('bafSubsWrap'); if (w) w.style.opacity = stBox && stBox.checked ? '' : '.4'; };
+        const subsVis = () => modal.querySelectorAll('[data-sub]').forEach(el => { el.closest('label').style.opacity = stBox && stBox.checked ? '' : '.4'; });
         stBox?.addEventListener('change', subsVis);
         $('bafRun').addEventListener('click', () => openCombined('run'));
         $('bafOpt').addEventListener('click', () => openCombined('opt'));
@@ -345,12 +346,12 @@
     async function findAll() {
         if (running) { cancelled = true; $('bafFind').textContent = 'Stopping…'; return; }
         const list = selectedJobs();
-        if (!list.length) { window.showNotification?.('Tick at least one group and one index', 'warning'); return; }
+        if (!list.length) { window.showNotification?.('Tick at least one strategy and one index', 'warning'); return; }
         const from = val('bafFrom', '2020-01-01'), to = val('bafTo', todayIso());
         jobs = list; rows = []; picked.clear();
         running = true; cancelled = false;
         $('bafFind').textContent = '■ Stop'; $('bafRun').disabled = true; $('bafOpt').disabled = true;
-        $('bafNote').innerHTML = `Running ${jobs.length} Find Best Params one after another (${from} → ${to}). Each is that group's own sweep — a cold one can take several minutes (option candles are fetched from Breeze, newest first; fewer in market hours). Rows appear below as each finishes.`;
+        $('bafNote').innerHTML = `Running ${jobs.length} Find Best Params one after another (${from} → ${to}). Each is that strategy's own sweep — a cold one can take several minutes (option candles are fetched from Breeze, newest first; fewer in market hours). Rows appear below as each finishes.`;
         paintJobs(); paintRows();
         for (const j of jobs) {
             if (cancelled) break;
@@ -406,7 +407,7 @@
               figures are each row's own book as its board priced it on the option, net of brokerage, at ${lotsBox()} lot${lotsBox() > 1 ? 's' : ''}</div>
             <div class="bc-scroll"><table class="bc-tbl">
             <thead><tr><th><input type="checkbox" data-allrows ${tot.length === rows.length ? 'checked' : ''} title="Tick / untick every row"></th>
-              ${th('grp', 'Group · Index', 'Sort by group, then index')}<th>Board</th><th>#</th><th style="text-align:left">Settings</th>
+              ${th('grp', 'Strategy · Index', 'Sort by strategy, then index')}<th>Board</th><th>#</th><th style="text-align:left">Settings</th>
               ${th('n', 'Trades')}${th('win', 'Win %')}${th('net', 'Net ₹')}${th('dd', 'Max DD ₹')}${th('worst', 'Worst trade')}
               ${th('score', 'Score', 'Net ÷ max DD × win % ÷ 50')}</tr></thead>
             <tbody>${list.map(x => `<tr${picked.has(x.id) ? '' : ' style="opacity:.55"'}>
@@ -432,7 +433,7 @@
     const btn = anchor.cloneNode(false);
     btn.id = 'btAllBestParamsBtn';
     btn.textContent = '🔎 All Best Params';
-    btn.title = 'Find Best Params for Simple Trader 1-7, ST Touch Break, Hull Suite, 3 SuperTrend and ALL Indicators on NIFTY, BANKNIFTY and SENSEX — then backtest and ⚡ Optimize the rows together';
+    btn.title = 'Find Best Params for 🎓 Simple Trader 1-7 and ⛏️ Mine (ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators) on NIFTY, BANKNIFTY and SENSEX — then backtest and ⚡ Optimize the rows together';
     btn.style.display = '';
     anchor.after(btn);
     btn.addEventListener('click', open);

@@ -23,10 +23,8 @@
                 <option value="live">🔴 Live</option>
                 <option value="simpler">🎓 Simple Trader</option>
                 <option value="mine" selected>⛏️ Mine</option>
-                <option value="st_touch_break">🧲 ST Touch Break</option>
                 <option value="success">✅ Success</option>
                 <option value="testing">🧪 Testing</option>
-                <option value="failure">❌ Failure</option>
             </select>
             <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="triple_st" selected>🟢 3 SuperTrend Touch (Daily)</option>
@@ -527,6 +525,13 @@
                  high / low; the SuperTrend breaking the other way is the stop. Priced on the CE / PE like the Simple
                  Trader runs (shares the Pivot Confluence Lots boxes). See src/trading_app/Backtest/st_touch_break_engine.py. -->
             <div id="stTbParamsRow" class="form-row" style="display:none">
+                <!-- 🧲 ST Touch Break is ONE strategy in ⛏️ Mine (2026-12-09); its saved rows are picked here (backtest.js fills it) -->
+                <fieldset class="ind-block" id="stbRowBlock"><legend>Row</legend>
+                <div class="form-group" style="min-width:230px">
+                    <label for="stbRowPick">Strategy row</label>
+                    <select id="stbRowPick" title="The ST Touch Break rows (NIFTY · BANKNIFTY · SENSEX). Picking one fills the boxes below with its numbers — still editable."></select>
+                </div>
+                </fieldset>
                 <fieldset class="ind-block"><legend>Trade</legend>
                 <div class="form-group">
                     <label for="stbPriceOptions">Price on options</label>

@@ -1167,6 +1167,10 @@ document.addEventListener('DOMContentLoaded', function() {
             if (startDateInput) startDateInput.value = '2020-01-01';
             const stbRow = stbSelectedRow();
             if (stbRow) stbApplyRow(stbRow);
+            const one = !!strategySelect?.selectedOptions[0]?.dataset.stbOne;
+            const rb = document.getElementById('stbRowBlock'), rp = document.getElementById('stbRowPick');
+            if (rb) rb.style.display = one ? '' : 'none';             // a 🏆 / ⭐ row is one fixed row: no picker
+            if (rp && stbRow) rp.value = String(stbRow.n);
             updatePcInvestment();
 
         } else if (val === 'ma_htf') {
@@ -1316,23 +1320,42 @@ document.addEventListener('DOMContentLoaded', function() {
     // MOVE it here rather than copying it. st_touch_break has a group of its own, whose options are its saved
     // rows — all with that same value, so everything keyed on strategySelect.value treats them as the one
     // strategy, told apart by data-stb-row. It has no plain entry (removed from Mine 2026-11-06).
-    const STB_GROUP = 'st_touch_break';
-    const HS_GROUP = 'hull_suite_rows';                   // 🌀 Hull Suite ★: HS_ROWS, data-hs-row
-    const TST_GROUP = 'triple_st_rows';                   // 🟢 3 SuperTrend ★: TST_ROWS, data-tst-row
-    const SAI_GROUP = 'st_all_indicators_rows';           // 🎓 ALL Indicators ★: SAI_ROWS, data-sai-row
-    const ROW_GROUP_KEY = { [STB_GROUP]: 'stbRow', [HS_GROUP]: 'hsRow', [TST_GROUP]: 'tstRow', [SAI_GROUP]: 'saiRow' };
-    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow));
+    // 2026-12-09, the user: "remove the 3 SuperTrend, Hull Suite, All Indicators group and its strategy. ST Touch Break group
+    // all option keep it as a strategy inside the Mine group … remove this group too". So no row group is in the box any
+    // more: the 🧲 rows are listed in ⛏️ Mine (after its plain entries), the 🌀 / 🟢 / 🎓 ★ rows in none. Their options are
+    // still built — the 🏆 / ⭐ groups clone the 🟢 / 🎓 / 🧲 ones and the Combined popups read the row lists.
+    const ROW_GROUP_KEY = {};
+    const MINE_GROUP = 'mine';
+    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow || opt.dataset.pf));
+    // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "create a backtest group for All-round #1 and Best Score #1
+    // and list all the strategy"): the /algo portfolio tabs' sets, in their serial order. Each row is the backtest entry its
+    // copy was made from (simple_trader_live_engine AR1_SOURCES / _AR1_NEW / BS1_ROWS): a Simple Trader strategy, a 🧲 Touch
+    // Break row (its spec number), a 🟢 3 SuperTrend row or a 🎓 ALL Indicators row (live specs 66 = B29, 57 = 31, 58 = 34,
+    // 60 = 40, 70 = m1, 71 = m2). The option is a clone of that entry plus data-pf, so picking it fills the form exactly as
+    // the original does. Keep in step with the server's lists if a set changes.
+    const PF_ST = ['', 'simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'];
+    const PF_SETS = {
+        ar1: { group: 'pf_ar1', title: '🏆 All-round #1', icon: '🏆', rows: [
+            ...[2, 3, 5, 7].map(n => ({ st: n })),
+            ...[10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29].map(n => ({ stb: n })),
+            ...['B29', 31, 34, 40].map(n => ({ tst: n })),
+            ...['m1', 'm2', 'm3', 'c2', 'c5', 'b3', 'b4', 'd1', 'd3', 'e2', 'e3', 'e4', 'g1', 's1', 's2', 's5', 's6', 'w1'].map(n => ({ sai: n })),
+        ] },
+        bs1: { group: 'pf_bs1', title: '⭐ Best score #1', icon: '⭐', rows: [
+            ...[2, 3, 5, 7].map(n => ({ st: n })),
+            ...[10, 34, 37, 39, 19, 25, 29].map(n => ({ stb: n })),
+            ...['B29', 34, 40].map(n => ({ tst: n })),
+            ...['m1', 'm2', 'c2', 'c3', 'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1', 's2', 's3', 's5', 's6'].map(n => ({ sai: n })),
+        ] },
+    };
+    window.BT_PF_SETS = PF_SETS; window.BT_PF_ST = PF_ST;     // 🧩 Combined (backtest_combined.js) builds 🏆 / ⭐ popups on these
+    const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
-        [STB_GROUP]: ['st_touch_break'],
-        [HS_GROUP]: ['hull_suite'],
-        [TST_GROUP]: ['triple_st'],
-        [SAI_GROUP]: ['st_all_indicators'],
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'st_all_indicators'],
+        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
-        failure: [],
     };
     // Keep every <option> node around — filtering re-appends from this list, so
     // switching status back restores the original labels and order.
@@ -1343,6 +1366,32 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.dataset.stbRow = t.n;
             strategySelect.appendChild(opt);
         });
+        // ⛏️ Mine lists ST Touch Break ONCE (2026-12-09, the user: "ST Touch Break as a strategy name and merge it all into
+        // single with options"): this option, whose data-stb-row is the row picked in the form's Row box (#stbRowPick).
+        // The per-row options above stay built, unlisted — 🏆 / ⭐ clone them.
+        const stbRows = window.MINE_LIVE_TABS || [];
+        if (stbRows.length) {
+            const one = new Option('🧲 ST Touch Break', 'st_touch_break');
+            one.dataset.stbRow = stbRows[0].n;
+            one.dataset.stbOne = '1';
+            one.title = `${stbRows.length} rows (NIFTY · BANKNIFTY · SENSEX) — pick one in the Row box`;
+            strategySelect.appendChild(one);
+            const pick = document.getElementById('stbRowPick');
+            if (pick) {
+                const bySym = {};
+                stbRows.forEach((t, i) => (bySym[t.symbol || 'NIFTY'] = bySym[t.symbol || 'NIFTY'] || []).push([t, i]));
+                pick.innerHTML = Object.entries(bySym).map(([sym, rs]) => `<optgroup label="${sym}">` + rs.map(([t, i]) =>
+                    `<option value="${t.n}">${t.serial || i + 1}. ${String(t.tab).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`).join('') + '</optgroup>').join('');
+                pick.value = String(stbRows[0].n);
+                pick.addEventListener('change', () => {
+                    const o = strategySelect.selectedOptions[0];
+                    if (!o || !o.dataset.stbOne) return;
+                    o.dataset.stbRow = pick.value;
+                    const t = stbSelectedRow();
+                    if (t) { stbApplyRow(t); if (typeof updatePcInvestment === 'function') updatePcInvestment(); }
+                });
+            }
+        }
         HS_ROWS.forEach((t, i) => {
             const opt = new Option(`🌀 ${i + 1}. ${t.tab}`, 'hull_suite');
             opt.dataset.hsRow = t.n;
@@ -1361,21 +1410,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     // The group itself, after 🧲 ST Touch Break in the status box (added here so the template needs no change).
-    if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === HS_GROUP)) {
-        const after = [...strategyStatusSelect.options].find(o => o.value === STB_GROUP);
-        const g = new Option('🌀 Hull Suite ★', HS_GROUP);
-        if (after) after.after(g); else strategyStatusSelect.appendChild(g);
-    }
-    if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === TST_GROUP)) {
-        const after = [...strategyStatusSelect.options].find(o => o.value === HS_GROUP);
-        const g = new Option('🟢 3 SuperTrend ★', TST_GROUP);
-        if (after) after.after(g); else strategyStatusSelect.appendChild(g);
-    }
-    if (strategyStatusSelect && ![...strategyStatusSelect.options].some(o => o.value === SAI_GROUP)) {
-        const after = [...strategyStatusSelect.options].find(o => o.value === TST_GROUP);
-        const g = new Option('🎓 ALL Indicators ★', SAI_GROUP);
-        if (after) after.after(g); else strategyStatusSelect.appendChild(g);
-    }
     // Every backtest that also runs as an algo on /algo carries a marker on its label, and its tooltip names the
     // tab (2026-11-26). Paper or live is that tab's own toggle; the marker only says the algo exists there.
     // The plain Hull Suite entry is not marked: only its three ★ rows run.
@@ -1401,6 +1435,38 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     // (the 🧲 / 🌀 / 🟢 / 🎓 groups' ⚡ "every entry is a live algo" mark went with their /algo tabs, 2026-12-08)
+    // 🏆 / ⭐ groups: clone each row's own entry (built above), label it with the tab's serial, family and name.
+    if (strategySelect && strategyStatusSelect) {
+        const plain = [...strategySelect.options];
+        const find = r => r.st ? plain.find(o => o.value === PF_ST[r.st] && !isRowOption(o))
+            : r.stb ? plain.find(o => o.dataset.stbRow === String(r.stb) && !o.dataset.stbOne)
+            : r.tst ? plain.find(o => o.dataset.tstRow === String(r.tst))
+            : plain.find(o => o.dataset.saiRow === String(r.sai));
+        const family = r => r.st ? 'Simple Trader' : r.stb ? 'ST Touch Break' : r.tst ? '3 SuperTrend' : 'ALL Indicators';
+        const name = (r, o) => r.st ? o.text.replace(/^\S+\s+\d+\.\s*/, '').replace(LIVE_ALGO_MARK, '').trim()
+            : r.stb ? ((window.MINE_LIVE_TABS || []).find(t => String(t.n) === String(r.stb)) || {}).tab || o.text
+            : r.tst ? (TST_ROWS.find(t => String(t.n) === String(r.tst)) || {}).tab || o.text
+            : (SAI_ROWS.find(t => String(t.n) === String(r.sai)) || {}).tab || o.text;
+        let after = [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
+        Object.entries(PF_SETS).forEach(([id, set]) => {
+            set.rows.forEach((r, i) => {
+                const src = find(r);
+                if (!src) { console.warn('[backtest] no entry for', set.title, i + 1, r); return; }
+                const o = src.cloneNode(true);
+                delete o.dataset.liveAlgo;
+                o.dataset.pf = id;
+                o.selected = false;
+                o.text = `${set.icon} ${i + 1}. ${family(r)} · ${name(r, src)}`;
+                o.title = `${set.title} row ${i + 1} — the same backtest as ${src.text.replace(LIVE_ALGO_MARK, '')}; trades live on /algo → ${set.title}`;
+                strategySelect.appendChild(o);
+            });
+            if (![...strategyStatusSelect.options].some(o => o.value === set.group)) {
+                const g = new Option(`${set.title}`, set.group);
+                if (after) after.after(g); else strategyStatusSelect.appendChild(g);
+                after = g;
+            }
+        });
+    }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
         : [];
@@ -1411,17 +1477,21 @@ document.addEventListener('DOMContentLoaded', function() {
         const prev    = strategySelect.value;
         const prevRow = isRowOption(strategySelect.selectedOptions[0]);
         const rowKey  = ROW_GROUP_KEY[strategyStatusSelect.value];
+        const pf      = PF_GROUP[strategyStatusSelect.value];
 
         strategySelect.innerHTML = '';
         _allStrategyOptions
-            .filter(opt => rowKey ? !!opt.dataset[rowKey] : !isRowOption(opt) && allowed.includes(opt.value))
+            .filter(opt => pf ? opt.dataset.pf === pf
+                : rowKey ? !!opt.dataset[rowKey] && !opt.dataset.pf
+                : (!isRowOption(opt) || (strategyStatusSelect.value === MINE_GROUP && opt.dataset.stbOne))
+                  && allowed.includes(opt.value))
             .forEach(opt => strategySelect.appendChild(opt));
 
         if (!strategySelect.options.length) return;
         // Selection survives only if the strategy is still in the bucket;
         // otherwise fall back to the first one and rebuild the form for it.
         // A row group always opens on its first row (it fills the form), and leaving one rebuilds the plain form.
-        if (allowed.includes(prev) && !rowKey && !prevRow) {
+        if (allowed.includes(prev) && !rowKey && !pf && !prevRow) {
             strategySelect.value = prev;
         } else {
             strategySelect.selectedIndex = 0;
@@ -7539,7 +7609,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (sel && x.strategy && sel.value !== x.strategy) {
                 // Filed under another group: go there first (the 🧲 group, for a Touch Break row).
                 const groups = Object.keys(STRATEGY_STATUS).filter(g => STRATEGY_STATUS[g].includes(x.strategy));
-                const group = groups.find(g => !ROW_GROUP_KEY[g] || g === STB_GROUP) || groups[0];   // hull_suite → Mine, not ★
+                const group = groups[0];                       // st_touch_break and hull_suite → ⛏️ Mine
                 if (group && strategyStatusSelect && ![...sel.options].some(o => o.value === x.strategy)) {
                     strategyStatusSelect.value = group;
                     strategyStatusSelect.dispatchEvent(new Event('change', { bubbles: true }));
@@ -7553,8 +7623,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 // (the group's own start date is a few days back, not the row's).
                 if (x.strategy === 'st_touch_break') {
                     const lt = liveTab(x);
-                    const opt = lt && [...sel.options].find(o => o.dataset.stbRow === String(lt.n));
-                    if (opt) opt.selected = true;
+                    const opt = lt && ([...sel.options].find(o => o.dataset.stbRow === String(lt.n) && !o.dataset.stbOne)
+                                       || [...sel.options].find(o => o.dataset.stbOne));
+                    if (opt) { if (opt.dataset.stbOne) opt.dataset.stbRow = String(lt.n); opt.selected = true; }
                 }
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
                 if (x.strategy === 'st_touch_break' && x.start_date) {

@@ -1086,6 +1086,33 @@ window.BtCombinedReport = function (o) {
             csvName: 'combined_all_groups.csv',
         });
     })());
+    // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "Yes, add Combined"): the /backtest group of that name as one
+    // Combined popup — its rows in the /algo tab's serial order, each the very def the All groups popup runs for the entry
+    // the copy came from (window.BT_PF_SETS, backtest.js), sectioned by family. Nothing runs on open; Run combined
+    // BACKTESTs the ticked rows, ⚡ Optimize as every group popup.
+    const pfPopups = {};
+    const pfGroup = id => pfPopups[id] || (pfPopups[id] = (() => {
+        const set = (window.BT_PF_SETS || {})[id], ST = window.BT_PF_ST || [];
+        const pool = {};
+        SIMPLE_DEFS.forEach(d => { pool[d.id] = d; });
+        [...STB_DEFS, ...tstDefs(), ...saiDefs()].forEach(d => { pool[d.id] = d; });
+        const fam = { st: '🎓 Simple Trader', stb: '🧲 ST Touch Break', tst: '🟢 3 SuperTrend', sai: '🎓 ALL Indicators' };
+        const defs = [];
+        (set ? set.rows : []).forEach((r, i) => {
+            const k = Object.keys(fam).find(x => r[x] != null);
+            const d = pool[k === 'st' ? ST[r.st] : `${k}_${r[k]}`];
+            if (!d) { console.warn('[combined]', id, i + 1, 'no def for', r); return; }
+            defs.push({ ...d, id: `${id}_${i + 1}`, group: fam[k], name: `${i + 1}. ${d.name.replace(/^\d+\.\s*/, '')}` });
+        });
+        defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
+        const title = set ? set.title : id;
+        return groupCombined({
+            prefix: 'bcp' + id, defs, title: 'Combined — ' + title, basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
+            subtitle: `The ${defs.length} rows of ${title} (the /algo tab of that name), in its order — tick rows or whole families, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.`,
+            csvName: `combined_${id}.csv`,
+        });
+    })());
+
     // 🧩 + All groups (backtest.js, the Best Params popup): every row of every group above, backtested on the board's
     // dates through the All groups popup (a row it has already run on those dates is reused) — each carries its group.
     window.BtAllGroupRows = {
@@ -1103,15 +1130,17 @@ window.BtCombinedReport = function (o) {
     // ── Header button: Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★, and Candle Breakout (its Best Params rows) ──
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
     const isSc = () => !!strat && strat.value === 'second_candle';
-    const isStb = () => !!stb && !!group && group.value === 'st_touch_break';
+    const isStb = () => !!stb && !!group && group.value === 'mine' && !!strat && strat.value === 'st_touch_break';   // its rows sit in ⛏️ Mine since 2026-12-09
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
+    const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || isSc() ? '' : 'none';
+        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
                   : isStb() ? 'Run every ST Touch Break row and see them merged into one book'
                   : isHs() ? 'Run every Hull Suite ★ row and see them merged into one book'
                   : isTst() ? 'Run every 3 SuperTrend ★ row and see them merged into one book'
+                  : pfId() ? `Run every ${((window.BT_PF_SETS || {})[pfId()] || {}).title || ''} row and see them merged into one book`
                            : 'Run every Simple Trader strategy and see them merged into one book';
     }
     // The group change re-fills the strategy list in its own handler, so read it a tick later.
@@ -1119,7 +1148,7 @@ window.BtCombinedReport = function (o) {
     if (strat) strat.addEventListener('change', () => setTimeout(syncVisibility, 0));
     syncVisibility();
     btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
-        : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
+        : pfId() ? pfGroup(pfId()).open() : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
 })();
 
 /* ⚡ Optimize for a Combined popup — the same search as the ⚡ Optimize of "Combined — Best Params"

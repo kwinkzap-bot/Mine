@@ -66,7 +66,7 @@
     async function own(id) {
         const cfg = OWN[id], src = (typeof _ACTIVE_SOURCES !== 'undefined' ? _ACTIVE_SOURCES : []).find(s => s.label === cfg.label);
         if (!src) return 0;
-        const [data, hist] = await Promise.all([getJson(src.url), getJson(src.histUrl)]);
+        const [data, hist] = await Promise.all([getJson(src.url).then(d => d && src.mark ? src.mark(d) : d), getJson(src.histUrl)]);
         if (!data) return 0;
         const live = cfg.live(data), book = live ? 'live' : 'paper';
         let rows = [], done = [];

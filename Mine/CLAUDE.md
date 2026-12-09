@@ -443,6 +443,22 @@ per-portfolio. /algo is ~2 MB of HTML with the 66 portfolio panels. **Not checke
 
 Tests: `tests/test_best_score_portfolio.py`.
 
+**/backtest groups 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09)**: two entries in the group box after 🎓 ALL Indicators ★
+(`PF_SETS` in `backtest.js`, groups `pf_ar1` / `pf_bs1`), listing the 37 / 29 rows in the tab's serial order. Each option is a
+CLONE of the backtest entry its copy came from (Simple Trader value, 🧲 `data-stb-row` = source spec, 🟢 `data-tst-row`, 🎓
+`data-sai-row`) plus `data-pf`, so picking it fills the form as the original does. The lists are hand-kept: change them when
+`AR1_SOURCES` / `_AR1_NEW` / `BS1_ROWS` change. Their 🧩 Combined (`pfGroup` in `backtest_combined.js`, prefix `bcp<id>`) lists the set's rows in order, sectioned by family, each the All groups popup's def for that entry (`window.BT_PF_SETS`); lazy, nothing runs on open. The ❌ Failure group was removed (it was empty).
+**The ★ row groups left the group box the same day** (the user: "remove the 3 SuperTrend, Hull Suite, All Indicators group
+and its strategy. ST Touch Break group … keep it as a strategy inside the Mine group … remove this group too"): the box is
+Live · Simple Trader · ⛏️ Mine · 🏆 · ⭐ · Success · Testing. The 🧲 Touch Break rows are listed in ⛏️ Mine after its plain
+entries (`STRATEGY_STATUS.mine` has `st_touch_break`; the filter lets `data-stb-row` options through there), and 🧩 Combined
+on one of them opens the Touch Break popup. The 🌀 / 🟢 / 🎓 ★ options are still BUILT (unlisted) because 🏆 / ⭐ clone them
+and the Combined popups (All groups, 🔎 All Best Params, 🏆 / ⭐) read `HS_ROWS` / `TST_ROWS` / `SAI_ROWS`.
+**…and ST Touch Break is ONE entry in ⛏️ Mine** (same day, "merge it all into single with options"): `🧲 ST Touch Break`
+(`data-stb-one`, its `data-stb-row` = the row picked), and the form's first block **Row** (`#stbRowPick`, optgroups NIFTY ·
+BANKNIFTY · SENSEX, from `MINE_LIVE_TABS`) picks the row → `stbApplyRow`. The per-row options are still built unlisted (🏆 / ⭐
+clone them; a cloned row hides the Row box). Saved USE points the merged option at the saved row.
+
 ## CPR Logic live algo
 
 The /cpr-logic rule, run live on NIFTY options — the **CPR Logic** tab on
@@ -1307,6 +1323,9 @@ strategy row (1-7, all ticked). Each ticked strategy × index is one sweep on `/
 `swept`, so its seven keys (`SIMPLE1_KEYS`) are named here. 4 / 5 on NIFTY read the continuous future, as their runs. Stub-checked only.
 **Compact row list (same day)**: its Combined popup passes `compact: true` (`.bc-compact` in `backtest_combined.css`: smaller chips side by
 side) and each def a short `chip` label (`Both #3`, `2 · 3m #1`) — group and index are the section headers; the full name and settings are the chip's tooltip.
+**Laid out as the group box (2026-12-09, after the ★ groups left it)**: two pickers — 🎓 SIMPLE TRADER (an **All** box =
+`data-g="st"`, then 1-7) and ⛏️ MINE (🧲 ST Touch Break, 〰️ Hull Suite, 🟢 3 SuperTrend Touch, 🎓 ALL Indicators) — then INDEX.
+Same sweeps and keys as before; only labels and layout moved.
 
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 

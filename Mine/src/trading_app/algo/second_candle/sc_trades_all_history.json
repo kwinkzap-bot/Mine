@@ -1,5 +1,28 @@
 [
   {
+    "date": "2026-12-09",
+    "direction": "BUY",
+    "entry_spot": 25981.05,
+    "exit_spot": 25923.4,
+    "pnl_pts": -57.65,
+    "reason": "SL",
+    "entry_time": "2026-12-09T09:16:34.075967",
+    "entry_spot_live": 25981.15,
+    "exit_time": "2026-12-09T10:29:43.854200",
+    "strike": 25900,
+    "option_type": "CE",
+    "lot_size": 65,
+    "sl_level": 25923.4,
+    "target_level": 26125.17,
+    "opt_entry_price": 262.15,
+    "opt_exit_price": 235.55,
+    "opt_pnl_pts": -26.6,
+    "opt_pnl_inr": -1729.0,
+    "broker_entries": [],
+    "paper": true,
+    "mode": "paper"
+  },
+  {
     "date": "2026-12-08",
     "direction": "SELL",
     "entry_spot": 25890.7,
