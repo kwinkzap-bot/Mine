@@ -39,6 +39,7 @@
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
                 <option value="index_contrib" selected>🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
+                <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
                 <option value="st_ema_rsi_cci">🎓 2. ST EMA RSI CCI WR CPR BB + SL (Quantman PE)</option>
@@ -2338,7 +2339,7 @@
             <!-- 3 SuperTrend Touch — the /scanners 🟢 touch traded (Backtest/triple_supertrend_engine.py) -->
             <!-- 🧮 Index Contribution Top 5 (2026-12-09): Backtest/index_contrib_engine.py, POST /api/backtest/index-contrib -->
             <div id="indexContribParamsRow" class="form-row" style="display:none">
-                <div class="form-group"><label for="ictDecide" title="The minute the side is read off the NIFTY Index Contribution chart (Intraday: points since the 09:15 candle close) — on the bars closed by then">Decide at</label><input type="time" id="ictDecide" value="09:20" step="60"></div>
+                <div class="form-group"><label for="ictDecide" title="The minute the side is read off the NIFTY Index Contribution chart (Intraday: points since the 09:15 candle close), as stockmojo shows it at that minute — the minute's own close included, so 09:20 is decided at 09:21:00">Decide at</label><input type="time" id="ictDecide" value="09:20" step="60"></div>
                 <div class="form-group"><label for="ictTopN" title="How many of the winning side’s biggest contributors are traded">Top stocks</label><input type="number" id="ictTopN" value="5" min="1" max="20"></div>
                 <div class="form-group"><label for="ictLead" title="The line on top must lead the other by this many index points, else no trade that day">Min lead (pts)</label><input type="number" id="ictLead" value="0" min="0" step="1"></div>
                 <div class="form-group"><label for="ictDir">Direction</label><select id="ictDir"><option value="both" selected>Both (green → CE, red → PE)</option><option value="long">Green days only (CE)</option><option value="short">Red days only (PE)</option></select></div>
@@ -2353,9 +2354,31 @@
                 <div class="form-group"><label for="ictBody">Strong body % of range</label><input type="number" id="ictBody" value="60" min="0" max="100" step="5"></div>
                 <div class="form-group"><label for="ictMinBody" title="So a tiny candle is not “strong”">Strong body % of price</label><input type="number" id="ictMinBody" value="0.1" min="0" max="5" step="0.05"></div>
                 <div class="form-group"><label for="ictSquare">Square-off</label><input type="time" id="ictSquare" value="15:15" step="60"></div>
-                <div class="form-group"><label for="ictRefit" title="Each stock’s multiplier in NIFTY, fitted on the 4 sessions before each month (week), as the Index Contributors page fits it">Weights refit</label><select id="ictRefit"><option value="month" selected>Monthly</option><option value="week">Weekly</option></select></div>
+                <div class="form-group"><label for="ictRefit" title="Each stock’s multiplier in NIFTY, fitted on the 4 sessions before each week (month). Weekly matched stockmojo's top 5 best (80 of 95 stocks over 19 days)">Weights refit</label><select id="ictRefit"><option value="week" selected>Weekly</option><option value="month">Monthly</option></select></div>
                 <div class="form-group"><label for="ictOptions" title="On: each trade bought on the stock’s ATM CE (long) / PE (short), ICICI option minutes (cache only in market hours). Off: stock points × lot.">Price on options</label><input type="checkbox" id="ictOptions" checked></div>
                 <div class="form-group"><label for="ictLots">Lots</label><input type="number" id="ictLots" value="1" min="1" max="27"></div>
+            </div>
+            <!-- 📊 RSI VWAP Logic (2026-12-09): Backtest/rsi_vwap_engine.py, POST /api/backtest/rsi-vwap -->
+            <div id="rsiVwapParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="rvStart" title="The first 5-minute candle whose CLOSE is checked for the touches (10:15 closes at 10:20 → bought at 10:20)">Signal from</label><input type="time" id="rvStart" value="10:15" step="300"></div>
+                <div class="form-group"><label for="rvEnd" title="The last candle checked (10:20 = one candle after, bought at 10:25). The first close where all charts agree is taken.">Signal until</label><input type="time" id="rvEnd" value="10:20" step="300"></div>
+                <div class="form-group"><label for="rvWindow" title="SMA/VWAP touch and RSI/MA touch on the same candle (0) or up to this many candles apart, each on the signal candle or this many before it">Touches apart (candles)</label><select id="rvWindow"><option value="0">Same candle</option><option value="1" selected>1 candle</option><option value="2">2 candles</option></select></div>
+                <div class="form-group"><label for="rvCharts" title="Every chart must show both touches: NIFTY index + CE + PE, or the two options only">Charts</label><select id="rvCharts"><option value="all" selected>NIFTY + CE + PE</option><option value="options">CE + PE only</option></select></div>
+                <div class="form-group"><label for="rvSide" title="Auto: buy the option turning up at the signal close (close above its SMA 6 and RSI above its MA); a day where both or neither are is skipped">Buy</label><select id="rvSide"><option value="auto" selected>Auto (the one turning up)</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
+                <div class="form-group"><label for="rvSma">SMA length</label><input type="number" id="rvSma" value="6" min="2" max="50"></div>
+                <div class="form-group"><label for="rvRsi">RSI length</label><input type="number" id="rvRsi" value="14" min="2" max="50"></div>
+                <div class="form-group"><label for="rvRsiMa" title="The RSI's smoothing line (TradingView RSI → Smoothing)">RSI MA</label><select id="rvRsiMa"><option value="ema" selected>EMA</option><option value="sma">SMA</option><option value="smma">SMMA (RMA)</option><option value="wma">WMA</option></select></div>
+                <div class="form-group"><label for="rvRsiMaLen">RSI MA length</label><input type="number" id="rvRsiMaLen" value="14" min="2" max="50"></div>
+                <div class="form-group"><label for="rvTouch" title="SMA and VWAP count as touching on an OPTION chart when they cross, or are within this % of the close">Touch % (options)</label><input type="number" id="rvTouch" value="0.5" min="0" max="5" step="0.1"></div>
+                <div class="form-group"><label for="rvIdxTouch" title="The same on the NIFTY chart (0.02 % ≈ 5 points). Its VWAP is the equal-weight session average — the index has no volume.">Touch % (NIFTY)</label><input type="number" id="rvIdxTouch" value="0.02" min="0" max="1" step="0.01"></div>
+                <div class="form-group"><label for="rvRsiTouch" title="RSI and its MA count as touching when they cross, or are within this many RSI points">RSI touch (pts)</label><input type="number" id="rvRsiTouch" value="1" min="0" max="10" step="0.5"></div>
+                <div class="form-group"><label for="rvSmaExit" title="Exit at the close of a 5-minute option candle that closes below its SMA">SL: close &lt; SMA</label><select id="rvSmaExit"><option value="true" selected>On</option><option value="false">Off</option></select></div>
+                <div class="form-group"><label for="rvSl" title="Fixed stop, premium points under the fill (0 = none). Touched on 1-minute bars.">Initial SL (pts)</label><input type="number" id="rvSl" value="20" min="0" max="500" step="1"></div>
+                <div class="form-group"><label for="rvTrail" title="Every time the best premium since the fill gains another this many points, the stop moves up as much: +20 → cost, +40 → +20 … (0 = off)">Trail every (pts)</label><input type="number" id="rvTrail" value="20" min="0" max="500" step="1"></div>
+                <div class="form-group"><label for="rvTarget" title="Premium points over the fill (0 = none)">Target (pts)</label><input type="number" id="rvTarget" value="0" min="0" max="1000" step="1"></div>
+                <div class="form-group"><label for="rvMax">Trades a day</label><input type="number" id="rvMax" value="1" min="1" max="10"></div>
+                <div class="form-group"><label for="rvSquare">Square-off</label><input type="time" id="rvSquare" value="15:15" step="60"></div>
+                <div class="form-group"><label for="rvLots">Lots</label><input type="number" id="rvLots" value="1" min="1" max="27"></div>
             </div>
             <div id="tripleStParamsRow" class="form-row" style="display:none">
                 <div class="form-group">

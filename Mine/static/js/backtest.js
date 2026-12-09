@@ -851,6 +851,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (tstParamsRow)  tstParamsRow.style.display  = 'none';
         const ictParamsRow  = document.getElementById('indexContribParamsRow');
         if (ictParamsRow)  ictParamsRow.style.display  = 'none';
+        const rvParamsRow   = document.getElementById('rsiVwapParamsRow');
+        if (rvParamsRow)   rvParamsRow.style.display   = 'none';
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
@@ -1214,6 +1216,12 @@ document.addEventListener('DOMContentLoaded', function() {
             if (startDateInput) startDateInput.value = '2026-01-01';
             updatePcInvestment();
 
+        } else if (val === 'rsi_vwap') {
+            // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
+            if (rvParamsRow) rvParamsRow.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2025-01-01';
         } else if (val === 'index_contrib') {
             // NIFTY's 50 stocks, read off the Fyers 1-minute store; the rule picks the stocks, so no Symbol / Timeframe box.
             if (ictParamsRow) ictParamsRow.style.display = 'grid';
@@ -1361,7 +1369,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
+        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
         live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1761,11 +1769,18 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
             ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
             ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:15. All on a touch.']] },
+        rsi_vwap: { sub: 'SMA 6 / VWAP and RSI 14 / its EMA touching on NIFTY, the CE and the PE at once, around 10:20', steps: [
+            ['Charts', 'NIFTY index, the CE and the PE on 5-minute candles, each with SMA 6, VWAP, RSI 14 and the RSI\'s smoothing line (EMA 14). The lines run over the previous session too, as on TradingView. The index has no volume, so its VWAP is the equal-weight session average.'],
+            ['Strikes', 'The first 5-minute candle\'s close (09:15-09:19): the CE is the 100 below it, the PE the 100 above — 25,880 → 25800 CE and 25900 PE — on the running weekly.'],
+            ['Touch', 'SMA 6 and VWAP cross (or are within Touch %), and RSI and its MA cross (or are within RSI touch points), on the same candle or one candle apart — on ALL three charts. Checked at the close of the 10:15 candle (buy at 10:20) and, one candle later, the 10:20 candle (buy at 10:25); the touches may sit on 10:10-10:20.'],
+            ['Which option', 'Auto: the one turning up at that close — its close above its SMA 6 and its RSI above its MA. Both or neither → no trade that day.'],
+            ['Entry', 'At the open of the next minute, on the option (1-minute bars from ICICI Breeze; the running weekly from Kite / Fyers).'],
+            ['Exit', 'A 5-minute option candle closing below its SMA 6 (at that close). A fixed stop 20 points under the fill that trails: each +20 points of best premium lifts it 20 (+20 → cost, +40 → +20 …), touched on 1-minute bars, a gap at the open. Square-off 15:15. ₹ = premium points × lot × lots − brokerage.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
-            ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each month, as the page fits them.'],
-            ['Side', 'At Decide at (09:20, on the bars closed by then): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
+            ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
+            ['Side', 'At Decide at (09:20 = stockmojo\'s 9:20 reading, the 09:20 minute\'s close included, so decided at 09:21:00): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
             ['Stocks', 'The top 5 contributors of that side by points.'],
-            ['Entry', 'Each stock\'s first 5-minute candle of the day (09:15-09:19) is the reference; the next candle (09:20) must trade above its high (CE) / below its low (PE) — filled at that level on the 1-minute bar that crossed it. No break, no trade.'],
+            ['Entry', 'Each stock\'s first 5-minute candle of the day (09:15-09:19) is the reference; the rest of the next candle, 09:21-09:24 (from the decision on), must trade above its high (CE) / below its low (PE) — filled at that level on the 1-minute bar that crossed it, or at that minute\'s open if it is already past. No break, no trade.'],
             ['Exit', 'On the OPTION PREMIUM (default; "SL / Target on"): SL 10 % under / target 20 % over the premium bought (1 : 2), touched on the option\'s own 1-minute bars, the stop first when one bar reaches both. Or the close of a strong stock candle against the trade (body ≥ 60 % of its range and ≥ 0.1 % of price), or 15:15. "Stock price" puts SL / target on the stock instead (0.5 % / 1 %).'],
             ['Option', 'Booked on the stock\'s ATM CE / PE bought at the entry minute and sold at the exit minute (ICICI option minutes; only cached ones in market hours). ₹ = premium points × lot × lots − brokerage.']] },
         triple_st: { sub: 'Daily rejection candle off SuperTrend (10,3) (10,3.5) (10,4)', steps: [
@@ -2268,6 +2283,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'index_contrib') {
             await runIndexContrib();
+            return;
+        }
+        if (_strat === 'rsi_vwap') {
+            await runRsiVwap();
             return;
         }
         const symbol = symbolSearch.value.toUpperCase();
@@ -3537,6 +3556,62 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ── 📊 RSI VWAP Logic — start + poll (polled on the 3 SuperTrend status route) ──
+    let _rvRun = 0;
+    function rvPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            start: v('rvStart', '10:15'), end: v('rvEnd', '10:20'), window: parseInt(v('rvWindow', 1)),
+            charts: v('rvCharts', 'all'), side: v('rvSide', 'auto'),
+            sma_len: parseInt(v('rvSma', 6)), rsi_len: parseInt(v('rvRsi', 14)), rsi_ma: v('rvRsiMa', 'ema'),
+            rsi_ma_len: parseInt(v('rvRsiMaLen', 14)), touch_pct: parseFloat(v('rvTouch', 0.5)),
+            index_touch_pct: parseFloat(v('rvIdxTouch', 0.02)), rsi_touch: parseFloat(v('rvRsiTouch', 1)),
+            sma_exit: v('rvSmaExit', 'true') === 'true', sl_pts: parseFloat(v('rvSl', 20)),
+            trail_step: parseFloat(v('rvTrail', 20)), target_pts: parseFloat(v('rvTarget', 0)),
+            max_trades: parseInt(v('rvMax', 1)), square_off: v('rvSquare', '15:15'),
+            lots: Math.max(1, parseInt(v('rvLots', 1))),
+        };
+    }
+    async function runRsiVwap() {
+        const payload = rvPayload();
+        const myRun = ++_rvRun;
+        resultsArea.style.display = 'none';
+        const btTradesSec = document.getElementById('btTradesSection');
+        const periodSec   = document.getElementById('periodBreakdownSection');
+        if (btTradesSec) btTradesSec.style.display = 'none';
+        if (periodSec)   periodSec.style.display   = 'none';
+        _showOptLoader('Running RSI VWAP Logic', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/rsi-vwap', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _rvRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _rvRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Running RSI VWAP Logic', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            const s = data.summary || {};
+            if (s.warning) window.showNotification(s.warning, 'info');
+            window.showNotification(`${s.sessions_loaded || 0} of ${s.sessions || 0} sessions read · ${s.signal_days || 0} with a signal`, 'info');
+            displayResults(data);
+        } catch (err) {
+            if (myRun !== _rvRun) return;
+            _hideOptLoader();
+            console.error('RSI VWAP error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
     // ── 🧮 Index Contribution ⚡ Find Best Params ──
     // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
     // the leaders on the stock options and ranks on that (Score = net ÷ max DD × win % ÷ 50). USE fills the boxes.
@@ -3550,7 +3625,7 @@ document.addEventListener('DOMContentLoaded', function() {
             exit_on: v('ictExitOn', 'premium'),
             sl_pct: parseFloat(v('ictSl', 10)), target_pct: parseFloat(v('ictTarget', 20)),
             strong_exit: v('ictStrong', 'true') === 'true', strong_body_pct: parseFloat(v('ictBody', 60)),
-            strong_min_pct: parseFloat(v('ictMinBody', 0.1)), square_off: v('ictSquare', '15:15'), refit: v('ictRefit', 'month'),
+            strong_min_pct: parseFloat(v('ictMinBody', 0.1)), square_off: v('ictSquare', '15:15'), refit: v('ictRefit', 'week'),
             price_options: !!document.getElementById('ictOptions')?.checked, lots: Math.max(1, parseInt(v('ictLots', 1))),
         };
     }
@@ -4298,7 +4373,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -5003,6 +5078,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // 🧮 Index Contribution Top 5 booked on the stock's ATM option: entry and exit ARE the option — its contract,
     // the premium bought and sold at, its points and ₹. The stock's own move (which the break, SL % and target %
     // are read on) rides at the end, its SL / target on hover.
+    // 📊 RSI VWAP Logic: the Index Contribution option columns, the stock read as NIFTY
+    const RV_COLS_LAST = { label: 'NIFTY entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
+        format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}`,
+        title: (_, t) => `NIFTY move ${(+(t.stock_pnl ?? 0)).toFixed(2)} pts · signal candle ${t.signal_candle || '—'} · best premium ${t.best_premium ?? '—'}`
+            + (t.touches ? ' · touches ' + Object.entries(t.touches).map(([k, v]) => `${k} SMA/VWAP ${v.sma_vwap}, RSI/MA ${v.rsi_ma}`).join('; ') : '') };
     const ICT_OPTION_COLS = [
         { key: 'symbol', label: 'Stock', sortable: true, strong: true },
         TRADES_COLS[1],
@@ -5028,6 +5108,7 @@ document.addEventListener('DOMContentLoaded', function() {
               + (t.sl_price != null ? ` · stock SL ${t.sl_price} · target ${t.target_price}` : ' · SL / target on the premium')
               + ` · rank ${t.rank ?? '—'} (${t.points ?? '—'} index pts at the decision)` },
     ];
+    const RV_OPTION_COLS = [{ ...ICT_OPTION_COLS[0], label: 'Index' }, ...ICT_OPTION_COLS.slice(1, -1), RV_COLS_LAST];
 
     // Weekly CPR Breakout booked on the stock's option: the Entry/Exit Price
     // columns stay the STOCK's (the signal), these show the contract bought
@@ -5315,6 +5396,9 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'index_contrib') {
             columns = ICT_OPTION_COLS;
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
+                   && strategySelect && strategySelect.value === 'rsi_vwap') {
+            columns = RV_OPTION_COLS;
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option') {
             // Option legs go in ahead of Quantity; "SL Risk" on a bought
             // option is the premium paid, so it is relabelled.

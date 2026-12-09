@@ -11,7 +11,8 @@ import pytest
 from trading_app.Backtest import index_contrib_engine as ice
 
 K = {'AAA': 2.0, 'BBB': 1.0, 'CCC': 0.5}
-AT930 = {'decide_at': '09:30', 'ref': 'after', 'exit_on': 'stock', 'sl_pct': 0.5, 'target_pct': 1.0}
+AT930 = {'decide_at': '09:29', 'ref': 'after', 'exit_on': 'stock', 'sl_pct': 0.5, 'target_pct': 1.0, 'refit': 'month'}
+# 'decide_at' includes that minute's close (stockmojo's reading at HH:MM): '09:29' = decided at 09:30:00.
 # ↑ the first version: 09:30, first candle after, SL / target on the stock. Defaults since: 09:20, the 09:15 candle, premium.
 FIT_DAYS = ['2026-01-26', '2026-01-27', '2026-01-28', '2026-01-29']
 DAY = '2026-02-02'
@@ -82,10 +83,12 @@ def test_the_default_reads_the_side_at_0920_and_breaks_the_0915_candle_in_the_ne
     day = r['days'][0]
     a = _trade_day_series()['AAA']
     assert day['side'] == 'long' and day['picks'][0]['symbol'] == 'AAA'
-    assert day['picks'][0]['points'] == pytest.approx(2 * (a[4] - a[0]), abs=0.01)     # the 09:19 close, not later
+    assert ice.DEFAULTS['refit'] == 'week' and '2026-W06' in r['fits']
+    assert day['picks'][0]['points'] == pytest.approx(2 * (a[5] - a[0]), abs=0.01)     # the 09:20 minute's close
     (t,) = r['trades']
     hi = max(a[:5]) + 0.05                                                          # the 09:15 candle's high
-    assert t['entry_time'] == f'{DAY} 09:20:00' and t['entry_price'] == pytest.approx(hi, abs=0.01)
+    # the 09:20 minute already traded above it, but the side is known only at 09:21:00: in at the 09:21 open
+    assert t['entry_time'] == f'{DAY} 09:21:00' and t['entry_price'] == pytest.approx(a[5], abs=0.01)
     assert t['ref_high'] == pytest.approx(hi, abs=0.01)
 
 
@@ -139,6 +142,7 @@ def client(monkeypatch):
     real_prepare = ice.prepare
     monkeypatch.setattr(ice, 'prepare', lambda *a, **k: real_prepare(*a, **{**k, 'read': fake_read}))
     monkeypatch.setattr(icx, 'constituents', lambda key: [{'symbol': s} for s in K])
+    monkeypatch.setattr(ice, 'top_up', lambda *a, **k: {'fetched': [], 'failed': [], 'current': len(K)})   # never Fyers
     monkeypatch.setattr(cos, 'lot_size', lambda s: 100)
 
     def fake_legs(sym, trades, premium, lots, cache_only=False, **kw):
@@ -348,3 +352,50 @@ def test_premium_exits_board_rows_are_what_backtest_books(client, monkeypatch):
         kinds |= {t['exit_reason'] for t in bt['trades']}
         assert all(t['sl_price'] is None for t in bt['trades'])           # nothing on the stock's price
     assert {'Target', 'Stop Loss'} <= kinds
+
+
+
+def test_a_day_with_a_stock_missing_is_skipped_not_picked_from_a_partial_index():
+    days, read = _many_days()
+    gone = days[-1]
+
+    def holey(sym, start, end):
+        df = read(sym, start, end)
+        return df[df.index.strftime('%Y-%m-%d') != gone] if sym == 'BBB' and df is not None else df
+    prep = ice.prepare(list(K), days[0], days[-1], AT930, read=holey)
+    d = {x['date']: x for x in prep.days}[gone]
+    assert d['side'] is None and 'BBB' in d['why']
+    assert not [p for p in prep.picks if p[0] == gone]
+
+
+def test_top_up_fetches_only_the_stale_tail(monkeypatch, tmp_path):
+    from trading_app.Backtest import minute_candle_store as store
+    import pickle
+    monkeypatch.setattr(ice, 'DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(store, 'DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(store, '_mem', {})
+    idx = pd.date_range('2026-11-02 09:15', '2026-11-02 15:29', freq='1min')
+    old = pd.DataFrame({'open': 1.0, 'high': 1.0, 'low': 1.0, 'close': 1.0, 'volume': 0}, index=idx)
+    for s in ('AAA', 'BBB'):
+        pickle.dump({'df': old if s == 'AAA' else old.copy(), 'earliest': idx[0], 'updated_at': pd.Timestamp('2026-11-02')},
+                    open(tmp_path / f'fyers_{s}.pkl', 'wb'))
+    new = pd.date_range('2026-11-03 09:15', '2026-11-03 15:29', freq='1min')
+    asked = []
+
+    class Fy:
+        def historical_data(self, instrument_token, from_date, to_date, interval, **kw):
+            asked.append((instrument_token, from_date, to_date))
+            return [{'date': t, 'open': 2, 'high': 2, 'low': 2, 'close': 2, 'volume': 0} for t in new]
+    pickle.dump({'df': pd.concat([old, old.rename(index=lambda t: t + pd.Timedelta(days=1))]), 'earliest': idx[0],
+                 'updated_at': pd.Timestamp('2026-11-03')}, open(tmp_path / 'fyers_BBB.pkl', 'wb'))
+    got = ice.top_up(['AAA', 'BBB'], '2026-11-03', fetcher=Fy(), pace=0)
+    assert got == {'fetched': ['AAA'], 'failed': [], 'current': 1}
+    assert [a[0] for a in asked] == ['NSE:AAA-EQ']
+    assert str(ice.stored_through('AAA'))[:16] == '2026-11-03 15:29'
+
+
+
+def test_the_break_window_is_the_candle_after_the_reference_from_the_decision_on():
+    assert ice.break_window(5, 6, 5, 1, 360) == (6, 10)          # 09:20 decision (09:21:00): 09:21-09:24
+    assert ice.break_window(5, 6, 5, 2, 360) == (6, 15)
+    assert ice.break_window(5, 16, 5, 1, 360) == (16, 21)        # a decision past the candle: the next 5 minutes

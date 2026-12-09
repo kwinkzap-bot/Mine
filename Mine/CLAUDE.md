@@ -1433,8 +1433,50 @@ candle broken on the next candle → entry; target / SL 1 : 2 % or a strong-body
   ONCE with `alt_exits` = every `PREMIUM_GRID` pair (SL 10/15/20/25/30 % × R:R 1/1.5/2/3, plus the page's) and the board is one row
   per (entry, pair), basis `premium`, rows with ≥ 90 % of legs priced first; USE sets SL / Target on. A test holds those rows =
   BACKTEST (trades, win %, net, DD, targets, stops) on a synthetic premium. Not yet run on real option data (market hours).
+* **Stored minutes were stale for 19 of 50 stocks (found 2026-12-09 against the user's stockmojo screenshot)**: the Fyers store
+  is filled only by whoever reads it, and AXISBANK, BSE, BEL, CIPLA, COALINDIA, ETERNAL, HDFCLIFE, HINDUNILVR, ICICIBANK, ITC,
+  INFY, KOTAKBANK, MAXHEALTH, POWERGRID, RELIANCE, SHRIRAMFIN, TCS, TATASTEEL, TITAN stopped on 10-30 / 11-30, so Nov-Dec picked
+  the top 5 of a partial index (today: SBIN JIOFIN M&M ADANIPORTS TRENT). Now: `ice.top_up` (Fyers only, the missing tail, one
+  request a stale stock; `_ict_top_up` in both routes — up to yesterday in market hours, today after 15:45), and `prepare` SKIPS a
+  day where any constituent lacks bars (`why` names them; the run warns). After the fill 2025-01-01 → 2026-12-08 skips 5 of 480:
+  two Muhurat evenings and three special pre-open days with no 09:15 bar (ITC 2025-01-06, TMPV 2025-10-14, HINDUNILVR 2025-12-05).
+  2026-12-09 09:20 then reads ICICIBANK ETERNAL BSE TITAN SBIN — stockmojo's five (order differs: fitted weights, 09:19 close).
+  Trades are option-only: a trade with no option candles is left out and counted in the warning. stockmojo's Historical needs a
+  login, so other days are not yet compared. **Compared the same afternoon** (the user signed in on the browser pane): 19
+  days Aug-Dec 2026 read off stockmojo's Historical replay at 9:20 (`tests/fixtures/stockmojo_nifty_0920.json`). Two changes
+  made them agree: **stockmojo's 9:20 includes the 09:20 minute's close** (`decide_minute` = decide_at + 1, so "09:20" is decided
+  at 09:21:00; on the 09:19 close only 16 of 19 sides agreed), and **weights refit weekly** (default `refit='week'`, still 4
+  sessions). Defaults now: 19 / 19 sides, 80 / 95 top-5 stocks, green / red totals mostly within 1-3 points of stockmojo's. The
+  break window stays the candle after the 09:15 one, from the decision on (`break_window`: 09:21-09:24; a 09:20 minute already
+  past the level is entered at the 09:21 open). Also fixed: a month's (week's) fit was taken before the RUN's From, so a day's
+  picks moved with the From date; `fit_plan` now anchors on the period's first session.
 
 Tests: `tests/test_index_contrib_engine.py`.
+
+## 📊 RSI VWAP Logic backtest (`rsi_vwap`, ⛏️ Mine, 2026-12-09)
+
+The user's TradingView layout (NIFTY index + the CE + the PE, 5 min, SMA 6 · VWAP · RSI 14 with its EMA 14 smoothing):
+"VWAP and SMA 6 should touch and RSI and its MA should touch, same time or one candle before / after, in all three charts;
+10:20 entry; strikes from the 09:20 close, 100 below CE / 100 above PE; SL = close below SMA 6; trail every 20 points".
+`Backtest/rsi_vwap_engine.py` (pure), `service/rsi_vwap_data.py` (reuses `oi_momentum_data`'s `_Fetcher` / `plan_day` —
+its `trade` pair IS this strike rule — and the NIFTY store), route `POST /api/backtest/rsi-vwap` (+1 rule, inventory 654;
+polled on the 3 SuperTrend status route), params row `#rsiVwapParamsRow` (`rv*`), JS `runRsiVwap` / `rvPayload`, results
+through the multi-symbol ₹ view (`isWcb`, columns `RV_OPTION_COLS`). **Backtest only.** Needs a restart to serve.
+
+* **Read here, each a box** (the ask left them open): the signal is read at the CLOSE of the 10:15 candle (buy 10:20) and
+  the 10:20 one (buy 10:25) — `start` / `end`; every chart needs both touches on that candle or the one before, ≤ 1 candle
+  apart (`window`); a touch = the lines cross since the previous candle (same session) or sit within `touch_pct` 0.5 % of an
+  option's close / `index_touch_pct` 0.02 % (≈ 5 pts) of NIFTY's / `rsi_touch` 1 RSI point. **Which option** (`side='auto'`):
+  the one turning up at the signal close (close > SMA 6 and RSI > its MA); both or neither → no trade. Exits: a 5-minute
+  option candle closing under SMA 6 (at that close), a fixed stop `sl_pts` 20 under the fill lifted 20 for every 20 points of
+  best premium (+20 → cost, +40 → +20; on 1-minute bars, gap at the open), 15:15. Indicators warm up over the previous
+  session (the same contract's, fetched). NIFTY's VWAP is equal-weight (no volume); the options' is real volume.
+* **Checked on the user's screenshot day (2026-12-09, read from Kite)**: first candle 25,955.2 → 25900 CE / 26000 PE; all
+  three charts touch on the 10:15 candle, PE turning up → 26000 PE bought 10:20 at 186.05, out 11:05 at 208.65 (close < SMA).
+* **It almost never fires** (cache-priced, 2025-01-01 → 2026-12-08, 469 sessions): defaults 4 trades, +11.9 pts; touches
+  doubled 7; options only 7; signals until 14:00 19 trades, 15.8 % win, −₹9 k (doubled touches 31, ≈ flat). No sweep yet.
+
+Tests: `tests/test_rsi_vwap_engine.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 

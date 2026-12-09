@@ -49,7 +49,7 @@ N_MIN = 375                                     # 09:15 … 15:29
 
 DEFAULTS = dict(decide_at='09:20', top_n=5, min_lead=0.0, tf=5, ref='open', break_bars=1, buffer_pct=0.0,
                 sl_pct=10.0, target_pct=20.0, exit_on='premium', strong_exit=True, strong_body_pct=60.0, strong_min_pct=0.1,
-                square_off='15:15', direction='both', fit_sessions=4, refit='month')
+                square_off='15:15', direction='both', fit_sessions=4, refit='week')
 
 
 def _hm(s: str) -> int:
@@ -75,6 +75,66 @@ def read_store(symbol: str, start: str, end: str) -> Optional[pd.DataFrame]:
     m = (df.index.hour * 60 + df.index.minute - OPEN_MIN).to_numpy()
     keep = (m >= 0) & (m < N_MIN)
     return df.loc[keep, ['open', 'high', 'low', 'close']]
+
+
+def decide_minute(p: Dict[str, Any]) -> int:
+    """Grid index of the first minute AFTER the decision: "09:20" is stockmojo's 9:20 reading, which includes the
+    09:20 minute's close (19 of 19 sides matched its History that way on 2026-12-09, 16 of 19 on the 09:19 close)."""
+    return _hm(p['decide_at']) + 1
+
+
+def break_window(ref1: int, T: int, tf: int, bars: int, sq: int) -> Tuple[int, int]:
+    """Minutes the break is looked for in: the `bars` candles after the reference candle, from the decision on (never
+    before the side is known). A decision past those candles looks at the `bars` candles from the decision."""
+    win0 = max(ref1, T)
+    end = ref1 + tf * bars
+    if end <= win0:
+        end = win0 + tf * bars
+    return win0, min(end, sq)
+
+
+def stored_through(symbol: str) -> Optional[pd.Timestamp]:
+    """The last stored bar of `symbol`, or None."""
+    path = os.path.join(DATA_DIR, f'fyers_{symbol}.pkl')
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as f:
+        df = pickle.load(f).get('df')
+    return None if df is None or df.empty else df.index[-1]
+
+
+def top_up(symbols: Sequence[str], through: str, fetcher=None, pace: float = 0.4,
+           progress: Optional[Callable[[int, int, str], None]] = None) -> Dict[str, Any]:
+    """Extend each stock's stored Fyers minutes to `through` (YYYY-MM-DD) — only the missing tail, one request a stock.
+
+    The store is filled only by whoever reads it through `get_minute_history`, so stocks nothing else read had stopped
+    (19 of NIFTY 50 on 2026-10-30 / 11-30): those days then picked the top 5 from a partial index. Fyers alone (no ICICI
+    fallback: Breeze equity minutes carry stray wicks). `fetcher` is the Fyers adapter (tests inject one).
+    Returns {'fetched': [...], 'failed': [...], 'current': n}."""
+    import time
+    from trading_app.Backtest import minute_candle_store as store
+    if fetcher is None:
+        from trading_app.service.provider_logic import get_fyers_adapter
+        fetcher = get_fyers_adapter()
+        if fetcher is None:
+            raise LookupError('Fyers is not logged in')
+    end = pd.Timestamp(through)
+    out = {'fetched': [], 'failed': [], 'current': 0}
+    for i, s in enumerate(symbols):
+        last = stored_through(s)
+        if last is not None and last.normalize() >= end and (last.hour * 60 + last.minute >= 15 * 60 + 29
+                                                             or end < pd.Timestamp.today().normalize()):
+            out['current'] += 1
+            continue
+        df = store.get_minute_history(fetcher, f'NSE:{s}-EQ', s,
+                                      (last or end - pd.Timedelta(days=30)).strftime('%Y-%m-%d'), through,
+                                      provider_tag='fyers', retain=False)
+        got = stored_through(s)
+        (out['fetched'] if got is not None and (last is None or got > last) else out['failed']).append(s)
+        if progress:
+            progress(i + 1, len(symbols), s)
+        time.sleep(pace)
+    return out
 
 
 @dataclass
@@ -149,11 +209,17 @@ def fit_k(index_days: Sequence[np.ndarray], stock_days: Dict[str, Sequence[Optio
 def fit_plan(sessions: List[str], start: str, end: str, n: int = 4, refit: str = 'month') -> Dict[str, List[str]]:
     """{period key → the n sessions before the period's first session}, for every period with a session in range.
     The period key is 'YYYY-MM' (refit='month') or the ISO week 'YYYY-Www' (refit='week')."""
-    plan: Dict[str, List[str]] = {}
+    # anchored on the period's FIRST session in the calendar, never the run's From: a day's weights (and so its picks)
+    # must not depend on where a run starts (until 2026-12-09 a run from 12-02 fitted December on 11-26…12-01)
+    first: Dict[str, int] = {}
     for i, d in enumerate(sessions):
+        first.setdefault(period_of(d, refit), i)
+    plan: Dict[str, List[str]] = {}
+    for d in sessions:
         if d < start or d > end:
             continue
         key = period_of(d, refit)
+        i = first[key]
         if key in plan or i < n:
             continue
         plan[key] = sessions[i - n:i]
@@ -192,13 +258,12 @@ def trade_day(day: str, f: DayFrame, side: str, p: Dict[str, Any]) -> Optional[D
     broken in its window. See the module docstring for the rule."""
     long = side == 'long'
     tf = int(p['tf'])
-    T = _hm(p['decide_at'])
+    T = decide_minute(p)
     sq = _hm(p['square_off'])
     # the reference candle: the first tf-candle starting at/after the decision (on the 09:15 grid), or the day's first
     ref0 = 0 if p['ref'] == 'open' else -(-T // tf) * tf
     ref1 = ref0 + tf
-    win0 = max(ref1, T)                       # the break is looked for only once the side is known
-    win1 = min(win0 + tf * int(p['break_bars']), sq)
+    win0, win1 = break_window(ref1, T, tf, int(p['break_bars']), sq)
     if win0 >= win1:
         return None
     rh, rl = np.nanmax(f.h[ref0:ref1]) if np.isfinite(f.h[ref0:ref1]).any() else np.nan, \
@@ -309,7 +374,7 @@ def prepare(symbols: Sequence[str], start: str, end: str, params: Optional[Dict[
     `min_lead` / `direction` are left to the caller (a sweep filters on them); without it they are the params'."""
     p = {**DEFAULTS, **(params or {})}
     pad = (pd.Timestamp(start) - pd.Timedelta(days=45)).strftime('%Y-%m-%d')
-    T = _hm(p['decide_at'])
+    T = decide_minute(p)
     total = len(symbols) * 2 + 1
     step = [0]
 
@@ -375,6 +440,14 @@ def prepare(symbols: Sequence[str], start: str, end: str, params: Optional[Dict[
             continue
         z0 = {s: c0[s][d] for s in syms if d in c0[s] and np.isfinite(c0[s][d])}
         zT = {s: cT[s][d] for s in syms if d in cT[s]}
+        # every constituent must have its bars that day AND on the fit's sessions, or the points are a partial index
+        # (2026-12-09: 19 of 50 stocks' stored minutes stopped on 10-30 / 11-30, and the day picked SBIN / JIOFIN /
+        # M&M… where the whole index read ETERNAL / ICICIBANK / BSE / SBIN / TITAN)
+        gone = [s for s in symbols if s not in z0 or s not in zT or s not in fit['k']]
+        if gone:
+            days_out.append({'date': d, 'side': None, 'why': f'{len(gone)} stocks have no stored bars: '
+                             + ', '.join(gone[:8]) + ('…' if len(gone) > 8 else '')})
+            continue
         pts = points_at(fit['k'], z0, zT)
         side, pick, pos, neg = (choose(pts, n) if deep else
                                 choose(pts, n, float(p['min_lead']), p['direction']))
@@ -457,12 +530,11 @@ def _entry(f: DayFrame, side: str, p: Dict[str, Any]) -> Optional[Tuple[int, flo
     """(entry minute, fill, ref high, ref low) as trade_day enters, or None."""
     long = side == 'long'
     tf = int(p['tf'])
-    T = _hm(p['decide_at'])
+    T = decide_minute(p)
     sq = _hm(p['square_off'])
     ref0 = 0 if p['ref'] == 'open' else -(-T // tf) * tf
     ref1 = ref0 + tf
-    win0 = max(ref1, T)
-    win1 = min(win0 + tf * int(p['break_bars']), sq)
+    win0, win1 = break_window(ref1, T, tf, int(p['break_bars']), sq)
     if win0 >= win1:
         return None
     hh, ll = f.h[ref0:ref1], f.l[ref0:ref1]

@@ -11495,6 +11495,28 @@ def _ict_params(data: dict) -> dict:
     return p
 
 
+def _ict_top_up(ice, syms, end: str, task: dict) -> List[str]:
+    """Bring every stock's stored minutes up to `end` before a run (only the missing tail is fetched, one Fyers request
+    a stale stock). In market hours today is left alone — the run reads up to yesterday's close of the store — so a
+    backtest never adds intraday requests to the live algos' Fyers budget. Returns notes for the page."""
+    today = datetime.now().strftime('%Y-%m-%d')
+    market = _sc_option_leg_cap() == _SC_OPTION_LEGS_MARKET
+    through = min(end, (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d') if market else today)
+    def _prog(done, total, what):
+        task['progress'] = {'done': done, 'total': total, 'unit': 'stocks brought up to date'}
+    try:
+        got = ice.top_up(syms, through, progress=_prog)
+    except Exception as e:                       # noqa: BLE001 — the run reads what is stored
+        logger.warning('[IndexContrib] minutes not topped up: %s', e)
+        return [f'Stored minutes not brought up to date ({e}).']
+    notes = []
+    if got['failed']:
+        notes.append(f"Could not fetch minutes for {', '.join(got['failed'])}.")
+    if market and end >= today:
+        notes.append('Today is read only after 15:45 (market hours).')
+    return notes
+
+
 def _ict_price(ice, attach, prep, by_sym: Dict[str, list], cache_only: bool, **kw):
     """Price each symbol's trades on its ATM CE / PE — one attach_option_legs call per symbol, with the stock's own
     1-minute bars and the index session calendar — the one path BACKTEST and Find Best Params share.
@@ -11550,6 +11572,7 @@ def run_index_contrib_backtest_api():
             task['progress'] = {'done': done, 'total': total, 'unit': 'stocks read'}
         try:
             syms = [c['symbol'] for c in icx.constituents('NIFTY')]
+            data_notes = _ict_top_up(ice, syms, end, task)
             res = ice.run(syms, start, end, params, progress=_prog)
             trades = res['trades']
             premium_exits = params['exit_on'] == 'premium'
@@ -11615,6 +11638,12 @@ def run_index_contrib_backtest_api():
             r2 = [v['r2'] for v in res['fits'].values()]
             if res['no_data']:
                 warning.append(f"No stored minutes for {', '.join(res['no_data'])}.")
+            gaps = [d for d in days if not d.get('side') and 'no stored bars' in str(d.get('why', ''))]
+            if gaps:
+                warning.append(f"{len(gaps)} session(s) skipped — a NIFTY stock had no bars there, so the index would be "
+                               f"partial: " + '; '.join(f"{d['date']} ({d['why'].split(':')[0]})" for d in gaps[:6])
+                               + (' …' if len(gaps) > 6 else ''))
+            warning += data_notes
             summary.update({
                 'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'],
                 'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
@@ -11647,6 +11676,142 @@ def run_index_contrib_backtest_api():
             task['status'] = 'error'
 
     threading.Thread(target=_run, name=f'ict-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+# ── 📊 RSI VWAP Logic (⛏️ Mine, 2026-12-09) ─────────────────────────────────────
+# NIFTY index + the CE (100 under the 09:15 candle's close) + the PE (100 over it) on 5-minute candles: SMA 6 / VWAP
+# touch and RSI 14 / its EMA 14 touch, same candle or one apart, on all three charts around 10:20 → buy the option
+# turning up; out on a candle closing under its SMA 6 or a stop trailed every 20 points. Backtest/rsi_vwap_engine.py,
+# data service/rsi_vwap_data.py (Breeze option minutes, cache first; the running weekly from Kite / Fyers).
+# Polled on the 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>).
+_RV_DEFAULT_START = '2025-01-01'
+
+
+def _rv_params(data: dict) -> dict:
+    from trading_app.Backtest.rsi_vwap_engine import DEFAULTS
+    p = dict(DEFAULTS)
+    num = lambda k, lo, hi: min(hi, max(lo, float(data[k]))) if data.get(k) not in (None, '') else p[k]
+    hm = lambda k: str(data.get(k) or p[k])[:5]
+    p.update(start=hm('start'), end=hm('end'), window=int(num('window', 0, 3)),
+             sma_len=int(num('sma_len', 2, 50)), rsi_len=int(num('rsi_len', 2, 50)),
+             rsi_ma=data.get('rsi_ma') if data.get('rsi_ma') in ('ema', 'sma', 'smma', 'wma') else p['rsi_ma'],
+             rsi_ma_len=int(num('rsi_ma_len', 2, 50)), touch_pct=num('touch_pct', 0, 5),
+             index_touch_pct=num('index_touch_pct', 0, 1), rsi_touch=num('rsi_touch', 0, 10),
+             charts=data.get('charts') if data.get('charts') in ('all', 'options') else p['charts'],
+             side=data.get('side') if data.get('side') in ('auto', 'ce', 'pe') else p['side'],
+             sl_pts=num('sl_pts', 0, 500), trail_step=num('trail_step', 0, 500), target_pts=num('target_pts', 0, 1000),
+             sma_exit=bool(data.get('sma_exit', p['sma_exit'])), square_off=hm('square_off'),
+             max_trades=int(num('max_trades', 1, 10)))
+    for k in ('start', 'end', 'square_off'):
+        if not re.fullmatch(r'\d\d:\d\d', p[k]):
+            raise ValueError(f'{k} must be HH:MM')
+    if not ('09:20' <= p['start'] <= p['end'] <= '15:00') or not (p['end'] < p['square_off'] <= '15:25'):
+        raise ValueError('Signal from / until must be 09:20-15:00 (from ≤ until), square-off after it and by 15:25')
+    if (int(p['start'][3:]) - 15) % 5 or (int(p['end'][3:]) - 15) % 5:
+        raise ValueError('Signal from / until are 5-minute candle times (…:00, :05, :10 …)')
+    return p
+
+
+@api_bp.route('/backtest/rsi-vwap', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_rsi_vwap_backtest_api():
+    """Start an RSI VWAP Logic backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<task_id>.
+
+    Body: start_date, end_date; start / end (signal candles, '10:15' / '10:20'); window (1); sma_len (6); rsi_len (14);
+    rsi_ma 'ema' | 'sma' | 'smma' | 'wma' (ema); rsi_ma_len (14); touch_pct (0.5, options) / index_touch_pct (0.02) /
+    rsi_touch (1); charts 'all' | 'options'; side 'auto' | 'ce' | 'pe'; sl_pts (20); trail_step (20); target_pts (0 =
+    none); sma_exit (true); square_off ('15:15'); max_trades (1); lots (1)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = (data.get('start_date') or _RV_DEFAULT_START)[:10]
+    end = (data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    try:
+        params = _rv_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': 0, 'unit': 'sessions read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import rsi_vwap_engine as rve
+        from trading_app.Backtest import index_contrib_engine as ice      # stats / score_of: the shared ₹ figures
+        from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+        from trading_app.service import rsi_vwap_data as rvd
+        from trading_app.service.cpr_option_service import lot_size
+
+        def _prog(done, total):
+            task['progress'] = {'done': done, 'total': total, 'unit': 'sessions read'}
+        try:
+            days, info = rvd.load(datetime.strptime(start, '%Y-%m-%d').date(),
+                                  datetime.strptime(end, '%Y-%m-%d').date(), progress=_prog)
+            res = rve.run_all(days, params)
+            lot = int(lot_size('NIFTY') or 65)
+            brok = brokerage_for(lots)
+            for t in res['trades']:
+                qty = lots * lot
+                t.update(lot_size=lot, qty=qty, brokerage=brok, option=f"NIFTY {t['strike']} {t['option_type']} {t['expiry']}",
+                         capital=round(t['entry_premium'] * qty, 2), sl_risk_rupees=round(t['entry_premium'] * qty, 2),
+                         gross_pnl_rupees=round(t['pnl'] * qty, 2))
+                t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+                t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
+                t['sl_price'] = None
+                t.pop('exit_min', None)
+            kept, ev = _ebf.split(res['trades'])
+            n = len(kept)
+            summary = summarize_trades(kept)
+            st = ice.stats([t['pnl_rupees'] for t in kept])
+            gross = ice.stats([t['gross_pnl_rupees'] for t in kept])
+            warning = []
+            if info['missing_data']:
+                warning.append(f"{info['missing_data']} session(s) without the CE / PE minutes"
+                               + (' (Breeze budget spent — run again to carry on)' if info['requests'] >= info['budget'] else '')
+                               + (': … ' + ', '.join(info['missing_days'][-6:]) if info['missing_days'] else '') + '.')
+            if info.get('running'):
+                warning.append(f"{info['running']} session(s) on the running weekly were not read.")
+            traded = sum(1 for d in res['days'] if d['traded'])
+            summary.update({
+                'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'],
+                'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
+                'avg_win_rupees': st['avg_win'], 'avg_loss_rupees': st['avg_loss'],
+                'profit_factor_rupees': st['pf'], 'max_drawdown_rupees': -st['dd'],
+                'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'],
+                'score': ice.score_of(st['net'], st['dd'], st['win']),
+                'capital_per_trade': round(sum(t['capital'] for t in kept) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2), 'pnl_basis': 'stock_option', 'lots': lots,
+                'trail_exits': sum(1 for t in kept if t['exit_reason'] == 'Trail SL'),
+                'stops': sum(1 for t in kept if t['exit_reason'] == 'Stop loss'),
+                'sma_exits': sum(1 for t in kept if t['exit_reason'] == 'Close < SMA'),
+                'targets': sum(1 for t in kept if t['exit_reason'] == 'Target'),
+                'time_exits': sum(1 for t in kept if t['exit_reason'].startswith('Square-off')),
+                'avg_days_held': 0.0, 'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0,
+                'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0, 'symbols_no_data': 0, 'symbols_failed': 0,
+                'multi_symbol': True, 'sessions': info['sessions'], 'sessions_loaded': info['loaded'],
+                'signal_days': traded, 'breeze_requests': info['requests'],
+                **{k: v for k, v in params.items()}, 'cagr_pct': 0.0,
+                'warning': ' '.join(warning) or None,
+            })
+            task['payload'] = {'trades': kept, 'summary': summary, 'days': res['days'][-400:],
+                               **_ebf.payload(ev, start, None, lots)}
+            task['status'] = 'complete'
+            logger.info('[RsiVwap] %s..%s: %d trades on %d sessions', start, end, n, info['loaded'])
+        except Exception as e:
+            logger.error(f'[RsiVwap] run failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'rv-{task_id}', daemon=True).start()
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
@@ -11699,6 +11864,7 @@ def optimise_index_contrib_api():
             return f
         try:
             syms = [c['symbol'] for c in icx.constituents('NIFTY')]
+            data_notes = _ict_top_up(ice, syms, end, task)
             prep = ice.prepare(syms, start, end, params, progress=_prog('stocks read'),
                                max_n=max(ice.SWEEP_GRID['top_n']))
             lot_of = {sym: int(lot_size(sym) or 1) for sym in syms}
@@ -11724,7 +11890,7 @@ def optimise_index_contrib_api():
                         break_bars=params['break_bars'], buffer_pct=params['buffer_pct'], sl_pct=params['sl_pct'],
                         rr=round(params['target_pct'] / params['sl_pct'], 3), target_pct=params['target_pct'],
                         strong=strong_of(), square_off=params['square_off'], star=True, _trades=mine)
-            notes = []
+            notes = list(data_notes)
             key = lambda t: (t['symbol'], t['entry_time'], t['exit_time'], t['direction'])
             book = lambda pnl, sym: round(round(pnl * lot_of.get(sym, 1) * lots, 2) - brok, 2)   # as BACKTEST books
             priced: Dict[Tuple, dict] = {}
