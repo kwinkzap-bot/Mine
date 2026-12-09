@@ -396,6 +396,58 @@ window.BtCombinedReport = function (o) {
  * gross_pnl_rupees before it); a run whose options could not be priced falls back to index
  * points × lot value, and says so.
  */
+// ── BtCache: results kept in this browser (IndexedDB), for 🔎 All Best Params and its Combined popup (2026-12-09, the user:
+// "cache the whole data … keep a recalculate button"). One record per input key — { k, at (ms), v (JSON text) }; ~100k trades
+// are far past localStorage's 5 MB. Never throws: with no IndexedDB a get reads null and a put false, and everything runs
+// as it did without a cache. Records not rewritten for KEEP_DAYS are dropped.
+window.BtCache = window.BtCache || (function () {
+    'use strict';
+    const DB = 'bt_results_cache', STORE = 'r', KEEP_DAYS = 60;
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((ok, no) => {
+        const q = indexedDB.open(DB, 1);
+        q.onupgradeneeded = () => q.result.createObjectStore(STORE, { keyPath: 'k' }).createIndex('at', 'at');
+        q.onerror = () => no(q.error);
+        q.onblocked = () => no(new Error('blocked'));
+        q.onsuccess = () => {
+            const db = q.result;
+            db.onversionchange = () => db.close();
+            try {       // old records out; a failure here costs only disk
+                const c = db.transaction(STORE, 'readwrite').objectStore(STORE).index('at')
+                    .openCursor(IDBKeyRange.upperBound(Date.now() - KEEP_DAYS * 864e5));
+                c.onsuccess = () => { if (c.result) { c.result.delete(); c.result.continue(); } };
+            } catch (e) { /* keep going */ }
+            ok(db);
+        };
+    }).catch(e => { dbp = null; throw e; }));
+    const tx = async (mode, fn) => {
+        const db = await open();
+        return new Promise((ok, no) => {
+            const t = db.transaction(STORE, mode), out = fn(t.objectStore(STORE));
+            t.oncomplete = () => ok(out); t.onerror = t.onabort = () => no(t.error || new Error('aborted'));
+        });
+    };
+    const getMany = async (keys) => {       // → [{at, v} | null], in the keys' order
+        if (!keys.length) return [];
+        try {
+            const qs = await tx('readonly', s => keys.map(k => s.get(k)));
+            return qs.map(q => { try { return q.result ? { at: q.result.at, v: JSON.parse(q.result.v) } : null; } catch (e) { return null; } });
+        } catch (e) { console.warn('[BtCache] read failed', e); return keys.map(() => null); }
+    };
+    const put = async (k, v) => {           // → the time it was stored, or 0 when it could not be
+        const at = Date.now();
+        try { await tx('readwrite', s => s.put({ k, at, v: JSON.stringify(v) })); return at; }
+        catch (e) { console.warn('[BtCache] write failed', e); return 0; }
+    };
+    const del = async (k) => { try { await tx('readwrite', s => s.delete(k)); } catch (e) { /* nothing to drop */ } };
+    const stamp = (at) => { const d = new Date(at), p = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+    // "2026-12-09 14:30", or "<oldest> → <newest>" when the results were made at different times
+    const span = (ats) => { const a = ats.filter(Boolean).sort((x, y) => x - y); if (!a.length) return '';
+        const lo = stamp(a[0]), hi = stamp(a[a.length - 1]); return lo === hi ? lo : `${lo} → ${hi}`; };
+    return { getMany, get: async (k) => (await getMany([k]))[0], put, del, stamp, span };
+})();
+
 (function () {
     'use strict';
 
@@ -571,16 +623,37 @@ window.BtCombinedReport = function (o) {
         st.trades = d.preset.filter(t => t.pnl != null).map(t => norm(d, t));
         st.excluded = []; st.warning = d.presetNote || ''; st.unpriced = false;
         st.from = cfg.from; st.range = (cfg.from || '') + '|' + (cfg.to || todayIso());
-        st.status = 'done';
+        st.status = 'done'; st.src = 'board'; st.at = d.presetAt || 0;
     });
+
+    // ── cfg.cache (🔎 All Find Best Params): each row's BACKTEST is kept in BtCache on its endpoint + full payload, so a
+    // row already backtested on these dates and numbers is read back instead of run; 🔄 Recalculate runs and overwrites.
+    const payloadOf = (def, from, to) => ({ symbol: def.symbol, interval: def.interval,
+        start_date: def.minStart && from < def.minStart ? def.minStart : from, end_date: to, ...def.build() });
+    const cacheKey = (def, from, to) => `bt|v1|${def.ep}|${JSON.stringify(payloadOf(def, from, to))}`;
+    const TRADE_KEYS = ['entry_time', 'exit_time', 'option_type', 'side', 'direction', 'strike', 'entry_premium', 'exit_premium',
+                        'lots', 'exit_reason', 'gross_pnl_rupees', 'pnl_rupees', 'pnl'];       // what norm() reads
+    const slim = (t) => { const o = {}; TRADE_KEYS.forEach(k => { if (t[k] != null) o[k] = t[k]; }); return o; };
+    function fill(def, r, from, to, at) {
+        Object.assign(state[def.id], {
+            status: 'done', src: 'run', at, msg: '', progress: null, trades: r.trades.map(t => norm(def, t)),
+            excluded: r.excluded.map(t => ({ ...t, strategy: def.name, color: def.color })),
+            warning: r.warning, unpriced: r.unpriced, from: r.from, range: from + '|' + to,
+        });
+    }
+    const isRun = (d, key) => { const s = state[d.id]; return s.status === 'done' && s.src === 'run' && s.range === key; };
+    async function hydrate(defs, from, to) {
+        const want = defs.filter(d => !isRun(d, from + '|' + to));
+        const got = await window.BtCache.getMany(want.map(d => cacheKey(d, from, to)));
+        want.forEach((d, i) => { if (got[i]) fill(d, got[i].v, from, to, got[i].at); });
+    }
 
     // ── Running ─────────────────────────────────────────────────────────────────────────────
     async function runOne(def, from, to) {
-        const st = state[def.id];
+        const st = state[def.id], prev = { ...st };
         st.status = 'running'; st.trades = []; st.msg = ''; st.progress = null; st.warning = ''; st.excluded = [];
         paintStatus();
-        const start = def.minStart && from < def.minStart ? def.minStart : from;
-        const payload = { symbol: def.symbol, interval: def.interval, start_date: start, end_date: to, ...def.build() };
+        const payload = payloadOf(def, from, to), key = cfg.cache ? cacheKey(def, from, to) : '';
         try {
             const res = await fetch('/api/backtest/' + def.ep, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -596,39 +669,64 @@ window.BtCombinedReport = function (o) {
                     }
                     data = p; break;
                 }
-                if (cancelled) { st.status = 'idle'; return; }
+                if (cancelled) {        // a stopped re-run keeps what the row had
+                    if (cfg.cache && prev.status === 'done') Object.assign(st, prev); else st.status = 'idle';
+                    return;
+                }
             }
             if (!data.success) throw new Error(data.error || 'Backtest failed');
-            st.trades = (data.trades || []).filter(t => t.pnl != null).map(t => norm(def, t));
-            // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
-            st.excluded = (data.event_excluded || []).map(t => ({ ...t, strategy: def.name, color: def.color }));
-            st.warning = data.warning || '';
-            st.unpriced = !(data.option || (data.summary && data.summary.pnl_basis === 'option'));
-            st.from = start;
-            st.range = from + '|' + to;
-            st.status = 'done';
+            const r = {
+                trades: (data.trades || []).filter(t => t.pnl != null).map(t => cfg.cache ? slim(t) : t),
+                // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
+                excluded: data.event_excluded || [], warning: data.warning || '', from: payload.start_date,
+                unpriced: !(data.option || (data.summary && data.summary.pnl_basis === 'option')),
+            };
+            fill(def, r, from, to, Date.now());
+            // A run with no option premiums (no ICICI login…) is shown but not kept: the next one may price it.
+            if (cfg.cache && !r.unpriced) await window.BtCache.put(key, r);
         } catch (e) {
-            st.status = 'error'; st.msg = e.message || String(e);
+            const msg = e.message || String(e);
+            if (cfg.cache && prev.status === 'done' && prev.range === from + '|' + to) {
+                Object.assign(st, prev, { warning: `re-run failed (${msg}) — showing the result from ${window.BtCache.stamp(prev.at)}` });
+            } else { st.status = 'error'; st.msg = msg; }
         }
-        paintStatus(); paintResults();
+        paintStatus(); if (cfg.cache) paintSoon(); else paintResults();
     }
 
-    async function runAll(list) {
+    // Drawing ~100k merged trades takes over a second, so with hundreds of rows running (cfg.cache) the report is redrawn
+    // at most once per ten times what the last draw took; runAll draws the finished one.
+    let paintedAt = 0, paintCost = 0;
+    function paintSoon() {
+        const t = performance.now();
+        if (t - paintedAt < paintCost * 10) return;
+        paintResults();
+        paintedAt = performance.now(); paintCost = paintedAt - t;
+    }
+
+    async function runAll(list, force) {
         if (running) return false;
         running = true; cancelled = false;
         if (window.BtRbi) window.BtRbi.quiet(true);
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         $(P + 'Run').textContent = 'Stop'; $(P + 'Best').disabled = true;
+        if (cfg.cache) $(P + 'Recalc').disabled = true;
         const key = from + '|' + to;
         let todo = list || DEFS.filter(d => selected.has(d.id));
-        if (!list && cfg.lazy) {
+        if (cfg.cache) {
+            if (!force) {       // cached rows first, then only what is missing is run
+                await hydrate(DEFS, from, to);
+                todo = todo.filter(d => list ? !(state[d.id].status === 'done' && state[d.id].range === key) : !isRun(d, key));
+                paintStatus(); paintResults();
+            }
+        } else if (!list && cfg.lazy) {
             const fresh = todo.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key));
             if (fresh.length) todo = fresh;
         }
         for (const d of todo) { if (cancelled) break; await runOne(d, from, to); }
         running = false;
         if (window.BtRbi) window.BtRbi.quiet(false);
-        $(P + 'Run').textContent = 'Run again'; $(P + 'Best').disabled = false;
+        $(P + 'Run').textContent = cfg.cache ? cfg.runLabel : 'Run again'; $(P + 'Best').disabled = false;
+        if (cfg.cache) { $(P + 'Recalc').disabled = false; paintResults(); }
         paintStatus();
         return !cancelled;
     }
@@ -649,9 +747,19 @@ window.BtCombinedReport = function (o) {
         optFront = [];
         if (!cand.length) { bestNote = 'No strategy made a profit — nothing to combine.'; paintStatus(); paintOpt(); return; }
         $(P + 'Best').disabled = true;
-        let res;
+        // The search over hundreds of rows is slow, so its answer is kept too — on every candidate's every trade (a
+        // hash), hence never stale: other trades, slippage or P&L basis are another key.
+        let optKey = '', res = null, optAt = 0;
+        if (cfg.cache) {
+            let h1 = 0x811c9dc5, h2 = 5381;
+            const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } };
+            cand.forEach(c => { eat(c.d.id); c.trades.forEach(x => eat(x[0] + '|' + x[1] + ';')); });
+            optKey = `opt|v1|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
+            const hit = await window.BtCache.get(optKey);
+            if (hit) { res = hit.v; optAt = hit.at; }
+        }
         try {
-            res = await window.BtCombSearch(cand, { minWin: 0, onProgress: (k, of) => {
+            if (!res) res = await window.BtCombSearch(cand, { minWin: 0, onProgress: (k, of) => {
                 $(P + 'Note').textContent = `⚡ Searching ${cand.length} strategies… ${Math.round(k / of * 100)} %`;
             } });
         } finally { $(P + 'Best').disabled = false; }
@@ -669,12 +777,15 @@ window.BtCombinedReport = function (o) {
         const worstOf = cand.map(c => Math.min(...c.trades.map(x => x[1])));
         optFront.forEach(c => { c.worst = Math.min(...c.idx.map(j => worstOf[j])); });
         allRound = pickAllRound(from, to);
+        if (optKey && !optAt) await window.BtCache.put(optKey, { exhaustive: res.exhaustive, combos: res.combos, evals: res.evals,
+            front: optFront.map(c => ({ idx: c.idx, net: c.net, dd: c.dd, up: c.up, mo: c.mo, upPct: c.upPct, n: c.n, wins: c.wins, cap: c.cap })) });
         const top = allRound.rows[0] || [...optFront].sort((a, b) => b.bal - a.bal)[0];
         selected.clear(); top.list.forEach(d => selected.add(d.id));
         bestNote = `⚡ Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
                 : `searched (beam) ${res.evals.toLocaleString('en-IN')} combinations of`} ${cand.length} profitable strategies`
             + ` (${done.length - cand.length} losing left out): ${optFront.length} are not beaten on net, drawdown, win % and positive`
-            + ` months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'} #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`;
+            + ` months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'} #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`
+            + (optAt ? ` 💾 Search cached ${window.BtCache.stamp(optAt)}.` : '');
         report.resetPage(); paintStatus(); paintResults(); paintOpt();
     }
     const capOf = (c) => {
@@ -779,11 +890,13 @@ window.BtCombinedReport = function (o) {
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
                 <button type="button" id="${P}Run" class="bc-run"${cfg.runTitle ? ` title="${esc(cfg.runTitle)}"` : ''}>${esc(cfg.runLabel || 'Run combined')}</button>
+                ${cfg.cache ? `<button type="button" id="${P}Recalc" class="bc-run bc-run-alt" title="BACKTEST every ticked row again, ignoring the cached results, and overwrite them — after new candles, changed RBI dates or an updated strategy">🔄 Recalculate</button>` : ''}
               </div>
               <button class="bt-modal-close" id="${P}Close" type="button">✕</button>
             </div>
             <div class="bt-modal-body bc-body">
               <div class="bc-strats${cfg.compact ? ' bc-compact' : ''}" id="${P}Strats"></div>
+              ${cfg.cache ? `<div id="${P}Age" style="font-size:12px;opacity:.75;margin-bottom:6px"></div>` : ''}
               <div id="${P}Note" class="bc-note"></div>
               <div id="${P}Opt"></div>
               <div id="${P}Cap" class="bc-cap" style="display:none"></div>
@@ -808,6 +921,10 @@ window.BtCombinedReport = function (o) {
         $(P + 'Run').addEventListener('click', () => {
             if (running) { cancelled = true; $(P + 'Run').textContent = 'Stopping…'; return; }
             runAll();
+        });
+        if (cfg.cache) $(P + 'Recalc').addEventListener('click', () => {
+            if (!selected.size) { window.showNotification?.('Tick at least one row first', 'warning'); return; }
+            runAll(null, true);
         });
         $(P + 'Strats').addEventListener('change', (e) => {
             const grp = e.target.dataset && e.target.dataset.grp;
@@ -879,6 +996,12 @@ window.BtCombinedReport = function (o) {
     function paintStatus() {
         if (!modal) return;
         rbiLabel();
+        if (cfg.cache) {
+            const of = (src) => DEFS.filter(d => state[d.id].status === 'done' && state[d.id].src === src).map(d => state[d.id].at);
+            const run = of('run'), board = of('board');
+            $(P + 'Age').textContent = [run.length && `💾 ${run.length} row${run.length > 1 ? 's' : ''} BACKTESTed, cached ${window.BtCache.span(run)}`,
+                board.length && `${board.length} on the trades their Find Best Params board priced, cached ${window.BtCache.span(board)}`].filter(Boolean).join(' · ');
+        }
         const chip = d => {
             const s = state[d.id];
             let tag = '';
@@ -966,7 +1089,7 @@ window.BtCombinedReport = function (o) {
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
-    return { open, fetchRows, run: () => runAll(), optimize: () => findBest() };
+    return { open, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
     }
     window.BtGroupCombined = groupCombined;
 

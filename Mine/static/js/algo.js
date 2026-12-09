@@ -2022,7 +2022,7 @@ function _smUpdateGroupPnls() {
          secSums[sid] || (secSums[sid] = { invested: 0, current: 0, deployed: 0, today: 0, total: 0, has: false })
         ].forEach(s => {
             s.invested += p.invested || 0;
-            s.current += p.current || 0;
+            s.current += p.value ?? (p.current || 0);
             s.deployed += p.deployed || 0;
             s.today += p.today || 0;
             s.total += p.total || 0;
@@ -2046,7 +2046,7 @@ function _smUpdateGroupPnls() {
                 <span class="${labelCls}">Invested</span>${_smFmtInr(s.invested)}
             </span>
             <span class="${sepCls}">|</span>
-            <span class="${itemCls} sm-tpnl-cur">
+            <span class="${itemCls} sm-tpnl-cur" title="Holdings at market plus unused cash">
                 <span class="${labelCls}">Current</span>${_smFmtInr(s.current)}
             </span>
             <span class="${sepCls}">|</span>
@@ -2055,7 +2055,7 @@ function _smUpdateGroupPnls() {
             </span>
             <span class="${sepCls}">|</span>
             <span class="${itemCls} ${s.total >= 0 ? 'sm-tpnl-pos' : 'sm-tpnl-neg'}">
-                <span class="${labelCls}">Total</span>${fmtVal(s.total)}${fmtPct(s.total, s.deployed)}
+                <span class="${labelCls}">Total</span>${fmtVal(s.total)}${fmtPct(s.total, s.invested)}
             </span>` + _smAggRatesHtml(scopeId, itemCls, labelCls, sepCls);
     };
     document.querySelectorAll('.sm-broker-group-pnl').forEach(el => {
@@ -2124,7 +2124,7 @@ function _smAggRatesHtml(scopeId, itemCls, labelCls, sepCls) {
     if (a.cagr_pct !== null && a.cagr_pct !== undefined) {
         html += `<span class="${sepCls}">|</span>
             <span class="${itemCls} ${a.cagr_pct >= 0 ? 'sm-tpnl-pos' : 'sm-tpnl-neg'}">
-                <span class="${labelCls}">CAGR</span>${pct(a.cagr_pct)}
+                <span class="${labelCls}">CAGR</span>${pct(a.cagr_pct)}${a.cagr_annualised === false ? '*' : ''}
             </span>`;
     }
     if (a.xirr_pct !== null && a.xirr_pct !== undefined) {
@@ -2151,13 +2151,9 @@ function _smUpdateTotalPnl() {
     const todaySum = sum('today');
     const totalSum = sum('total');
     const invSum   = sum('invested');
-    const curSum   = sum('current');
-    // Money-in vs what the holdings are worth now. This is a different question
-    // from Total beside it: Total is unrealised P&L against the cost of the
-    // stock held right now, so it ignores anything past rebalances already
-    // realised, and Current leaves out idle cash the same way the cards do.
-    const chgSum   = curSum - invSum;
-    const chgPct   = invSum ? chgSum / invSum * 100 : 0;
+    // Holdings + unused cash, so Current − Invested = Total exactly.
+    const curSum   = entries.reduce((s, v) => s + (v.value ?? (v.current || 0)), 0);
+    const totPct   = invSum ? totalSum / invSum * 100 : 0;
     const fmtVal = (v) => {
         const s = v >= 0 ? '+₹' : '-₹';
         return s + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -2168,13 +2164,8 @@ function _smUpdateTotalPnl() {
             <span class="sm-tp-label">Invested</span>${_smFmtInr(invSum)}
         </span>
         <span class="sm-tp-sep">|</span>
-        <span class="sm-tp-item sm-tpnl-cur">
+        <span class="sm-tp-item sm-tpnl-cur" title="Holdings at market plus unused cash">
             <span class="sm-tp-label">Current</span>${_smFmtInr(curSum)}
-        </span>
-        <span class="sm-tp-sep">|</span>
-        <span class="sm-tp-item ${chgSum >= 0 ? 'sm-tpnl-pos' : 'sm-tpnl-neg'}"
-              title="Current (${_smFmtInr(curSum)}) − Invested (${_smFmtInr(invSum)}). Current counts the holdings only, so idle cash waiting to be deployed is not in it.">
-            <span class="sm-tp-label">Change</span>${fmtVal(chgSum)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(1)}%)
         </span>
         <span class="sm-tp-sep">|</span>
         <span class="sm-tp-item ${todaySum >= 0 ? 'sm-tpnl-pos' : 'sm-tpnl-neg'}">
@@ -2182,7 +2173,7 @@ function _smUpdateTotalPnl() {
         </span>
         <span class="sm-tp-sep">|</span>
         <span class="sm-tp-item ${totalSum >= 0 ? 'sm-tpnl-pos' : 'sm-tpnl-neg'}">
-            <span class="sm-tp-label">Total</span>${fmtVal(totalSum)}
+            <span class="sm-tp-label">Total</span>${fmtVal(totalSum)} (${totPct >= 0 ? '+' : ''}${totPct.toFixed(1)}%)
         </span>`;
 }
 
@@ -2292,6 +2283,27 @@ function _smFmtPnl(abs, pct) {
          + ' (' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%)';
 }
 
+// The group's real result: holdings + idle cash − money put in. The server's
+// `unrealised_pnl` is only the stock held now against its own cost, so it leaves
+// out every gain or loss booked when a rebalance sold something (Kite NIFTY 500
+// read +₹15.3 k for a group that was +₹6.7 k on 2026-12-09).
+function _smTotals(d) {
+    const cap     = d.configured_investment || 0;
+    const moneyIn = (d.total_investment ?? (cap + (d.total_sip_added || 0) - (d.total_swp_taken || 0))) || 0;
+    const value   = d.current_value ?? ((d.current_port_val || 0) + (d.cash_balance || 0));
+    const total   = d.total_pnl ?? (value - moneyIn);
+    const pct     = d.total_pct ?? (moneyIn ? total / moneyIn * 100 : 0);
+    const unreal  = d.unrealised_pnl || 0;
+    return { moneyIn, value, total, pct, unreal, realised: total - unreal };
+}
+
+function _smTotalTitle(t, d) {
+    const f = (v) => (v >= 0 ? '+' : '−') + _smFmtInr(Math.abs(v));
+    return `Overall (in the group total): current + unused ${_smFmtInr(d.cash_balance || 0)} `
+         + `− invested ${_smFmtInr(t.moneyIn)} = ${f(t.total)}, of which `
+         + `${f(t.realised)} was booked at past rebalances.`;
+}
+
 function _smUpdateMetaRow(id, d) {
     if (!d?.success) return;
     const dep     = document.getElementById(`sm-meta-dep-${id}`);
@@ -2334,22 +2346,35 @@ function _smUpdateMetaRow(id, d) {
 
     const todayAbs = d.today_pnl      || 0;
     const todayPct = d.today_pct      || 0;
-    const totAbs   = d.unrealised_pnl || 0;
-    const totPct   = d.unrealised_pct || 0;
+    const tot      = _smTotals(d);
+    const totAbs   = tot.total;
+    const totPct   = tot.pct;
 
     if (todayEl) {
         todayEl.textContent = 'Today ' + _smFmtPnl(todayAbs, todayPct);
         todayEl.className   = 'sm-meta-item sm-meta-pnl ' + (todayAbs >= 0 ? 'sm-meta-pos' : 'sm-meta-neg');
     }
     if (totalEl) {
-        totalEl.textContent = 'Total ' + _smFmtPnl(totAbs, totPct);
-        totalEl.className   = 'sm-meta-item sm-meta-pnl ' + (totAbs >= 0 ? 'sm-meta-pos' : 'sm-meta-neg');
+        // On the card, Total is Current − Deployed: the stock held now against
+        // its own cost. The broker-group row sums the full result instead
+        // (holdings + unused − invested), which also counts past rebalances.
+        const cardAbs = tot.unreal;
+        const cardPct = d.unrealised_pct || 0;
+        totalEl.textContent = 'Total ' + _smFmtPnl(cardAbs, cardPct);
+        totalEl.className   = 'sm-meta-item sm-meta-pnl ' + (cardAbs >= 0 ? 'sm-meta-pos' : 'sm-meta-neg');
+        totalEl.title       = `Current ${_smFmtInr(d.current_port_val || 0)} − deployed `
+                            + `${_smFmtInr(d.total_invested || 0)}.\n` + _smTotalTitle(tot, d);
     }
     const cagrEl = document.getElementById(`sm-meta-cagr-${id}`);
     if (cagrEl) {
         const cagr = d.cagr_pct || 0;
-        cagrEl.textContent = 'CAGR ' + (cagr >= 0 ? '+' : '') + cagr.toFixed(1) + '%';
+        const ann  = d.cagr_annualised !== false;
+        cagrEl.textContent = 'CAGR ' + (cagr >= 0 ? '+' : '') + cagr.toFixed(1) + '%' + (ann ? '' : '*');
         cagrEl.className   = 'sm-meta-item sm-meta-pnl ' + (cagr >= 0 ? 'sm-meta-pos' : 'sm-meta-neg');
+        cagrEl.title       = ann
+            ? '(Current + unused) ÷ invested, annualised since go-live. Treats every SIP as if it '
+            + 'was there from day one — XIRR beside it dates each one.'
+            : '* Return so far, not annualised — under a month of history.';
     }
 
     // A config younger than a week has no span to annualise over, so the server
@@ -2371,9 +2396,9 @@ function _smUpdateMetaRow(id, d) {
                 ? 'Money-weighted return — every SIP and SWP discounted from its own '
                 + 'date, and idle cash counted in the closing value. CAGR next to it '
                 + 'ignores when the money arrived.'
-                : '* Return so far, not annualised — this config is under a week old, '
-                + 'so there is no span to project a yearly rate from. Becomes a true '
-                + 'annualised XIRR once it has a week of history.';
+                : '* Return so far, not annualised — this config is under a month old, '
+                + 'so there is no span to project a yearly rate from (a +2 % first week '
+                + 'would read as +190 %/yr). Becomes a true annualised XIRR after 30 days.';
         }
     }
     if (reb) reb.textContent = 'Rebal ' + (d.next_rebalance || '—');
@@ -2383,6 +2408,9 @@ function _smUpdateMetaRow(id, d) {
     // discounts to. Kept here so /aggregate-returns never has to re-fetch quotes.
     _smPnlByConfig[id] = {
         today: todayAbs, total: totAbs,
+        // Holdings + idle cash: what the group rows call "Current", so that
+        // Current − Invested is exactly the Total beside it.
+        value: tot.value,
         // The group row labels this "Invested", so it has to be money-in — it
         // used to sum total_invested, i.e. Deployed under the wrong name.
         invested: (d.total_investment ?? d.total_invested) || 0,
@@ -2407,7 +2435,8 @@ function _smUpdateHdrPnl(id, d) {
     if (!el || !d?.success) return;
     const todayAbs = d.today_pnl      || 0;
     const todayPct = d.today_pct      || 0;
-    const totAbs   = d.unrealised_pnl || 0;
+    const tot      = _smTotals(d);
+    const totAbs   = tot.unreal;                 // Current − Deployed, as the meta row
     const totPct   = d.unrealised_pct || 0;
     el.className = 'sm-hdr-pnl sm-hdr-pnl-loaded';
     el.innerHTML = `
@@ -2416,7 +2445,8 @@ function _smUpdateHdrPnl(id, d) {
             ${_smFmtPnl(todayAbs, todayPct)}
         </span>
         <span class="sm-hdr-pnl-sep">|</span>
-        <span class="sm-hdr-pnl-row sm-hdr-total ${totAbs >= 0 ? 'ag-pos' : 'ag-neg'}">
+        <span class="sm-hdr-pnl-row sm-hdr-total ${totAbs >= 0 ? 'ag-pos' : 'ag-neg'}"
+              title="${_smTotalTitle(tot, d)}">
             <span class="sm-hdr-pnl-label">Total</span>
             ${_smFmtPnl(totAbs, totPct)}
         </span>`;

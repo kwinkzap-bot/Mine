@@ -21267,6 +21267,12 @@ def _sm_plan_split(entries: list, prices: dict, mode: str, budget: float) -> lis
     return [(r['e'], r['qty'], r['px']) for r in rows if r['qty'] > 0]
 
 
+# Shortest history Swing Momentum annualises a return over. A week used to be
+# enough, but a +2 % first week then read as XIRR +191 % (Dhan NIFTY 500,
+# 2026-12-09): under a month the period return is shown instead, flagged *.
+_SM_MIN_ANNUALISE_DAYS = 30
+
+
 def _xirr(flows: list, min_days: int = 7):
     """Annualised money-weighted return for dated cash flows.
 
@@ -22941,24 +22947,38 @@ def sm_live_signal(config_id):
         total_today_pnl = round(total_today_pnl, 2)
         total_today_pct = round(total_today_pnl / total_invested * 100, 2) if total_invested else 0
 
-        # Simple annualized CAGR since go-live (cost basis = current invested incl. SIP/SWP)
-        cagr_pct = 0.0
-        try:
-            live_since = config.get('live_since')
-            if live_since and total_invested > 0 and total_curr_val > 0:
-                d0    = datetime.strptime(live_since, '%Y-%m-%d').date()
-                years = max((today - d0).days, 1) / 365.25
-                if years >= 0.02:  # ~1 week min to avoid blow-up
-                    cagr_pct = round(((total_curr_val / total_invested) ** (1 / years) - 1) * 100, 2)
-                else:
-                    cagr_pct = unrealised_pct  # too short to annualize meaningfully
-        except Exception:
-            cagr_pct = 0.0
-
         monthly_log = config.get('monthly_investment_log', [])
         total_sip   = sum(e.get('amount', 0) for e in monthly_log if e.get('amount', 0) > 0)
         total_swp   = sum(-e.get('amount', 0) for e in monthly_log if e.get('amount', 0) < 0)
         cash_bal    = _sm_cash_balance(config)
+
+        # The group's real result: what it is worth now (holdings + idle cash)
+        # against the money put in. `unrealised_pnl` above is only the stock
+        # held right now against its own cost, so it forgets every loss or gain
+        # booked when a rebalance sold something — it read +₹15.3 k on a group
+        # that was +₹6.7 k (2026-12-09). The difference is `realised_pnl`.
+        money_in   = float(config.get('investment', 100000) or 0) + total_sip - total_swp
+        value_now  = total_curr_val + cash_bal
+        total_pnl  = round(value_now - money_in, 2)
+        total_pct  = round(total_pnl / money_in * 100, 2) if money_in else 0
+        realised   = round(total_pnl - unrealised_pnl, 2)
+
+        # Simple CAGR since go-live on the same basis: value now ÷ money in.
+        # It cannot see when a SIP arrived — XIRR below does.
+        cagr_pct        = 0.0
+        cagr_annualised = True
+        try:
+            live_since = config.get('live_since')
+            if live_since and money_in > 0 and value_now > 0:
+                d0   = datetime.strptime(live_since, '%Y-%m-%d').date()
+                days = (today - d0).days
+                if days >= _SM_MIN_ANNUALISE_DAYS:
+                    cagr_pct = round(((value_now / money_in) ** (365.25 / days) - 1) * 100, 2)
+                else:
+                    cagr_pct        = total_pct     # too short to annualise
+                    cagr_annualised = False
+        except Exception:
+            cagr_pct = 0.0
 
         # Money-weighted return. CAGR above compares closing value to cost basis
         # over calendar time, so it can't see *when* each SIP arrived — money put
@@ -22967,8 +22987,8 @@ def sm_live_signal(config_id):
         xirr_pct        = None
         xirr_annualised = True
         try:
-            flows = _sm_config_flows(config, today, total_curr_val + cash_bal)
-            rate  = _xirr(flows)
+            flows = _sm_config_flows(config, today, value_now)
+            rate  = _xirr(flows, min_days=_SM_MIN_ANNUALISE_DAYS)
             if rate is None:
                 # Too new (or too flat) to annualise — show the period return so
                 # a config has a figure from the day it goes live.
@@ -23005,6 +23025,10 @@ def sm_live_signal(config_id):
             'current_port_val':       round(total_curr_val, 2),
             'unrealised_pnl':         unrealised_pnl,
             'unrealised_pct':         unrealised_pct,
+            'total_pnl':              total_pnl,
+            'total_pct':              total_pct,
+            'realised_pnl':           realised,
+            'current_value':          round(value_now, 2),
             'today_pnl':              total_today_pnl,
             'today_pct':              total_today_pct,
             'sell_preview':           [],
@@ -23026,6 +23050,7 @@ def sm_live_signal(config_id):
             'total_sip_added':        round(total_sip, 2),
             'total_swp_taken':        round(total_swp, 2),
             'cagr_pct':               cagr_pct,
+            'cagr_annualised':        cagr_annualised,
             'xirr_pct':               xirr_pct,
             'xirr_annualised':        xirr_annualised,
             'broker':                 config.get('broker'),
@@ -23067,21 +23092,22 @@ def _sm_pooled_returns(configs_by_id: dict, marks: dict, today) -> dict:
             earliest = d0 if earliest is None else min(earliest, d0)
 
     if not used:
-        return {'cagr_pct': None, 'xirr_pct': None, 'xirr_annualised': True, 'configs': 0}
+        return {'cagr_pct': None, 'cagr_annualised': True, 'xirr_pct': None,
+                'xirr_annualised': True, 'configs': 0}
 
     # CAGR measured from the EARLIEST go-live, mirroring the per-config formula.
     # A newer config is credited with less than its own age — the correct
     # direction, since the group has only compounded since its first rupee.
-    cagr_pct = None
+    cagr_pct, cagr_annualised = None, True
     if invested > 0 and current > 0 and earliest:
-        years = max((today - earliest).days, 1) / 365.25
-        if years >= 0.02:      # ~1 week, the same floor per-config CAGR uses
-            cagr_pct = round(((current / invested) ** (1 / years) - 1) * 100, 2)
+        days = (today - earliest).days
+        if days >= _SM_MIN_ANNUALISE_DAYS:    # the same floor per-config CAGR uses
+            cagr_pct = round(((current / invested) ** (365.25 / days) - 1) * 100, 2)
         else:
-            cagr_pct = round((current / invested - 1) * 100, 2)
+            cagr_pct, cagr_annualised = round((current / invested - 1) * 100, 2), False
 
     xirr_annualised = True
-    rate = _xirr(pooled)
+    rate = _xirr(pooled, min_days=_SM_MIN_ANNUALISE_DAYS)
     if rate is None:
         # Too new or too flat to annualise — show the plain period return so a
         # freshly gone-live group still has a figure, same as a single config.
@@ -23090,6 +23116,7 @@ def _sm_pooled_returns(configs_by_id: dict, marks: dict, today) -> dict:
 
     return {
         'cagr_pct':        cagr_pct,
+        'cagr_annualised': cagr_annualised,
         'xirr_pct':        round(rate * 100, 2) if rate is not None else None,
         'xirr_annualised': xirr_annualised,
         'configs':         used,

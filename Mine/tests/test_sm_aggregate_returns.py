@@ -115,9 +115,11 @@ def test_cagr_spans_from_the_earliest_go_live():
     # be an absurd ~460%. The span is what this test is really pinning.
     assert r['cagr_pct'] == pytest.approx(12.04, abs=0.2)
 
+    newer = cfg('newer', 100000, '2026-07-01')
     same_money_short_span = _sm_pooled_returns(
-        {'new': new, 'new2': cfg('new2', 100000, '2026-08-01')},
-        {'new': 150000.0, 'new2': 101000.0}, TODAY)
+        {'newer': newer, 'newer2': cfg('newer2', 100000, '2026-07-01')},
+        {'newer': 150000.0, 'newer2': 101000.0}, TODAY)
+    assert same_money_short_span['cagr_annualised'] is True
     assert same_money_short_span['cagr_pct'] > r['cagr_pct'] * 10
 
 
@@ -135,7 +137,8 @@ def test_swp_reduces_the_cost_basis():
 
 def test_unknown_config_ids_are_ignored_not_counted():
     r = _sm_pooled_returns({}, {'ghost': 50000.0}, TODAY)
-    assert r == {'cagr_pct': None, 'xirr_pct': None, 'xirr_annualised': True, 'configs': 0}
+    assert r == {'cagr_pct': None, 'cagr_annualised': True, 'xirr_pct': None,
+                 'xirr_annualised': True, 'configs': 0}
 
 
 def test_a_days_old_group_falls_back_to_an_unannualised_return():
@@ -151,3 +154,17 @@ def test_a_days_old_group_falls_back_to_an_unannualised_return():
 def test_non_numeric_mark_is_skipped_without_raising():
     r = _sm_pooled_returns({'a': cfg('a', 100000, '2025-08-18')}, {'a': 'oops'}, TODAY)
     assert r['configs'] == 0
+
+
+def test_under_a_month_is_not_annualised():
+    """A +2 % first week annualises to ~+190 %/yr — meaningless. Under 30 days
+    both rates are the plain period return, flagged."""
+    since = (TODAY - timedelta(days=7)).isoformat()
+    r = _sm_pooled_returns({'a': cfg('a', 100000, since)}, {'a': 102073.0}, TODAY)
+    assert r['xirr_annualised'] is False and r['cagr_annualised'] is False
+    assert r['xirr_pct'] == pytest.approx(2.07, abs=0.01)
+    assert r['cagr_pct'] == pytest.approx(2.07, abs=0.01)
+
+    since = (TODAY - timedelta(days=30)).isoformat()
+    r = _sm_pooled_returns({'a': cfg('a', 100000, since)}, {'a': 102073.0}, TODAY)
+    assert r['xirr_annualised'] is True and r['cagr_annualised'] is True

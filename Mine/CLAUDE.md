@@ -1326,6 +1326,20 @@ side) and each def a short `chip` label (`Both #3`, `2 · 3m #1`) — group and 
 **Laid out as the group box (2026-12-09, after the ★ groups left it)**: two pickers — 🎓 SIMPLE TRADER (an **All** box =
 `data-g="st"`, then 1-7) and ⛏️ MINE (🧲 ST Touch Break, 〰️ Hull Suite, 🟢 3 SuperTrend Touch, 🎓 ALL Indicators) — then INDEX.
 Same sweeps and keys as before; only labels and layout moved.
+**Cached in the browser, 🔄 Recalculate (2026-12-09 night, the user: "cache the whole data … keep a recalculate button")** — replaces
+"nothing persists" above; no new route. `window.BtCache` (top of `backtest_combined.js`) = IndexedDB `bt_results_cache`, one JSON record
+per input key with the time it was made; records not rewritten for 60 days are dropped; per browser and per address (127.0.0.1 ≠
+localhost). Four kinds: `sweep|v1|…` one Find Best Params (key = the whole body it POSTs: index, dates, lots, that strategy's page
+boxes), saved as each sweep finishes with every row that has a book, so Rows / board is only a view; `ticks|…` hand-set ticks on it;
+`bt|v1|<ep>|…` one Combined row's BACKTEST (key = its full payload); `opt|v1|…` the ⚡ Optimize search (key = a hash of every
+candidate's trades). Raise `v1` when the stored shape, or what the same body means, changes. The popup's own boxes are in localStorage
+(`bt_all_bestparams_ui_v1`) and restored, **To included**: it opens on the last result and says the date it ends on. Opening it or
+changing a box shows what is cached for those inputs; ⚡ runs only the missing sweeps, ▶ Backtest rows only the missing rows;
+**🔄 Recalculate** (both popups) runs all that is ticked and overwrites one by one, and a stopped or failed one leaves the earlier
+result standing, labelled. 💾 lines show the age. **The key does not see changed engine code, RBI dates or option candles fetched
+since** — press 🔄 (a sweep with unpriced trades, or made before 15:45 of its last day, says so). Never cached: a sweep with
+`option_error`, a backtest with no option premiums, an error. The other Combined popups do not cache (`cfg.cache` is this one's).
+Checked on a stubbed harness, not against a real sweep.
 
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
