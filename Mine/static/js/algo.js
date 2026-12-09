@@ -216,6 +216,9 @@ function _scDone(src, t) {
         ? +(t.opt_exit_price - t.opt_entry_price).toFixed(2) : null);
     return _activeDoneRow(src, {
         mode: t.mode || 'paper',
+        // Paper as every other paper row reads; a live trade names its accounts (history `legs`).
+        account: (t.mode || 'paper') === 'paper' ? 'Paper'
+            : (Object.values(t.legs || {}).map(l => l && (l.name || l.broker)).filter(Boolean).join(', ') || '—'),
         direction: t.direction, instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
         entryTime: t.entry_time, exitTime: t.exit_time,
         entryPx: t.opt_entry_price, exitPx: t.opt_exit_price, pts,
@@ -704,9 +707,11 @@ async function activeCompare(btn) {
             const p = _cmpPnl(k, Object.assign({}, r, { rows: r.rows.filter(x => x.status !== 'not_running') }));
             const into = p.unit === 'inr' ? tot : (pts = pts || { unit: 'pts', live: { v: 0, open: 0 }, bt: { v: 0, open: 0 } });
             into.live.v += p.live.v; into.live.open += p.live.open; into.bt.v += p.bt.v;
+            into.live.ch = (into.live.ch || 0) + (p.live.ch || 0); into.bt.ch = (into.bt.ch || 0) + (p.bt.ch || 0);
         });
         meta.innerHTML = `<span style="opacity:.75">${status}</span>`
             + `<span style="margin-left:14px;font-size:12px" title="1 lot per trade, before charges">${_cmpPnlHtml(tot, true)}</span>`
+            + ((tot.live.ch || tot.bt.ch) ? `<span style="margin-left:10px;font-size:12px" title="Net of round-trip Zerodha charges on the same lot — the Executed Trades table's Net P&amp;L (Bro) basis">· after charges ${_cmpPnlHtml(_cmpNet(tot), true)}</span>` : '')
             + (pts && (pts.live.v || pts.bt.v) ? `<span style="font-size:12px;opacity:.85"> · index ${_cmpPnlHtml(pts, true)}</span>` : '');
         body.innerHTML = _cmpRender(keys, results);
     };
@@ -749,18 +754,44 @@ function _cmpPnl(k, r) {
         if (t.index_entry == null || t.index_exit == null) return null;
         return (t.index_exit - t.index_entry) * (t.side === 'SELL' ? -1 : 1);
     };
+    // Round-trip Zerodha charges on the same lot — what the Executed Trades table's Net P&L (Bro) takes off.
+    // A row carrying its own `charges` (the Simple Trader chassis: flat brokerage_for per leg) uses that.
+    const fee = t => {
+        if (t.charges != null) return Number(t.charges);
+        if (typeof ZerodhaCharges === 'undefined') return 0;
+        if (eq) return t.index_entry != null && t.index_exit != null && t.qty
+            ? ZerodhaCharges.breakdownForTrade({ segment: 'equity_intraday', entry: t.index_entry, exit: t.index_exit,
+                                                 qty: t.qty, short: t.side === 'SELL' }).total : 0;
+        if (opt) return ZerodhaCharges.breakdownForTrade({ segment: 'option', entry: t.entry_premium,
+                                                           exit: t.exit_premium, qty: lot }).total;
+        return 0;
+    };
     const sum = side => {
-        let v = 0, n = 0, open = 0;
+        let v = 0, n = 0, open = 0, ch = 0;
         (r.rows || []).forEach(x => {
             const t = x[side];
             if (!t) return;
             const p = one(t);
             if (p == null) { if (t.status === 'open') open++; return; }
-            v += p; n++;
+            v += p; n++; ch += fee(t) || 0;
         });
-        return { v, n, open };
+        return { v, n, open, ch };
     };
     return { unit: opt || eq ? 'inr' : 'pts', live: sum('live'), bt: sum('backtest') };
+}
+
+// One algo's tooltip: gross − charges = the net the block shows (Executed Trades' Net P&L (Bro)).
+function _cmpPnlTip(p, eq) {
+    const f = v => _cmpFmt(v, p.unit);
+    const one = (lbl, s) => `${lbl}: ${f(s.v)} gross − ₹${Math.round(s.ch || 0).toLocaleString('en-IN')} charges = ${f(s.v - (s.ch || 0))}`;
+    return `${eq ? 'Each leg at its own quantity' : '1 lot per trade'}, after charges (as Executed Trades' Net P&L (Bro))\n`
+        + one('Live', p.live) + '\n' + one('Backtest', p.bt);
+}
+
+// The same totals net of their charges.
+function _cmpNet(p) {
+    const n = s => Object.assign({}, s, { v: s.v - (s.ch || 0) });
+    return Object.assign({}, p, { live: n(p.live), bt: n(p.bt) });
 }
 
 function _cmpFmt(v, unit) {
@@ -792,7 +823,7 @@ function _cmpRender(keys, results) {
     return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
-        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. P&L (top right) is 1 lot per trade before charges, on the same premiums the table shows. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
+        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. CPR Logic's backtest leg is the ≈₹200 strike read on Fyers 1-minute bars where the index crossed. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
 }
 
 function _cmpBlock(k, r) {
@@ -842,7 +873,7 @@ function _cmpBlock(k, r) {
             <span>${esc(k.label)}
             <span style="font-weight:400;font-size:11px;opacity:.7"> — ${esc(r.source || '')}${r.basis === 'index' ? ' · index only' : ''}</span>
             ${r.warning ? `<span style="font-weight:400;font-size:11px;color:var(--ag-neg)"> · ${esc(r.warning)}</span>` : ''}</span>
-            <span style="margin-left:auto;font-size:12px;font-weight:500" title="${eq ? 'Each leg at its own quantity' : '1 lot per trade'}, before charges">${_cmpPnlHtml(_cmpPnl(k, r))}</span></div>
+            <span style="margin-left:auto;font-size:12px;font-weight:500" title="${_cmpPnlTip(_cmpPnl(k, r), eq)}">${_cmpPnlHtml(_cmpNet(_cmpPnl(k, r)))}</span></div>
         ${grid}`;
 }
 

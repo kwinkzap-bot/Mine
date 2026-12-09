@@ -16610,10 +16610,33 @@ def algo_compare_today(key) -> EndpointResponse:
                 state = {}
             live = lvb.live_cpr(state, date_str)
             bt = lvb.backtest_cpr(date_str, lambda s, a, b: svc.fetch_bars(s, a, b, fresh=True))
+            # Priced as live books it (≈CPR_PREMIUM strike, Fyers 1-minute bars of the running weekly) so
+            # Compare's ₹ reads beside the Executed Trades table; index only when Fyers cannot serve it.
+            basis, warning, src = 'index', None, ''
+            fyers = get_fyers_adapter(username) if price and bt else None
+            if fyers is not None:
+                try:
+                    idx_min = fyers.historical_data(_SC_INDEX_TOKENS['NIFTY'], date_str, date_str, 'minute') or []
+
+                    def fetch_option(strike, option_type):
+                        sym = fyers.find_option_symbol('NIFTY', strike, option_type)
+                        return (fyers.historical_data(sym, date_str, date_str, 'minute') or []) if sym else []
+                    got = lvb.price_cpr_fyers(bt, idx_min, fetch_option, date_str, step=_opt_strike_step('NIFTY'),
+                                              premium=float(cpr.settings(username)['premium']))
+                    bt = got['rows']
+                    if any(r.get('entry_premium') is not None for r in bt):
+                        basis, src = 'option', ', option on fyers 1-minute bars'
+                    if got['unpriced']:
+                        warning = f"{got['unpriced']} backtest leg(s) had no Fyers option bars — index only"
+                except Exception as e:
+                    logger.warning(f'[compare-today/cpr] option pricing failed: {e}')
+                    warning = f'Option premiums unavailable ({e}); index only'
             rows = lvb.match(live, bt)
+            from trading_app.service.cpr_option_service import lot_size as _lot_size
             return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
-                            'summary': lvb.summary(rows), 'basis': 'index',
-                            'source': 'the /cpr-logic sheet rule (propose_all) on the 5-minute chart'})
+                            'summary': lvb.summary(rows), 'basis': basis, 'lot': _lot_size('NIFTY'),
+                            'warning': warning,
+                            'source': 'the /cpr-logic sheet rule (propose_all) on the 5-minute chart' + src})
         if key.startswith('st') and key[2:].isdigit() and int(key[2:]) in _ST_SPECS:
             from trading_app.algo.simple_trader import simple_trader_algo as sb
             pr = sb.PROFILES[int(key[2:])]

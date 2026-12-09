@@ -1371,6 +1371,15 @@ comes Zerodha-first, and Kite opens an index minute at the previous close: Touch
 body on Kite and 66 % on Fyers (50 % asked), so live's 14:36 short showed "live only". Also: a premium `Stop Loss` hit at
 the same minute is `fill` whatever the index (ST6 SENSEX, 41 pts), another strike of the same type is `fill` (a quote
 pick), and the route returns `lot` (SENSEX 20, BANKNIFTY 30) for the ₹ totals. That day: 10 trades, 1 match, 9 fill.
+**CPR rows carry `bar_min: 5`** (2026-12-09): the sheet stamps fills with the 5-minute candle, so a live time inside
+that candle (09:42 vs 09:40) is `fill`, not logic; its index gap is judged as same-minute.
+**…and Compare reads like Executed Trades (same day)**: the CPR backtest leg is priced as live books it
+(`price_cpr_fyers`: the ≈`CPR_PREMIUM` strike on the running weekly's Fyers 1-minute bars, read at the minute the index
+crossed inside the sheet's candle; basis `option`, `lot`), so CPR's ₹ joins the header total; the header adds **after
+charges** on each algo's own rule (row `charges` — the Simple Trader chassis' flat `brokerage_for(1)` ₹103 — else
+`ZerodhaCharges`), which is the Executed table's Net P&L (Bro) basis. 9 Dec: live −₹14,738 → −₹17,910 gross, −₹19,301 net.
+Each algo's own Live / Backtest figure is shown after charges too (gross − charges on hover), so a block reads the
+same ₹ as its Executed row (⭐ 13 · #34: −₹473 gross → −₹576).
 Tests: `tests/test_live_vs_backtest.py` (SC/TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
 
 ## 🧮 Index Contribution Top 5 backtest (`index_contrib`, ⛏️ Mine, 2026-12-09)
