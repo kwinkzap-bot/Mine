@@ -492,6 +492,7 @@ window.BtCombinedReport = function (o) {
     ];
     // Simple Trader 1-7 run live as specs 1-7 (🚀 Deploy maps a ⚡ Optimize set's rows to /algo through `live`).
     SIMPLE_DEFS.forEach((d, i) => { d.live = { spec: i + 1 }; });
+    window.BtSimpleDefs = SIMPLE_DEFS;      // 🔎 All Best Params builds its Simple Trader sweeps on these payloads
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
     // The payload is what stbApplyRow() + the BACKTEST button send for that row; only OPT P&L and Lots are the page's.
     const STB_DEFS = (window.MINE_LIVE_TABS || []).map((t, i) => {
@@ -560,6 +561,18 @@ window.BtCombinedReport = function (o) {
         rows.sort((a, b) => a.entry.localeCompare(b.entry) || a.sid.localeCompare(b.sid));
         return rows;
     }
+
+    // A row may arrive already run (🔎 All Find Best Params: the trades its board priced on the option): `preset` =
+    // server-shaped trades over cfg.from → cfg.to. It counts as done for those dates, so ⚡ Optimize and the report read
+    // it at once; Run on the same dates (every ticked row already done) BACKTESTs all of them again for real.
+    DEFS.forEach(d => {
+        if (!Array.isArray(d.preset)) return;
+        const st = state[d.id];
+        st.trades = d.preset.filter(t => t.pnl != null).map(t => norm(d, t));
+        st.excluded = []; st.warning = d.presetNote || ''; st.unpriced = false;
+        st.from = cfg.from; st.range = (cfg.from || '') + '|' + (cfg.to || todayIso());
+        st.status = 'done';
+    });
 
     // ── Running ─────────────────────────────────────────────────────────────────────────────
     async function runOne(def, from, to) {
@@ -765,12 +778,12 @@ window.BtCombinedReport = function (o) {
                 <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
-                <button type="button" id="${P}Run" class="bc-run">Run combined</button>
+                <button type="button" id="${P}Run" class="bc-run"${cfg.runTitle ? ` title="${esc(cfg.runTitle)}"` : ''}>${esc(cfg.runLabel || 'Run combined')}</button>
               </div>
               <button class="bt-modal-close" id="${P}Close" type="button">✕</button>
             </div>
             <div class="bt-modal-body bc-body">
-              <div class="bc-strats" id="${P}Strats"></div>
+              <div class="bc-strats${cfg.compact ? ' bc-compact' : ''}" id="${P}Strats"></div>
               <div id="${P}Note" class="bc-note"></div>
               <div id="${P}Opt"></div>
               <div id="${P}Cap" class="bc-cap" style="display:none"></div>
@@ -779,7 +792,7 @@ window.BtCombinedReport = function (o) {
           </div>`;
         document.body.appendChild(modal);
         $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2020-01-01');
-        $(P + 'To').value = rangeOverride ? rangeOverride[1] : todayIso();
+        $(P + 'To').value = rangeOverride ? rangeOverride[1] : (cfg.to || todayIso());
         $(P + 'Close').addEventListener('click', close);
         report = window.BtCombinedReport({
             box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName,
@@ -873,9 +886,11 @@ window.BtCombinedReport = function (o) {
             else if (s.status === 'done') tag = s.trades.length + ' trades';
             else if (s.status === 'error') tag = 'failed';
             else tag = 'waiting';
-            return `<label class="bc-chip ${s.status}" title="${esc(s.msg || s.warning || d.symbol + ' ' + d.side)}">
+            // `d.chip` (🔎 All Best Params): a short label on the chip, the full name on hover
+            const tip = d.chip ? d.name + (s.msg || s.warning ? ' — ' + (s.msg || s.warning) : '') : (s.msg || s.warning || d.symbol + ' ' + d.side);
+            return `<label class="bc-chip ${s.status}" title="${esc(tip)}">
                 <input type="checkbox" data-sid="${d.id}" ${selected.has(d.id) ? 'checked' : ''}>
-                <i style="background:${d.color}"></i><b>${esc(d.name)}</b><span>${esc(tag)}</span></label>`;
+                <i style="background:${d.color}"></i><b>${esc(d.chip || d.name)}</b><span>${esc(tag)}</span></label>`;
         };
         // One sub-section per index (NIFTY → BANKNIFTY → SENSEX, any other after), each with its own tick box (all /
         // none) and how many of its rows are ticked / run. The 🧩 All groups popup nests them under one section per
@@ -951,8 +966,9 @@ window.BtCombinedReport = function (o) {
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
-    return { open, fetchRows };
+    return { open, fetchRows, run: () => runAll(), optimize: () => findBest() };
     }
+    window.BtGroupCombined = groupCombined;
 
     const simple = groupCombined({
         prefix: 'bc', defs: SIMPLE_DEFS, title: 'Combined — Simple Trader', basis: 'gross', from: '2020-01-01',

@@ -116,6 +116,17 @@
 
 /* Index sub-sections (NIFTY / BANKNIFTY / SENSEX) in every Combined popup's row list */
 .bc-sub-top { margin-left: 0; }
+
+/* Compact row list (🔎 All Best Params' Combined popup): short chips side by side, settings on hover */
+.bc-compact .bc-strats { gap: 4px; margin-bottom: 4px; }
+.bc-compact .bc-chip { padding: 2px 7px; gap: 4px; font-size: 11px; border-radius: 6px; }
+.bc-compact .bc-chip b { font-weight: 600; white-space: nowrap; }
+.bc-compact .bc-chip span { font-size: 10px; }
+.bc-compact .bc-chip i { width: 7px; height: 7px; }
+.bc-compact .bc-grp { margin-bottom: 6px; }
+.bc-compact .bc-grp-h { margin: 0 0 3px; }
+.bc-compact .bc-sub { margin: 0 0 4px 14px; padding-left: 8px; }
+.bc-compact .bc-sub-h { margin: 0 0 3px; }
 .bc-sym-wrap { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .bc-group.bc-sym { border-top: 0; padding-top: 0; }
 .bc-group.bc-sym + .bc-group.bc-sym { border-top: 1px dotted var(--oip-border); padding-top: 4px; }

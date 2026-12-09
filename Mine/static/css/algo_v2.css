@@ -140,8 +140,9 @@
     background: var(--ag-badge-inactive-text); opacity: .45;
 }
 .agx-dot.idle { opacity: .8; }
-.agx-dot.run  { background: var(--ag-pos); opacity: 1; }
-.agx-dot.live { background: var(--ag-neg); opacity: 1; }
+/* one scheme everywhere (tab bar + rail): green = LIVE at a broker, blue = running on paper, grey = idle / stopped */
+.agx-dot.run  { background: #3b82f6; opacity: 1; }
+.agx-dot.live { background: var(--ag-pos); opacity: 1; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-pos) 30%, transparent); }
 .agx-dot.open { box-shadow: 0 0 0 3px var(--ag-badge-active-bg); animation: ag-pulse 1.8s ease-in-out infinite; }
 
 /* strategy header */

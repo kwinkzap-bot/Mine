@@ -1288,6 +1288,26 @@ BANKNIFTY / FINNIFTY / MIDCPNIFTY.
 
 Tests: `tests/test_triple_supertrend_engine.py`.
 
+## 🔎 All Best Params popup on /backtest (2026-12-08)
+
+The user: "list the backtest group with checkbox … hit the Find Best Params logic for all the groups … NIFTY, BANK NIFTY and
+Sensex … run backtest for all the rows … keep optimize". A header button beside 🧩 All groups (`static/js/backtest_all_bestparams.js`,
+no new route). Tick groups (🧲 ST Touch Break, 🌀 Hull Suite, 🟢 3 SuperTrend, 🎓 ALL Indicators — all on) and indices (all on),
+⚡ Find Best Params runs each (group, index) sweep **one after another** through the page's own optimise routes, the payload read off
+that strategy's boxes with the index's premium (≈250 / ≈500) and lot (65 / 30 / 20), 3 SuperTrend BANKNIFTY at 14:15. Each board's
+best N rows (Rows / board 3 · 5 · 10 · All; only rows that carry `book`) are listed with trades, win %, net, DD, worst, Score from
+their book; losing rows unticked. ▶ Backtest rows / ⚡ Optimize open the ticked rows in a `groupCombined` popup (`window.BtGroupCombined`,
+exported from `backtest_combined.js`): each def carries `preset` = its board's trades, so it is `done` for From → To at once (report,
+⚡ Optimize); its ▶ Backtest all rows re-BACKTESTs every ticked row with the row's swept keys over the page's boxes. Nothing persists
+across a reload. Checked on a stubbed harness (fake boards / backtests), not yet against a real sweep.
+**🎓 Simple Trader added (2026-12-09, the user: "include Simple Trader group also")**: first in the group list, with its own
+strategy row (1-7, all ticked). Each ticked strategy × index is one sweep on `/api/backtest/st-bb-rsi/optimise` — strategy 1
+`mode: 'simple'`, 2-7 `strategy: <id>` — its payload the 🧩 Combined popup's for that strategy (`window.BtSimpleDefs`, exported from
+`backtest_combined.js`) with the index's premium / lot; rows BACKTEST on the strategy's own route. Strategy 1's board has no
+`swept`, so its seven keys (`SIMPLE1_KEYS`) are named here. 4 / 5 on NIFTY read the continuous future, as their runs. Stub-checked only.
+**Compact row list (same day)**: its Combined popup passes `compact: true` (`.bc-compact` in `backtest_combined.css`: smaller chips side by
+side) and each def a short `chip` label (`Both #3`, `2 · 3m #1`) — group and index are the section headers; the full name and settings are the chip's tooltip.
+
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
 The Active Trade tab on /algo reads every intraday algo, not only 2nd Candle: 30-Min Fakeout, CPR Logic,
