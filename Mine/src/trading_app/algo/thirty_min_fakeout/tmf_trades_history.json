@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "CROMPTON",
+    "direction": "BUY",
+    "qty": 2572,
+    "entry_price": 194.41,
+    "exit_price": 194.05,
+    "sl_price": 192.8,
+    "target_price": 196.3,
+    "pnl": -925.92,
+    "reason": "Time Exit",
+    "entry_time": "2026-12-09T12:39:19.337269",
+    "exit_time": "2026-12-09T15:05:07.258352",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-09"
+  },
+  {
     "symbol": "MOTHERSON",
     "direction": "SELL",
     "qty": 3017,

@@ -91,7 +91,7 @@ def test_initial_stop_and_gap_fill():
 
 def test_auto_side_buys_the_option_turning_up():
     """Touch tolerances wide open (every candle touches): auto buys the option above its SMA with RSI over its MA."""
-    p = {**rve.DEFAULTS, 'touch_pct': 100, 'index_touch_pct': 100, 'rsi_touch': 100}
+    p = {**rve.DEFAULTS, 'touch_pct': 100, 'index_touch_pct': 100, 'rsi_touch': 100, 'start': '10:15', 'end': '10:20'}
     wave = [100.0 + 5 * math.sin(i / 9) for i in range(375)]
     rising = [100.0 + (i - 50) * 0.3 if i > 50 else 100.0 for i in range(len(_mins()))]
     ce, pe = _rows(rising), _rows([200.0 - x for x in rising])
@@ -132,7 +132,7 @@ def test_no_touch_no_trade():
 
 
 def test_forced_side_and_one_trade_a_day():
-    p = {**rve.DEFAULTS, 'touch_pct': 100, 'index_touch_pct': 100, 'rsi_touch': 100, 'side': 'pe', 'end': '11:00',
+    p = {**rve.DEFAULTS, 'touch_pct': 100, 'index_touch_pct': 100, 'rsi_touch': 100, 'side': 'pe', 'start': '10:15', 'end': '11:00',
          'max_trades': 1}
     prev = _rows([100.0 + math.sin(i / 3) for i in range(375)])
     today = _rows([100.0 + math.sin(i / 3) for i in range(375)])
@@ -191,3 +191,83 @@ def test_the_route_books_the_option_in_rupees_and_refuses_bad_input(client):
     assert client.post('/api/backtest/rsi-vwap', json={'start': '10:17'}).status_code == 400
     assert client.post('/api/backtest/rsi-vwap', json={'start': '10:30', 'end': '10:20'}).status_code == 400
     assert client.post('/api/backtest/rsi-vwap', json={'start_date': '2026-03-01', 'end_date': '2026-02-01'}).status_code == 400
+
+
+# ── ⚡ Find Best Params ──
+def _wavy_days(n=8):
+    """Sessions of sine-wave minutes (different phase each day) — enough touches for the sweep to book trades."""
+    out = []
+    for k in range(n):
+        def series(base, amp, sign=1, ph=k):
+            return [base + sign * amp * math.sin((i + 37 * ph) / 11) + sign * 0.02 * i for i in range(375)]
+        ce, pe, ix = series(150, 12), series(150, 12, -1), series(25900, 30)
+        ce_p, pe_p, ix_p = series(150, 12, 1, k + 5), series(150, 12, -1, k + 5), series(25900, 30, 1, k + 5)
+        d = _day(_rows(ce), _rows(pe), _rows(ix), _rows(ce_p), _rows(pe_p), _rows(ix_p))
+        d.day = f'2026-11-{k + 10:02d}'
+        out.append(d)
+    return out
+
+
+GRID = dict(end=('10:15', '11:00', '13:00'), window=(0, 1), touch_pct=(0.5, 50.0), index_touch_pct=(0.02, 10.0),
+            rsi_touch=(1.0, 50.0), charts=('all', 'options'))
+EXITS = dict(sl_pts=(0.0, 10.0), trail_step=(0.0, 5.0), target_pts=(0.0, 8.0), sma_exit=(True, False))
+
+
+def test_every_board_row_is_its_backtest():
+    days = _wavy_days()
+    rupees = lambda pts: round(pts * 65 - 103, 2)
+    res = rve.sweep(days, {}, rupees, grid=GRID, exit_grid=EXITS, min_trades=1, keep=500)
+    assert res['rows'], 'the synthetic days booked nothing'
+    for r in res['rows']:
+        p = rve.combo_params(r, {})
+        trades = rve.run_all(days, p)['trades']
+        st = rve.stats([rupees(t['pnl']) for t in trades])
+        assert (st['trades'], st['net'], st['dd'], st['win']) == (r['trades'], r['net'], r['dd'], r['win']), r
+
+
+def test_the_sweep_drops_what_skip_drops_and_collapses_identical_rows():
+    days = _wavy_days()
+    rupees = lambda pts: pts
+    full = rve.sweep(days, {}, rupees, grid=GRID, exit_grid=EXITS, min_trades=1, keep=500)
+    first = days[0].day
+    cut = rve.sweep(days, {}, rupees, grid=GRID, exit_grid=EXITS, min_trades=1, keep=500,
+                    skip=lambda et: et.startswith(first))
+    assert sum(r['trades'] for r in cut['rows']) < sum(r['trades'] for r in full['rows'])
+    outcomes = [(r['trades'], r['net'], r['dd'], r['worst']) for r in full['rows']]
+    assert len(outcomes) == len(set(outcomes)) and all(r['same'] >= 1 for r in full['rows'])
+
+
+def test_the_optimise_route_returns_a_board_and_the_star(client, monkeypatch):
+    from trading_app.Backtest import rsi_vwap_engine as eng
+    from trading_app.service import rsi_vwap_data as rvd
+    days = _wavy_days(4)
+    info = {'sessions': 4, 'loaded': 4, 'missing_data': 0, 'no_index': 0, 'running': 0, 'requests': 0,
+            'budget': 0, 'missing_days': []}
+    monkeypatch.setattr(rvd, 'load', lambda *a, **k: (days, dict(info)))
+    monkeypatch.setattr(eng, 'SWEEP_GRID', GRID)
+    monkeypatch.setattr(eng, 'EXIT_GRID', EXITS)
+    monkeypatch.setattr(eng, 'MIN_TRADES', 1)
+    start = client.post('/api/backtest/rsi-vwap/optimise', json={'start_date': '2026-11-10', 'end_date': '2026-11-13'}).get_json()
+    assert start['success'], start
+    for _ in range(400):
+        data = client.get(f"/api/backtest/triple-supertrend/status/{start['task_id']}").get_json()
+        if data.get('status') != 'running':
+            break
+        time.sleep(0.05)
+    assert data['success'], data
+    assert data['combos'] > 0 and 'star' in data and data['star']['end'] == eng.DEFAULTS['end']
+    assert data['meta']['start_candle'] == '09:20'
+    assert client.post('/api/backtest/rsi-vwap/optimise', json={'square_off': '12:00'}).status_code == 400
+
+
+def test_signals_run_from_the_0920_candle_until_the_1500_one():
+    assert (rve.DEFAULTS['start'], rve.DEFAULTS['end']) == ('09:20', '15:00')
+    p = {**rve.DEFAULTS, 'touch_pct': 100, 'index_touch_pct': 100, 'rsi_touch': 100, 'side': 'ce', 'sl_pts': 0,
+         'trail_step': 0, 'sma_exit': False}
+    prev = _rows([100.0 + math.sin(i / 3) for i in range(375)])
+    today = _rows([100.0 + math.sin(i / 3) for i in range(375)])
+    t = rve.run_day(_day(today, today, today, prev, prev, prev), p)['trades'][0]
+    assert t['signal_candle'] == '09:20' and t['entry_time'].endswith('09:25:00')
+    # a day with nothing until the 15:00 candle still trades it (bought 15:05); 15:05 is past Signal until
+    late = {**p, 'start': '15:00'}
+    assert rve.run_day(_day(today, today, today, prev, prev, prev), late)['trades'][0]['entry_time'].endswith('15:05:00')

@@ -11719,7 +11719,7 @@ def _rv_params(data: dict) -> dict:
 def run_rsi_vwap_backtest_api():
     """Start an RSI VWAP Logic backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<task_id>.
 
-    Body: start_date, end_date; start / end (signal candles, '10:15' / '10:20'); window (1); sma_len (6); rsi_len (14);
+    Body: start_date, end_date; start / end (signal candles, '09:20' / '15:00'); window (1); sma_len (6); rsi_len (14);
     rsi_ma 'ema' | 'sma' | 'smma' | 'wma' (ema); rsi_ma_len (14); touch_pct (0.5, options) / index_touch_pct (0.02) /
     rsi_touch (1); charts 'all' | 'options'; side 'auto' | 'ce' | 'pe'; sl_pts (20); trail_step (20); target_pts (0 =
     none); sma_exit (true); square_off ('15:15'); max_trades (1); lots (1)."""
@@ -11812,6 +11812,81 @@ def run_rsi_vwap_backtest_api():
             task['status'] = 'error'
 
     threading.Thread(target=_run, name=f'rv-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+@api_bp.route('/backtest/rsi-vwap/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_rsi_vwap_api():
+    """⚡ Find Best Params for RSI VWAP Logic; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    The page's boxes are the ★ row and the fixed part of the rule (indicator lengths, Signal from, Buy, square-off, lots);
+    rsi_vwap_engine.SWEEP_GRID × EXIT_GRID is walked, one trade a day, ₹ = premium pts × lot × lots − brokerage, RBI-day
+    entries dropped as BACKTEST drops them, ≥ rsi_vwap_engine.MIN_TRADES trades, ranked on Score."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = (data.get('start_date') or _RV_DEFAULT_START)[:10]
+    end = (data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    try:
+        params = _rv_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+    from trading_app.Backtest.rsi_vwap_engine import SWEEP_GRID
+    if params['square_off'] <= max(SWEEP_GRID['end']):
+        return jsonify({'success': False, 'error': f"Square-off must be after {max(SWEEP_GRID['end'])} for the sweep"}), 400
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': 0, 'unit': 'sessions read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import rsi_vwap_engine as rve
+        from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+        from trading_app.service import rsi_vwap_data as rvd
+        from trading_app.service.cpr_option_service import lot_size
+
+        try:
+            days, info = rvd.load(datetime.strptime(start, '%Y-%m-%d').date(),
+                                  datetime.strptime(end, '%Y-%m-%d').date(),
+                                  progress=lambda d, t: task.__setitem__('progress', {'done': d, 'total': t, 'unit': 'sessions read'}))
+            qty = lots * int(lot_size('NIFTY') or 65)
+            brok = brokerage_for(lots)
+            rupees = lambda pts: round(pts * qty - brok, 2)
+            skip = lambda et: _ebf.event_for(et) is not None
+            res = rve.sweep(days, params, rupees, skip=skip,
+                            progress=lambda d, t, u: task.__setitem__('progress', {'done': d, 'total': t, 'unit': u}))
+            # ★ = the page's own settings, run as BACKTEST runs them
+            star_trades = [t for t in rve.run_all(days, params)['trades'] if not skip(t['entry_time'])]
+            st = rve.stats([rupees(t['pnl']) for t in star_trades])
+            star = {**{k: params[k] for k in (*rve.SWEEP_GRID, *rve.EXIT_GRID)}, **st,
+                    'score': rve.score_of(st['net'], st['dd'], st['win']), 'max_trades': params['max_trades']}
+            notes = []
+            if info['missing_data']:
+                notes.append(f"{info['missing_data']} session(s) without the CE / PE minutes"
+                             + (' — Breeze budget spent, run again to carry on' if info['requests'] >= info['budget'] else ''))
+            task['payload'] = {'rows': res['rows'], 'star': star, 'combos': res['combos'], 'tested': res['tested'],
+                               'meta': {'start': start, 'end': end, 'sessions': info['loaded'], 'half': res['half'],
+                                        'lots': lots, 'min_trades': rve.MIN_TRADES, 'notes': notes,
+                                        'start_candle': params['start'],
+                                        **{k: params[k] for k in ('sma_len', 'rsi_len', 'rsi_ma', 'rsi_ma_len',
+                                                                  'side', 'square_off')}}}
+            task['status'] = 'complete'
+            logger.info('[RsiVwap] optimise %s..%s: %d combos, %d with ≥ %d trades', start, end, res['combos'],
+                        res['tested'], rve.MIN_TRADES)
+        except Exception as e:
+            logger.error(f'[RsiVwap] optimise failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'rvo-{task_id}', daemon=True).start()
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 

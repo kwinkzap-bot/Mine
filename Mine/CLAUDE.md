@@ -1459,12 +1459,12 @@ The user's TradingView layout (NIFTY index + the CE + the PE, 5 min, SMA 6 · VW
 "VWAP and SMA 6 should touch and RSI and its MA should touch, same time or one candle before / after, in all three charts;
 10:20 entry; strikes from the 09:20 close, 100 below CE / 100 above PE; SL = close below SMA 6; trail every 20 points".
 `Backtest/rsi_vwap_engine.py` (pure), `service/rsi_vwap_data.py` (reuses `oi_momentum_data`'s `_Fetcher` / `plan_day` —
-its `trade` pair IS this strike rule — and the NIFTY store), route `POST /api/backtest/rsi-vwap` (+1 rule, inventory 654;
+its `trade` pair IS this strike rule — and the NIFTY store), route `POST /api/backtest/rsi-vwap` (+1 rule, api 564, inventory 654;
 polled on the 3 SuperTrend status route), params row `#rsiVwapParamsRow` (`rv*`), JS `runRsiVwap` / `rvPayload`, results
 through the multi-symbol ₹ view (`isWcb`, columns `RV_OPTION_COLS`). **Backtest only.** Needs a restart to serve.
 
-* **Read here, each a box** (the ask left them open): the signal is read at the CLOSE of the 10:15 candle (buy 10:20) and
-  the 10:20 one (buy 10:25) — `start` / `end`; every chart needs both touches on that candle or the one before, ≤ 1 candle
+* **Read here, each a box** (the ask left them open): the signal is read at the CLOSE of each candle `start` … `end`
+  (first 10:15-10:20, since that evening 09:20-15:00, below); every chart needs both touches on that candle or the one before, ≤ 1 candle
   apart (`window`); a touch = the lines cross since the previous candle (same session) or sit within `touch_pct` 0.5 % of an
   option's close / `index_touch_pct` 0.02 % (≈ 5 pts) of NIFTY's / `rsi_touch` 1 RSI point. **Which option** (`side='auto'`):
   the one turning up at the signal close (close > SMA 6 and RSI > its MA); both or neither → no trade. Exits: a 5-minute
@@ -1474,7 +1474,24 @@ through the multi-symbol ₹ view (`isWcb`, columns `RV_OPTION_COLS`). **Backtes
 * **Checked on the user's screenshot day (2026-12-09, read from Kite)**: first candle 25,955.2 → 25900 CE / 26000 PE; all
   three charts touch on the 10:15 candle, PE turning up → 26000 PE bought 10:20 at 186.05, out 11:05 at 208.65 (close < SMA).
 * **It almost never fires** (cache-priced, 2025-01-01 → 2026-12-08, 469 sessions): defaults 4 trades, +11.9 pts; touches
-  doubled 7; options only 7; signals until 14:00 19 trades, 15.8 % win, −₹9 k (doubled touches 31, ≈ flat). No sweep yet.
+  doubled 7; options only 7; signals until 14:00 19 trades, 15.8 % win, −₹9 k (doubled touches 31, ≈ flat).
+* **⚡ Find Best Params (same afternoon)**: `POST /api/backtest/rsi-vwap/optimise` (+1 rule, api 565, inventory 655; panel
+  `#rvOptimisePanel`, JS `runRvOptimise` / `renderRvBoard` / `applyRvRow`). The page's indicator lengths, Signal from, Buy
+  and square-off are the rule; `rve.sweep` walks `SWEEP_GRID` (Signal until 10:15-14:00, touches apart 0-2, the three touch
+  distances, charts) × `EXIT_GRID` (SL / trail / target pts, close < SMA) = 96,768 combos, **one trade a day**, ≥
+  `MIN_TRADES` (10), Score-ranked, RBI-day entries dropped as BACKTEST does; indicators built once per session and only
+  the touch flags re-read per tolerance (`retouch`), each (day, signal, exits) walked once — ~26 s for 2025-26. Settings
+  that book the same trades are one row (`same`). ★ = the page's settings run as BACKTEST. A test holds every row =
+  `run_all(combo_params(row))`. **First board, 2025-01-01 → 2026-12-08 (cache, 1 lot)**: ★ 3 trades +₹468; best Score =
+  until 10:20 · 1 apart · options 2 % · RSI 1 · CE + PE only · no SL / trail / SMA exit (to 15:15) → 13 trades, 69 %,
+  +₹27.6 k, DD ₹1.6 k; best net = until 10:30 · 2 apart · options 1 % · CE + PE only · SL 20, close < SMA → 31 trades, 55 %,
+  +₹31.7 k, DD ₹3.1 k, but +₹27.5 k of it in the first half. Every leader drops the NIFTY chart. In-sample, ~1 trade a month.
+* **Signal window 09:20 → 15:00 (that evening, the user's ask)**: `start` / `end` defaults (engine, form, JS) are now the
+  09:20 candle (buy 09:25) to the 15:00 candle (buy 15:05); the sweep's Signal until is 10:00-15:00 (~130 s). 2025-01-01
+  → 2026-12-08, cache, 1 lot: defaults 72 trades, 22.2 % win, −₹31.2 k, PF 0.37 (62 of 72 signals before 11:00; exits
+  37 close < SMA, 23 SL, 12 trail). Sweep leaders all switch OFF the SL, trail and SMA exit (held to 15:15): until 15:00 ·
+  1 apart · CE + PE · 1 % · RSI 3 → 133 trades, 49.6 %, +₹81.8 k, DD ₹34.7 k, worst −₹15.4 k (halves +₹68.8 k / +₹13.0 k);
+  best net until 15:00 · 2 apart · all charts · NIFTY 0.05 % → 197, 47.2 %, +₹1.06 L, DD ₹52.7 k.
 
 Tests: `tests/test_rsi_vwap_engine.py`.
 

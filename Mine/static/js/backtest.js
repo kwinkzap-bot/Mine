@@ -854,6 +854,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const rvParamsRow   = document.getElementById('rsiVwapParamsRow');
         if (rvParamsRow)   rvParamsRow.style.display   = 'none';
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
+        { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -923,7 +924,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1769,10 +1770,10 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
             ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
             ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:15. All on a touch.']] },
-        rsi_vwap: { sub: 'SMA 6 / VWAP and RSI 14 / its EMA touching on NIFTY, the CE and the PE at once, around 10:20', steps: [
+        rsi_vwap: { sub: 'SMA 6 / VWAP and RSI 14 / its EMA touching on NIFTY, the CE and the PE at once, 09:20-15:00', steps: [
             ['Charts', 'NIFTY index, the CE and the PE on 5-minute candles, each with SMA 6, VWAP, RSI 14 and the RSI\'s smoothing line (EMA 14). The lines run over the previous session too, as on TradingView. The index has no volume, so its VWAP is the equal-weight session average.'],
             ['Strikes', 'The first 5-minute candle\'s close (09:15-09:19): the CE is the 100 below it, the PE the 100 above — 25,880 → 25800 CE and 25900 PE — on the running weekly.'],
-            ['Touch', 'SMA 6 and VWAP cross (or are within Touch %), and RSI and its MA cross (or are within RSI touch points), on the same candle or one candle apart — on ALL three charts. Checked at the close of the 10:15 candle (buy at 10:20) and, one candle later, the 10:20 candle (buy at 10:25); the touches may sit on 10:10-10:20.'],
+            ['Touch', 'SMA 6 and VWAP cross (or are within Touch %), and RSI and its MA cross (or are within RSI touch points), on the same candle or one candle apart — on ALL three charts. Checked at the close of every candle from Signal from (09:20, buy at 09:25) to Signal until (15:00, buy at 15:05); the first close where all three agree is the trade.'],
             ['Which option', 'Auto: the one turning up at that close — its close above its SMA 6 and its RSI above its MA. Both or neither → no trade that day.'],
             ['Entry', 'At the open of the next minute, on the option (1-minute bars from ICICI Breeze; the running weekly from Kite / Fyers).'],
             ['Exit', 'A 5-minute option candle closing below its SMA 6 (at that close). A fixed stop 20 points under the fill that trails: each +20 points of best premium lifts it 20 (+20 → cost, +40 → +20 …), touched on 1-minute bars, a gap at the open. Square-off 15:15. ₹ = premium points × lot × lots − brokerage.']] },
@@ -3562,7 +3563,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
         return {
             start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
-            start: v('rvStart', '10:15'), end: v('rvEnd', '10:20'), window: parseInt(v('rvWindow', 1)),
+            start: v('rvStart', '09:20'), end: v('rvEnd', '15:00'), window: parseInt(v('rvWindow', 1)),
             charts: v('rvCharts', 'all'), side: v('rvSide', 'auto'),
             sma_len: parseInt(v('rvSma', 6)), rsi_len: parseInt(v('rvRsi', 14)), rsi_ma: v('rvRsiMa', 'ema'),
             rsi_ma_len: parseInt(v('rvRsiMaLen', 14)), touch_pct: parseFloat(v('rvTouch', 0.5)),
@@ -3611,6 +3612,95 @@ document.addEventListener('DOMContentLoaded', function() {
             if (ph) ph.style.display = '';
         }
     }
+
+    // ── 📊 RSI VWAP Logic ⚡ Find Best Params ──
+    // The page's indicator lengths / Signal from / Buy / square-off are the rule; the server sweeps Signal until, touches
+    // apart, the three touch distances, charts and the exits (one trade a day), ranked on Score. USE fills the boxes.
+    let _rvOptRun = 0, _rvBoard = null;
+    async function runRvOptimise() {
+        const payload = rvPayload();
+        const myRun = ++_rvOptRun;
+        const panel = document.getElementById('rvOptimisePanel');
+        _showOptLoader('RSI VWAP Logic — Find Best Params', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/rsi-vwap/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Find Best Params failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _rvOptRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _rvOptRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('RSI VWAP Logic — Find Best Params', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Find Best Params failed');
+            renderRvBoard(data);
+            if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } catch (err) {
+            if (myRun !== _rvOptRun) return;
+            _hideOptLoader();
+            console.error('RSI VWAP optimise error:', err);
+            window.showNotification(err.message || 'Find Best Params failed', 'error');
+        }
+    }
+    function renderRvBoard(data) {
+        _rvBoard = data;
+        const m = data.meta || {};
+        const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
+        const meta = document.getElementById('rvOptMeta');
+        if (meta) meta.textContent = `${m.start} → ${m.end} · ${m.sessions || 0} sessions · SMA ${m.sma_len} · RSI ${m.rsi_len} / ${String(m.rsi_ma || '').toUpperCase()} ${m.rsi_ma_len}`
+            + ` · signal from ${m.start_candle || '—'} · buy ${m.side} · sq-off ${m.square_off} · ${(data.combos || 0).toLocaleString('en-IN')} combos, ${(data.tested || 0).toLocaleString('en-IN')} with ≥ ${m.min_trades} trades`
+            + ` · one trade a day · ${m.lots} lot, after brokerage · RBI-day entries dropped, as BACKTEST · settings booking the same trades shown once (Same)`
+            + ` · halves split at ${m.half}` + (m.notes && m.notes.length ? ' · ⚠ ' + m.notes.join(' · ') : '') + ' · in-sample';
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const neg = v => v == null ? '—' : (v ? '−₹' + R(v) : '₹0');
+        const off0 = v => (+v ? v : 'off');
+        const cols = [
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate rv-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The page\'s own settings (as BACKTEST runs them)' : '' },
+            { key: 'end', label: 'Until', sortable: true, thTitle: 'Signal until (the last candle close checked)' },
+            { key: 'window', label: 'Apart', sortable: true, thTitle: 'Touches apart (candles)' },
+            { key: 'touch_pct', label: 'Touch % opt', sortable: true }, { key: 'index_touch_pct', label: 'Touch % NIFTY', sortable: true,
+              format: (v, r) => r.charts === 'options' ? '—' : v },
+            { key: 'rsi_touch', label: 'RSI touch', sortable: true },
+            { key: 'charts', label: 'Charts', sortable: true, format: v => v === 'all' ? 'NIFTY+CE+PE' : 'CE+PE' },
+            { key: 'sl_pts', label: 'SL pts', sortable: true, format: off0 }, { key: 'trail_step', label: 'Trail', sortable: true, format: off0 },
+            { key: 'target_pts', label: 'Target', sortable: true, format: off0 },
+            { key: 'sma_exit', label: '< SMA', sortable: true, format: v => v ? 'on' : 'off' },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: neg, tone: v => v ? 'neg' : '' },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'same', label: 'Same', align: 'right', sortable: true, format: v => v == null ? '—' : v,
+              thTitle: 'How many swept settings booked exactly these trades' },
+            { key: 'trail_exits', label: 'Trail / SL / SMA / Tgt / Time',
+              render: (_, r) => r._star ? '—' : `${r.trail_exits} / ${r.stops} / ${r.sma_exits} / ${r.targets} / ${r.time_exits}` },
+        ];
+        const grid = document.getElementById('rvOptGrid');
+        DataGrid.mountSortable(grid, { columns: cols, rows, empty: `No combination reached ${m.min_trades || 10} trades`,
+            rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => { const b = e.target.closest('.rv-use'); if (b) applyRvRow(rows[+b.dataset.i]); };
+    }
+    function applyRvRow(r) {
+        const set = (id, val) => { const el = document.getElementById(id); if (el != null && val != null) el.value = String(val); };
+        set('rvEnd', r.end); set('rvWindow', r.window); set('rvTouch', r.touch_pct); set('rvIdxTouch', r.index_touch_pct);
+        set('rvRsiTouch', r.rsi_touch); set('rvCharts', r.charts); set('rvSl', r.sl_pts); set('rvTrail', r.trail_step);
+        set('rvTarget', r.target_pts); set('rvSmaExit', r.sma_exit ? 'true' : 'false');
+        if (!r._star) set('rvMax', 1);
+        window.showNotification('Settings filled — BACKTEST will read this row\'s figures (one trade a day)', 'success');
+        document.getElementById('rsiVwapParamsRow')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    document.getElementById('rvRecalcOptBtn')?.addEventListener('click', () => runRvOptimise());
 
     // ── 🧮 Index Contribution ⚡ Find Best Params ──
     // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
@@ -6258,6 +6348,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'weekly_cpr_breakout') runWcbOptimise(false);
         else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'index_contrib') runIctOptimise();
+        else if (strat === 'rsi_vwap') runRvOptimise();
         else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);

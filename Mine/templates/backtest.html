@@ -2360,8 +2360,8 @@
             </div>
             <!-- 📊 RSI VWAP Logic (2026-12-09): Backtest/rsi_vwap_engine.py, POST /api/backtest/rsi-vwap -->
             <div id="rsiVwapParamsRow" class="form-row" style="display:none">
-                <div class="form-group"><label for="rvStart" title="The first 5-minute candle whose CLOSE is checked for the touches (10:15 closes at 10:20 → bought at 10:20)">Signal from</label><input type="time" id="rvStart" value="10:15" step="300"></div>
-                <div class="form-group"><label for="rvEnd" title="The last candle checked (10:20 = one candle after, bought at 10:25). The first close where all charts agree is taken.">Signal until</label><input type="time" id="rvEnd" value="10:20" step="300"></div>
+                <div class="form-group"><label for="rvStart" title="The first 5-minute candle whose CLOSE is checked for the touches (09:20 closes at 09:25 → bought at 09:25). The 09:15 candle only sets the strikes.">Signal from</label><input type="time" id="rvStart" value="09:20" step="300"></div>
+                <div class="form-group"><label for="rvEnd" title="The last candle checked (15:00 closes at 15:05 → the last buy). The first close where all charts agree is taken; with Trades a day above 1, later ones after each exit.">Signal until</label><input type="time" id="rvEnd" value="15:00" step="300"></div>
                 <div class="form-group"><label for="rvWindow" title="SMA/VWAP touch and RSI/MA touch on the same candle (0) or up to this many candles apart, each on the signal candle or this many before it">Touches apart (candles)</label><select id="rvWindow"><option value="0">Same candle</option><option value="1" selected>1 candle</option><option value="2">2 candles</option></select></div>
                 <div class="form-group"><label for="rvCharts" title="Every chart must show both touches: NIFTY index + CE + PE, or the two options only">Charts</label><select id="rvCharts"><option value="all" selected>NIFTY + CE + PE</option><option value="options">CE + PE only</option></select></div>
                 <div class="form-group"><label for="rvSide" title="Auto: buy the option turning up at the signal close (close above its SMA 6 and RSI above its MA); a day where both or neither are is skipped">Buy</label><select id="rvSide"><option value="auto" selected>Auto (the one turning up)</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
@@ -2740,6 +2740,18 @@
             </div>
 
             <!-- 🧮 Index Contribution Top 5 ⚡ Find Best Params (POST /api/backtest/index-contrib/optimise) -->
+            <div id="rvOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">📊 RSI VWAP Logic Best Params</h4>
+                        <button id="rvRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                    </div>
+                    <small id="rvOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="rvOptGrid"></div>
+                </div>
+            </div>
             <div id="ictOptimisePanel" style="display:none;">
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
