@@ -145,3 +145,19 @@
 .bc-grid3 > .bc-panel > h4 { position: sticky; top: 0; z-index: 2; margin: 0; padding: 10px 0 6px; height: 34px; box-sizing: border-box;
     background: var(--oip-card-bg, #fff); }
 .bc-grid3 > .bc-panel .bc-tbl thead th { position: sticky; top: 34px; z-index: 1; background: var(--oip-card-bg, #fff); }
+
+/* /algo's 🧪 Backtest popup (algo_backtest_popup.js): the quick ticks above the chips and the live rule under them */
+.bc-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.bc-pick { padding: 5px 12px; border: 1px solid var(--oip-border); border-radius: 999px; background: var(--oip-bg); color: var(--oip-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.bc-pick.on { border-color: #2563eb; color: #2563eb; box-shadow: inset 0 0 0 1px #2563eb; }
+.bc-about { margin: 8px 0; font-size: 12px; line-height: 1.5; color: var(--oip-text-muted, #6b7280); }
+.bc-about b { color: var(--oip-text); }
+/* the spinner line while the strategies run (cfg.loading), and the button's while the popup opens */
+.bc-spin { display: inline-block; width: 1em; height: 1em; flex: none; vertical-align: -0.15em; border: 2px solid rgba(37, 99, 235, .25); border-top-color: #2563eb; border-radius: 50%; animation: bc-spin .8s linear infinite; }
+@keyframes bc-spin { to { transform: rotate(360deg); } }
+.bc-load { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 10px; padding: 9px 12px; border: 1px solid rgba(37, 99, 235, .3); border-radius: 8px; background: rgba(37, 99, 235, .07); font-size: 13px; }
+.bc-load > .bc-spin { width: 18px; height: 18px; }
+.bc-load-t { flex: 1; min-width: 0; }
+.bc-load-t span { margin-left: 10px; opacity: .75; }
+.bc-load-bar { flex: 0 0 100%; height: 4px; border-radius: 2px; background: rgba(37, 99, 235, .15); overflow: hidden; }
+.bc-load-bar i { display: block; height: 100%; background: #2563eb; transition: width .3s; }

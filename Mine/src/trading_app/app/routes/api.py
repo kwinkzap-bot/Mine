@@ -16191,6 +16191,24 @@ def algo_strategy_brokers_change(action: str) -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+@api_bp.route('/algo/backtest-defs/<key>', methods=['GET'])
+@require_user_auth
+@limiter.exempt
+def algo_backtest_defs(key: str) -> EndpointResponse:
+    """The Backtest button of a live strategy's header: every strategy of one /algo tab (simple | ar1 | bs1 | hr1 |
+    straddle) as the /api/backtest request that replays it on its live settings (service/live_backtest_defs.py).
+    Runs nothing."""
+    try:
+        from trading_app.service import live_backtest_defs as lbd
+        if key not in lbd.KEYS:
+            return jsonify({'success': False, 'error': f'unknown tab {key}'}), 404
+        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+        return jsonify({'success': True, **lbd.defs(username, key)})
+    except Exception as e:
+        logger.error(f'[backtest-defs/{key}] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 for _n in _ST_SPECS:        # Simple Trader 1-7 and 8-15 = ST Touch Break (Mine): /algo/simple-trader-<n>/{status,settings,history,start,stop}
     _register_stbb_routes(f'simple-trader-{_n}', 'NIFTY', f'st{_n}', simple=_n)
 

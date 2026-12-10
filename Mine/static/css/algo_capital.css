@@ -1,0 +1,36 @@
+/* 💰 Capital popup on /algo (static/js/algo_capital.js): its own panel above the Combined popup's report. */
+.acap-hero { display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px 28px; padding: 16px 18px; margin-bottom: 12px;
+    border: 1px solid var(--oip-border); border-left: 4px solid #0f766e; border-radius: 10px; background: var(--oip-card-bg, #fff); }
+.acap-main { min-width: 240px; }
+.acap-l { font-size: 12px; color: var(--oip-text-muted, #6b7280); }
+.acap-v { font-size: 34px; line-height: 1.15; font-weight: 800; color: #0f766e; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.acap-hero.busy .acap-v { opacity: .55; }
+.acap-s { font-size: 12px; color: var(--oip-text-muted, #6b7280); }
+.acap-eq { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-left: auto; }
+.acap-tile { min-width: 150px; }
+.acap-tv { font-size: 20px; font-weight: 700; color: var(--oip-text); font-variant-numeric: tabular-nums; margin: 2px 0; }
+.acap-op { font-size: 20px; color: var(--oip-text-muted, #6b7280); }
+.acap-gap { align-self: stretch; width: 1px; background: var(--oip-border); margin: 0 6px; }
+.acap-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 8px; }
+.bc-body .acap-h h4 { margin: 0; font-size: 14px; }
+.acap-h h4 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--oip-text-muted, #6b7280); }
+.acap-h span { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.acap-tbl td { height: 22px; }
+.acap-tbl td label { cursor: pointer; }
+.acap-tbl input[type=checkbox] { vertical-align: -2px; cursor: pointer; }
+.acap-tbl tbody tr.off td { opacity: .5; }
+.acap-list { max-height: 420px; overflow: auto; border: 1px solid var(--oip-border); }
+.acap-list th { z-index: 1; }
+.acap-dim { color: var(--oip-text-muted, #6b7280); }
+.acap-pill { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 10px; font-weight: 700; letter-spacing: .3px;
+    background: rgba(100, 116, 139, .15); color: var(--oip-text-muted, #64748b); }
+.acap-pill.live { background: rgba(220, 38, 38, .12); color: #dc2626; }
+.acap-go { padding: 2px 12px; border: 1px solid #0b73b8; border-radius: 6px; background: transparent; color: #0b73b8; font-size: 12px; font-weight: 600; cursor: pointer; }
+.acap-go:hover { background: #0b73b8; color: #fff; }
+.acap-note { margin-top: 10px; font-size: 12px; line-height: 1.5; color: var(--oip-text-muted, #6b7280); }
+.acap-note b { color: var(--oip-text); }
+.acap-how { margin-top: 12px; font-size: 12px; line-height: 1.55; color: var(--oip-text); }
+.acap-how summary { cursor: pointer; font-weight: 600; }
+.acap-how ul { margin: 6px 0 0; padding-left: 18px; }
+.acap-how li { margin-bottom: 4px; }
+@media (max-width: 768px) { .acap-eq { margin-left: 0; } .acap-gap { display: none; } .acap-v { font-size: 28px; } }

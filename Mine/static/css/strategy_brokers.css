@@ -11,31 +11,12 @@
 .sbk-sub { font-size: 11px; color: var(--color-text-3, #777); margin-top: 2px; }
 .sbk-x { margin-left: auto; background: none; border: 0; font-size: 18px; cursor: pointer; color: inherit; }
 .sbk-body { padding: 14px 16px; font-size: 12px; }
-.sbk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.sbk-card { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: 10px; min-width: 0; }
-.sbk-card.sbk-paper { border-style: dashed; }
-.sbk-card.sbk-off { opacity: .6; }
-.sbk-card-h { display: flex; align-items: baseline; gap: 8px; font-weight: 700; margin-bottom: 6px; flex-wrap: wrap; }
-.sbk-card-h small { font-weight: 400; color: var(--color-text-3, #777); }
-.sbk-pnl { margin-left: auto; font-weight: 700; }
 .sbk-pos { color: var(--color-pos, #16a34a); }
 .sbk-neg { color: var(--color-neg, #dc2626); }
-.sbk-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
-.sbk-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--color-border-sub, #eee); }
-.sbk-list li span.sbk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sbk-add { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-.sbk-add select { flex: 1; min-width: 0; }
-.sbk input[type=number], .sbk-add input[type=number] { width: 56px; }
 .sbk-btn { border: 1px solid var(--color-border, #ccc); background: var(--color-surface, #fff); color: inherit; border-radius: 6px;
     padding: 3px 9px; cursor: pointer; font-size: 12px; }
 .sbk-btn-primary { background: var(--color-accent, #2563eb); border-color: var(--color-accent, #2563eb); color: #fff; }
-.sbk-btn-x { border: 0; background: none; cursor: pointer; color: var(--color-neg, #dc2626); padding: 0 4px; font-size: 13px; }
-.sbk-tag { font-size: 10px; padding: 1px 6px; border-radius: 9px; font-weight: 700; }
-.sbk-tag-live { background: rgba(220, 38, 38, .12); color: var(--color-neg, #dc2626); }
-.sbk-tag-paper { background: rgba(37, 99, 235, .12); color: var(--color-accent, #2563eb); }
-.sbk-tag-open { background: rgba(234, 179, 8, .18); color: #a16207; }
 .sbk-warn { background: rgba(234, 179, 8, .12); border: 1px solid rgba(234, 179, 8, .4); border-radius: 6px; padding: 6px 8px; margin: 8px 0; }
-.sbk-filter { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
 .sbk-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sbk-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--color-border, #ccc); border-radius: 14px;
     padding: 2px 4px 2px 9px; font-size: 11px; }
@@ -43,6 +24,40 @@
 .sbk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .sbk-found { max-height: 220px; overflow-y: auto; margin: 6px 0; padding-left: 18px; }
 .sbk-run { margin-left: 4px; }
+
+/* 🧾 Brokers: tabs down, accounts across, lots in the cell. */
+.sbk-refresh { margin-left: auto; }
+.sbk-refresh + .sbk-x { margin-left: 0; }
+.sbk-tblwrap { overflow-x: auto; }
+.sbk-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sbk-tbl th, .sbk-tbl td { padding: 12px 10px; text-align: center; border-bottom: 1px solid var(--color-border-sub, #eee); white-space: nowrap; }
+.sbk-tbl th { font-size: 13px; text-transform: none; letter-spacing: normal; color: inherit; background: var(--color-surface, #fff); }
+.sbk-tbl thead th { vertical-align: bottom; font-weight: 600; border-bottom-color: var(--color-border, #ddd); }
+.sbk-tbl th:first-child { position: sticky; left: 0; z-index: 1; padding-left: 16px; text-align: left; }
+.sbk-tbl .sbk-r { padding-right: 16px; text-align: right; line-height: 1.5; }
+.sbk-tbl .sbk-r em { font-style: normal; font-size: 11px; color: var(--color-text-2, #777); }
+.sbk-tbl small { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; color: var(--color-text-2, #777); }
+.sbk-tbl small.sbk-pos { color: var(--color-pos, #16a34a); }
+.sbk-tbl small.sbk-neg { color: var(--color-neg, #dc2626); }
+.sbk-tbl .sbk-off { opacity: .45; }
+.sbk-tbl .sbk-pill-none { background: rgba(128, 128, 128, .18); color: var(--color-text-2, #666); }
+.sbk-amber { color: #a16207; }
+.sbk-lot { display: inline-flex; align-items: center; gap: 3px; padding: 3px 4px 3px 5px; border: 1px dashed var(--color-text-2, #888); border-radius: 7px;
+    font-size: 12px; color: var(--color-text-2, #666); }
+.sbk-lot.live { border: 1px solid transparent; background: rgba(37, 99, 235, .12); color: var(--color-accent, #2563eb); font-weight: 600; }
+.sbk-lot-new { border-style: solid; padding-right: 8px; }
+.sbk-lot input { width: 34px; padding: 2px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: center; }
+.sbk-lot input:hover, .sbk-lot input:focus { border-color: var(--color-border, #ccc); background: var(--color-surface, #fff); }
+.sbk-lot button { border: 0; background: none; padding: 2px 5px; color: inherit; font-size: 12px; cursor: pointer; }
+.sbk-lot button:hover { color: var(--color-neg, #dc2626); }
+.sbk-plus { width: 30px; height: 28px; border: 1px solid var(--color-border, #ddd); border-radius: 7px; background: none; color: var(--color-text-2, #777);
+    font-size: 15px; line-height: 1; cursor: pointer; }
+.sbk-plus:hover:not(:disabled) { border-color: var(--color-accent, #2563eb); color: var(--color-accent, #2563eb); }
+.sbk-plus:disabled { cursor: not-allowed; }
+.sbk-foot { padding: 10px 16px 14px; font-size: 11.5px; line-height: 1.6; color: var(--color-text-2, #777); }
+.sbk-key { display: inline-block; width: 14px; height: 10px; margin: 0 5px 0 0; border: 1px dashed var(--color-text-2, #888); border-radius: 3px; vertical-align: -1px; }
+.sbk-key.live { border-color: transparent; background: rgba(37, 99, 235, .3); }
+.sbk-key:not(.live) { margin-left: 10px; }
 
 /* A portfolio tab's brokers (🏆 All-round #1, openSet): one row per account, each change applies to the whole set. */
 .sbk-box.sbk-set { width: min(820px, 100%); }

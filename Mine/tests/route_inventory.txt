@@ -1,6 +1,7 @@
 /	pages.index	GET,HEAD,OPTIONS	True
 /algo	pages.algo	GET,HEAD,OPTIONS	True
 /api/active-contracts	api.get_active_contracts	GET,HEAD,OPTIONS	True
+/api/algo/backtest-defs/<key>	api.algo_backtest_defs	GET,HEAD,OPTIONS	True
 /api/algo/compare-today/<key>	api.algo_compare_today	GET,HEAD,OPTIONS	True
 /api/algo/ema-confluence/history	api.algo_ema_confluence_history	GET,HEAD,OPTIONS	True
 /api/algo/ema-confluence/history	api.algo_ema_confluence_history_delete	DELETE,OPTIONS	True

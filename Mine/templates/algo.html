@@ -23,7 +23,7 @@
     <!-- Option / Stock / Option Selling: each algo tab below belongs to one group (data-grp); Active Trade is in
          both and reads only its group's algos. algo.js: algoSetGroup / _ALGO_STOCK_TABS / _ALGO_SELLING_TABS. -->
     <!-- One row (2026-12-08): the Option / Stock / Selling switch, the group's tabs with a status dot (green = live
-         at a broker, blue = running on paper, grey = idle) and today's ₹, 📅 Events and 🧾 Brokers at the right end.
+         at a broker, blue = running on paper, grey = idle) and today's ₹, 💰 Capital, 📅 Events and 🧾 Brokers at the right end.
          algo_tabbar.js fills the dots, ₹ and counts; algo.js: algoSetGroup / _algoSyncGroupUi. -->
     <div class="ag-tab-bar agx-tabbar">
         <div class="agx-seg" role="tablist" aria-label="Algo group">
@@ -40,6 +40,8 @@
         <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock" data-tb="ema"  onclick="algoSwitch('ema-confluence')"><s class="agx-dot"></s>EMA Confluence<em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')"><s class="agx-dot"></s>Swing Momentum</button>
         <span class="agx-tabbar-r">
+            <button class="ag-btn ag-btn-strikes" id="acapOpenBtn" onclick="algoCapitalOpen()"
+                    title="How much money the live strategies need, per broker account: every strategy backtested on its live settings and lots">💰 Capital</button>
             <button class="ag-btn ag-btn-strikes" id="ebOpenBtn" onclick="ebOpen()"
                     title="RBI policy and other event days: intraday algos take no new entry from the open until 30 min after the event">📅 Events</button>
             <button class="ag-btn ag-btn-strikes" id="sbkOpenBtn" onclick="StratBrokers.open()"
@@ -174,6 +176,12 @@
 <script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }};</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
+<!-- 🧪 Backtest on a live strategy's header: the Backtest page's Combined popup, opened here on that strategy -->
+<script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
+<script src="{{ url_for('static', filename='js/backtest_combined.js') }}?v={{ sv('js/backtest_combined.js') }}"></script>
+<script src="{{ url_for('static', filename='js/algo_backtest_popup.js') }}?v={{ sv('js/algo_backtest_popup.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/algo_capital.css') }}?v={{ sv('css/algo_capital.css') }}">
+<script src="{{ url_for('static', filename='js/algo_capital.js') }}?v={{ sv('js/algo_capital.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_stbb.js') }}?v={{ sv('js/algo_stbb.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_simple_combined.js') }}?v={{ sv('js/algo_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_ema_confluence.js') }}?v={{ sv('js/algo_ema_confluence.js') }}"></script>

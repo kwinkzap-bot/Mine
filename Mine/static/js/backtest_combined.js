@@ -227,7 +227,7 @@ window.BtCombinedReport = function (o) {
         const dowEntries = dows.map((n, i) => byDow.has(i) ? { label: n, s: stats(byDow.get(i)) } : null).filter(Boolean);
         const byYear = [...groupBy(rows, r => r.entry.slice(0, 4))].sort().map(([k, v]) => ({ label: k, s: stats(v) }));
         const bySym = [...groupBy(rows, r => r.symbol)].map(([k, v]) => ({ label: k, s: stats(v) }));
-        const bySide = [...groupBy(rows, r => r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
+        const bySide = [...groupBy(rows, r => r.side === 'CE+PE' ? 'Straddle sold (CE + PE)' : r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
         const ofSid = groupBy(rows, r => r.sid);        // once, not one filter of every trade per strategy
         const byStrat = o.groups().map(g => ({ label: `<i class="bc-dot" style="background:${g.color}"></i>${esc(g.name)}`,
                                                 plain: g.name, s: stats(ofSid.get(g.id) || []) }));
@@ -453,8 +453,7 @@ window.BtCache = window.BtCache || (function () {
 (function () {
     'use strict';
 
-    const btn = document.getElementById('btCombinedBtn');
-    if (!btn) return;
+    const btn = document.getElementById('btCombinedBtn');       // absent on /algo, which loads this file for BtGroupCombined alone
 
     const $ = (id) => document.getElementById(id);
     const val = (id, d) => { const el = $(id); return el && el.value !== '' ? el.value : d; };
@@ -572,6 +571,11 @@ window.BtCache = window.BtCache || (function () {
     const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
 
     // cfg: { prefix (element ids), defs, title, subtitle, csvName, basis ('gross'|'net'), from (default From date) }
+    // /algo's (2026-12-10): selected = ids ticked at first (default all) · picks = () => [{label, title, ids}] quick ticks
+    // above the chips · about = (ticked defs) => html under them · hide = header buttons left out ('Best', 'CapBtn', 'Rbi')
+    // · deploy false = no 🚀 in ⚡ Optimize · top = (el, ctx) => void draws the popup's own panel above everything, in place of the
+    // chips (algo_capital.js); ctx: paintTop below. A def may carry sizes = [lots at each account] (its 1-lot run is booked at them) or adapt(trade) => trade | null (null = not counted), native
+    // (its trades are option trades whatever the answer says) and warnOf(answer) => a data note.
     function groupCombined(cfg) {
     const P = cfg.prefix, DEFS = cfg.defs;
     DEFS.forEach((d, i) => { d.color = d.color || COLORS[i % COLORS.length]; });
@@ -579,8 +583,8 @@ window.BtCache = window.BtCache || (function () {
     // id → {status:'idle'|'running'|'done'|'error', trades, msg, progress, warning, unpriced}
     const state = {};
     DEFS.forEach(d => { state[d.id] = { status: 'idle', trades: [] }; });
-    const selected = new Set(DEFS.map(d => d.id));
-    let running = false, cancelled = false;
+    const selected = new Set(cfg.selected || DEFS.map(d => d.id));
+    let running = false, cancelled = false, queued = new Set(), through = 0;         // queued: the rows of the run in progress (or the last), through: how many are over
     // Simple Trader: Quantman books gross (before brokerage), so Gross is its default for comparing with it.
     let basis = cfg.basis || 'gross';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -590,23 +594,29 @@ window.BtCache = window.BtCache || (function () {
 
     const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
+    const slipOf = (def) => window.BtSlip() * (def.sizes ? def.sizes.length : 1);       // each account's own trade slips
     // ── Normalise one server trade into the combined book's row ──────────────────────────────
     function norm(def, t) {
         const lv = def.lot * (t.lots || lots());
-        const gross = t.gross_pnl_rupees != null ? Number(t.gross_pnl_rupees) : Number(t.pnl || 0) * lv;
-        const net = t.pnl_rupees != null ? Number(t.pnl_rupees) : gross;
+        let gross = t.gross_pnl_rupees != null ? Number(t.gross_pnl_rupees) : Number(t.pnl || 0) * lv;
+        let net = t.pnl_rupees != null ? Number(t.pnl_rupees) : gross;
+        let n = t.lots || lots();
+        if (def.sizes) {        // 💰 Capital: the run is 1 lot; booked at the lots of every account it trades at, each paying its own brokerage
+            const one = gross / n;
+            n = def.sizes.reduce((a, x) => a + x, 0);
+            gross = one * n; net = gross - def.sizes.reduce((a, x) => a + window.BtBrokerage(x), 0);
+        }
         return {
             sid: def.id, sname: def.name, color: def.color, symbol: def.symbol,
             side: t.option_type || def.side || (t.side === 'SELL' || t.direction === 'SELL' ? 'PE' : 'CE'),
             strike: t.strike, entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
-            ep: t.entry_premium, xp: t.exit_premium, lots: t.lots || lots(), prem: t.entry_premium, lotSize: def.lot,
-            gross, brok: gross - net, nb: net, slip: window.BtSlip(), net: (basis === 'gross' ? gross : net) - window.BtSlip(), reason: t.exit_reason || '',
+            ep: t.entry_premium, xp: t.exit_premium, lots: n, prem: t.entry_premium, lotSize: def.lot,
+            gross, brok: gross - net, nb: net, slip: slipOf(def), net: (basis === 'gross' ? gross : net) - slipOf(def), reason: t.exit_reason || '',
         };
     }
 
     function applyBasis() {
-        const sl = window.BtSlip();
-        DEFS.forEach(d => state[d.id].trades.forEach(r => { r.slip = sl; r.net = (basis === 'gross' ? r.gross : r.nb) - sl; }));
+        DEFS.forEach(d => { const sl = slipOf(d); state[d.id].trades.forEach(r => { r.slip = sl; r.net = (basis === 'gross' ? r.gross : r.nb) - sl; }); });
     }
 
     function book() {
@@ -679,10 +689,10 @@ window.BtCache = window.BtCache || (function () {
             }
             if (!data.success) throw new Error(data.error || 'Backtest failed');
             const r = {
-                trades: (data.trades || []).filter(t => t.pnl != null).map(t => cfg.cache ? slim(t) : t),
+                trades: (data.trades || []).filter(t => t.pnl != null).map(t => def.adapt ? def.adapt(t) : t).filter(Boolean).map(t => cfg.cache ? slim(t) : t),
                 // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
-                excluded: data.event_excluded || [], warning: data.warning || '', from: payload.start_date,
-                unpriced: !(data.option || (data.summary && data.summary.pnl_basis === 'option')),
+                excluded: data.event_excluded || [], warning: data.warning || (def.warnOf && def.warnOf(data)) || '', from: payload.start_date,
+                unpriced: !(def.native || data.option || (data.summary && data.summary.pnl_basis === 'option')),
             };
             fill(def, r, from, to, Date.now());
             // A run with no option premiums (no ICICI login…) is shown but not kept: the next one may price it.
@@ -693,7 +703,7 @@ window.BtCache = window.BtCache || (function () {
                 Object.assign(st, prev, { warning: `re-run failed (${msg}) — showing the result from ${window.BtCache.stamp(prev.at)}` });
             } else { st.status = 'error'; st.msg = msg; }
         }
-        paintStatus(); if (cfg.cache) paintSoon(); else paintResults();
+        paintStatus(); if (cfg.cache || cfg.loading) paintSoon(); else paintResults();
     }
 
     // Drawing ~100k merged trades takes over a second, so with hundreds of rows running (cfg.cache) the report is redrawn
@@ -725,11 +735,20 @@ window.BtCache = window.BtCache || (function () {
             const fresh = todo.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key));
             if (fresh.length) todo = fresh;
         }
-        for (const d of todo) { if (cancelled) break; await runOne(d, from, to); }
+        queued = new Set(todo.map(d => d.id)); through = 0;
+        for (const d of todo) {
+            if (cancelled) break;
+            // the same strategy can be on several tabs (cfg.twins): what this run has just worked out for one is read back for the next
+            if (cfg.twins && !force) await hydrate([d], from, to);
+            if (!(cfg.twins && !force && isRun(d, key))) await runOne(d, from, to);
+            else { paintStatus(); paintSoon(); }
+            through++;
+        }
         running = false;
         if (window.BtRbi) window.BtRbi.quiet(false);
         $(P + 'Run').textContent = cfg.cache ? cfg.runLabel : 'Run again'; $(P + 'Best').disabled = false;
         if (cfg.cache) { $(P + 'Recalc').disabled = false; paintResults(); }
+        else if (cfg.loading || !book().length) paintResults();       // every one failed or was empty: do not leave "Running…" up
         paintStatus();
         return !cancelled;
     }
@@ -911,7 +930,7 @@ window.BtCache = window.BtCache || (function () {
             <td>${c.n}</td><td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
             <td class="bc-neg">${inr0(c.worst)}</td><td>${inr0(capOf(c))}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
             <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
-            <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers
+            <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers && cfg.deploy !== false
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}${cfg.cache
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-copyset="${optFront.indexOf(c)}" title="Copy every strategy of this set with its full BACKTEST settings, trades and net ₹, as text to paste">📋 Copy settings</button>` : ''}</td></tr>`;
         box.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
@@ -954,7 +973,11 @@ window.BtCache = window.BtCache || (function () {
               <button class="bt-modal-close" id="${P}Close" type="button">✕</button>
             </div>
             <div class="bt-modal-body bc-body">
+              ${cfg.top ? `<div id="${P}Load" class="bc-load" role="status" style="display:none"></div><div id="${P}Top"></div>` : ''}
+              ${cfg.picks ? `<div class="bc-picks" id="${P}Picks"></div>` : ''}
               <div class="bc-strats${cfg.compact ? ' bc-compact' : ''}" id="${P}Strats"></div>
+              ${cfg.loading && !cfg.top ? `<div id="${P}Load" class="bc-load" role="status" style="display:none"></div>` : ''}
+              ${cfg.about ? `<div id="${P}About" class="bc-about"></div>` : ''}
               ${cfg.cache ? `<div id="${P}Age" style="font-size:12px;opacity:.75;margin-bottom:6px"></div>` : ''}
               <div id="${P}Note" class="bc-note"></div>
               <div id="${P}Opt"></div>
@@ -976,6 +999,7 @@ window.BtCache = window.BtCache || (function () {
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
             meta: () => `${selected.size} of ${DEFS.length} strategies`,
             empty: () => running ? 'Running the strategies — results appear as each one finishes…'
+                : DEFS.some(d => selected.has(d.id) && state[d.id].status === 'error') ? 'No trades to show — the message above says why.'
                 : (DEFS.some(d => state[d.id].status === 'done') ? 'No trades for the selected strategies — tick rows that have run, or press Run combined.' : 'Pick strategies above and press Run combined.'),
         });
         $(P + 'Basis').addEventListener('change', (e) => { basis = e.target.value; applyBasis(); report.resetPage(); paintResults(); });
@@ -983,7 +1007,7 @@ window.BtCache = window.BtCache || (function () {
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.style.display !== 'none') close(); });
         $(P + 'Run').addEventListener('click', () => {
-            if (running) { cancelled = true; $(P + 'Run').textContent = 'Stopping…'; return; }
+            if (running) { cancelled = true; $(P + 'Run').textContent = 'Stopping…'; paintStatus(); return; }
             runAll();
         });
         if (cfg.cache) $(P + 'Recalc').addEventListener('click', () => {
@@ -1000,7 +1024,18 @@ window.BtCache = window.BtCache || (function () {
             bestNote = '';
             report.resetPage(); paintStatus(); paintResults(); paintOpt();
         });
+        if (cfg.top) {
+            $(P + 'Strats').style.display = 'none';
+            ['From', 'To'].forEach(k => $(P + k).addEventListener('change', paintTop));
+        }
         $(P + 'Best').addEventListener('click', findBest);
+        if (cfg.capital) $(P + 'CapBtn').style.display = 'none';
+        (cfg.hide || []).forEach(k => { const el = $(P + k); (el.closest('label') || el).style.display = 'none'; });
+        if (cfg.picks) $(P + 'Picks').addEventListener('click', (e) => {
+            if (e.target.closest('[data-fold]')) { chipsOpen = !chipsOpen; paintStatus(); return; }
+            const b = e.target.closest('[data-pick]'), p = b && cfg.picks()[+b.dataset.pick];
+            if (p) tickOnly(p.ids);
+        });
         $(P + 'Note').addEventListener('toggle', (e) => { if (e.target.classList.contains('bc-datanotes')) notesOpen = e.target.open; }, true);
         $(P + 'Opt').addEventListener('click', (e) => {
             const cpy = e.target.closest('[data-copyset]'), cc = cpy && optFront[+cpy.dataset.copyset];
@@ -1026,24 +1061,81 @@ window.BtCache = window.BtCache || (function () {
         paintStatus(); paintResults();
     }
 
-    let capOpen = false;
+    let opened = false, capOpen = !!cfg.capital, capMore = false, chipsOpen = false;      // cfg.capital: the 💰 panel is always there, with no button; cfg.picks: the chips are folded until asked for, so the figures come first
     function paintCap() {
         if (!capOpen || !modal) return;
-        window.BtCombinedCapital($(P + 'Cap'), DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length)
+        const list = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length);
+        if (cfg.capital) $(P + 'Cap').style.display = list.length ? '' : 'none';        // nothing to say until a row has run
+        window.BtCombinedCapital($(P + 'Cap'), list
             .map(d => ({ name: d.name, color: d.color, rows: state[d.id].trades })), { from: $(P + 'From').value, to: $(P + 'To').value, balance: balanceNow });
+        if (!cfg.capital || !list.length) return;
+        // always on show, so only its cards: the reasoning and the day table fold under one line, the book's figures stay in view
+        const box = $(P + 'Cap'), cards = box.querySelector('.bc-cards'), more = document.createElement('details');
+        more.open = capMore;
+        more.innerHTML = '<summary style="cursor:pointer">How this is worked out, and trades a day</summary>';
+        while (cards.nextSibling) more.appendChild(cards.nextSibling);
+        more.addEventListener('toggle', () => { capMore = more.open; });
+        box.appendChild(more);
     }
-    function paintResults() { if (report) report.paint(); paintCap(); }
+    function paintResults() { if (report) report.paint(); paintCap(); paintTop(); }
+    function paintTop() {
+        if (!cfg.top || !modal) return;
+        const from = $(P + 'From').value || cfg.from, to = $(P + 'To').value || todayIso(), key = from + '|' + to;
+        const ran = (id) => state[id].status === 'done' && state[id].range === key;      // run, and on the dates shown
+        cfg.top($(P + 'Top'), {
+            from, to, running, on: (id) => selected.has(id),
+            status: (id) => state[id].status === 'done' && !ran(id) ? 'idle' : state[id].status,
+            rows: (id) => ran(id) ? state[id].trades : [], since: (id) => state[id].from || from,
+            unpriced: (id) => !!state[id].unpriced, msg: (id) => state[id].msg || '',
+        });
+    }
 
     function open() {
         if (!modal) build();
         modal.style.display = 'flex';
         document.body.style.overflow = 'hidden';
-        // First open runs the combined book; afterwards the finished one is just shown.
-        if (!cfg.lazy && !running && DEFS.every(d => state[d.id].status === 'idle')) runAll();
+        // First open runs the combined book; afterwards the finished one is just shown. cfg.autoRun: the same, but rows a
+        // Best Params popup has already fetched are kept and only the others run.
+        if (cfg.autoRun) {
+            if (!opened && !running) { opened = true; openOn([...selected]); }
+        } else if (!cfg.lazy && !running && DEFS.every(d => state[d.id].status === 'idle')) runAll();
     }
+    // Tick exactly these rows; what has run stays on their chips.
+    function tickOnly(ids) {
+        selected.clear(); ids.forEach(id => selected.add(id));
+        bestNote = '';
+        if (modal) { report.resetPage(); paintStatus(); paintResults(); paintOpt(); }
+    }
+    // /algo's Backtest button: open with these rows ticked and BACKTEST the ones not yet run on the dates shown. A run still
+    // going on these rows (the popup was closed on it) carries on; one on others is stopped first.
+    async function openOn(ids) {
+        tickOnly(ids);
+        if (!modal) build();
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        if (running) {
+            if (!cancelled && ids.every(id => queued.has(id) || state[id].status === 'done')) return;      // reopened mid-run: let it go on
+            cancelled = true;
+            while (running) await new Promise(r => setTimeout(r, 200));
+        }
+        const key = ($(P + 'From').value || cfg.from) + '|' + ($(P + 'To').value || todayIso());
+        const todo = DEFS.filter(d => selected.has(d.id) && !(state[d.id].status === 'done' && state[d.id].range === key));
+        if (!todo.length) return;
+        const run = runAll(todo);
+        paintResults();         // "Running the strategies…", not the last empty message
+        await run;
+    }
+    const isOpen = () => !!modal && modal.style.display !== 'none';
     function close() {
         modal.style.display = 'none';
         document.body.style.overflow = '';
+    }
+    // Taken off the page once a run still going has stopped (runAll writes to its buttons as it ends).
+    async function remove() {
+        if (!modal) return;
+        cancelled = true; close();
+        while (running) await new Promise(r => setTimeout(r, 200));
+        modal.remove();
     }
 
     // 📅 the ticked strategies' RBI-window trades, oldest first, and the header button's count
@@ -1059,9 +1151,26 @@ window.BtCache = window.BtCache || (function () {
         b.textContent = ran ? `📅 RBI · ${rbiRows().length}` : '📅 RBI';
     }
 
+    // cfg.loading: the spinner line of a run in progress — which strategy, how many are through, and its option pricing
+    function paintLoading() {
+        const el = $(P + 'Load'), rows = DEFS.filter(d => queued.has(d.id));
+        el.style.display = running && rows.length ? '' : 'none';
+        if (!running || !rows.length) return;
+        const past = through;
+        const now = rows.find(d => state[d.id].status === 'running'), pr = now && state[now.id].progress;
+        const text = `<b>${cancelled ? 'Stopping…' : `Running backtests · ${past} of ${rows.length} finished`}</b>`
+            + (now ? `<span>${esc(now.name)}${pr && pr.total ? ` — pricing ${pr.done} of ${pr.total}` : ''}</span>` : '');
+        // the spinner element is kept, or it would jump back to its start on every repaint
+        if (!el.firstChild) el.innerHTML = '<i class="bc-spin"></i><div class="bc-load-t"></div><div class="bc-load-bar"><i></i></div>';
+        el.querySelector('.bc-load-t').innerHTML = text;
+        el.querySelector('.bc-load-bar i').style.width = (past / rows.length * 100) + '%';
+    }
+
     function paintStatus() {
         if (!modal) return;
         rbiLabel();
+        paintTop();
+        if (cfg.loading) paintLoading();
         if (cfg.cache) {
             const of = (src) => DEFS.filter(d => state[d.id].status === 'done' && state[d.id].src === src).map(d => state[d.id].at);
             const run = of('run'), board = of('board');
@@ -1074,7 +1183,7 @@ window.BtCache = window.BtCache || (function () {
             if (s.status === 'running') tag = s.progress ? `pricing ${s.progress.done}/${s.progress.total}` : 'running…';
             else if (s.status === 'done') tag = s.trades.length + ' trades';
             else if (s.status === 'error') tag = 'failed';
-            else tag = 'waiting';
+            else tag = cfg.picks && !selected.has(d.id) ? 'not run' : 'waiting';
             // `d.chip` (🔎 All Best Params): a short label on the chip, the full name on hover
             const tip = d.chip ? d.name + (s.msg || s.warning ? ' — ' + (s.msg || s.warning) : '') : (s.msg || s.warning || d.symbol + ' ' + d.side);
             return `<label class="bc-chip ${s.status}" title="${esc(tip)}">
@@ -1109,11 +1218,21 @@ window.BtCache = window.BtCache || (function () {
             }).join('');
         }
         $(P + 'Strats').querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
+        if (cfg.picks) {
+            const picks = cfg.picks();
+            $(P + 'Picks').innerHTML = picks.map((p, i) => {
+                const on = p.ids.length === selected.size && p.ids.every(id => selected.has(id));
+                return `<button type="button" class="bc-pick${on ? ' on' : ''}" data-pick="${i}" title="${esc(p.title || '')}">${esc(p.label)}</button>`;
+            }).join('') + (DEFS.length > 1 ? `<button type="button" class="bc-pick" data-fold title="Show or hide the strategies: tick any to merge them into the figures">`
+                + `${chipsOpen ? '▾' : '▸'} Choose strategies · ${selected.size} of ${DEFS.length} ticked</button>` : '');
+            $(P + 'Strats').style.display = chipsOpen || DEFS.length === 1 ? '' : 'none';
+        }
+        if (cfg.about) $(P + 'About').innerHTML = cfg.about(DEFS.filter(d => selected.has(d.id)));
         const notes = [], dataNotes = [];
         if (bestNote) notes.push(`<b>${esc(bestNote)}</b>`);
         DEFS.forEach(d => {
             const s = state[d.id];
-            if (s.status === 'error') notes.push(`<b>${esc(d.name)}</b>: ${esc(s.msg)}`);
+            if (s.status === 'error') { if (!cfg.top) notes.push(`<b>${esc(d.name)}</b>: ${esc(s.msg)}`); }      // cfg.top says it itself
             else if (s.status === 'done' && s.unpriced) dataNotes.push(`<b>${esc(d.name)}</b>: option premiums unavailable — showing index points × lot value.`);
             else if (s.status === 'done' && s.warning) dataNotes.push(`<b>${esc(d.name)}</b>: ${esc(s.warning)}`);
         });
@@ -1128,7 +1247,7 @@ window.BtCache = window.BtCache || (function () {
         if (sx.length) {
             notes.unshift(`<span class="bc-warn">SENSEX trades before ${SENSEX_OPTIONS_FROM} are excluded: no option data exists for them `
                 + `(the broker feed serves SENSEX option candles only from ${SENSEX_OPTIONS_FROM}). `
-                + `${sx.length > 1 ? 'Strategies' : 'Strategy'} ${esc(sx.map(d => d.name.split('.')[0]).join(' and '))} therefore cover that date onwards only, so the combined totals are lower than a full-history run would be.</span>`);
+                + `${cfg.top ? `The ${sx.length} SENSEX strateg${sx.length > 1 ? 'ies' : 'y'}` : `${sx.length > 1 ? 'Strategies' : 'Strategy'} ${esc(sx.map(d => d.name.split('.')[0]).join(' and '))}`} therefore cover that date onwards only, so the combined totals are lower than a full-history run would be.</span>`);
         }
         $(P + 'Note').innerHTML = notes.join('<br>');
     }
@@ -1138,34 +1257,43 @@ window.BtCache = window.BtCache || (function () {
     async function fetchRows(pred, from, to, onStatus) {
         if (running) throw new Error(`${cfg.title} is already running — let it finish or press Stop there first`);
         const defs = DEFS.filter(pred);
-        running = true; cancelled = false;
+        running = true; cancelled = false; queued = new Set(defs.map(d => d.id)); through = 0;
         rangeOverride = [from, to];
         if (modal) { $(P + 'From').value = from; $(P + 'To').value = to; }
         const key = from + '|' + to;
         try {
             for (let i = 0; i < defs.length; i++) {
                 const d = defs[i];
+                through = i;
                 if (state[d.id].status === 'done' && state[d.id].range === key) continue;
                 if (onStatus) onStatus(i, defs.length, d, null);
                 progressHook = (def, prog) => { if (onStatus) onStatus(i, defs.length, def, prog); };
                 await runOne(d, from, to);
             }
-        } finally { running = false; progressHook = null; paintStatus(); }
+        } finally { running = false; progressHook = null; paintStatus(); if (modal && cfg.loading) paintResults(); }
         return defs.map(d => ({ id: d.id, name: d.name, symbol: d.symbol, group: d.group, status: state[d.id].status,
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
-    return { open, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
+    return { open, openOn, remove, isOpen, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
     }
     window.BtGroupCombined = groupCombined;
+    if (!btn) return;       // /algo's Backtest buttons (algo_backtest_popup.js): the rest is the Backtest page's own popups
+
+    // This page's popups laid out as /algo's 🧪 Backtest one (2026-12-10, the user: "in all group also should be like Backtest
+    // popup from algo"): they run on first opening, under the spinner line, the rows folded, 💰 always on show.
+    const likeAlgo = (defs, of) => ({
+        capital: true, loading: true, autoRun: true,
+        picks: () => [{ label: of ? `All ${defs.length} of ${of}` : `All ${defs.length} strategies`, title: 'Tick every strategy', ids: defs.map(d => d.id) }],
+    });
 
     const simple = groupCombined({
-        prefix: 'bc', defs: SIMPLE_DEFS, title: 'Combined — Simple Trader', basis: 'gross', from: '2020-01-01',
+        ...likeAlgo(SIMPLE_DEFS, 'Simple Trader'), prefix: 'bc', defs: SIMPLE_DEFS, title: 'Combined — Simple Trader', basis: 'gross', from: '2020-01-01',
         subtitle: 'All selected strategies merged into one book. ₹ = premium points × lots × lot size, net of brokerage.',
         csvName: 'combined_simpler_trader.csv',
     });
     const stb = STB_DEFS.length ? groupCombined({
-        prefix: 'bcs', defs: STB_DEFS, title: 'Combined — ST Touch Break', basis: 'net', from: '2026-11-01',
+        ...likeAlgo(STB_DEFS, 'ST Touch Break'), prefix: 'bcs', defs: STB_DEFS, title: 'Combined — ST Touch Break', basis: 'net', from: '2026-11-01',
         subtitle: 'Every ticked ST Touch Break row merged into one book, each BACKTESTed with its own timeframe and numbers (NIFTY, premium ≈250, no premium stop). ₹ = premium points × lots × lot size.',
         csvName: 'combined_st_touch_break.csv',
     }) : null;
@@ -1253,21 +1381,21 @@ window.BtCache = window.BtCache || (function () {
                                  compounding: false, start_capital: 25000, per_lot: 0 }) };
     };
     let hs = null, tst = null;
-    const hsGroup = () => hs || (hs = groupCombined({
-        prefix: 'bch', defs: hsDefs(), title: 'Combined — Hull Suite', basis: 'net', from: '2020-01-01',
+    const hsGroup = () => hs || (hs = (defs => groupCombined({
+        ...likeAlgo(defs, 'Hull Suite'), prefix: 'bch', defs, title: 'Combined — Hull Suite', basis: 'net', from: '2020-01-01',
         subtitle: 'Every ticked 🌀 Hull Suite ★ row merged into one book, each BACKTESTed with its own timeframe and numbers (NIFTY, premium ≈250, no premium stop). ₹ = premium points × lots × lot size.',
         csvName: 'combined_hull_suite.csv',
-    }));
-    const tstGroup = () => tst || (tst = groupCombined({
-        prefix: 'bct', defs: tstDefs(), title: 'Combined — 3 SuperTrend', basis: 'net', from: '2020-01-01',
+    }))(hsDefs()));
+    const tstGroup = () => tst || (tst = (defs => groupCombined({
+        ...likeAlgo(defs, '3 SuperTrend'), prefix: 'bct', defs, title: 'Combined — 3 SuperTrend', basis: 'net', from: '2020-01-01',
         subtitle: 'Every ticked 🟢 3 SuperTrend ★ row merged into one book, each BACKTESTed with its own index, timeframe, numbers and trend filters (premium ≈500 SENSEX / ≈250 NIFTY). ₹ = premium points × lots × lot size.',
         csvName: 'combined_3_supertrend.csv',
-    }));
+    }))(tstDefs()));
 
     // 🧩 All groups: every row of every group that has its own Combined popup — 🎓 Simple Trader 1-7, 🧲 ST Touch
     // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★, 🎓 ALL Indicators ★ — in one popup, one section (with its own tick box) per group. The defs
-    // are copies (groupCombined colours them), so the group popups keep their own colours and runs. Nothing runs on
-    // open: Run combined backtests the ticked rows not yet run for the dates, then all of them again once every one has.
+    // are copies (groupCombined colours them), so the group popups keep their own colours and runs. The first
+    // opening runs every row; Run again backtests the ticked rows not yet run for the dates, then all of them again once every one has.
     // ⚖ vs Live rows (backtest.js, the Best Params popup): the live rows of a board's own group and index, backtested
     // on the board's dates. strategy = the board's (st_touch_break · hull_suite · triple_st); null = no live group.
     window.BtLiveRows = function (strategy, symbol) {
@@ -1286,15 +1414,14 @@ window.BtCache = window.BtCache || (function () {
         sets.forEach(([g, ds]) => ds.forEach(d => defs.push({ ...d, group: g, name: (g === '🎓 Simple Trader' ? 'ST ' : '') + d.name })));
         defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
         return groupCombined({
-            prefix: 'bca', defs, title: 'Combined — All groups', basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
+            ...likeAlgo(defs, ''), prefix: 'bca', defs, title: 'Combined — All groups', basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
             subtitle: 'Every row of 🎓 Simple Trader, 🧲 ST Touch Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★ and 🎓 ALL Indicators ★ — tick rows or whole groups, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_groups.csv',
         });
     })());
     // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "Yes, add Combined"): the /backtest group of that name as one
     // Combined popup — its rows in the /algo tab's serial order, each the very def the All groups popup runs for the entry
-    // the copy came from (window.BT_PF_SETS, backtest.js), sectioned by family. Nothing runs on open; Run combined
-    // BACKTESTs the ticked rows, ⚡ Optimize as every group popup.
+    // the copy came from (window.BT_PF_SETS, backtest.js), sectioned by family. The first opening BACKTESTs them all, ⚡ Optimize as every group popup.
     const pfPopups = {};
     const pfGroup = id => pfPopups[id] || (pfPopups[id] = (() => {
         const set = (window.BT_PF_SETS || {})[id], ST = window.BT_PF_ST || [];
@@ -1317,7 +1444,7 @@ window.BtCache = window.BtCache || (function () {
         defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
         const title = set ? set.title : id;
         return groupCombined({
-            prefix: 'bcp' + id, defs, title: 'Combined — ' + title, basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
+            ...likeAlgo(defs, title), prefix: 'bcp' + id, defs, title: 'Combined — ' + title, basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
             subtitle: `The ${defs.length} rows of ${title} (the /algo tab of that name), in its order — tick rows or whole families, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.`,
             csvName: `combined_${id}.csv`,
         });
@@ -1404,6 +1531,9 @@ window.BtCombinedOptimize.note = function (r, n, noun) {
         + (c > 1 ? `; the best single ${noun} alone: ${isFinite(r.single.score) ? r.single.score.toFixed(2) : '∞'}` : `; no ${noun} added to it improved that`)
         + '). Only those are ticked.';
 };
+
+/* Round-trip brokerage of an option trade by lots — the server's brokerage_for (st_bb_rsi_engine.py). */
+window.BtBrokerage = (lots) => lots <= 5 ? ({ 1: 103, 2: 158, 3: 213, 4: 268, 5: 330 }[Math.max(1, Math.floor(lots))] || 103) : 330 + (Math.floor(lots) - 5) * 62;
 
 /* 📈 Avg return a year — the 💰 panel's card (2026-12-08, the user): net P&L ÷ the years backtested (From → To) = P&L a
  * year, ÷ the total capital needed = how many times the capital the book makes in a year (1× = doubles it). */
@@ -1496,13 +1626,16 @@ window.BtCapitalNeeder = function (lists) {
     const er = Uint16Array.from(ev, x => x[1]), ed = Float64Array.from(ev, x => x[2]);
     const rr = Uint16Array.from(tr, x => x[1]), rv = Float64Array.from(tr, x => x[2]);
     const sel = new Uint8Array(lists.length);
-    return (idx) => {
+    const parts = (idx) => {
         sel.fill(0); idx.forEach(j => { sel[j] = 1; });
-        let cur = 0, peak = 0, cum = 0, hi = 0, dd = 0;
-        for (let k = 0; k < ed.length; k++) if (sel[er[k]]) { cur += ed[k]; if (cur > peak) peak = cur; }
+        let cur = 0, peak = 0, at = '', cum = 0, hi = 0, dd = 0;
+        for (let k = 0; k < ed.length; k++) if (sel[er[k]]) { cur += ed[k]; if (cur > peak + 1e-6) { peak = cur; at = ev[k][0]; } }
         for (let k = 0; k < rv.length; k++) if (sel[rr[k]]) { cum += rv[k]; if (cum > hi) hi = cum; else if (hi - cum > dd) dd = hi - cum; }
-        return peak + dd;
+        return { peak, at, dd, net: cum };
     };
+    const need = (idx) => { const r = parts(idx); return r.peak + r.dd; };
+    need.parts = parts;         // ① premium open at once (and when), ② drawdown buffer, and the book's net
+    return need;
 };
 
 /* 💰 Capital needed for a Combined popup — the same reading as "Combined — Best Params"
@@ -1662,7 +1795,7 @@ window.BtFoldH4 = (function () {
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const inr = (v, sign) => (v < 0 ? '-' : (sign && v > 0 ? '+' : '')) + '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN');
-    const brokerage = (lots) => lots <= 5 ? ({ 1: 103, 2: 158, 3: 213, 4: 268, 5: 330 }[Math.max(1, Math.floor(lots))] || 103) : 330 + (Math.floor(lots) - 5) * 62;
+    const brokerage = window.BtBrokerage;
     const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
     const DIRS = { both: [true, true], long: [true, false], short: [false, true] };
 

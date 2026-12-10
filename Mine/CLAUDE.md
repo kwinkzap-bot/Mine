@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 731 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 732 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -1292,6 +1292,55 @@ premium ₹), the beam climbs on return until it clears the bar, then grows the 
 a **📈 Highest return a year** pick is added; when none reaches it only the 5 highest are listed and the note says "NO set found earns …".
 Cache key `opt|v2|min<x>`. The other Combined popups pass no `minReturn`: same search, same answers. Checked on synthetic books (12 rows =
 brute force; 628 rows ~110 s); whether the real rows can reach 2.5× is not known (the old picks read 0.27-0.77×).
+
+## 🧪 Backtest popup on every live strategy (2026-12-10)
+
+The user: "instead of backtest button link, if we click it open the popup with combined popup and display the data as per that live
+algo". Each chassis strategy's header (Simple Trader 1-7, 🏆, ⭐, 📈) and the ATM Straddle's has a **🧪 Backtest** button in place of
+the `Backtest ↗` link: `algoBacktestOpen(set)` (`static/js/algo_backtest_popup.js`) opens the Backtest page's 🧩 Combined popup on
+/algo with **every strategy of the tab ticked** and runs them one after another at once, 2020-01-01 → today, **1 lot**, net of
+brokerage (the same evening, the user: "start run the Run logic for all 18"; it first opened on the one strategy alone). The 💰 capital
+panel is always on show instead of behind its button (`cfg.capital`; its reasoning folds), not for the straddle (margin). Reopening
+mid-run lets the run go on, and what has run is kept until the page reloads, the day changes or a setting does. "Choose strategies"
+unfolds the ticks. 30-Min Fakeout and EMA Confluence never had a Backtest link and have no button.
+
+* **What is sent = the live settings** (`service/live_backtest_defs.py`, pure; `GET /api/algo/backtest-defs/<simple|ar1|bs1|hr1|straddle>`,
+  read-only, +1 rule, inventory 732): the spec under its `ST<n>_*` / `STR_*` env values, read at each click. A test posts every row to
+  its route and holds the engine arguments equal to what ⚖ Compare builds for live (`tests/test_live_backtest_defs.py`), so **a new
+  spec field must be added to `spec_def` too**. An edited setting is named under the title (ⓘ), and so is one the route cannot take:
+  3 SuperTrend has no premium / SL boxes and fixed R:R / break / confirm choices, Hull Suite has no premium trail. The straddle
+  reads 1-minute closes where live polls.
+* `backtest_combined.js` on /algo: its page button is missing there, so only `window.BtGroupCombined` is exported. New `cfg` options
+  `selected`, `picks`, `about`, `hide`, `deploy`, `capital`, `loading` (the spinner line: k of n finished, the strategy running); def options `adapt`, `native`, `warnOf`; `openOn(ids)` and `remove()`. **/backtest's
+  own group popups take the same layout** (`likeAlgo`, the same evening, the user: "in all group also should be like Backtest popup
+  from algo"): 🧩 All groups (103 rows, ~7 min on a warm cache), Simple Trader, ST Touch Break, Hull, 3 SuperTrend, 🏆 / ⭐ / 📈 run
+  every row on their FIRST opening (`autoRun`; reopening keeps the ticks and starts nothing), spinner line, rows folded, 💰 always on.
+  🔎 All Best Params and Candle Breakout's popup are unchanged. A run in which every row failed no longer leaves "Running the strategies…" up (all group popups).
+* Checked on a stand-in server (disk caches, no broker): 📈's 18 rows read the same trade counts, ₹ and drawdown as /backtest's own
+  📈 Combined under the same cache; the straddle's ₹ and drawdown equal its route's summary. Needs ICICI logged in for the NIFTY-future
+  rows and the straddle, as on /backtest.
+
+## 💰 Capital popup on /algo (2026-12-10)
+
+The user: "one button near the Events … calculate all the live algo strategies … how much capital need to run this … like backtest popup, list
+everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` (`static/js/algo_capital.js` + `.css`): the 🧩 Combined popup
+(`BtGroupCombined`) over every chassis tab's live settings (`/api/algo/backtest-defs/<set>`), 2020-01-01 → today. No new route. Opens on what is
+**live now** and runs it; "Every tab · 91" or a tab's Calculate adds the rest. Runs are cached per row (`cfg.cache`; 🔄 Recalculate re-runs).
+
+* **Capital = ① most premium open at once + ② max drawdown** (net of brokerage, before slippage), the 💰 panel's reading, **per broker account at its
+  own lots, then added up**: money at one account cannot cover another. Strategies with no account are one separate book at 1 lot. A row runs at 1 lot
+  and is booked at each account's lots (`def.sizes`), brokerage re-read from `BtBrokerage` (a test holds it to `brokerage_for`).
+* Tabs do not add: By tab / Every strategy rows are each one's capital **if it ran alone**; only the headline is for the ticked set together.
+* A failed or unpriced strategy is named above the tables and is NOT in the figure, so the need reads low until it runs (Simple Trader 4 / 5 need
+  the NIFTY future, so ICICI logged in). Not counted at all: 30-Min Fakeout, ATM Straddle, EMA Confluence, Swing Momentum (share value or margin).
+* New `BtGroupCombined` options: `cfg.top` (own panel above the report), `cfg.twins` (the same strategy on two tabs runs once), `def.sizes`.
+* Checked on a stand-in server with cached candles (no ICICI): Simple Trader × 1 lot = ₹74,850 without strategies 4 and 5, equal to the 🧪 popup's 💰
+  panel. Not yet seen on the real app.
+* **🧾 Brokers is one table (same night, the user OK'd the mockup)**: `StratBrokers.open()` = tabs down, accounts across, lots in the cell (type to
+  re-size, ✕ removes, + adds; add and remove confirm). It replaced one card per account + a Paper card, whose per-strategy lists were dead: every spec
+  belongs to a tab's broker set. Filled cell = real orders go there; dashed = assigned but the tab is on Paper or the account is off. The old card counted
+  assigned-but-paper strategies as live (44 for 7). Today's live and paper ₹ are never added together. The Live / Paper switch stays on the tab.
+  Checked on a stand-in with an in-memory env file (add, re-size, refused 99 lots, remove), ocean and dark themes, phone width.
 
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
