@@ -1,12 +1,8 @@
-/* algo.js — Algo page: Active Trade (2nd Candle, TMF, CPR, Simple Trader, ST Touch Break) + 2nd Candle + 30-Min Fakeout + CPR Logic + EMA Confluence + Swing Momentum tabs */
+/* algo.js — Algo page: the tab switch, Active Trade (every algo's trades today), ⚖ Compare and the Swing Momentum tab */
 'use strict';
 
-let _scStatusTimer     = null;
-let _scHistoryTimer    = null;
-let _scLastEntryTime   = null;  // tracks last seen entry_time to detect trade changes
-let _scLastActiveFlag  = false; // tracks last seen active flag
 let _activeTimer       = null;
-const _ALGO_TABS = ['active', 'sc', 'tmf', 'cpr', 'straddle',
+const _ALGO_TABS = ['active', 'tmf', 'straddle',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
@@ -27,110 +23,12 @@ let _algoGroup = (() => {
     try { return _algoGroupOk(localStorage.getItem('algo_group')); } catch { return 'option'; }
 })();
 
-// Round-trip charges are computed per trade from its own premium turnover
-// (ZerodhaCharges, static/js/algo_charges.js) — a ₹250 option and a ₹40 one do
-// not cost the same, which the old flat ₹135-a-lot figure could not express.
-// The performance dashboards express ₹ P&L on a single-lot basis
-// (opt_pnl_pts × lot_size), so charges are worked out on one lot to match.
-
 // NIFTY lot size — fallback when a trade record has no lot_size field.
 const _NIFTY_LOT_SIZE = 65;
 
-// Unrealised ₹ for an open trade: (opt LTP − opt entry) × lot size.
-function _activeOpenPnlInr(trade, live) {
-    const optEntry = live && live.opt_entry_price != null
-        ? live.opt_entry_price : (trade ? trade.opt_entry_price : null);
-    const optCur = live ? live.opt_current_price : null;
-    if (optCur == null || optEntry == null) return null;
-    return (optCur - optEntry) * ((trade && trade.lot_size) ?? _NIFTY_LOT_SIZE);
-}
-
-// Option-premium tiles (Opt Entry / Opt LTP / Opt P&L) shared by every algo
-// tab's Active Trade grid.
-function _algoOptTiles(trade, live) {
-    const optEntry = live && live.opt_entry_price != null
-        ? live.opt_entry_price : trade.opt_entry_price;
-    const optCur = live ? live.opt_current_price : null;
-    const optPnl = _activeOpenPnlInr(trade, live);
-    return [
-        { label: 'Opt Entry',    value: optEntry != null ? '₹' + _num(optEntry) : '—' },
-        { label: 'Opt LTP',      value: optCur   != null ? '₹' + _num(optCur)   : '…' },
-        { label: 'Opt P&L (₹)', value: optPnl   != null ? _algoFmtInr(optPnl)   : '…',
-          cls: _algoPnlCls(optPnl) },
-    ];
-}
-
-// Which pair of price fields a trade books its ₹ P&L on: every option tab
-// (2nd Candle) trades a bought option.
-function _algoTradeLegs(t) {
-    if (!t) return null;
-    if (t.opt_pnl_inr != null || t.opt_entry_price != null) {
-        return { inr: t.opt_pnl_inr, entry: t.opt_entry_price, exit: t.opt_exit_price };
-    }
-    return null;
-}
-
-// Round-trip Zerodha charges (₹) for one completed trade, on the single-lot
-// basis the ₹ P&L itself uses. Both entry and exit are option legs, always
-// bought first (CE for a BUY signal, PE for a SELL), so entry is the buy leg.
-function _algoChargeParts(t) {
-    const legs = _algoTradeLegs(t);
-    if (!legs) return null;
-    return ZerodhaCharges.breakdownForTrade({
-        segment: 'option',
-        entry:   legs.entry,
-        exit:    legs.exit,
-        qty:     (t.lot_size ?? _NIFTY_LOT_SIZE),
-    });
-}
-
-function _algoCharges(t) {
-    const parts = _algoChargeParts(t);
-    return parts ? parts.total : 0;
-}
-
-// Realised ₹ for a completed trade, net of those charges.
-function _algoNetInr(t) {
-    const legs = _algoTradeLegs(t);
-    if (!legs || legs.inr == null) return 0;
-    return (Number(legs.inr) || 0) - _algoCharges(t);
-}
-
-// Total charges across a set of completed trades — the dashboards' Charges tile.
-function _algoChargesTotal(trades) {
-    return (trades || []).reduce((sum, t) => sum + _algoCharges(t), 0);
-}
-
-// "+₹1,908 (-₹79)" — net P&L with the charge that came out of it in brackets,
-// the shape every executed-trade grid in the app now uses.
-function _algoNetInrCell(t) {
-    const legs = _algoTradeLegs(t);
-    if (!legs || legs.inr == null) return '—';
-    const chg = _algoCharges(t);
-    return DataGrid.inr(_algoNetInr(t)) +
-           (chg ? ` (-₹${Math.round(chg).toLocaleString('en-IN')})` : '');
-}
-
-// Hover text for that cell: the gross figure, then the charge itemised the way
-// the contract note itemises it, so a figure here can be reconciled line by
-// line against the real note rather than taken on trust.
-function _algoNetInrTip(t) {
-    const legs = _algoTradeLegs(t);
-    if (!legs || legs.inr == null) return '';
-    const p = _algoChargeParts(t);
-    if (!p || !p.total) return '';
-    const qty = t.lot_size ?? _NIFTY_LOT_SIZE;
-    return `Gross ${DataGrid.inr(legs.inr)} − charges ₹${p.total.toFixed(2)}\n` +
-           `Buy ${legs.entry} · Sell ${legs.exit} · Qty ${qty}\n` +
-           `Brokerage ₹${p.brokerage.toFixed(2)} · STT ₹${p.stt.toFixed(2)} · ` +
-           `Txn ₹${p.txn.toFixed(2)} · GST ₹${p.gst.toFixed(2)} · ` +
-           `Stamp ₹${p.stamp.toFixed(2)} · SEBI ₹${p.sebi.toFixed(2)}`;
-}
-
 // ── Active Trade tab (every intraday live algo consolidated) ─────────────────
-// The algos keep their books in different shapes — 2nd Candle a single
-// `active_trade` on one lot, 30-Min Fakeout a per-stock map of cash
-// positions, CPR Logic / Simple Trader / ST Touch Break a day's trade list
+// The algos keep their books in different shapes — 30-Min Fakeout a per-stock
+// map of cash positions, Simple Trader / ST Touch Break a day's trade list
 // with one leg per account — so each source names an `open` and a `done`
 // reader that turn its own status / history into the two shapes this tab
 // draws. Everything below them reads only those shapes.
@@ -142,7 +40,7 @@ function _algoNetInrTip(t) {
 
 const _ACTIVE_LOT = _NIFTY_LOT_SIZE;
 
-// "12:39" (CPR / Simple Trader) or an ISO stamp (2nd Candle / TMF) → a sortable
+// "12:39" (Simple Trader) or an ISO stamp (TMF) → a sortable
 // local ISO string for today's trades.
 function _activeIso(v) {
     if (v == null || v === '') return '';
@@ -195,38 +93,6 @@ function _activeDoneRow(src, d) {
 }
 
 // ── per-algo readers ──
-function _scOpen(src, data) {
-    const trade = data && data.active && data.state ? data.state.active_trade : null;
-    if (!trade) return [];
-    const live = data.live || null;
-    return [{
-        label: src.label, mode: trade.mode || 'paper', direction: trade.direction,
-        instrument: `${trade.option_type ?? ''} ${trade.strike ?? '—'}`.trim(),
-        entrySpot: trade.entry_spot, liveSpot: live ? live.spot : undefined,
-        sl: trade.sl_level, target: trade.target_level,
-        entryPx: live && live.opt_entry_price != null ? live.opt_entry_price : trade.opt_entry_price,
-        ltp: live ? live.opt_current_price : undefined,
-        pnl: _activeOpenPnlInr(trade, live) ?? undefined,
-        entryTime: trade.entry_time ? _fmtTimeOnly(trade.entry_time) : '—',
-    }];
-}
-
-function _scDone(src, t) {
-    const pts = t.opt_pnl_pts ?? (t.opt_exit_price != null && t.opt_entry_price != null
-        ? +(t.opt_exit_price - t.opt_entry_price).toFixed(2) : null);
-    return _activeDoneRow(src, {
-        mode: t.mode || 'paper',
-        // Paper as every other paper row reads; a live trade names its accounts (history `legs`).
-        account: (t.mode || 'paper') === 'paper' ? 'Paper'
-            : (Object.values(t.legs || {}).map(l => l && (l.name || l.broker)).filter(Boolean).join(', ') || '—'),
-        direction: t.direction, instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
-        entryTime: t.entry_time, exitTime: t.exit_time,
-        entryPx: t.opt_entry_price, exitPx: t.opt_exit_price, pts,
-        gross: t.opt_pnl_inr != null ? Number(t.opt_pnl_inr) : null,
-        charges: _algoCharges(t), tip: _algoNetInrTip(t), reason: t.reason,
-    });
-}
-
 function _tmfOpen(src, data) {
     const stocks = (data && data.stocks) || {};
     return Object.entries(stocks).filter(([, s]) => s.phase === 'in_position').map(([sym, s]) => {
@@ -256,7 +122,7 @@ function _tmfDone(src, t) {
     });
 }
 
-// CPR Logic, Simple Trader and ST Touch Break: a day's trade list, one leg per account.
+// Simple Trader and ST Touch Break: a day's trade list, one leg per account.
 // A trade bought at two brokers is two rows: two orders, each with its own fill time, price
 // and brokerage. A leg that never filled (refused, no lots flag) is not a row.
 function _tradedLegs(t) {
@@ -269,24 +135,23 @@ function _tradedLegs(t) {
 function _legsOpen(src, data) {
     const st = (data && data.state) || {};
     const trades = (st.day && st.day.trades) || [];
-    const cpr = src.kind === 'cpr';
     return trades.filter(t => t.status === 'open').flatMap(t => {
         const legs = _tradedLegs(t);
         const base = {
-            label: src.label, mode: t.mode || 'paper', direction: _activeDir(cpr ? t.trade : t.type),
+            label: src.label, mode: t.mode || 'paper', direction: _activeDir(t.type),
             instrument: t.option ? `${t.option.type} ${t.option.strike}` : '—',
-            entrySpot: cpr ? t.fill : t.index_entry, liveSpot: st.spot,
+            entrySpot: t.index_entry, liveSpot: st.spot,
             // Hull Suite carries its index stop (cost after breakeven) and target; ST Touch Break its SuperTrend line
-            sl: cpr ? t.sl : (t.cur_stop ?? t.stop_line), target: cpr || t.target != null ? t.target : undefined,
+            sl: t.cur_stop ?? t.stop_line, target: t.target ?? undefined,
         };
-        if (!legs.length) return [Object.assign(base, { account: '—', entryTime: _activeClock(cpr ? t.fill_time : t.entry_time) })];
+        if (!legs.length) return [Object.assign(base, { account: '—', entryTime: _activeClock(t.entry_time) })];
         return legs.map(l => {
             const L = _activeLegs({ legs: [l] });
             return Object.assign({}, base, {
                 account: l.name || '—',
                 entryPx: L.entry, ltp: l.open === false ? (l.exit ?? undefined) : (L.ltp ?? undefined),
                 pnl: L.mtm ?? undefined,
-                entryTime: _activeClock(l.entry_time || (cpr ? t.fill_time : t.entry_time)),
+                entryTime: _activeClock(l.entry_time || t.entry_time),
             });
         });
     });
@@ -294,7 +159,7 @@ function _legsOpen(src, data) {
 
 function _legsDone(src, t) {
     const legs = _tradedLegs(t);
-    const tradeTime = src.kind === 'cpr' ? t.fill_time : t.entry_time;
+    const tradeTime = t.entry_time;
     const base = { mode: t.mode, direction: _activeDir(t.side), instrument: `${t.option_type ?? ''} ${t.strike ?? '—'}`.trim(),
                    reason: t.result };
     if (legs.length <= 1) {
@@ -362,35 +227,12 @@ function _emacDone(src, t) {
     });
 }
 
-// CPR Logic's status carries no current premium for an open leg (only its entry), so its LTP / P&L
-// read '…' until the exit. Before the reader runs, each open leg is marked to the option's last price
-// (GET /api/option-ltp, read-only): `ltp`, and `mtm` = (ltp − entry) × qty — what _activeLegs reads.
-function _cprMarkLegs(data) {
-    const trades = (((data || {}).state || {}).day || {}).trades || [];
-    const open = trades.filter(t => t.status === 'open' && t.option);
-    return Promise.all(open.map(t =>
-        fetch(`/api/option-ltp?symbol=NIFTY&strike=${t.option.strike}&option_type=${t.option.type}`)
-            .then(r => r.ok ? r.json() : null).catch(() => null)
-            .then(d => {
-                if (!d || !d.success || !(d.ltp > 0)) return;
-                Object.values(t.legs || {}).forEach(l => {
-                    if (!l.open || l.entry == null) return;
-                    l.ltp = d.ltp;
-                    l.mtm = +((d.ltp - l.entry) * (Number(l.qty) || (Number(l.lots) || 1) * _ACTIVE_LOT)).toFixed(2);
-                });
-            }))).then(() => data);
-}
-
 // `group` is the Option / Stock group whose Active Trade tab reads the source (default option).
 const _ACTIVE_SOURCES = [
-    { label: '2nd 30s Candle', url: '/api/algo/sc/status', histUrl: '/api/algo/sc/history',
-      open: _scOpen, done: _scDone },
     { label: '30-Min Fakeout', group: 'stock', url: '/api/algo/thirty-min-fakeout/status',
       histUrl: '/api/algo/thirty-min-fakeout/history', open: _tmfOpen, done: _tmfDone },
     { label: 'EMA Confluence', group: 'stock', url: '/api/algo/ema-confluence/status',
       histUrl: '/api/algo/ema-confluence/history', open: _emacOpen, done: _emacDone },
-    { label: 'CPR Logic', kind: 'cpr', url: '/api/algo/cpr-logic/status', histUrl: '/api/algo/cpr-logic/history',
-      open: _legsOpen, done: _legsDone, mark: _cprMarkLegs },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
         label: `Simple Trader ${n}`, url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
@@ -474,7 +316,7 @@ function _activeFetchAll(btn) {
     const getJson = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
     const group = _algoGroup;
     const reqs = _ACTIVE_SOURCES.filter(s => (s.group || 'option') === group).map(s =>
-        Promise.all([getJson(s.url).then(d => d && s.mark ? s.mark(d) : d), getJson(s.histUrl)])
+        Promise.all([getJson(s.url), getJson(s.histUrl)])
             .then(([data, hist]) => ({ src: s, data, hist })));
     Promise.all(reqs).then(results => {
         if (group !== _algoGroup) return;   // the group was switched while this was in flight
@@ -644,9 +486,7 @@ function _activeRenderHistory(trades) {
 // did. 30-Min Fakeout is per stock (basis 'equity': ₹ = points × the leg's own qty).
 const _CMP_KEYS = () => _CMP_ALL_KEYS().filter(k => (k.key === 'tmf' ? 'stock' : algoGroupOf(k.key)) === _algoGroup);
 const _CMP_ALL_KEYS = () => [
-    { key: 'sc', label: '2nd 30s Candle' },
     { key: 'tmf', label: '30-Min Fakeout' },
-    { key: 'cpr', label: 'CPR Logic' },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ key: 'st' + n, label: `Simple Trader ${n}` })),
     ...(window.MINE_TABS || []).map((m, i) =>
         ({ key: 'st' + m.n, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
@@ -739,7 +579,7 @@ function _cmpEsc(v) {
 
 // Live and backtest P&L of one algo's rows, on the same footing: 1 lot, before charges. With the
 // backtest priced on the option (r.basis 'option') both sides are ₹ = (premium out − in) × lot —
-// every leg here is a BOUGHT option. Index-only (CPR, or no Breeze) both sides are index points.
+// every leg here is a BOUGHT option. Index-only (no Breeze) both sides are index points.
 // The route names the lot (r.lot: SENSEX 20, BANKNIFTY 30 — ST Touch Break / 3 SuperTrend tabs too).
 const _CMP_SENSEX = new Set(['st6', 'st7']);
 function _cmpPnl(k, r) {
@@ -823,7 +663,7 @@ function _cmpRender(keys, results) {
     return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
-        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. CPR Logic's backtest leg is the ≈₹200 strike read on Fyers 1-minute bars where the index crossed. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
+        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
 }
 
 function _cmpBlock(k, r) {
@@ -896,53 +736,6 @@ const _ALGO_REASON_TONE = {
     RANGE_RECLAIM: 'info',
 };
 
-// ── Executed-trade history grid — shared by every algo tab ────────────────────
-// Every option tab renders the same table; they differ in exactly one thing,
-// so that is the only parameter: which delete handler the row button calls.
-function _algoHistoryGrid(trades, { onDelete } = {}) {
-    // Newer trades store points; older rows only carry the two prices.
-    const pts = t => t.opt_pnl_pts ?? (
-        t.opt_exit_price != null && t.opt_entry_price != null
-            ? +(t.opt_exit_price - t.opt_entry_price).toFixed(2) : null);
-
-    return DataGrid.render({
-        rows: trades,
-        empty: 'No completed trades',
-        columns: [
-            { label: 'Date',
-              format: (_, t) => t.date || (t.entry_time ? t.entry_time.slice(0, 10) : '—') },
-            { key: 'entry_time', label: 'Entry Time', format: v => v ? _fmtTimeOnly(v) : '—' },
-            { key: 'exit_time',  label: 'Exit Time',  format: v => v ? _fmtTimeOnly(v) : '—' },
-            { label: 'Strike',
-              format: (_, t) => `${t.strike ?? '—'} ${t.option_type ?? ''}`.trim() },
-            { key: 'opt_entry_price', label: 'Opt Entry', format: DataGrid.rupees },
-            { key: 'opt_exit_price',  label: 'Opt Exit',  format: DataGrid.rupees },
-            { key: 'entry_spot', label: 'N Entry', format: v => '₹' + _num(v) },
-            { key: 'exit_spot',  label: 'N Exit',  format: v => '₹' + _num(v) },
-            { key: 'pnl_pts', label: 'N Pts', strong: true,
-              format: v => v == null ? '—' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + ' pts',
-              // Matches the original `(pnl_pts || 0) >= 0` — a missing value
-              // shows a dash but still reads as non-negative.
-              tone: v => (v || 0) >= 0 ? 'pos' : 'neg' },
-            { label: 'Opt Pts', strong: true,
-              format: (_, t) => DataGrid.points(pts(t)),
-              tone:   (_, t) => DataGrid.sign(pts(t)) },
-            // Net of Zerodha charges — no separate brokerage column, the cost
-            // comes out of the P&L itself and shows in brackets after it.
-            { key: 'opt_pnl_inr', label: 'Net Opt P&L (Bro)', strong: true,
-              format: (_, t) => _algoNetInrCell(t),
-              tone:   (_, t) => t.opt_pnl_inr == null ? '' : DataGrid.sign(_algoNetInr(t)),
-              title:  (_, t) => _algoNetInrTip(t) },
-            { key: 'reason', label: 'Reason',
-              format: r => (r || '').replace(/_/g, ' '),
-              badge:  r => _ALGO_REASON_TONE[r] || 'neutral' },
-            { label: '', cellClass: 'ag-hist-td-del',
-              render: (_, t) => `<button class="ag-hist-del-btn" title="Delete record"` +
-                  ` onclick="${onDelete}('${(t.entry_time || '').replace(/"/g, '&quot;')}')">&#128465;</button>` },
-        ],
-    });
-}
-
 function algoLoad() {
     const hash = location.hash.replace('#', '');
     if (hash === 'stock' || hash === 'option' || hash === 'selling') { algoSetGroup(hash); }
@@ -950,50 +743,6 @@ function algoLoad() {
         if (hash === 'active') _algoGroup = 'option';
         algoSwitch(_ALGO_TABS.includes(hash) ? hash : 'active');
     }
-    _algoLoadStrikeModes();
-}
-
-// ── Strike-selection mode (dropdown next to the Δ Strikes button) ─────────────
-// 'premium250' (default): strike whose premium is nearest ₹250.
-// 'premium':            strike priced inside ₹300–350, nearest ₹300.
-// 'delta':              classic ±0.90-delta strike with the ₹500 premium cap.
-
-const _ALGO_STRIKE_MODE_SELECTS = {
-    sc: 'scStrikeMode',
-};
-
-function _algoLoadStrikeModes() {
-    Object.entries(_ALGO_STRIKE_MODE_SELECTS).forEach(([algo, id]) => {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        fetch(`/api/algo/${algo}/strike-mode`)
-            .then(r => r.json())
-            .then(d => { if (d.success && d.mode) sel.value = d.mode; })
-            .catch(() => {});
-    });
-}
-
-function _algoSetStrikeMode(algo, sel) {
-    const mode = sel.value;
-    sel.disabled = true;
-    fetch(`/api/algo/${algo}/strike-mode`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ mode }),
-    })
-        .then(r => r.json())
-        .then(d => {
-            sel.disabled = false;
-            if (!d.success) {
-                alert('Failed to save strike mode: ' + (d.error || 'Unknown error'));
-                _algoLoadStrikeModes();   // revert to server value
-            }
-        })
-        .catch(e => {
-            sel.disabled = false;
-            alert('Request failed: ' + e);
-            _algoLoadStrikeModes();
-        });
 }
 
 // ── Start | Stop switch (2026-12-08 night): one toggle in place of two buttons, styled as Live | Paper ──
@@ -1055,26 +804,16 @@ function algoSwitch(tab) {
     });
     // Active Trade's address names its group: #active (Option) / #stock / #selling.
     history.replaceState(null, '', '#' + (tab === 'active' && _algoGroup !== 'option' ? _algoGroup : tab));
-    clearTimeout(_scStatusTimer);
-    clearTimeout(_scHistoryTimer);
     clearTimeout(_activeTimer);
     if (typeof _tmfClearTimers === 'function') _tmfClearTimers();
-    if (typeof _cprClearTimers === 'function') _cprClearTimers();
     if (typeof _strClearTimers === 'function') _strClearTimers();
     if (typeof _stbbClearTimers === 'function') _stbbClearTimers();
     if (typeof _emacClearTimers === 'function') _emacClearTimers();
     if (tab === 'active') {
         _activeFetchAll();
-    } else if (tab === 'sc') {
-        scLoadSettings();
-        _scFetchStatus();
-        _scFetchHistory();
     } else if (tab === 'tmf') {
         _tmfFetchStatus();
         _tmfFetchHistory();
-    } else if (tab === 'cpr') {
-        _cprFetchStatus();
-        _cprFetchHistory();
     } else if (tab === 'straddle') {
         _strFetchStatus();
         _strFetchHistory();
@@ -1088,55 +827,7 @@ function algoSwitch(tab) {
     }
 }
 
-// ── Shared dashboard helpers (Active tab + per-algo performance cards) ────────
-
-// Plugin: draw +/- ₹ labels above/below each breakdown bar.
-const _algoBarLabelPlugin = {
-    id: 'algoBarLabels',
-    afterDatasetsDraw(chart, _, opts) {
-        const { ctx, data } = chart;
-        const m = chart.getDatasetMeta(0);
-        ctx.save();
-        ctx.font = '600 9px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-        ctx.textAlign = 'center';
-        m.data.forEach((bar, i) => {
-            const v = data.datasets[0].data[i];
-            if (v == null) return;
-            ctx.fillStyle = v >= 0 ? '#16a34a' : '#dc2626';
-            if (v >= 0) { ctx.textBaseline = 'bottom'; ctx.fillText(opts.fmt(v), bar.x, bar.y - 3); }
-            else        { ctx.textBaseline = 'top';    ctx.fillText(opts.fmt(v), bar.x, bar.y + 3); }
-        });
-        ctx.restore();
-    }
-};
-
-function _algoMaxDrawdown(trades) {
-    const sorted = [...trades].sort((a, b) => new Date(a.entry_time) - new Date(b.entry_time));
-    let cum = 0, peak = 0, maxDD = 0;
-    sorted.forEach(t => {
-        cum += _algoNetInr(t);
-        if (cum > peak) peak = cum;
-        const dd = cum - peak;
-        if (dd < maxDD) maxDD = dd;
-    });
-    return maxDD;   // ≤ 0
-}
-
-function _algoPeriodKey(d, period) {
-    if (period === 'daily')  return d.toISOString().slice(0, 10);
-    if (period === 'weekly') {
-        const x = new Date(d); x.setHours(0, 0, 0, 0);
-        x.setDate(x.getDate() - x.getDay() + 1);   // Monday
-        return x.toISOString().slice(0, 10);
-    }
-    if (period === 'monthly') return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    return `${d.getFullYear()}`;
-}
-
-function _algoFmtInr(inr) {
-    if (inr == null) return '…';
-    return (inr >= 0 ? '+₹' : '-₹') + Math.abs(inr).toFixed(0);
-}
+// ── Shared helpers (Active tab + the algo tabs) ──
 
 function _algoPnlCls(val) {
     if (val == null) return '';
@@ -1144,621 +835,6 @@ function _algoPnlCls(val) {
 }
 
 
-
-// ══════════════════════════════════════════════════════════════════════════════
-// 2nd 30-Sec Candle live algo
-// ══════════════════════════════════════════════════════════════════════════════
-
-let _scEquityChart    = null;
-let _scBreakdownChart = null;
-let _scDashTrades     = [];
-let _scDashPeriod     = 'monthly';
-
-// ── SC settings ────────────────────────────────────────────────────────────────
-
-function scLoadSettings() {
-    fetch('/api/algo/sc/settings')
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success || !d.params) return;
-            const p = d.params;
-            const ci = document.getElementById('scAlgoCandleIndex');
-            const rr = document.getElementById('scAlgoRrRatio');
-            const ct = document.getElementById('scAlgoCutoff');
-            const dr = document.getElementById('scAlgoDirection');
-            if (ci) ci.value = p.candle_index;
-            if (rr) rr.value = String(p.rr_ratio);
-            if (ct) ct.value = String(p.exit_hour).padStart(2, '0') + ':' + String(p.exit_minute).padStart(2, '0');
-            if (dr) dr.value = p.enable_long && p.enable_short ? 'both' : (p.enable_long ? 'long' : 'short');
-        })
-        .catch(() => {});
-}
-
-function scSaveSettings(btn) {
-    const ci  = parseInt(document.getElementById('scAlgoCandleIndex')?.value || 2);
-    const rr  = parseFloat(document.getElementById('scAlgoRrRatio')?.value || 3);
-    const ct  = (document.getElementById('scAlgoCutoff')?.value || '15:25').split(':');
-    const dir = document.getElementById('scAlgoDirection')?.value || 'both';
-    const payload = {
-        candle_index: ci,
-        rr_ratio:     rr,
-        exit_hour:    parseInt(ct[0] || 15),
-        exit_minute:  parseInt(ct[1] || 25),
-        enable_long:  dir !== 'short',
-        enable_short: dir !== 'long',
-    };
-    _setBusy(btn, 'Saving…');
-    fetch('/api/algo/sc/settings', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(payload),
-    })
-        .then(r => r.json())
-        .then(d => {
-            _unbusy(btn, 'Save');
-            if (!d.success) { alert('Save failed: ' + (d.error || 'Unknown error')); return; }
-            const msg = document.getElementById('scSettingsMsg');
-            if (msg) { msg.textContent = 'Saved ✓'; setTimeout(() => { msg.textContent = ''; }, 2500); }
-        })
-        .catch(e => { _unbusy(btn, 'Save'); alert('Request failed: ' + e); });
-}
-
-// ── SC Live / Paper (SC_MODE) ───────────────────────────────────────────────
-// Persisted, re-read by the thread at every entry — no restart. A trade already
-// at a broker is exited there whatever the toggle says later.
-let _scMode = 'paper';
-
-function _scRenderMode(data) {
-    if (!data || !data.mode) return;
-    _scMode = data.mode === 'live' ? 'live' : 'paper';
-    document.querySelectorAll('#scModeToggle .rtp-period-tab').forEach(b =>
-        b.classList.toggle('active', b.dataset.mode === _scMode));
-    const accts = data.accounts || [];
-    const ok = accts.filter(a => a.ok);
-    const b = document.getElementById('scModeBadge');
-    if (b) {
-        if (_scMode === 'paper') {
-            b.className = 'dg-badge dg-badge--info'; b.textContent = 'PAPER';
-            b.title = 'Simulated at the option LTP and recorded — no order reaches any broker';
-        } else if (data.live_armed) {
-            b.className = 'dg-badge dg-badge--neg'; b.textContent = 'LIVE ORDERS';
-            b.title = 'Real orders at: ' + ok.map(a => `${a.name} × ${a.lots} lot(s)`).join(', ');
-        } else {
-            b.className = 'dg-badge dg-badge--warn'; b.textContent = 'LIVE · NO ACCOUNT';
-            b.title = 'Live mode, but no zerodha/fyers account has BROKER_N_SC_ACTIVE=true and BROKER_N_SC_LOTS set — an entry would send nothing';
-        }
-    }
-    const live = _scMode === 'live';
-    // The accounts a live entry reaches, by name — always shown, so it is clear
-    // where the next order goes (Paper: where it WOULD go once switched to Live).
-    const box = document.getElementById('scAccounts');
-    if (box) {
-        const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        box.innerHTML = !accts.length
-            ? '<span style="color:#c62828">No broker has BROKER_N_SC_ACTIVE=true</span>'
-            : (live ? 'Broker: ' : 'Broker (when Live): ') + accts.map(a => a.ok
-                ? `<b style="color:${live ? '#c62828' : '#455a64'}">${esc(a.name)}</b> × ${a.lots} lot${a.lots > 1 ? 's' : ''}`
-                : `<span style="color:#b26a00;text-decoration:line-through" title="${esc(a.why)}">${esc(a.name)}</span> <span style="color:#b26a00">(${esc(a.why)})</span>`
-              ).join(' · ');
-    }
-    const t1 = document.getElementById('scTitleMode'); if (t1) t1.textContent = live ? 'Live Trade' : 'Paper Trade';
-    const t2 = document.getElementById('scTabMode'); if (t2) t2.textContent = live ? '(Live)' : '(Paper)';
-}
-
-function scSetMode(mode) {
-    if (mode === _scMode) return;
-    if (mode === 'live' &&
-        !confirm('Switch 2nd 30s Candle to LIVE? From the next entry, a real MARKET buy goes to every account with BROKER_N_SC_ACTIVE=true, at BROKER_N_SC_LOTS lots each, with a backstop SL-M.')) return;
-    if (mode === 'paper' &&
-        !confirm('Switch 2nd 30s Candle to PAPER? New entries are simulated only. A trade already at a broker is still exited there.')) return;
-    fetch('/api/algo/sc/settings', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
-    })
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success) { alert('Mode change failed: ' + (d.error || 'Unknown error')); return; }
-            _scRenderMode(d);
-            _scFetchStatus();
-        })
-        .catch(e => alert('Request failed: ' + e));
-}
-
-// ── SC status ───────────────────────────────────────────────────────────────
-
-function _scFetchStatus() {
-    fetch('/api/algo/sc/status')
-        .then(r => r.json())
-        .then(data => {
-            _scRenderStatus(data);
-            const newEntryTime = data.state && data.state.active_trade
-                ? data.state.active_trade.entry_time : null;
-            const newActive = !!data.active;
-            const tradeChanged = newEntryTime !== _scLastEntryTime ||
-                                 newActive !== _scLastActiveFlag;
-            _scLastEntryTime  = newEntryTime;
-            _scLastActiveFlag = newActive;
-            if (tradeChanged) {
-                clearTimeout(_scHistoryTimer);
-                _scFetchHistory();
-            }
-            clearTimeout(_scStatusTimer);
-            _scStatusTimer = setTimeout(_scFetchStatus, newActive ? 5000 : 30000);
-        })
-        .catch(() => {
-            clearTimeout(_scStatusTimer);
-            _scStatusTimer = setTimeout(_scFetchStatus, 30000);
-        });
-}
-
-let _scLastTrade = null;
-function _scRenderStatus(data) {
-    const trade  = data.state && data.state.active_trade;
-    _scLastTrade = trade || null;
-    const live   = data.live || null;
-    const active = !!data.active;
-
-    _scRenderMode(data);
-    const tradeMode = active && trade.mode === 'live' ? 'Live' : (active ? 'Paper' : (_scMode === 'live' ? 'Live' : 'Paper'));
-    const badge = document.getElementById('scBadge');
-    badge.className = 'ag-badge ' + (active ? 'active' : 'inactive');
-    document.getElementById('scBadgeText').textContent =
-        active ? (trade.direction + ' ' + trade.option_type + ' · ' + tradeMode
-                  + (trade.exit_pending ? ' · EXIT RETRYING' : '')) : 'No Trade · ' + tradeMode;
-
-    document.getElementById('scLastUpd').textContent =
-        new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-    const grid = document.getElementById('scActiveGrid');
-    if (!active || !trade) {
-        grid.innerHTML = '<div class="ag-empty">No active trade</div>';
-        const exitBtn0 = document.getElementById('scExitBtn');
-        if (exitBtn0) exitBtn0.disabled = true;
-        return;
-    }
-
-    const spotStr = live ? '₹' + _num(live.spot) : '…';
-
-    const tiles = [
-        { label: 'Direction',    value: trade.direction,
-          cls: trade.direction === 'BUY' ? 'ag-pos' : 'ag-neg' },
-        { label: 'Option',       value: trade.option_type + ' ' + trade.strike },
-        { label: 'Entry Spot',   value: '₹' + _num(trade.entry_spot) },
-        { label: 'Live Spot',    value: spotStr },
-        { label: 'SL Level',     value: '₹' + _num(trade.sl_level),     cls: 'ag-warn' },
-        { label: 'Target Level', value: '₹' + _num(trade.target_level), cls: 'ag-pos' },
-        ..._algoOptTiles(trade, live),
-        { label: 'Entry Time',   value: trade.entry_time ? _fmtTime(trade.entry_time) : '—' },
-    ];
-    if (trade.mode === 'live') {
-        const legs = Object.values(trade.legs || {});
-        tiles.push({ label: 'Live legs', cls: legs.some(l => l.qty) ? '' : 'ag-neg',
-            value: legs.length ? legs.map(l => l.qty
-                ? `${l.name} ${l.qty} @ ${l.entry ?? '—'}${l.open === false ? ' (flat)' : ''}${l.backstop ? ` · SL-M ${l.backstop}` : ''}`
-                : `${l.name}: ${l.error || 'not filled'}`).join('<br>')
-                : (trade.live_error || 'no order sent') });
-    }
-
-    grid.innerHTML = tiles.map(t =>
-        `<div class="ag-stat">
-            <span class="ag-stat-label">${t.label}</span>
-            <span class="ag-stat-value ${t.cls || ''}">${t.value}</span>
-        </div>`
-    ).join('');
-
-    const exitBtn = document.getElementById('scExitBtn');
-    if (exitBtn) exitBtn.disabled = !active;
-}
-
-// ── SC history ──────────────────────────────────────────────────────────────
-
-function _scFetchHistory() {
-    fetch('/api/algo/sc/history')
-        .then(r => r.json())
-        .then(data => {
-            _scRenderHistory(data.trades || []);
-            clearTimeout(_scHistoryTimer);
-            _scHistoryTimer = setTimeout(_scFetchHistory, 30000);
-        })
-        .catch(() => {
-            clearTimeout(_scHistoryTimer);
-            _scHistoryTimer = setTimeout(_scFetchHistory, 30000);
-        });
-}
-
-function _scRenderHistory(trades) {
-    const countEl = document.getElementById('scHistCount');
-    const body    = document.getElementById('scHistBody');
-
-    // Performance dashboard (cards + charts) built from the same JSON
-    _scRenderDashboard(trades);
-
-    if (countEl) countEl.textContent = trades.length ? trades.length + ' trade' + (trades.length > 1 ? 's' : '') : '';
-
-    body.innerHTML = _algoHistoryGrid(trades, { onDelete: '_scDeleteTrade' });
-}
-
-// ── SC dashboard (cards + charts) ─────────────────────────────────────────────
-
-function _scRenderDashboard(trades) {
-    const card = document.getElementById('scDashCard');
-    if (!card) return;
-
-    const done = (trades || []).filter(t => t.opt_pnl_inr != null);
-    _scDashTrades = done;
-
-    if (!done.length) { card.style.display = 'none'; return; }
-    card.style.display = '';
-
-    let wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
-    let netInr = 0, netPts = 0, winPts = 0, lossPts = 0;
-    let cntEod = 0, cntSl = 0, cntTgt = 0;
-    done.forEach(t => {
-        const inr = _algoNetInr(t);   // ₹ net of round-trip brokerage
-        const pts = Number(t.opt_pnl_pts) || 0;
-        netInr += inr; netPts += pts;
-        if (inr >= 0) { wins++;   grossWin  += inr;           winPts  += pts; }
-        else          { losses++; grossLoss += Math.abs(inr); lossPts += pts; }
-        const reason = String(t.reason || '').toUpperCase();
-        if      (reason === 'EOD')    cntEod++;
-        else if (reason === 'SL')     cntSl++;
-        else if (reason === 'TARGET') cntTgt++;
-    });
-    const total   = done.length;
-    const winRate = total ? (wins / total * 100) : 0;
-    const pf      = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? Infinity : 0);
-    const avgWin  = wins   ? winPts  / wins   : null;
-    const avgLoss = losses ? lossPts / losses : null;
-    const maxDD   = _algoMaxDrawdown(done);
-    const brokTot = _algoChargesTotal(done);   // ₹ Zerodha charges deducted
-
-    const inrFmt = v => (v >= 0 ? '+₹' : '-₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
-    const ptsFmt = v => v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + ' pts';
-
-    const tiles = [
-        { label: 'Total Trades',  value: total },
-        { label: 'Wins',          value: wins,   cls: 'ag-pos' },
-        { label: 'Losses',        value: losses, cls: 'ag-neg' },
-        { label: 'Win Rate',      value: winRate.toFixed(1) + '%' },
-        { label: 'Net P&L (₹)',   value: inrFmt(netInr), cls: _algoPnlCls(netInr) },
-        { label: 'Net Opt Pts',   value: ptsFmt(netPts), cls: _algoPnlCls(netPts) },
-        { label: 'Charges (₹)',   value: '-₹' + Math.round(brokTot).toLocaleString('en-IN'), cls: 'ag-neg' },
-        { label: 'Profit Factor', value: pf === Infinity ? '∞' : pf.toFixed(2) },
-        { label: 'Avg Win (opt)', value: ptsFmt(avgWin),  cls: 'ag-pos' },
-        { label: 'Avg Loss (opt)',value: ptsFmt(avgLoss), cls: 'ag-neg' },
-        { label: 'Max Drawdown',  value: '-₹' + Math.abs(Math.round(maxDD)).toLocaleString('en-IN'), cls: 'ag-neg' },
-        { label: 'Target',        value: cntTgt, cls: 'ag-pos' },
-        { label: 'SL',            value: cntSl,  cls: 'ag-neg' },
-        { label: 'EOD',           value: cntEod, cls: 'ag-warn' },
-    ];
-
-    document.getElementById('scDashStats').innerHTML = tiles.map(t =>
-        `<div class="ag-stat">
-            <span class="ag-stat-label">${t.label}</span>
-            <span class="ag-stat-value ${t.cls || ''}">${t.value}</span>
-        </div>`
-    ).join('');
-
-    const netEl = document.getElementById('scDashNet');
-    if (netEl) {
-        netEl.textContent = inrFmt(netInr);
-        netEl.style.color = netInr >= 0 ? 'var(--ag-pos)' : 'var(--ag-neg)';
-    }
-
-    _scRenderEquity(done);
-    _scRenderBreakdown(done, _scDashPeriod);
-}
-
-function _scRenderEquity(trades) {
-    const ctx = document.getElementById('scEquityChart');
-    if (!ctx || typeof Chart === 'undefined') return;
-
-    const sorted  = [...trades].sort((a, b) => new Date(a.entry_time) - new Date(b.entry_time));
-    const labels  = ['Start'];
-    const dataPts = [0];
-    const dates   = [''];
-    let cum = 0;
-    sorted.forEach((t, i) => {
-        cum += _algoNetInr(t);
-        labels.push('T' + (i + 1));
-        dataPts.push(Math.round(cum));
-        dates.push(t.entry_time ? String(t.entry_time).replace('T', ' ').slice(0, 16) : '');
-    });
-
-    const net    = dataPts[dataPts.length - 1];
-    const profit = net >= 0;
-    const line   = profit ? '#2962ff' : '#ff1744';
-    const fill   = profit ? 'rgba(41,98,255,0.07)' : 'rgba(255,23,68,0.06)';
-
-    const meta = document.getElementById('scEquityMeta');
-    if (meta) {
-        meta.textContent = (net >= 0 ? '+₹' : '-₹') + Math.abs(net).toLocaleString('en-IN');
-        meta.style.color = profit ? 'var(--ag-pos)' : 'var(--ag-neg)';
-    }
-
-    const fmtY = v => {
-        const a = Math.abs(v), s = v < 0 ? '-' : '';
-        if (a >= 100000) return s + '₹' + (a / 100000).toFixed(1) + 'L';
-        if (a >= 1000)   return s + '₹' + (a / 1000).toFixed(0) + 'K';
-        return s + '₹' + a;
-    };
-
-    if (_scEquityChart) { _scEquityChart.destroy(); _scEquityChart = null; }
-    _scEquityChart = new Chart(ctx, {
-        type: 'line',
-        data: { labels, datasets: [{
-            data: dataPts, borderColor: line, backgroundColor: fill,
-            fill: true, tension: 0.25, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2,
-        }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            interaction: { mode: 'index', intersect: false },
-            plugins: {
-                legend: { display: false },
-                tooltip: { callbacks: {
-                    title: items => { const i = items[0].dataIndex; return i === 0 ? 'Start' : `Trade ${i} · ${dates[i]}`; },
-                    label: item => '  Cum P&L: ' + (item.raw >= 0 ? '+₹' : '-₹') + Math.abs(item.raw).toLocaleString('en-IN'),
-                } },
-            },
-            scales: {
-                x: { ticks: { maxTicksLimit: 15, color: '#999', font: { size: 11 }, autoSkip: true }, grid: { color: 'rgba(128,128,128,0.08)' } },
-                y: { ticks: { color: '#999', font: { size: 11 }, callback: fmtY }, grid: { color: 'rgba(128,128,128,0.1)' } },
-            }
-        }
-    });
-}
-
-function scSetPeriod(period) {
-    _scDashPeriod = period;
-    document.querySelectorAll('#scPeriodTabs .rtp-period-tab').forEach(b =>
-        b.classList.toggle('active', b.dataset.period === period));
-    _scRenderBreakdown(_scDashTrades, period);
-}
-
-function _scRenderBreakdown(trades, period) {
-    const ctx = document.getElementById('scBreakdownChart');
-    if (!ctx || typeof Chart === 'undefined') return;
-
-    const groups = {};
-    (trades || []).forEach(t => {
-        const key = _algoPeriodKey(new Date(t.entry_time), period);
-        if (!groups[key]) groups[key] = { inr: 0, wins: 0, losses: 0 };
-        const inr = _algoNetInr(t);
-        groups[key].inr += inr;
-        if (inr >= 0) groups[key].wins++; else groups[key].losses++;
-    });
-    const keys   = Object.keys(groups).sort();
-    const labels = keys.map(k => {
-        if (period === 'monthly') { const [y, m] = k.split('-'); return new Date(+y, +m - 1).toLocaleString('default', { month: 'short', year: '2-digit' }); }
-        if (period === 'weekly')  return 'W ' + k.slice(5);
-        if (period === 'daily')   return k.slice(5);
-        return k;
-    });
-    const values = keys.map(k => Math.round(groups[k].inr));
-    const meta   = keys.map(k => groups[k]);
-    const bg  = values.map(v => v >= 0 ? 'rgba(34,197,94,.20)' : 'rgba(239,68,68,.20)');
-    const brd = values.map(v => v >= 0 ? 'rgba(34,197,94,.90)' : 'rgba(239,68,68,.90)');
-
-    const fmtBar = v => {
-        const a = Math.abs(v), s = v >= 0 ? '+' : '−';
-        if (a >= 100000) return s + '₹' + (a / 100000).toFixed(1) + 'L';
-        if (a >= 1000)   return s + '₹' + (a / 1000).toFixed(1) + 'K';
-        return s + '₹' + a;
-    };
-
-    if (_scBreakdownChart) { _scBreakdownChart.destroy(); _scBreakdownChart = null; }
-    _scBreakdownChart = new Chart(ctx.getContext('2d'), {
-        type: 'bar',
-        plugins: [_algoBarLabelPlugin],
-        data: { labels, datasets: [{ data: values, backgroundColor: bg, borderColor: brd, borderWidth: 1.5, borderRadius: 4, borderSkipped: false }] },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            layout: { padding: { top: 18, bottom: 4 } },
-            plugins: {
-                legend: { display: false },
-                algoBarLabels: { fmt: fmtBar },
-                tooltip: { displayColors: false, padding: 10, callbacks: {
-                    title: c => labels[c[0].dataIndex],
-                    label: c => {
-                        const i = c.dataIndex, v = values[i], g = meta[i];
-                        const tr = g.wins + g.losses, wr = tr ? Math.round(g.wins / tr * 100) : 0;
-                        return [
-                            ' P&L: ' + (v >= 0 ? '+₹' : '-₹') + Math.abs(v).toLocaleString('en-IN'),
-                            ` Trades: ${tr}  (${g.wins}W / ${g.losses}L)`,
-                            ` Win Rate: ${wr}%`,
-                        ];
-                    },
-                } },
-            },
-            scales: {
-                x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#94a3b8' } },
-                y: {
-                    grid: { color: c => c.tick.value === 0 ? 'rgba(128,128,128,.3)' : 'rgba(128,128,128,.08)' },
-                    ticks: { font: { size: 9 }, color: '#94a3b8', callback: v => {
-                        if (v === 0) return '0';
-                        const a = Math.abs(v), s = v < 0 ? '−' : '';
-                        if (a >= 100000) return s + '₹' + (a / 100000).toFixed(1) + 'L';
-                        if (a >= 1000)   return s + '₹' + (a / 1000).toFixed(0) + 'K';
-                        return s + '₹' + a;
-                    } },
-                },
-            }
-        }
-    });
-}
-
-// ── SC actions ────────────────────────────────────────────────────────────────
-
-function _scDeleteAllTrades() {
-    if (!confirm('Delete ALL 2nd 30s Candle trade history records? This clears the entire Executed Trade History and cannot be undone.')) return;
-    fetch('/api/algo/sc/history', {
-        method:  'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ all: true }),
-    })
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success) { alert('Delete failed: ' + (d.error || 'Unknown error')); return; }
-            clearTimeout(_scHistoryTimer);
-            _scFetchHistory();
-        })
-        .catch(e => alert('Request failed: ' + e));
-}
-
-function _scDeleteTrade(entryTime) {
-    if (!confirm('Delete this trade record? This cannot be undone.')) return;
-    fetch('/api/algo/sc/history', {
-        method:  'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ entry_time: entryTime }),
-    })
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success) { alert('Delete failed: ' + (d.error || 'Unknown error')); return; }
-            clearTimeout(_scHistoryTimer);
-            _scFetchHistory();
-        })
-        .catch(e => alert('Request failed: ' + e));
-}
-
-// ── Candle Breakout Strategy Logic popup ──────────────────────────────────────
-// Info button (right of the "Candle Breakout" title) opens a modal
-// that explains the strategy logic plus its Entry and Exit rules.
-
-function scShowLogic() {
-    document.getElementById('scLogicModal')?.remove();
-
-    const modal = document.createElement('div');
-    modal.id = 'scLogicModal';
-    modal.className = 'sm-modal-overlay';
-    modal.innerHTML = `
-<div class="sm-modal-box rtp-logic-modal">
-
-    <div class="sm-modal-hdr">
-        <div class="sm-modal-icon-wrap">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><polyline points="4 15 9 9 13 13 20 5"/></svg>
-        </div>
-        <div class="sm-modal-hdr-text">
-            <span class="sm-modal-title">Candle Breakout</span>
-            <span class="sm-modal-subtitle">How it enters &amp; exits</span>
-        </div>
-        <button class="sm-modal-close" onclick="document.getElementById('scLogicModal').remove()" aria-label="Close">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-    </div>
-
-    <div class="rtp-logic-body">
-
-        <!-- One-line idea -->
-        <p class="rtp-idea">Take the <b>2nd 30-second candle</b> of the day — its High &amp; Low set the range. Trade the <b>first breakout</b> of that range. <b>One trade per day</b>, no re-entry. <b>Paper trade only</b> — entries and exits are booked at the option LTP; no broker order is ever placed.</p>
-
-        <!-- Entry: BUY vs SELL side by side -->
-        <div class="rtp-blk-lbl entry">Entry — first breakout of the range candle</div>
-        <div class="rtp-duo">
-            <div class="rtp-duo-card buy">
-                <div class="rtp-duo-hd">▲ BUY</div>
-                <div class="rtp-duo-row">Price breaks <b>above</b> range High</div>
-                <div class="rtp-duo-row">Buy <b>CE</b> (delta ≈ 0.90)</div>
-            </div>
-            <div class="rtp-duo-card sell">
-                <div class="rtp-duo-hd">▼ SELL</div>
-                <div class="rtp-duo-row">Price breaks <b>below</b> range Low</div>
-                <div class="rtp-duo-row">Buy <b>PE</b> (delta ≈ 0.90)</div>
-            </div>
-        </div>
-        <div class="rtp-mode-note">Range = the <b>2nd 30-sec candle</b> (09:15:30–09:16:00). Only the <b>first</b> side to break triggers.</div>
-
-        <!-- Exit: compact chip grid -->
-        <div class="rtp-blk-lbl exit">Exit — whichever hits first</div>
-        <div class="rtp-chips">
-            <div class="rtp-chip"><span class="rtp-chip-ic tgt">◎</span><div><b>Target 1:3</b><span>3× the risk</span></div></div>
-            <div class="rtp-chip"><span class="rtp-chip-ic sl">✕</span><div><b>Stop Loss</b><span>opposite range end</span></div></div>
-            <div class="rtp-chip rtp-chip-wide"><span class="rtp-chip-ic eod">⏱</span><div><b>Cut-off 3:25 PM</b><span>force exit · no overnight hold</span></div></div>
-        </div>
-        <div class="rtp-mode-note"><b>Risk</b> = range height (High − Low). <b>Target</b> = entry ± 3 × risk (reward-to-risk 1:3).</div>
-
-    </div>
-
-</div>`;
-    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
-    document.addEventListener('keydown', function esc(ev) {
-        if (ev.key === 'Escape') { document.getElementById('scLogicModal')?.remove(); document.removeEventListener('keydown', esc); }
-    });
-    document.body.appendChild(modal);
-}
-
-
-function scExitNow(btn) {
-    const _live = _scLastTrade && _scLastTrade.mode === 'live';
-    if (!confirm(_live
-        ? 'Force-close the active Candle Breakout LIVE trade? Every account\'s position is SOLD AT MARKET now and its backstop cancelled.'
-        : 'Force-close the active Candle Breakout paper trade? It is booked out at the current option LTP — no broker order is sent.')) return;
-    _setBusy(btn, 'Exiting…');
-    fetch('/api/algo/sc/exit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success) { alert('Exit failed: ' + (d.error || 'Unknown error')); _unbusy(btn, 'Force Exit'); return; }
-            clearTimeout(_scStatusTimer);
-            clearTimeout(_scHistoryTimer);
-            _scFetchStatus();
-            _scFetchHistory();
-        })
-        .catch(e => { alert('Request failed: ' + e); _unbusy(btn, 'Force Exit'); });
-}
-
-function scFetchDeltaStrikes(btn) {
-    const panel = document.getElementById('scStrikesResult');
-    btn.disabled = true;
-    btn.classList.add('busy');
-    btn.textContent = 'Loading…';
-    panel.style.display = 'none';
-
-    fetch('/api/algo/sc/delta-strikes')
-        .then(r => r.json())
-        .then(d => {
-            btn.disabled = false;
-            btn.classList.remove('busy');
-            btn.textContent = 'Δ Strikes';
-
-            if (!d.success) {
-                panel.innerHTML = `<span style="color:#c62828;font-size:12px;">⚠ ${d.error || 'Failed to fetch strikes'}</span>`;
-                panel.style.display = 'block';
-                return;
-            }
-
-            const fmt  = v => v != null ? v.toLocaleString('en-IN') : '—';
-            const fmtD = v => v != null ? (v > 0 ? '+' : '') + v.toFixed(3) : '—';
-            const fmtL = v => v != null ? '₹' + v.toLocaleString('en-IN', {minimumFractionDigits:2}) : '—';
-
-            const ce = d.CE || {};
-            const pe = d.PE || {};
-
-            panel.innerHTML = `
-              <div style="font-size:11px;color:#7986cb;font-weight:600;margin-bottom:4px;letter-spacing:.4px;">
-                NIFTY SPOT: <span style="color:#1a237e;font-size:13px;">${fmt(d.spot)}</span>
-                &nbsp;·&nbsp; Expiry: <span style="color:#555;">${d.expiry || '—'}</span>
-              </div>
-              <div class="rtp-strikes-row">
-                <span class="rsr-type ce">CE</span>
-                <span class="rsr-strike">${fmt(ce.strike)}</span>
-                <span class="rsr-delta">δ ${fmtD(ce.delta)}</span>
-                <span class="rsr-ltp">LTP ${fmtL(ce.ltp)}</span>
-              </div>
-              <div class="rtp-strikes-row">
-                <span class="rsr-type pe">PE</span>
-                <span class="rsr-strike">${fmt(pe.strike)}</span>
-                <span class="rsr-delta">δ ${fmtD(pe.delta)}</span>
-                <span class="rsr-ltp">LTP ${fmtL(pe.ltp)}</span>
-              </div>`;
-            panel.style.display = 'block';
-        })
-        .catch(e => {
-            btn.disabled = false;
-            btn.classList.remove('busy');
-            btn.textContent = 'Δ Strikes';
-            panel.innerHTML = `<span style="color:#c62828;font-size:12px;">⚠ Request failed: ${e}</span>`;
-            panel.style.display = 'block';
-        });
-}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -1769,12 +845,6 @@ function _setText(id, val) {
 
 function _num(v) {
     return Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-}
-
-function _fmtTime(iso) {
-    try {
-        return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    } catch { return iso; }
 }
 
 function _fmtTimeOnly(iso) {

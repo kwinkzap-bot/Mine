@@ -33,9 +33,7 @@
         </div>
         <span class="agx-tabsep"></span>
         <button class="ag-tab active" id="algo-tab-active"           onclick="algoSwitch('active')" title="Open trades of this group's algos">Active Trade <span class="agx-cnt agx-cnt-open" id="algoActiveCnt" hidden></span></button>
-        <button class="ag-tab"        id="algo-tab-sc" data-grp="option" data-tb="sc"              onclick="algoSwitch('sc')"><s class="agx-dot"></s>2nd 30s Candle <span id="scTabMode" hidden>(Paper)</span><em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-tmf" data-grp="stock" data-tb="tmf"             onclick="algoSwitch('tmf')"><s class="agx-dot"></s>30-Min Fakeout<em class="agx-tpnl"></em></button>
-        <button class="ag-tab"        id="algo-tab-cpr" data-grp="option" data-tb="cpr"             onclick="algoSwitch('cpr')"><s class="agx-dot"></s>CPR Logic<em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-straddle" data-grp="selling" data-tb="straddle"        onclick="algoSwitch('straddle')"><s class="agx-dot"></s>ATM Straddle<em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-simple" data-grp="option" data-tb="set:simple"          onclick="algoSwitch('simple-1')"><s class="agx-dot"></s>Simple Trader <span class="agx-cnt">7</span><em class="agx-tpnl"></em></button>
         {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option" data-tb="set:{{ s.id }}"             onclick="algoSwitch('{{ s.tabs[0].key }}')" title="The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers"><s class="agx-dot"></s>{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span><em class="agx-tpnl"></em></button>{% endfor %}
@@ -112,149 +110,8 @@
 
     </div><!-- #algo-active-panel -->
 
-    <!-- ════════════════════════════════════════════════════════ -->
-    <!-- Candle Breakout panel                                    -->
-    <!-- ════════════════════════════════════════════════════════ -->
-    <div class="ag-panel" id="algo-sc-panel">
-
-    <!-- ── Header ──────────────────────────────────────────────── -->
-    <div class="ag-header">
-        <span class="ag-title">Candle Breakout — <span id="scTitleMode">Paper Trade</span></span>
-        <button class="ag-info-btn" id="scLogicBtn" onclick="scShowLogic()"
-                title="View strategy logic, entry &amp; exit rules" aria-label="Strategy logic">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="16" x2="12" y2="12"></line>
-                <line x1="12" y1="8" x2="12.01" y2="8"></line>
-            </svg>
-            <span>Logic</span>
-        </button>
-        <span id="scBadge" class="ag-badge inactive">
-            <span class="ag-badge-dot"></span>
-            <span id="scBadgeText">No Trade · Paper</span>
-        </span>
-        <!-- Live/Paper — SC_MODE. Read by the thread at each entry, no restart. -->
-        <div class="rtp-period-tabs" id="scModeToggle" style="margin-left:0"
-             title="Live: a real MARKET buy at every account with BROKER_N_SC_ACTIVE (BROKER_N_SC_LOTS each) plus a backstop SL-M. Paper: simulated at the option LTP, nothing sent. Applies from the next entry; a trade already at a broker is exited there.">
-            <button class="rtp-period-tab" data-mode="live"  onclick="scSetMode('live')">Live</button>
-            <button class="rtp-period-tab" data-mode="paper" onclick="scSetMode('paper')">Paper</button>
-        </div>
-        <span id="scModeBadge" class="dg-badge dg-badge--info" title="">PAPER</span>
-        <span id="scAccounts" class="sc-accounts" style="font-size:12px;color:#455a64"></span>
-        <span class="ag-last-upd" id="scLastUpd" style="margin-left:auto"></span>
-    </div>
-
-    <!-- ── Active Trade card ───────────────────────────────────── -->
-    <div class="ag-card" id="scActiveCard">
-        <div class="ag-card-hdr">
-            <span class="ag-card-title">Active Trade</span>
-            <div class="ag-card-hdr-actions">
-                <select class="ag-strike-mode" id="scStrikeMode" title="Strike selection logic"
-                        onchange="_algoSetStrikeMode('sc', this)">
-                    <option value="premium250" selected>Prem ≈₹250</option>
-                    <option value="premium">Prem ₹300–350</option>
-                    <option value="delta">Delta 0.90</option>
-                </select>
-                <button class="ag-btn ag-btn-strikes" id="scStrikesBtn"
-                        onclick="scFetchDeltaStrikes(this)">Δ Strikes</button>
-                <button class="ag-btn ag-btn-exit" id="scExitBtn"
-                        onclick="scExitNow(this)" disabled>Force Exit</button>
-            </div>
-        </div>
-        <div class="ag-card-body">
-            <div class="ag-grid" id="scActiveGrid">
-                <div class="ag-empty">No active trade</div>
-            </div>
-            <!-- Delta strike result panel — shown after button click -->
-            <div id="scStrikesResult" style="display:none"></div>
-        </div>
-    </div>
-
-    <!-- ── Strategy settings (editable, compact) ───────────────── -->
-    <div class="ag-card sc-settings-card">
-        <div class="sc-settings-row">
-            <span class="sc-set-title">Strategy Settings</span>
-            <label class="sc-field">Candle #
-                <input type="number" id="scAlgoCandleIndex" value="2" min="1" max="20" step="1">
-            </label>
-            <label class="sc-field">SL:Target
-                <select id="scAlgoRrRatio">
-                    <option value="1">1:1</option>
-                    <option value="1.5">1:1.5</option>
-                    <option value="2">1:2</option>
-                    <option value="2.5">1:2.5</option>
-                    <option value="3" selected>1:3</option>
-                    <option value="4">1:4</option>
-                    <option value="5">1:5</option>
-                </select>
-            </label>
-            <label class="sc-field">Cut-off
-                <input type="time" id="scAlgoCutoff" value="15:25">
-            </label>
-            <label class="sc-field">Direction
-                <select id="scAlgoDirection">
-                    <option value="both" selected>Buy &amp; Sell</option>
-                    <option value="long">Buy only</option>
-                    <option value="short">Sell only</option>
-                </select>
-            </label>
-            <button class="ag-btn ag-btn-preview sc-save-btn" onclick="scSaveSettings(this)">Save</button>
-            <span id="scSettingsMsg" class="sc-set-msg"></span>
-        </div>
-    </div>
-
-    <!-- ── Performance dashboard (from executed-trade JSON) ────── -->
-    <div class="ag-card" id="scDashCard" style="display:none">
-        <div class="ag-card-hdr">
-            <span class="ag-card-title">Live Performance</span>
-            <span id="scDashNet" style="margin-left:auto;font-size:12px;font-weight:800"></span>
-        </div>
-        <div class="ag-card-body">
-            <div class="ag-grid" id="scDashStats"></div>
-
-            <!-- Equity curve -->
-            <div class="rtp-chart-block">
-                <div class="rtp-chart-hdr">
-                    <span class="rtp-chart-title">Equity Curve</span>
-                    <span id="scEquityMeta" class="rtp-chart-meta"></span>
-                </div>
-                <div class="rtp-chart-wrap"><canvas id="scEquityChart"></canvas></div>
-            </div>
-
-            <!-- P&L breakdown -->
-            <div class="rtp-chart-block">
-                <div class="rtp-chart-hdr">
-                    <span class="rtp-chart-title">P&amp;L Breakdown</span>
-                    <div class="rtp-period-tabs" id="scPeriodTabs">
-                        <button class="rtp-period-tab active" data-period="monthly" onclick="scSetPeriod('monthly')">Monthly</button>
-                        <button class="rtp-period-tab"        data-period="weekly"  onclick="scSetPeriod('weekly')">Weekly</button>
-                        <button class="rtp-period-tab"        data-period="daily"   onclick="scSetPeriod('daily')">Daily</button>
-                        <button class="rtp-period-tab"        data-period="yearly"  onclick="scSetPeriod('yearly')">Yearly</button>
-                    </div>
-                </div>
-                <div class="rtp-chart-wrap"><canvas id="scBreakdownChart"></canvas></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ── Executed Trade History ──────────────────────────────── -->
-    <div class="ag-card">
-        <div class="ag-card-hdr">
-            <span class="ag-card-title">Executed Trade History</span>
-            <span id="scHistCount" style="margin-left:auto;font-size:11px;color:var(--ag-text-3)"></span>
-            <button class="ag-hist-delall-btn" onclick="_scDeleteAllTrades()" title="Delete ALL trade history records">&#128465; Delete All</button>
-        </div>
-        <div id="scHistBody">
-            <div class="ag-empty">No completed trades</div>
-        </div>
-    </div>
-
-    </div><!-- #algo-sc-panel -->
-
     {% include 'algo_tmf.html' %}
 
-    {% include 'algo_cpr.html' %}
     {% include 'algo_straddle.html' %}
     {% with key='simple-1', p='sim1', n=1, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='NIFTY', pfx='ST1' %}{% include 'algo_simple.html' %}{% endwith %}
     {% with key='simple-2', p='sim2', n=2, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='NIFTY', pfx='ST2' %}{% include 'algo_simple.html' %}{% endwith %}
@@ -313,7 +170,6 @@
 
 <script src="{{ url_for('static', filename='js/algo_charges.js') }}?v={{ sv('js/algo_charges.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_tmf.js') }}?v={{ sv('js/algo_tmf.js') }}"></script>
-<script src="{{ url_for('static', filename='js/algo_cpr.js') }}?v={{ sv('js/algo_cpr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
 <script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }};</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">

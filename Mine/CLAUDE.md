@@ -1,20 +1,19 @@
 # Mine — working notes
 
-Live-money intraday trading app. Flask + APScheduler, three live algo threads
-(2nd 30s Candle — **paper by default; live under `SC_MODE=live` since
-2026-12-02**, see below —
-30-Min Fakeout — live by default, **paper under `TMF_MODE=paper`**, the
+Live-money intraday trading app. Flask + APScheduler, two original live algo threads
+(30-Min Fakeout — live by default, **paper under `TMF_MODE=paper`**, the
 Live/Paper toggle on its Algo tab, re-read at every entry so no restart, a
 paper leg has `broker_idx=0` and never reaches a broker while a leg already
 at the broker is managed there until flat — and EMA Confluence — paper by
-default, **live under `EMA_CONFLUENCE_MODE=live`**, see below) plus the Order Placement signal
-engine, four brokers. Treat every change as touching real orders.
+default, **live under `EMA_CONFLUENCE_MODE=live`**, see below), the Simple Trader chassis
+tabs and the ATM Straddle (below), plus the Order Placement signal engine, four brokers.
+The 2nd 30s Candle and CPR Logic live algos were removed on 2026-12-10 (see "Removed algos"). Treat every change as touching real orders.
 
 ## Hard rules
 
 **Never call `create_app()` outside the real app.** It runs
 `init_extensions` → `init_scheduler` (`app/__init__.py:27` →
-`extensions.py:96` → `scheduler.py:978`), which registers 22 cron jobs and
+`extensions.py:96` → `scheduler.py:1215`), which registers 24 cron jobs and
 immediately restarts the live algos. A test or REPL that imports it during
 market hours places real orders. Tests build a bare `Flask()` instead — see
 `tests/route_app.py`.
@@ -62,7 +61,7 @@ few seconds later. Booting it out is the real stop, and `bootstrap` puts it
 back.
 
 A restart takes ~8s to serve again and re-runs `init_scheduler`, so it
-re-registers the 22 cron jobs and **restarts the live algos** — the same reason
+re-registers the 24 cron jobs and **restarts the live algos** — the same reason
 `create_app()` is dangerous. Verify afterwards:
 
 ```bash
@@ -83,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 231 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 641 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -96,10 +95,9 @@ header's **📅 Events** button (`GET|POST /api/algo/event-blackouts`, `DELETE �
 RBI 10:00-10:15 → trading from 10:45; `from_open` off blocks only start → end + resume. Exits and open positions
 are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. **Allow per algo group
 (2026-12-04)**: the 📅 Events modal's switches (`allow` in the same JSON, `POST …/event-blackouts {"allow": {"tst": true}}`,
-`eb.set_allow` / `allowed`; groups `eb.GROUPS` = the /algo tabs since 2026-12-08 night: sc tmf cpr st ar1 bs1 straddle tg, `group_of(who)` maps each
-caller's tag, `ST<n>` to its tab — `st` or its portfolio `ar1` / `bs1`, whatever the family; stale family keys in the file are ignored) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
-unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), SC (breakout in the
-window ends the day, `_stale_signal_date`), TMF `_fire_entry` (`done` + reason), CPR `_act` fill (`missed`), TG
+`eb.set_allow` / `allowed`; groups `eb.GROUPS` = the /algo tabs since 2026-12-08 night: tmf st ar1 bs1 straddle tg, `group_of(who)` maps each
+caller's tag, `ST<n>` to its tab — `st` or its portfolio `ar1` / `bs1`, whatever the family; stale keys in the file — a family's, `sc`, `cpr` — are ignored) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
+unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), TMF `_fire_entry` (`done` + reason), TG
 `take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`
 points every test at an empty scratch file. Seeded: RBI 2026-12-04 and 2027-02-05 (RBI's FY27 MPC calendar).
 **Backtests too (same day)**: `Backtest/event_blackout_filter.py` drops every trade whose ENTRY is inside a window
@@ -316,46 +314,6 @@ button on /orderplacement reads `GET /api/order-placement/tg-calls/history`.
 Tests: `tests/test_tg_call_engine.py`, `test_tg_calls_listener.py`,
 `test_tg_call_store.py`.
 
-## 2nd 30s Candle live mode (2026-12-02)
-
-Paper only from 2026-09-15 until 2026-12-02; now the Live/Paper toggle on its /algo tab
-(`SC_MODE`, saved by `POST /api/algo/sc/settings {"mode": …}` — no new route) is read at each ENTRY.
-**Paper by default; the live order path has never been exercised.**
-
-```
-SC_MODE=paper               # live = real orders
-SC_ALGO_ACTIVE=true         # kill-switch: new entries only, never an exit
-SC_BACKSTOP_X=1.5           # backstop SL-M at fill − X × index risk (0 = none)
-BROKER_N_SC_ACTIVE=true     # per account, with BROKER_N_ACTIVE; zerodha/fyers ONLY
-BROKER_N_SC_LOTS=1          # per account; unset is refused, never guessed
-```
-
-`env/Mine.env` still carried `BROKER_1_SC_ACTIVE=true` / `BROKER_1_SC_LOTS=5` from before 2026-09-15 —
-dead then, **live again the moment `SC_MODE=live`**.
-
-* **Only `algo/second_candle/sc_live.py` reaches a broker.** A paper entry never imports it or reads a
-  `BROKER_*` variable (`tests/test_second_candle_paper_only.py`). Orders go through
-  `_dispatch_order_to_brokers(strategy='sc')` (own flag, no automatic `entry − 20` stop, refuses to size
-  itself) as MARKET buys, stored `strategy='op'` / `source='sc'` / `signal_id='sc-<date>'` so the
-  /orderplacement strip, ✕ and Exit see them. Kite orders go out NRML (the dispatcher's default), Fyers
-  INTRADAY — an unsold Kite leg carries overnight.
-* **The contract is checked first**: the dispatcher resolves Kite's nearest expiry of the strike itself, so
-  `order_contract_matches` refuses the entry unless that is the expiry the algo priced.
-* **The day is marked traded BEFORE any order goes out** (state saved, then `_enter_live`), so a crash
-  mid-dispatch cannot send a second entry.
-* **The leg decides, not the flag.** The exit (index SL / target / cut-off / EOD / Force Exit) sells every
-  open leg via `exit_selected_records` capped at the leg's qty, whatever `SC_MODE` says by then.
-* **An exit, once decided, is finished.** A refused leg keeps the trade open with `exit_pending`; the loop
-  retries every 5 s on the FIRST decision's reason and level, until 15:40 (then a critical alert). One
-  `_exit_lock` (RLock) serialises the monitor thread and the Force Exit route.
-* **The books are the broker's.** History rows of a live trade carry `mode: 'live'`, per-account `legs`,
-  qty-weighted real fills (`settle` reads the order book for up to 12 s), `lot_size` = total qty and
-  `opt_pnl_inr` in real ₹; `quoted_entry` / `quoted_exit` are what paper would have booked. A backstop
-  filled at the broker (read every 15 s) closes that leg at its fill; all legs flat → booked `BACKSTOP`.
-* Alerts: `sc_fill`, `sc_exit`, `sc_order_failed` (bell + Telegram).
-
-Tests: `tests/test_second_candle_live.py` (fakes every broker call), `test_second_candle_paper_only.py`.
-
 ## Strategy brokers — the brokers decide paper or live (2026-12-08)
 
 Every Simple Trader-chassis tab on /algo (Simple Trader 1-7, ST Touch Break, Hull Suite, 3 SuperTrend, ALL
@@ -380,7 +338,7 @@ next entry. The user: "anytime I can change/update/add/remove brokers; no broker
   `scratch/Mine.env.bak-<date>-brokers`. Without it, every spec Broker 1 was flagged on while paper (19-40, 54-66)
   would go live at once. Everything then starts paper; the user assigns brokers.
 * Not covered: per-broker loss caps / max open (the Combined popup's 🛡 book rules are backtest-only), Candle
-  Breakout's own Combined popup (no 🚀), and the other algos (SC, TMF, CPR, Straddle, EMA, TG keep their own mode flags).
+  Breakout's own Combined popup (no 🚀), and the other algos (TMF, Straddle, EMA, TG keep their own mode flags).
 
 Tests: `tests/test_strategy_brokers.py` (scratch env file; never env/Mine.env).
 
@@ -451,64 +409,13 @@ CLONE of the backtest entry its copy came from (Simple Trader value, 🧲 `data-
 **The ★ row groups left the group box the same day** (the user: "remove the 3 SuperTrend, Hull Suite, All Indicators group
 and its strategy. ST Touch Break group … keep it as a strategy inside the Mine group … remove this group too"): the box is
 Live · Simple Trader · ⛏️ Mine · 🏆 · ⭐ · Success · Testing. The 🧲 Touch Break rows are listed in ⛏️ Mine after its plain
-entries (`STRATEGY_STATUS.mine` has `st_touch_break`; the filter lets `data-stb-row` options through there), and 🧩 Combined
+entries (`STRATEGY_STATUS.mine` has `st_touch_break`, and `second_candle` (🕒 Candle Breakout) since its live algo went on 2026-12-10; the filter lets `data-stb-row` options through there), and 🧩 Combined
 on one of them opens the Touch Break popup. The 🌀 / 🟢 / 🎓 ★ options are still BUILT (unlisted) because 🏆 / ⭐ clone them
 and the Combined popups (All groups, 🔎 All Best Params, 🏆 / ⭐) read `HS_ROWS` / `TST_ROWS` / `SAI_ROWS`.
 **…and ST Touch Break is ONE entry in ⛏️ Mine** (same day, "merge it all into single with options"): `🧲 ST Touch Break`
 (`data-stb-one`, its `data-stb-row` = the row picked), and the form's first block **Row** (`#stbRowPick`, optgroups NIFTY ·
 BANKNIFTY · SENSEX, from `MINE_LIVE_TABS`) picks the row → `stbApplyRow`. The per-row options are still built unlisted (🏆 / ⭐
 clone them; a cloned row hides the Row box). Saved USE points the merged option at the saved row.
-
-## CPR Logic live algo
-
-The /cpr-logic rule, run live on NIFTY options — the **CPR Logic** tab on
-/algo (`templates/algo_cpr.html`, `static/js/algo_cpr.js`), the thread
-`algo/cpr_logic/cpr_algo.py`, the brain `service/cpr_live_engine.py`, routes
-`/api/algo/cpr-logic/{status,settings,history,start,stop}`, jobs
-`cpr_logic_start` 09:05 + `cpr_logic_watchdog` (and startup recovery).
-Added 2026-10-12, **paper by default**:
-
-```
-CPR_LOGIC_MODE=paper            # live = real orders; the tab's toggle, read at each ENTRY
-CPR_LOGIC_ENABLED=true          # the tab's Start/Stop (scheduler honours it)
-CPR_LOT_MODE=fixed              # compound = 1 lot per CPR_PER_LOT of CPR_START_CAPITAL + the mode's booked P&L
-CPR_LOTS=1                      # paper's fixed size
-CPR_START_CAPITAL / CPR_PER_LOT / CPR_MAX_LOTS   # 20000 / 20000 / 27 — compound starts at 1 lot
-BROKER_N_CPR_ACTIVE=true        # per account, with BROKER_N_ACTIVE; zerodha/fyers only
-BROKER_N_CPR_LOTS=1             # per account; an account without it is refused, never guessed
-```
-
-Load-bearing:
-
-* **One rule, two drivers.** The engine calls `cpr_trade_rule.propose_all` on
-  the closed candles so far (and `second_trade`, factored out of
-  `_propose_all_core` for it) — never a copy of the rule. Every decision is
-  final once made. Replayed that way over 2018-26 it earns what the sheet
-  does (618 trades, 54.9 %, +10,956 pts vs 606 / 54.5 % / +10,802). It
-  decides at the 09:15 close on one candle where the sheet would have waited
-  for 09:20 — kept, because waiting earned less (+10,302).
-* **The trade is on the index; the order is an option.** Entry, stop and
-  target are NIFTY levels watched on the index (price polled every 5 s only
-  while a trade is armed/open; the closed candle's extremes are the net for
-  missed wicks). On the entry the ≈`CPR_PREMIUM` (200) front-weekly strike is
-  bought at market (`_dispatch_order_to_brokers(strategy='cpr')`, records
-  `strategy='op'` / `source='cpr'` so the /orderplacement strip shows them);
-  exits sell it at market via `exit_selected_records`. Live, an SL-M
-  **backstop** rests on the premium at `fill − CPR_BACKSTOP_X (1.5) × index
-  risk` (0 = none) — the floor if the app is down, not the exit. It was 0.75×
-  until 2026-10-13, when an ITM CE hit it at 11:15 (−₹3,208) while NIFTY was
-  clear of its stop and the index trade went on to +175 pts.
-* **The books are the broker's.** Entry/exit prices are read back from the
-  order book (`leg_fills`) every 15 s; a backstop (or hand square-off) filled
-  at the broker closes the leg at its fill; history is written once fills are
-  in (`_book_if_settled`). Before this the tab booked LTP quotes.
-* **`strategy='cpr'` is opted out of the dispatcher's automatic `entry − 20`
-  stop** and routes on `BROKER_N_CPR_ACTIVE` only; it refuses to size itself.
-* **A fill read off a candle that is not the latest is never traded** — a
-  restart catching up the morning marks it `missed`.
-* Target lock and close-back exits are the sheet's (`simulate_trade`).
-
-Tests: `tests/test_cpr_live.py`.
 
 ## ATM Straddle live algo
 
@@ -648,8 +555,7 @@ setups are fixed in the spec (`fixed['modes'|'entry_end'|'exit_cutoff']`), not s
   open/close mid. **Superseded 2026-11-26**: every intrabar leg is now read on the minute's PATH (open → first
   extreme → second extreme → close, `second_candle_options._path_point` → `cpr_option_service._path_read`, the
   Candle Breakout's reading), wick fills included — Touch Break 2's 09:45 entry that day was a dip to the level:
-  mid-minute 247.93, path 257.18, live 256.6. Compare's 2nd 30s Candle `_read` does the same on 30-second bars
-  (entry 236.8 → 242.72, live 242.6). Boards / saved rows priced before then read wick fills mid-minute. Tab 3's 2026-11-13 14:31 stop: index 25,092.95 → 25,104 against a 25,101.48 line, PE
+  mid-minute 247.93, path 257.18, live 256.6. Boards / saved rows priced before then read wick fills mid-minute. Tab 3's 2026-11-13 14:31 stop: index 25,092.95 → 25,104 against a 25,101.48 line, PE
   254.65 → 243.50 — mid 249.6, now 246.3, live filled 244.75. What is left between a backtest row and live
   is the 1-minute data against the 5 s poll, and fills (Kite slippage); a day the app was down (11-09) has
   a backtest trade and no live one.
@@ -779,6 +685,9 @@ ticked. Candle Breakout's own Combined popup still uses `BtCombinedOptimize`. Ch
 250 on the cheap aims, then ranked on seven equal aims by rank percentile — net ↑, capital ↓, max DD ↓, avg return a year ↑
 (`BtYearReturn`), worst trade ↓, win % ↑, trades at/under the median (`pickAllRound`). Columns Worst trade and Avg return a year.
 Column **Return a year · last 3 yrs** (both Optimize grids): net of trades entered in `BtLast3Years` (today − 3 yrs → today, inside From → To) ÷ those years ÷ the set's full Capital ₹.
+The same figure is a card on every 💰 Capital needed panel beside Avg return a year (2026-12-10, `BtLast3YearsCard`; the stock panel has both too); both cards read the book's net after slippage, as Optimize's columns do. Same day: **Net ÷ DD · Score · Months + · Balance** cards too
+(`BtBookScore`, `BtScoreCards`). Balance is relative to a search (`BtBalance`, the one scale both Optimize grids and the card use): "—" until ⚡ Optimize
+has run on the popup's dates, P&L basis and slippage, clamped to 0-100 for a hand-ticked set; Candle Breakout's popup has no Balance card.
 The same popups fold each strategy's data note (unpriced signals, last day not loaded) into one collapsed ⓘ line (2026-12-08); errors stay in view.
 **Slippage ₹/trade** (2026-12-08): a box beside P&L on every Combined popup (group, All groups, Candle Breakout, Best Params; `BtSlip` / `BtSlipBox` / `BtSlipWire`, localStorage `bt_combined_slip_v1`, one figure for all, default 0) — taken off every trade's ₹ on either basis, so cards (a Slippage card), equity, DD, 💰 capital, ⚡ Optimize and the CSV read after it.
 
@@ -1340,38 +1249,48 @@ result standing, labelled. 💾 lines show the age. **The key does not see chang
 since** — press 🔄 (a sweep with unpriced trades, or made before 15:45 of its last day, says so). Never cached: a sweep with
 `option_error`, a backtest with no option premiums, an error. The other Combined popups do not cache (`cfg.cache` is this one's).
 Checked on a stubbed harness, not against a real sweep.
+**⚡ Optimize made fast (2026-12-10, the user: "15 min for 1 %", 628 rows / 312k trades)**: `BtCombSearch` (every Combined popup's search)
+replayed every trade for every set — ~94,000 sets a step, ~628 steps. Now `BtCombCore` in up to 8 Web Workers (cores − 2; in-page without
+them): a set of ≤ `exactTrades` trades (12,000; 4,000 past 200 rows) is walked trade for trade, a bigger one is screened on daily closes and
+only the leaders are replayed; past 64 rows a step adds size ÷ 32 rows at once (so big sets are walked more coarsely). Every figure kept or
+shown is still the exact trade-by-trade one. Against the old search on synthetic books: 12 / 30 / 59 rows the same front size and bests, 90
+rows the same bests; 628 rows / 345k trades ~55 s in the browser (was hours). The Capital ₹ column is `BtCapitalNeeder` (events sorted once;
+replaced `BtCombinedCapitalNeed`, same ₹). `BtCombinedReport` counts drawdown days once and groups trades by strategy once: a repaint of
+628 rows 4 s → 0.8 s. Cached `opt|v1` answers stay valid. Not yet timed on the user's real boards.
+**Min return a year, this popup ONLY (2026-12-10, the user: "Return a year should be more than 2.5" … "only in Combined — All Find Best
+Params")**: `cfg.minReturn: 2.5` from `backtest_all_bestparams.js` draws the **Min return a year ×** box (localStorage
+`bt_all_bestparams_minret_v1`, 0 = none); read as 2.5× = 250 %, on **Avg return a year** (net a year ÷ Capital ₹), not the last-3-years column.
+It is a rule of the search, not a filter after it: `BtCombSearch({minRet, yrs})` reads each set's most premium open at once (trades carry exit and
+premium ₹), the beam climbs on return until it clears the bar, then grows the usual aims among sets that do. Every pick lists only such sets and
+a **📈 Highest return a year** pick is added; when none reaches it only the 5 highest are listed and the note says "NO set found earns …".
+Cache key `opt|v2|min<x>`. The other Combined popups pass no `minReturn`: same search, same answers. Checked on synthetic books (12 rows =
+brute force; 628 rows ~110 s); whether the real rows can reach 2.5× is not known (the old picks read 0.27-0.77×).
 
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
-The Active Trade tab on /algo reads every intraday algo, not only 2nd Candle: 30-Min Fakeout, CPR Logic,
-Simple Trader 1-7 and ST Touch Break 1-8, each through its own `open` / `done` reader in `static/js/algo.js`
+The Active Trade tab on /algo reads every intraday algo: 30-Min Fakeout,
+Simple Trader 1-7 and the portfolio tabs, each through its own `open` / `done` reader in `static/js/algo.js`
 (`_ACTIVE_SOURCES`). The All / Live / Paper filter and the ⚖ Compare button are added from JS, not the template.
 
-**⚖ Compare** calls `GET /api/algo/compare-today/<key>` (`sc`, `tmf`, `cpr`, `st1`-`st18`; Hull Suite since 2026-11-26)
+**⚖ Compare** calls `GET /api/algo/compare-today/<key>` (`tmf`, `st<n>`)
 per algo, four at a time. **30-Min Fakeout is replayed on the feed live reads** (`ALGO_TMF_DATA_PROVIDER`, context
 `('algo_tmf', 'backtest')`, since 2026-11-26): on ICICI candles HDFCAMC's 09:15 low read 2,662.3 vs Fyers' 2,657.4 and
 its 11:06 SELL showed "live only". After both fixes, 26 Nov: TMF 2/2, Touch Break 2 match; what is left is fills —
 a close-confirmed entry bought 1 s after the close into a running option (259.2 close → 261.6-262.15 filled), fast exits ±3.
 `service/live_vs_backtest.py` replays today through the algo's OWN backtest engine with the live settings —
 Simple Trader: `spec.cls(**engine_kwargs)`; ST Touch Break: `engine_for`'s numbers plus the 1-minute frame;
-option legs by `attach_option_legs` / `price_with_reentries`; CPR: `propose_all` as the sheet's Update — on the
+option legs by `attach_option_legs` / `price_with_reentries` — on the
 /backtest loaders' candles (`_sbr_load_bars`, or the continuous NIFTY future for specs 4/5), and pairs trades by
 side within 15 min (`match`). Under 1 min / 3 index pts / 2 premium pts is "the same"; a pair apart only on
 the option's price is `fill` (execution: the backtest books the candle's close, live's market order fills seconds
-later), not a logic difference. **2nd 30s Candle and 30-Min Fakeout since 2026-11-19** (every entry
-on the tab is compared now): `sc` runs `SecondCandleBacktestEngine` with `sc_state.json`'s params on today's Fyers
-30-second NIFTY bars and reads the leg off the running weekly's **Fyers** 30-second bars (`price_sc_fyers`: the
-strike nearest ₹250 at the entry bar, walked out from ATM, one Fyers request a strike; each premium read where the
-index crossed inside its 30-second bar) — Fyers here only, at the user's ask; the Backtest page still prices on
-Breeze (`_sc_price_real`). On 2026-11-19 it picked 25000 CE, live's strike, in 6 requests; `tmf` runs
+later), not a logic difference. **30-Min Fakeout since 2026-11-19**: `tmf` runs
 `ThirtyMinFakeoutEngine` per stock in `tmf_state.json` with its `TMF_SYMBOL_DEFAULTS` combo and the live
 `TMF_EXIT_*` cutoff, with **`target_rule='to_entry'`** — the live target (session extreme before the entry minute,
 clamped past the entry, else none), new on the engine, default `'session'` so the Backtest page is unchanged. TMF
 rows pair by symbol too, read prices against 0.1 % of the stock's own price (`px_tol`), and total in ₹ at each
 leg's own qty (`basis: 'equity'`). First run (2026-11-19): TMF 4 of 6 match; HCLTECH / TECHM differ on entry — the
-backtest takes the 10:45 bar, live's scan only sees the setup at 10:46 and fills 2-3 pts worse. SC: same 09:16 BUY,
-target 3.85 pts apart (backtest risk off the 09:16:00 bar's gap open, live off the range high). First run (2026-11-17, index only): the four live trades (ST 1, 3, Touch Break 5, 6) all
-matched, no backtest-only trades. CPR on 2026-11-13 shows the documented 09:15-vs-09:20 decision gap.
+backtest takes the 10:45 bar, live's scan only sees the setup at 10:46 and fills 2-3 pts worse. First run (2026-11-17, index only): the four live trades (ST 1, 3, Touch Break 5, 6) all
+matched, no backtest-only trades.
 **What its first real run found (2026-11-17)** — live candles now keep only 09:15-15:29
 (`StBbRsiAlgo._bars`, every Simple Trader / ST Touch Break thread): Zerodha and Fyers serve the NIFTY future's
 15:30-15:39 closing-session minutes, which made the 16th's close 25,321 (backtest: 25,300 at 15:29), put R1 14 pts
@@ -1385,16 +1304,12 @@ comes Zerodha-first, and Kite opens an index minute at the previous close: Touch
 body on Kite and 66 % on Fyers (50 % asked), so live's 14:36 short showed "live only". Also: a premium `Stop Loss` hit at
 the same minute is `fill` whatever the index (ST6 SENSEX, 41 pts), another strike of the same type is `fill` (a quote
 pick), and the route returns `lot` (SENSEX 20, BANKNIFTY 30) for the ₹ totals. That day: 10 trades, 1 match, 9 fill.
-**CPR rows carry `bar_min: 5`** (2026-12-09): the sheet stamps fills with the 5-minute candle, so a live time inside
-that candle (09:42 vs 09:40) is `fill`, not logic; its index gap is judged as same-minute.
-**…and Compare reads like Executed Trades (same day)**: the CPR backtest leg is priced as live books it
-(`price_cpr_fyers`: the ≈`CPR_PREMIUM` strike on the running weekly's Fyers 1-minute bars, read at the minute the index
-crossed inside the sheet's candle; basis `option`, `lot`), so CPR's ₹ joins the header total; the header adds **after
+**Compare reads like Executed Trades (2026-12-09)**: the header adds **after
 charges** on each algo's own rule (row `charges` — the Simple Trader chassis' flat `brokerage_for(1)` ₹103 — else
 `ZerodhaCharges`), which is the Executed table's Net P&L (Bro) basis. 9 Dec: live −₹14,738 → −₹17,910 gross, −₹19,301 net.
 Each algo's own Live / Backtest figure is shown after charges too (gross − charges on hover), so a block reads the
 same ₹ as its Executed row (⭐ 13 · #34: −₹473 gross → −₹576).
-Tests: `tests/test_live_vs_backtest.py` (SC/TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
+Tests: `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
 
 ## 🧮 Index Contribution Top 5 backtest (`index_contrib`, ⛏️ Mine, 2026-12-09)
 
@@ -2126,3 +2041,14 @@ stat cards. The per-user `EMA_RTP_*` / `RTP_*_STRIKE_MODE` /
 (backup `scratch/Mine.env.bak-20261020-rtp`); nothing reads them. EMA Confluence (`algo/ema_confluence/`) was **not**
 removed — it is a separate algo and still runs (see "EMA Confluence live
 mode" above).
+
+**2nd 30s Candle and CPR Logic, the live algos only (2026-12-10, the user's ask)**: `algo/second_candle/` and
+`algo/cpr_logic/` code (`second_candle_algo.py`, `sc_live.py`, `cpr_algo.py`), `service/cpr_live_engine.py`, their /algo
+tabs, ⚖ Compare readers, 📅 Events switches, dispatcher strategies (`'sc'`, `'cpr'`), jobs (`sc_algo_start|watchdog`,
+`cpr_logic_start|watchdog`) and 14 routes (`/api/algo/sc/*`, `/api/algo/cpr-logic/*`, `/api/algo/<key>/strike-mode`,
+`/api/algo/live-configs`; inventory 655 → 641). **Kept**: the 🕒 Candle Breakout backtest (`second_candle`, its 30-second
+history job `sc_30s_backfill`, its `_sc_*` helpers in api.py) and the **/cpr-logic page** with its sheet, rule and option
+pricing — neither was the live algo. The live strike picker the Simple Trader chassis borrowed from the CPR engine is now
+`service/live_strike.py`. Books stay on disk, unread: `algo/second_candle/sc_trades_{history,all_history}.json`,
+`algo/cpr_logic/cpr_trades_history.json` (tracked) and the two state files. Dead in `env/Mine.env`, read by nothing:
+`SC_*`, `CPR_*`, `BROKER_N_SC_*`, `BROKER_N_CPR_*`, `ALGO_SC_DATA_PROVIDER`, `ALGO_CPR_DATA_PROVIDER`.

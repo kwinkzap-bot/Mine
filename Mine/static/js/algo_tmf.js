@@ -667,7 +667,7 @@ function _tmfRenderPeriodBreakdown(trades, period) {
     });
 }
 
-// Period tabs — same signature the other tabs expose (scSetPeriod etc.), wired
+// Period tabs — same signature the other tabs expose, wired
 // from the buttons' onclick so the card needs no extra bootstrapping.
 function tmfSetPeriod(period) {
     _tmfDashPeriod = period;

@@ -15,9 +15,7 @@ the paper book is the one live would have kept:
 
 * Simple Trader chassis (ST 1-61: Simple Trader, ST Touch Break, Hull Suite, 3 SuperTrend) —
   ``StBbRsiAlgo._enter``, the trade is marked ``missed``;
-* 2nd 30s Candle — the breakout is skipped and the day is over (its one trade is the open's);
 * 30-Min Fakeout — the stock's trigger is ``done`` with the reason;
-* CPR Logic — the fill is marked missed;
 * ATM Straddle — waits (its entry window is 15:15);
 * Telegram calls — the call is skipped with a ``tg_call_skipped`` alert.
 
@@ -55,7 +53,7 @@ _cache: Dict[str, Any] = {'mtime': None, 'events': [], 'allow': {}}
 
 # (key, label) — every live intraday algo the blackout gates, in the order the modal lists them
 GROUPS = [
-    ('sc', '2nd 30s Candle'), ('tmf', '30-Min Fakeout'), ('cpr', 'CPR Logic'),
+    ('tmf', '30-Min Fakeout'),
     ('st', 'Simple Trader'), ('ar1', '🏆 All-round #1'), ('bs1', '⭐ Best score #1'),
     ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
 ]
@@ -63,15 +61,11 @@ _GROUP_KEYS = {k for k, _ in GROUPS}
 
 
 def group_of(who: str) -> Optional[str]:
-    """The group of a caller's tag: 'SC', 'TMF X', 'CPR', 'Straddle', 'TgCall X', 'ST<n>'."""
+    """The group of a caller's tag: 'TMF X', 'Straddle', 'TgCall X', 'ST<n>'."""
     w = str(who or '').strip()
     head = w.split(' ')[0].upper()
-    if head == 'SC':
-        return 'sc'
     if head == 'TMF':
         return 'tmf'
-    if head == 'CPR':
-        return 'cpr'
     if head == 'STRADDLE':
         return 'straddle'
     if head.startswith('TGCALL'):

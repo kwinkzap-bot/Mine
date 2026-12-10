@@ -418,29 +418,6 @@
 .opt-table-wrap .dg-table tbody tr.opt-best .dg-td:last-child {
     background: linear-gradient(rgba(34,197,94,.07), rgba(34,197,94,.07)), var(--oip-card-bg, #fff);
 }
-/* LIVE badge — param combo already running as a live algo */
-.opt-live-badge {
-    display: inline-block; padding: 1px 7px; border-radius: 9px;
-    font-size: 9px; font-weight: 800; letter-spacing: .5px;
-    color: #fff; background: #22c55e;
-}
-.opt-live-off { color: var(--oip-muted, #9ca3af); }
-.bt-live-flag {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 12px; border-radius: 12px;
-    font-size: 11px; font-weight: 700; letter-spacing: .6px;
-    color: #16a34a; background: rgba(34,197,94,.12);
-    border: 1px solid rgba(34,197,94,.35);
-}
-.bt-live-flag .dot {
-    width: 7px; height: 7px; border-radius: 50%; background: #22c55e;
-    animation: btLivePulse 1.5s ease-in-out infinite;
-}
-@keyframes btLivePulse {
-    0%, 100% { opacity: 1; }
-    50%      { opacity: .35; }
-}
-
 /* ── Lightweight modal (Monthly Expiry Levels popup) ────────────────── */
 .bt-modal-overlay {
     position: fixed; inset: 0;
@@ -665,7 +642,6 @@
     .bt-header-controls #runBacktestBtn { padding: 6px 12px !important; font-size: 10px !important; letter-spacing: .4px !important; }
     .bt-header-controls .btn-optimise { padding: 5px 8px; font-size: 10px; }
     .bt-header-controls .btn-sm-golive-main { padding: 5px 9px; font-size: 10px; }
-    .bt-live-flag { padding: 2px 8px; font-size: 9px; }
 
     /* Options / form controls */
     .bt-left .form-row { gap: 6px 8px; margin-bottom: 6px; }

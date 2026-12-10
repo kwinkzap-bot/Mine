@@ -51,23 +51,6 @@ def test_a_small_index_gap_at_the_same_minute_is_a_fill():
     assert row['status'] == 'differs'
 
 
-def test_a_live_time_inside_the_backtests_candle_is_a_fill():
-    """9 Dec 2026, CPR Logic: live bought 09:42, sold 10:22; the sheet stamps the 09:40 / 10:20 5-minute
-    candles, index 0.85 / 0.95 apart. Same trade — the sheet cannot name the minute inside its candle."""
-    lv = _lv(entry_time='09:42', exit_time='10:22', index_entry=26027.85, index_exit=25946.05, reason='SL',
-             strike=None, option_type=None, entry_premium=None, exit_premium=None)
-    bt = dict(lv, entry_time='09:40', exit_time='10:20', index_entry=26027, index_exit=25947, bar_min=5)
-    (row,) = lvb.match([lv], [bt])
-    assert row['status'] == 'fill'
-    assert next(d for d in row['diffs'] if d['field'] == 'Entry time')['gap'] == 'in the 09:40 candle'
-    # past the candle's end it is a different minute
-    (row,) = lvb.match([lv], [dict(bt, exit_time='10:15')])
-    assert row['status'] == 'differs'
-    # and without a candle length the 1-minute rule stands
-    (row,) = lvb.match([lv], [{k: v for k, v in bt.items() if k != 'bar_min'}])
-    assert row['status'] == 'differs'
-
-
 def test_unpaired_trades_on_either_side_are_reported():
     live = [_lv(), _lv(side='SELL', entry_time='14:10')]
     bt = [_lv(entry_time='11:58'), _lv(side='BUY', entry_time='13:30')]
@@ -132,43 +115,7 @@ def test_compare_route_is_registered():
     assert 'GET' in rules['/api/algo/compare-today/<key>'].methods
 
 
-# ── 2nd 30s Candle and 30-Min Fakeout (2026-11-19) ──
-
-def test_sc_live_rows_come_off_history_and_the_open_trade():
-    hist = [{'date': '2026-11-19', 'direction': 'BUY', 'entry_spot': 25194.8, 'exit_spot': 25249.8,
-             'reason': 'TARGET', 'entry_time': '2026-11-19T09:16:02', 'exit_time': '2026-11-19T09:18:27',
-             'strike': 25000, 'option_type': 'CE', 'opt_entry_price': 248.6, 'opt_exit_price': 292.1, 'paper': True},
-            {'date': '2026-11-18', 'direction': 'BUY', 'entry_time': '2026-11-18T09:16:02'}]
-    (t,) = lvb.live_sc(hist, {'active_trade': None}, '2026-11-19')
-    assert (t['side'], t['entry_time'], t['exit_time'], t['mode']) == ('BUY', '09:16', '09:18', 'paper')
-    assert t['entry_premium'] == 248.6 and t['index_exit'] == 25249.8
-
-
-def _sc_bars():
-    """09:15 session of 30-second bars: candle 2 (09:15:30) is the range, 09:16:00 breaks its high."""
-    t0 = pd.Timestamp('2026-11-19 09:15:00')
-    rows = []
-    px = [(100, 102, 99, 101), (101, 103, 100, 102), (102, 104, 101.5, 103.5), (103.5, 112, 103, 111)]
-    for i, (o, h, l, c) in enumerate(px):
-        rows.append({'date': (t0 + pd.Timedelta(seconds=30 * i)).isoformat(), 'open': o, 'high': h, 'low': l, 'close': c})
-    for i in range(4, 40):
-        rows.append({'date': (t0 + pd.Timedelta(seconds=30 * i)).isoformat(), 'open': 111, 'high': 111.5, 'low': 110.5, 'close': 111})
-    return rows
-
-
-def test_sc_backtest_runs_the_engine_with_the_live_params():
-    got = lvb.backtest_sc(_sc_bars(), {'candle_index': 2, 'rr_ratio': 2.5, 'exit_hour': 15, 'exit_minute': 25,
-                                       'enable_long': True, 'enable_short': True}, '2026-11-19')
-    (b,) = lvb.bt_rows_sc(got['trades'])
-    assert b['side'] == 'BUY' and b['entry_time'] == '09:16' and lvb._norm_reason(b['reason']) == 'target'
-    assert got['priced'] is False
-
-
-def test_sc_pricing_failure_keeps_the_index_trade():
-    def boom(trades):
-        raise RuntimeError('no ICICI session')
-    got = lvb.backtest_sc(_sc_bars(), {'candle_index': 2, 'rr_ratio': 2.5}, '2026-11-19', price_fn=boom)
-    assert len(got['trades']) == 1 and 'no ICICI session' in got['warning']
+# ── 30-Min Fakeout (2026-11-19) ──
 
 
 def _tmf_day(direction='long'):
@@ -221,39 +168,6 @@ def test_a_stock_price_gap_is_read_against_its_own_price():
     lv = {'symbol': 'X', 'side': 'BUY', 'entry_time': '10:50', 'index_entry': 1000.0, 'px_tol': 1.0}
     (row,) = lvb.match([lv], [dict(lv, index_entry=1002.5)])
     assert row['status'] == 'differs' and row['diffs'][0]['field'] == 'Price entry'
-
-
-def test_sc_legs_priced_on_fyers_30s_bars_at_the_strike_nearest_250():
-    """The Compare tab reads 2nd 30s Candle's option off the weekly's own 30-second bars: strike
-    nearest ₹250 at the entry bar, premium where the index crossed inside that bar."""
-    idx = [{'date': '2026-11-19 09:16:00', 'open': 25190.0, 'high': 25200, 'low': 25188, 'close': 25200.0},
-           {'date': '2026-11-19 09:18:00', 'open': 25240.0, 'high': 25255, 'low': 25238, 'close': 25260.0}]
-    base = {25200: 200.0, 25150: 230.0, 25100: 262.0, 25050: 290.0}       # CE: ITM is dearer
-    calls = []
-
-    def fetch(k, ot):
-        calls.append((k, ot))
-        p = base.get(k)
-        return [] if p is None else [
-            {'date': '2026-11-19T09:16:00+05:30', 'open': p, 'high': p + 12, 'low': p - 1, 'close': p + 10},
-            {'date': '2026-11-19T09:18:00+05:30', 'open': p + 40, 'high': p + 52, 'low': p + 39, 'close': p + 50}]
-    t = {'type': 'Long', 'entry_time': '2026-11-19 09:16:00', 'exit_time': '2026-11-19 09:18:00',
-         'entry_price': 25195.0, 'exit_price': 25250.0}
-    got = lvb.price_sc_fyers([t], idx, fetch)
-    (p,) = got['trades']
-    assert p['strike'] == 25150 and p['option_type'] == 'CE'           # 235 at the cross (25100: 267)
-    # read on the bar's own path (open → low → high → close on an up bar), as the backtest reads a fill:
-    # 25,195 is 7/12 of the 25,188 → 25,200 leg, where the CE went 229 → 242
-    assert p['entry_premium'] == round(229 + 7 / 12 * 13, 2)
-    assert p['exit_premium'] == round(269 + 12 / 17 * 13, 2)             # 25,250 on 25,238 → 25,255; CE 269 → 282
-    assert got['unpriced'] == 0 and all(o == 'CE' for _, o in calls)
-
-
-def test_sc_leg_with_no_fyers_bars_stays_on_the_index():
-    t = {'type': 'Short', 'entry_time': '2026-11-19 09:16:00', 'exit_time': '2026-11-19 09:18:00',
-         'entry_price': 25195.0, 'exit_price': 25150.0}
-    got = lvb.price_sc_fyers([t], [], lambda k, ot: [])
-    assert got['unpriced'] == 1 and got['trades'] == [t]
 
 
 # ── 3 Dec 2026: every entry compared on the feed live decided on ──
@@ -353,31 +267,6 @@ def test_an_algo_that_did_not_run_today_is_not_a_mismatch():
     assert [r['status'] for r in rows] == ['not_running']
     s = lvb.summary(rows)
     assert s['not_running'] == 1 and s['backtest_only'] == 0
-
-
-def test_cpr_backtest_leg_is_priced_where_the_index_crossed_inside_its_candle():
-    """9 Dec 2026, CPR Logic: the sheet stamps 09:40 / 10:20 (5-minute candles); the leg is read on the
-    1-minute bars at the minute the index reached the level, on the ≈200 strike."""
-    def bar(hhmm, o, h, l, c):
-        return {'date': f'2026-12-09 {hhmm}:00', 'open': o, 'high': h, 'low': l, 'close': c}
-    idx = [bar('09:40', 26000, 26010, 25995, 26005), bar('09:41', 26005, 26015, 26000, 26012),
-           bar('09:42', 26012, 26035, 26010, 26030), bar('10:20', 25960, 25962, 25955, 25958),
-           bar('10:21', 25958, 25960, 25950, 25952), bar('10:22', 25952, 25953, 25940, 25945)]
-
-    def fetch_option(strike, ot):
-        base = 200 + (26100 - strike)          # 26100 CE ≈ 200
-        return [bar(b['date'][11:16], base + (b['open'] - 26027), base + (b['high'] - 26027),
-                    base + (b['low'] - 26027), base + (b['close'] - 26027)) for b in idx]
-    row = {'side': 'BUY', 'entry_time': '09:40', 'exit_time': '10:20', 'index_entry': 26027,
-           'index_exit': 25947, 'reason': 'SL', 'bar_min': 5}
-    got = lvb.price_cpr_fyers([row], idx, fetch_option, '2026-12-09', step=50, premium=200)
-    (r,) = got['rows']
-    assert got['unpriced'] == 0
-    assert (r['entry_time'], r['exit_time'], r['strike'], r['option_type']) == ('09:42', '10:22', 26100, 'CE')
-    assert abs(r['entry_premium'] - 200) < 0.5 and r['exit_premium'] < r['entry_premium']
-    # no minute inside the candle reaches the level: left on the index
-    got = lvb.price_cpr_fyers([dict(row, index_entry=27000)], idx, fetch_option, '2026-12-09')
-    assert got['unpriced'] == 1 and 'entry_premium' not in got['rows'][0]
 
 
 def test_chassis_rows_carry_its_flat_brokerage():

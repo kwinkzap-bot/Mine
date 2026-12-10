@@ -649,25 +649,12 @@
     const isShort = d => /^(sell|short)$/i.test(String(d || ''));
 
     const ADAPT = {
-        // 2nd 30s Candle books one lot on the option (opt_pnl_inr); paper since 2026-09-15.
-        sc: t => ({
-            date: t.date, entry_at: at(t.entry_time), exit_at: at(t.exit_time),
-            mode: t.mode || (t.paper ? 'paper' : 'live'), symbol: 'NIFTY', option_type: t.option_type, strike: t.strike,
-            pnl: t.opt_pnl_inr, charges: chg('option', t.opt_entry_price, t.opt_exit_price, t.lot_size || 65),
-            legs: { a: { entry: t.opt_entry_price, exit: t.opt_exit_price, lots: 1 } }, result: t.reason,
-        }),
         // 30-Min Fakeout: cash stocks, MIS; `lots` is the share count.
         tmf: t => ({
             date: t.date || at(t.entry_time).slice(0, 10), entry_at: at(t.entry_time), exit_at: at(t.exit_time),
             mode: t.mode || 'live', symbol: t.symbol, option_type: isShort(t.direction) ? 'Stock Short' : 'Stock Long',
             pnl: t.pnl, charges: chg('equity_intraday', t.entry_price, t.exit_price, t.qty, isShort(t.direction)),
             legs: { a: { entry: t.entry_price, exit: t.exit_price, lots: t.qty } }, result: t.reason,
-        }),
-        // CPR Logic: Simple Trader's shape, entry at the fill, no charges of its own.
-        cpr: t => Object.assign({}, t, {
-            entry_time: t.fill_time || t.entry_time, symbol: 'NIFTY',
-            charges: t.charges != null ? t.charges : Object.values(t.legs || {}).reduce((a, l) =>
-                a + chg('option', l.entry, l.exit, l.qty || (Number(l.lots) || 1) * 65), 0),
         }),
         // ATM Straddle: a short straddle held overnight; ₹ per account, summed.
         str: t => {
@@ -704,12 +691,8 @@
         if (!allOpen[grp]) {
             const mine = window.MINE_TABS || [], hull = window.HULL_TABS || [], tst = window.TST_TABS || [], sai = window.SAI_TABS || [];
             const defs = [
-                { id: 'sc', name: '2nd 30s Candle', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
-                  api: '/api/algo/sc/history', adapt: ADAPT.sc },
                 { id: 'tmf', name: '30-Min Fakeout', symbol: 'Stocks', side: 'Stock Long', group: 'Intraday',
                   api: '/api/algo/thirty-min-fakeout/history', adapt: ADAPT.tmf },
-                { id: 'cpr', name: 'CPR Logic', symbol: 'NIFTY', side: 'CE', group: 'Intraday',
-                  api: '/api/algo/cpr-logic/history', adapt: ADAPT.cpr },
                 { id: 'str', name: 'ATM Straddle', symbol: 'NIFTY', side: 'Short Straddle', group: 'Positional',
                   api: '/api/algo/straddle/history', adapt: ADAPT.str },
                 { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',

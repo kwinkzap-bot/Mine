@@ -271,9 +271,9 @@ class FlagChainHistory:
 
 
 def algo_provider(context: Optional[str] = None, user: Optional[str] = None) -> Any:
-    """What the live CPR / Simple Trader algos read candles from.
+    """What the live Simple Trader algos read candles from.
 
-    With a ``context`` (e.g. 'algo_cpr', 'algo_st4') the order is that algo's own
+    With a ``context`` (e.g. 'algo_st1', 'algo_st4') the order is that algo's own
     ``{CONTEXT}_DATA_PROVIDER`` flag — see FlagChainHistory. Without one (the
     /cpr-logic sheet, the option pricer) it is the old fixed order: Zerodha
     first, Fyers if that fails, then ICICI."""

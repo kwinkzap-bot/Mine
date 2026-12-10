@@ -33,19 +33,6 @@ _OPT_CACHE_PATH = os.path.normpath(
     os.path.join(os.path.dirname(__file__), '..', 'utils', 'rtp_opt_cache.json')
 )
 
-_NIFTY_FYERS_IDX = 'NSE:NIFTY50-INDEX'
-
-# 2nd 30-Sec Candle algo state and history files
-_SC_STATE_PATH = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), '..', '..', 'algo', 'second_candle', 'sc_state.json')
-)
-_SC_HISTORY_PATH = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), '..', '..', 'algo', 'second_candle', 'sc_trades_history.json')
-)
-_SC_ALL_HISTORY_PATH = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), '..', '..', 'algo', 'second_candle', 'sc_trades_all_history.json')
-)
-
 # 30-Min Opening Fakeout live algo state and history files
 _TMF_STATE_PATH = os.path.normpath(
     os.path.join(os.path.dirname(__file__), '..', '..', 'algo', 'thirty_min_fakeout', 'tmf_state.json')
@@ -67,40 +54,6 @@ _EMAC_HISTORY_PATH = os.path.normpath(
 _EMAC_ALL_HISTORY_PATH = os.path.normpath(
     os.path.join(os.path.dirname(__file__), '..', '..', 'algo', 'ema_confluence', 'ema_confluence_trades_all_history.json')
 )
-
-def _algo_option_live(trade: dict, provider) -> dict:
-    """Live option-premium P&L for an active algo trade.
-
-    The algos always hold a long option (BUY CE/PE), so profit is simply
-    current premium − entry premium. Fetches the option LTP via the traded
-    fyers symbol and returns entry price, current price and premium-based
-    profit in points and rupees. Returns partial/empty data when the symbol
-    or LTP is unavailable.
-    """
-    result: dict = {'opt_entry_price': trade.get('opt_entry_price')}
-    try:
-        broker_entries = trade.get('broker_entries', []) or []
-        # broker_entries is empty when the algo's per-broker flag is off (paper
-        # mode) — fall back to the symbol/size recorded on the trade itself so
-        # the live premium and P&L still resolve.
-        fyers_sym = next((e['fyers_sym'] for e in broker_entries if e.get('fyers_sym')), '') \
-            or trade.get('fyers_sym') or ''
-        if not fyers_sym:
-            return result
-        ltp_data = provider.ltp([fyers_sym])
-        raw = ltp_data.get(fyers_sym, {}).get('last_price', 0)
-        opt_cur = round(float(raw), 2) if raw else None
-        result['opt_current_price'] = opt_cur
-        opt_entry = result['opt_entry_price']
-        if opt_entry is not None and opt_cur is not None:
-            opt_pnl_pts = round(opt_cur - float(opt_entry), 2)
-            total_qty   = sum(float(e.get('quantity', 0) or 0) for e in broker_entries) \
-                or float(trade.get('total_quantity') or trade.get('lot_size') or 0)
-            result['opt_pnl_pts'] = opt_pnl_pts
-            result['opt_pnl_inr'] = round(opt_pnl_pts * total_qty, 2) if total_qty else None
-    except Exception as _e:
-        logger.warning(f'[algo] option live fetch failed: {_e}')
-    return result
 
 def _load_opt_cache() -> dict:
     try:
@@ -14841,12 +14794,7 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
     # under a stock option trading at 30 is either an instant exit or a
     # rejected trigger price. 'op' is placement only by design: that page
     # attaches nothing to an order and starts no monitor over it.
-    # 'cpr' is the CPR Logic algo, whose stop is the index's and whose
-    # backstop SL-M it places itself — an extra flat stop here would be a
-    # second order on the sell side.
-    _auto_sl = strategy not in ('intrinsic', 'oix', 'op', 'cpr')
-    # 'sc' (2nd 30-Sec Candle, live since 2026-12-02) places its own backstop the same way.
-    _auto_sl = _auto_sl and strategy != 'sc'
+    _auto_sl = strategy not in ('intrinsic', 'oix', 'op')
     # The Simple Trader algos exit on their own rule and place their own stop — a flat
     # stop here would be a second order on the sell side.
     _auto_sl = _auto_sl and strategy not in _STBB_FLAGS
@@ -14891,15 +14839,6 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
                 logger.info(f"[order-dispatch] Skipping broker {i} ({b_type}): OP_ACTIVE not enabled")
                 continue
 
-        # The CPR Logic algo, under its own flag: BROKER_N_CPR_ACTIVE; the
-        # 2nd 30-Sec Candle algo under BROKER_N_SC_ACTIVE.
-        if strategy in ('cpr', 'sc'):
-            _pfx = strategy.upper()
-            raw_active = UserEnvManager.get_user_var(username, f'BROKER_{i}_{_pfx}_ACTIVE', 'false').strip().lower()
-            if raw_active not in ('true', '1', 'yes'):
-                logger.info(f"[order-dispatch] Skipping broker {i} ({b_type}): {_pfx}_ACTIVE not enabled")
-                continue
-
         # The ST + BB + RSI algos, each under its own flag: BROKER_N_STBB_ACTIVE (NIFTY),
         # BROKER_N_STBB_BN_ACTIVE (BANKNIFTY), BROKER_N_STBB_SX_ACTIVE (SENSEX).
         if strategy in _STBB_FLAGS:
@@ -14933,10 +14872,6 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
             return {'success': False, 'error': 'No OI-Crossover-enabled broker found. Set BROKER_N_OIX_ACTIVE=true in .env'}
         elif strategy == 'op':
             return {'success': False, 'error': 'No broker is enabled for the Order Placement page. Set BROKER_N_OP_ACTIVE=true in .env'}
-        elif strategy == 'cpr':
-            return {'success': False, 'error': 'No broker is enabled for CPR Logic. Set BROKER_N_CPR_ACTIVE=true in .env'}
-        elif strategy == 'sc':
-            return {'success': False, 'error': 'No broker is enabled for 2nd 30-Sec Candle. Set BROKER_N_SC_ACTIVE=true in .env'}
         elif strategy in _STBB_FLAGS:
             return {'success': False, 'error': f'No broker is enabled for ST + BB + RSI ({strategy}). Set BROKER_N_{_STBB_FLAGS[strategy]}_ACTIVE=true in .env'}
         else:
@@ -14970,23 +14905,6 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
             if not op_active:
                 logger.info(f"[OP] Skipping broker {_active_instance} ({broker}) because BROKER_N_OP_ACTIVE is FALSE")
                 return {'success': False, 'error': f'Order Placement orders for {broker} are DISABLED in config'}, 403
-
-        if strategy == 'cpr':
-            cpr_active = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_CPR_ACTIVE', 'false').lower().strip() in ('true', '1', 'yes')
-            if not cpr_active:
-                return {'success': False, 'error': f'CPR Logic orders for {broker} are DISABLED in config'}, 403
-            if lots_for is None:
-                # Its size is always the caller's, per account; a CPR order
-                # must never fall through to a default lot count below.
-                return {'success': False, 'error': 'CPR Logic orders are sized by the caller'}, 400
-
-        if strategy == 'sc':
-            sc_active = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_SC_ACTIVE', 'false').lower().strip() in ('true', '1', 'yes')
-            if not sc_active:
-                return {'success': False, 'error': f'2nd 30-Sec Candle orders for {broker} are DISABLED in config'}, 403
-            if lots_for is None:
-                # Sized by the caller, per account (BROKER_N_SC_LOTS); never a default lot count.
-                return {'success': False, 'error': '2nd 30-Sec Candle orders are sized by the caller'}, 400
 
         if strategy in _STBB_FLAGS:
             stbb_active = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_{_STBB_FLAGS[strategy]}_ACTIVE', 'false').lower().strip() in ('true', '1', 'yes')
@@ -15909,146 +15827,6 @@ def algo_tmf_stop() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-@api_bp.route('/algo/cpr-logic/status', methods=['GET'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_cpr_status() -> EndpointResponse:
-    """The CPR Logic algo today: its settings, the day's levels, every setup
-    and trade with its option leg, the log, and whether live orders would go
-    out right now (mode live AND an account with BROKER_N_CPR_ACTIVE)."""
-    try:
-        from trading_app.algo.cpr_logic import cpr_algo as cpr
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        try:
-            with open(cpr.STATE_FILE) as _f:
-                state = json.load(_f)
-        except Exception:
-            state = {}
-        inst = cpr.get_instance(username)
-        st = cpr.settings(username)
-        accounts = cpr.cpr_accounts(username)
-        hist = cpr.load_history()
-        return jsonify({
-            'success': True,
-            'running': bool(inst and inst.is_running()),
-            'settings': st,
-            'accounts': accounts,
-            'live_armed': st['mode'] == 'live' and any(a['stoppable'] and a['lots'] for a in accounts),
-            'state': inst.state if inst and inst.state else state,
-            'booked': {'paper': round(cpr.booked_pnl('paper'), 2), 'live': round(cpr.booked_pnl('live'), 2)},
-            'next_lots': {m: cpr.lots_for_trade(username, m, st['lots']) for m in ('paper', 'live')},
-            'history_count': len(hist),
-        })
-    except Exception as e:
-        logger.error(f'[cpr/status] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/cpr-logic/settings', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_cpr_settings() -> EndpointResponse:
-    """Save the tab's choices: mode (paper/live), lot_mode (fixed/compound),
-    lots (paper's fixed size), max_lots (compound's ceiling), start_capital
-    (compound's starting ₹, one lot per ₹20,000 of it). Each is read at
-    the next entry, so nothing needs a restart. A position already open keeps
-    the mode and size it was entered with."""
-    try:
-        from trading_app.app.utils.user_env import UserEnvManager
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        data = request.get_json(silent=True) or {}
-        saves = {}
-        if 'mode' in data:
-            v = str(data['mode']).strip().lower()
-            if v not in ('paper', 'live'):
-                return jsonify({'success': False, 'error': "mode must be 'paper' or 'live'"}), 400
-            saves['CPR_LOGIC_MODE'] = v
-        if 'lot_mode' in data:
-            v = str(data['lot_mode']).strip().lower()
-            if v not in ('fixed', 'compound'):
-                return jsonify({'success': False, 'error': "lot_mode must be 'fixed' or 'compound'"}), 400
-            saves['CPR_LOT_MODE'] = v
-        for key, var, lo, hi in (('lots', 'CPR_LOTS', 1, 27), ('max_lots', 'CPR_MAX_LOTS', 1, 500),
-                                 ('start_capital', 'CPR_START_CAPITAL', 20000, 100_000_000)):
-            if key in data:
-                try:
-                    n = int(data[key])
-                except (TypeError, ValueError):
-                    return jsonify({'success': False, 'error': f'{key} must be a whole number'}), 400
-                if not lo <= n <= hi:
-                    return jsonify({'success': False, 'error': f'{key} must be {lo}-{hi}'}), 400
-                saves[var] = str(n)
-        for var, val in saves.items():
-            if not UserEnvManager.save_user_var(username, var, val):
-                return jsonify({'success': False, 'error': f'Failed to save {var}'}), 500
-        if 'CPR_LOGIC_MODE' in saves:
-            logger.warning(f"[cpr/settings] {username} switched CPR Logic to {saves['CPR_LOGIC_MODE'].upper()}")
-        return jsonify({'success': True, 'saved': saves})
-    except Exception as e:
-        logger.error(f'[cpr/settings] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/cpr-logic/history', methods=['GET'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_cpr_history() -> EndpointResponse:
-    """Every closed CPR Logic trade, paper and live, newest first."""
-    try:
-        from trading_app.algo.cpr_logic import cpr_algo as cpr
-        rows = list(reversed(cpr.load_history()))
-        return jsonify({'success': True, 'trades': rows, 'count': len(rows)})
-    except Exception as e:
-        logger.error(f'[cpr/history] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/cpr-logic/start', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_cpr_start() -> EndpointResponse:
-    """Start the thread and keep it starting every day (CPR_LOGIC_ENABLED)."""
-    try:
-        from trading_app.algo.cpr_logic import cpr_algo as cpr
-        from trading_app.app.utils.user_env import UserEnvManager
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        UserEnvManager.save_user_var(username, 'CPR_LOGIC_ENABLED', 'true')
-        started = cpr.ensure_running(username, source='start-button')
-        inst = cpr.get_instance(username)
-        return jsonify({'success': True, 'running': bool(inst and inst.is_running()),
-                        'message': 'CPR Logic started' if started else
-                                   'CPR Logic enabled — it runs 09:00-15:30 on trading days'})
-    except Exception as e:
-        logger.error(f'[cpr/start] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/cpr-logic/stop', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_cpr_stop() -> EndpointResponse:
-    """Stop the thread and keep it stopped until Start. A live position it
-    holds is NOT squared off by this — its backstop SL-M stays at the broker
-    and the Order Placement strip shows it."""
-    try:
-        from trading_app.algo.cpr_logic import cpr_algo as cpr
-        from trading_app.app.utils.user_env import UserEnvManager
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        UserEnvManager.save_user_var(username, 'CPR_LOGIC_ENABLED', 'false')
-        inst = cpr.get_instance(username)
-        if inst and inst.is_running():
-            inst.stop()
-        return jsonify({'success': True, 'message': 'CPR Logic stopped'})
-    except Exception as e:
-        logger.error(f'[cpr/stop] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
 @api_bp.route('/algo/straddle/status', methods=['GET'])
 @csrf.exempt
 @limiter.exempt
@@ -16503,47 +16281,6 @@ def _compare_read_json(path, default):
         return default
 
 
-def _compare_sc(lvb, username, date_str, price):
-    """2nd 30s Candle: the Candle Breakout backtest (30-second NIFTY bars, live params from
-    sc_state.json) beside today's live trade, its legs priced as that backtest prices them."""
-    from trading_app.algo.second_candle import second_candle_algo as sca
-    from trading_app.Backtest.seconds_history import fetch_seconds_history
-    state = _compare_read_json(os.path.join(os.path.dirname(sca.__file__), 'sc_state.json'), {})
-    hist = _compare_read_json(os.path.join(os.path.dirname(sca.__file__), 'sc_trades_history.json'), [])
-    if isinstance(hist, dict):
-        hist = hist.get('trades', [])
-    params = sca.normalise_params(state.get('params'))
-    live = lvb.live_sc(hist, state, date_str)
-    fyers = get_fyers_adapter(username)
-    if fyers is None:
-        raise LookupError('Fyers is not logged in — the backtest reads its 30-second candles')
-    token = _SC_INDEX_TOKENS['NIFTY']
-    candles, note = fetch_seconds_history(fyers, token, date_str, date_str, interval='30second', user=username)
-    candles = [c for c in (candles or []) if str(c.get('date'))[:10] == date_str]
-    price_fn = None
-    if price:
-        # Fyers 30-second bars of the running weekly — this Compare row only (the Backtest page
-        # prices on Breeze). One request per strike looked at.
-        def fetch_option(strike, option_type):
-            sym = fyers.find_option_symbol('NIFTY', strike, option_type)
-            if not sym:
-                return []
-            return fyers.historical_data(sym, date_str, date_str, '30second') or []
-
-        def price_fn(trades):
-            got = lvb.price_sc_fyers(trades, candles, fetch_option, step=_opt_strike_step('NIFTY'))
-            notes = ([f"{got['unpriced']} leg(s) had no Fyers 30-second option bars — index only"]
-                     if got['unpriced'] else [])
-            return got['trades'], notes      # an unpriced leg stays, on the index
-    got = lvb.backtest_sc(candles, params, date_str, strike_step=_opt_strike_step('NIFTY'), price_fn=price_fn)
-    rows = lvb.match(live, lvb.bt_rows_sc(got['trades']))
-    side = 'both' if params['enable_long'] and params['enable_short'] else 'long' if params['enable_long'] else 'short'
-    return {'success': True, 'key': 'sc', 'date': date_str, 'rows': rows, 'summary': lvb.summary(rows),
-            'basis': 'option' if got['priced'] else 'index', 'warning': got['warning'] or note,
-            'source': (f"SecondCandleBacktestEngine on fyers 30-second candles, option on fyers 30-second bars · candle {params['candle_index']}, "
-                       f"1:{params['rr_ratio']:g}, {side}, out {params['exit_hour']:02d}:{params['exit_minute']:02d}")}
-
-
 def _compare_tmf(lvb, username, date_str):
     """30-Min Fakeout: every stock live scans, through the backtest engine with its own combo and
     the live cutoff, on today's 1-minute bars; the target is live's (session extreme to the entry)."""
@@ -16592,51 +16329,13 @@ def _compare_tmf(lvb, username, date_str):
 def algo_compare_today(key) -> EndpointResponse:
     """The Active Trade tab's ⚖ Compare: one live algo's trades today beside the Backtest page's
     logic run on today's candles with that algo's settings (service/live_vs_backtest.py).
-    `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18), cpr, sc (2nd 30s Candle) or tmf
-    (30-Min Fakeout). `?price=0` skips the
-    option legs (index only, no Breeze request)."""
+    `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18) or tmf (30-Min Fakeout).
+    `?price=0` skips the option legs (index only, no Breeze request)."""
     from trading_app.service import live_vs_backtest as lvb
     username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
     date_str = datetime.now().strftime('%Y-%m-%d')
     price = request.args.get('price', '1') != '0'
     try:
-        if key == 'cpr':
-            from trading_app.algo.cpr_logic import cpr_algo as cpr
-            from trading_app.service import cpr_backtest_service as svc
-            try:
-                with open(cpr.STATE_FILE) as _f:
-                    state = json.load(_f)
-            except Exception:
-                state = {}
-            live = lvb.live_cpr(state, date_str)
-            bt = lvb.backtest_cpr(date_str, lambda s, a, b: svc.fetch_bars(s, a, b, fresh=True))
-            # Priced as live books it (≈CPR_PREMIUM strike, Fyers 1-minute bars of the running weekly) so
-            # Compare's ₹ reads beside the Executed Trades table; index only when Fyers cannot serve it.
-            basis, warning, src = 'index', None, ''
-            fyers = get_fyers_adapter(username) if price and bt else None
-            if fyers is not None:
-                try:
-                    idx_min = fyers.historical_data(_SC_INDEX_TOKENS['NIFTY'], date_str, date_str, 'minute') or []
-
-                    def fetch_option(strike, option_type):
-                        sym = fyers.find_option_symbol('NIFTY', strike, option_type)
-                        return (fyers.historical_data(sym, date_str, date_str, 'minute') or []) if sym else []
-                    got = lvb.price_cpr_fyers(bt, idx_min, fetch_option, date_str, step=_opt_strike_step('NIFTY'),
-                                              premium=float(cpr.settings(username)['premium']))
-                    bt = got['rows']
-                    if any(r.get('entry_premium') is not None for r in bt):
-                        basis, src = 'option', ', option on fyers 1-minute bars'
-                    if got['unpriced']:
-                        warning = f"{got['unpriced']} backtest leg(s) had no Fyers option bars — index only"
-                except Exception as e:
-                    logger.warning(f'[compare-today/cpr] option pricing failed: {e}')
-                    warning = f'Option premiums unavailable ({e}); index only'
-            rows = lvb.match(live, bt)
-            from trading_app.service.cpr_option_service import lot_size as _lot_size
-            return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
-                            'summary': lvb.summary(rows), 'basis': basis, 'lot': _lot_size('NIFTY'),
-                            'warning': warning,
-                            'source': 'the /cpr-logic sheet rule (propose_all) on the 5-minute chart' + src})
         if key.startswith('st') and key[2:].isdigit() and int(key[2:]) in _ST_SPECS:
             from trading_app.algo.simple_trader import simple_trader_algo as sb
             pr = sb.PROFILES[int(key[2:])]
@@ -16658,8 +16357,6 @@ def algo_compare_today(key) -> EndpointResponse:
                             'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
                             'symbol': spec.symbol, 'lot': _lot_size(spec.symbol),
                             'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"})
-        if key == 'sc':
-            return jsonify(_compare_sc(lvb, username, date_str, price))
         if key == 'tmf':
             return jsonify(_compare_tmf(lvb, username, date_str))
         return jsonify({'success': False, 'error': f'no backtest replay for {key}'}), 404
@@ -16856,299 +16553,6 @@ def algo_ema_confluence_stop() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-# ── 2nd 30-Sec Candle live algo (paper by default; SC_MODE=live) ───────────────────────────
-
-@api_bp.route('/algo/sc/status', methods=['GET'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_status() -> EndpointResponse:
-    """Return current 2nd-candle active trade + live NIFTY spot and P&L."""
-    try:
-        try:
-            with open(_SC_STATE_PATH, 'r') as _f:
-                state = json.load(_f)
-        except Exception:
-            state = {'active_trade': None, 'traded_today': False}
-
-        trade = state.get('active_trade')
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        mode_info = _sc_mode_info(username)
-        if not trade:
-            return jsonify({'success': True, 'active': False, 'state': state, 'live': None, **mode_info})
-
-        live = None
-        try:
-            provider = get_data_provider(context='algo_sc')
-            if provider:
-                ltp_data = provider.ltp([_NIFTY_FYERS_IDX])
-                spot = float(ltp_data.get(_NIFTY_FYERS_IDX, {}).get('last_price', 0) or 0)
-                if spot:
-                    direction  = trade.get('direction', 'BUY')
-                    entry_spot = float(trade.get('entry_spot', 0))
-                    pnl_pts    = spot - entry_spot if direction == 'BUY' else entry_spot - spot
-                    pnl_pts    = round(pnl_pts, 2)
-                    # Paper trade: size is the lot recorded on the trade itself.
-                    # Older (pre-paper) state files sized it by broker entries.
-                    qty = float(trade.get('total_quantity') or sum(
-                        float(e.get('quantity', 0) or 0) for e in trade.get('broker_entries', [])
-                    ) or trade.get('lot_size', 75))
-                    pnl_inr_total = round(pnl_pts * 0.90 * qty, 2)
-                    live = {'spot': spot, 'pnl_pts': pnl_pts, 'pnl_inr_total': pnl_inr_total}
-                    live.update(_algo_option_live(trade, provider))
-        except Exception as _e:
-            logger.warning(f'[sc/status] live fetch failed: {_e}')
-
-        return jsonify({'success': True, 'active': True, 'state': state, 'live': live, **mode_info})
-    except Exception as e:
-        logger.error(f'[sc/status] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/sc/history', methods=['GET'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_history() -> EndpointResponse:
-    """Return all completed 2nd-candle trades (latest-first)."""
-    try:
-        try:
-            with open(_SC_ALL_HISTORY_PATH, 'r') as _f:
-                all_trades = json.load(_f)
-            if not isinstance(all_trades, list):
-                all_trades = []
-        except Exception:
-            all_trades = []
-
-        trades = [
-            {k: v for k, v in t.items() if k != 'broker_entries'}
-            for t in all_trades
-        ]
-        return jsonify({'success': True, 'trades': trades, 'count': len(trades)})
-    except Exception as e:
-        logger.error(f'[sc/history] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/sc/history', methods=['DELETE'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_history_delete() -> EndpointResponse:
-    """Delete a 2nd-candle trade record by entry_time from both history files."""
-    try:
-        data       = request.get_json(silent=True) or {}
-        entry_time = data.get('entry_time')
-        delete_all = bool(data.get('all'))
-        if not entry_time and not delete_all:
-            return jsonify({'success': False, 'error': 'entry_time or all:true required'}), 400
-
-        for path in [_SC_HISTORY_PATH, _SC_ALL_HISTORY_PATH]:
-            try:
-                with open(path, 'r') as _f:
-                    records = json.load(_f)
-                if isinstance(records, list):
-                    records = [] if delete_all else \
-                        [r for r in records if r.get('entry_time') != entry_time]
-                    with open(path, 'w') as _f:
-                        json.dump(records, _f, indent=2, default=str)
-            except Exception:
-                pass
-
-        return jsonify({'success': True})
-    except Exception as e:
-        logger.error(f'[sc/history/delete] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/sc/exit', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_force_exit() -> EndpointResponse:
-    """Manually close the active 2nd-candle trade. Paper: booked in state only. Live: every
-    leg is sold at market at its broker first (a refused leg keeps the trade open, retried)."""
-    try:
-        try:
-            with open(_SC_STATE_PATH, 'r') as _f:
-                state = json.load(_f)
-        except Exception:
-            state = {}
-
-        if not state.get('active_trade'):
-            return jsonify({'success': False, 'error': 'No active trade to exit'}), 400
-
-        from trading_app.algo.second_candle.second_candle_algo import SecondCandleAlgo, get_instance
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-
-        algo = get_instance(username)
-        if algo is None:
-            algo = SecondCandleAlgo(username=username)
-
-        provider = get_data_provider(context='algo_sc')
-        spot = 0.0
-        if provider:
-            try:
-                ltp_data = provider.ltp([_NIFTY_FYERS_IDX])
-                spot = float(ltp_data.get(_NIFTY_FYERS_IDX, {}).get('last_price', 0) or 0)
-            except Exception:
-                pass
-
-        closed = algo._exit_trade('MANUAL', spot)
-        if closed is False:
-            return jsonify({'success': False, 'error': 'A broker refused the exit — it is being '
-                            'retried; check the position at the broker'}), 502
-        return jsonify({'success': True, 'exit_spot': spot})
-    except Exception as e:
-        logger.error(f'[sc/exit] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/sc/delta-strikes', methods=['GET'])
-@require_user_auth
-def algo_sc_delta_strikes() -> EndpointResponse:
-    """Return the CE and PE strikes closest to ±0.90 delta at the current NIFTY spot."""
-    try:
-        from trading_app.algo.second_candle.second_candle_algo import SecondCandleAlgo, get_instance
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        provider = get_data_provider(context='algo_sc')
-        if not provider:
-            return jsonify({'success': False, 'error': 'Data provider unavailable'}), 503
-
-        algo = get_instance(username) or SecondCandleAlgo(username=username)
-        result = algo.get_delta_strikes(provider)
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f'[sc/delta-strikes] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-# ── Strike-selection mode (shared by all live algos) ─────────────────────────
-# 'premium' (default): strike priced inside ₹300–350, nearest ₹300.
-# 'delta':             classic ±0.90-delta strike with the ₹500 premium cap.
-
-_ALGO_STRIKE_MODE_VARS = {
-    'sc': 'SC_STRIKE_MODE',
-}
-
-
-@api_bp.route('/algo/<algo_key>/strike-mode', methods=['GET', 'POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_strike_mode(algo_key: str) -> EndpointResponse:
-    """Get or set the strike-selection mode for one live algo."""
-    var = _ALGO_STRIKE_MODE_VARS.get(algo_key)
-    if not var:
-        return jsonify({'success': False, 'error': f'Unknown algo: {algo_key}'}), 404
-    try:
-        from trading_app.app.utils.user_env import UserEnvManager
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-
-        if request.method == 'POST':
-            data = request.get_json(silent=True) or {}
-            mode = str(data.get('mode', '')).strip().lower()
-            if mode not in ('delta', 'premium', 'premium250'):
-                return jsonify({'success': False,
-                                'error': "mode must be 'delta', 'premium' or 'premium250'"}), 400
-            if not UserEnvManager.save_user_var(username, var, mode):
-                return jsonify({'success': False, 'error': 'Failed to save setting'}), 500
-            return jsonify({'success': True, 'mode': mode})
-
-        mode = (UserEnvManager.get_user_var(username, var) or 'premium250').strip().lower()
-        if mode not in ('delta', 'premium', 'premium250'):
-            mode = 'premium250'
-        return jsonify({'success': True, 'mode': mode})
-    except Exception as e:
-        logger.error(f'[algo/strike-mode] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/sc/start', methods=['POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_start() -> EndpointResponse:
-    """Start (or restart) the 2nd-candle monitoring thread."""
-    try:
-        from trading_app.algo.second_candle.second_candle_algo import SecondCandleAlgo, get_instance
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-
-        existing = get_instance(username)
-        if existing and existing.is_running():
-            return jsonify({'success': False, 'error': 'Algo already running'}), 409
-
-        algo = SecondCandleAlgo(username=username)
-        algo.start()
-        return jsonify({'success': True, 'message': 'Candle Breakout algo started'})
-    except Exception as e:
-        logger.error(f'[sc/start] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-def _sc_mode_info(username: str) -> dict:
-    """SC_MODE and the accounts a live entry would reach right now."""
-    from trading_app.algo.second_candle import sc_live
-    try:
-        accts = [{'name': a['name'], 'type': a['type'], 'lots': a['lots'],
-                  'ok': bool(a['stoppable'] and a['lots']),
-                  'why': None if a['stoppable'] and a['lots']
-                         else ('not zerodha/fyers' if not a['stoppable'] else 'BROKER_N_SC_LOTS unset')}
-                 for a in sc_live.accounts(username)]
-    except Exception as e:
-        logger.warning(f'[sc/mode] accounts: {e}')
-        accts = []
-    mode = sc_live.mode(username)
-    return {'mode': mode, 'accounts': accts,
-            'live_armed': mode == 'live' and any(a['ok'] for a in accts)}
-
-
-@api_bp.route('/algo/sc/settings', methods=['GET', 'POST'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_sc_settings() -> EndpointResponse:
-    """Read or update the editable 2nd-candle params (persisted in sc_state.json)."""
-    from trading_app.algo.second_candle.second_candle_algo import (
-        normalise_params, _atomic_write_json)
-    try:
-        try:
-            with open(_SC_STATE_PATH, 'r') as _f:
-                state = json.load(_f)
-            if not isinstance(state, dict):
-                state = {}
-        except Exception:
-            state = {}
-
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-        if request.method == 'GET':
-            return jsonify({'success': True, 'params': normalise_params(state.get('params')),
-                            **_sc_mode_info(username)})
-
-        data = request.get_json(silent=True) or {}
-        if 'mode' in data:
-            # Live/Paper (SC_MODE), read by the thread at each ENTRY — no restart.
-            # A trade already at a broker is exited there whatever this says.
-            mode = str(data.get('mode') or '').strip().lower()
-            if mode not in ('live', 'paper'):
-                return jsonify({'success': False, 'error': "mode must be 'live' or 'paper'"}), 400
-            from trading_app.app.utils.user_env import UserEnvManager
-            if not UserEnvManager.save_user_var(username, 'SC_MODE', mode):
-                return jsonify({'success': False, 'error': 'Failed to save setting'}), 500
-            logger.warning(f'[sc/settings] {username} switched 2nd 30-Sec Candle to {mode.upper()}')
-            return jsonify({'success': True, **_sc_mode_info(username)})
-        params = normalise_params({**(state.get('params') or {}), **data})
-        state['params'] = params
-        state.setdefault('active_trade', None)
-        # Atomic write: a torn write here would let the algo's _load_state() fall
-        # back to a default (traded_today=False) and take a second trade.
-        _atomic_write_json(_SC_STATE_PATH, state)
-        return jsonify({'success': True, 'params': params})
-    except Exception as e:
-        logger.error(f'[sc/settings] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
 @api_bp.route('/algo/event-blackouts', methods=['GET', 'POST'])
 @csrf.exempt
 @limiter.exempt
@@ -17194,57 +16598,6 @@ def algo_event_blackout_delete(event_id: str) -> EndpointResponse:
         return jsonify({'success': True, **eb.status()})
     except Exception as e:
         logger.error(f'[event-blackouts] {e}', exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@api_bp.route('/algo/live-configs', methods=['GET'])
-@csrf.exempt
-@limiter.exempt
-@require_user_auth
-def algo_live_configs() -> EndpointResponse:
-    """Return the param sets of every algo currently running live.
-
-    The backtest page uses this to badge a backtest selection / Best Params
-    grid row that is already running as a live algo."""
-    try:
-        from trading_app.app.utils.user_env import UserEnvManager
-        username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-
-        def _flag_on(var: str) -> bool:
-            # "Live" = the per-user kill-switch env flag is enabled. Thread
-            # liveness is the wrong signal: monitor threads exit at 15:28 EOD
-            # and are started even for disabled variants (the flag only gates
-            # signal detection inside the loop).
-            return (UserEnvManager.get_user_var(username, var, 'false') or 'false') \
-                .strip().lower() == 'true'
-
-        sc_live = None
-        try:
-            from trading_app.algo.second_candle.second_candle_algo import (
-                normalise_params as _sc_norm)
-            if _flag_on('SC_ALGO_ACTIVE'):
-                try:
-                    with open(_SC_STATE_PATH, 'r') as _f:
-                        _sc_state = json.load(_f)
-                except Exception:
-                    _sc_state = {}
-                p = _sc_norm((_sc_state or {}).get('params'))
-                direction = ('both' if (p['enable_long'] and p['enable_short'])
-                             else 'long' if p['enable_long'] else 'short')
-                sc_live = {
-                    'interval':     '30second',   # live SC always runs 30-sec candles
-                    'candle_index': p['candle_index'],
-                    'rr_ratio':     p['rr_ratio'],
-                    'direction':    direction,
-                    'exit_hour':    p['exit_hour'],
-                    'exit_minute':  p['exit_minute'],
-                }
-        except Exception as _e:
-            logger.warning(f'[live-configs] sc: {_e}')
-
-        return jsonify({'success': True, 'second_candle': sc_live})
-    except Exception as e:
-        logger.error(f'[live-configs] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 

@@ -211,38 +211,6 @@ class MarketScheduler:
             misfire_grace_time=300,
         )
 
-        # 2nd 30-Sec Candle algo: start at 9:15 AM weekdays
-        self.scheduler.add_job(
-            self._start_sc_monitoring,
-            CronTrigger(
-                day_of_week='mon-fri',
-                hour=9,
-                minute=15,
-                second=0,
-                timezone='Asia/Kolkata',
-            ),
-            id='sc_algo_start',
-            name='2nd 30-Sec Candle Algo Start',
-            replace_existing=True,
-            misfire_grace_time=120,
-        )
-
-        # Watchdog: restart the 2nd-candle thread if it crashes mid-day
-        self.scheduler.add_job(
-            self._watchdog_sc,
-            CronTrigger(
-                day_of_week='mon-fri',
-                hour='9-15',
-                minute='*/5',
-                second=30,
-                timezone='Asia/Kolkata',
-            ),
-            id='sc_algo_watchdog',
-            name='2nd Candle Algo Watchdog',
-            replace_existing=True,
-            misfire_grace_time=60,
-        )
-
         # 30-Min Opening Fakeout algo: start at 8:30 AM weekdays — 45 minutes
         # before the open, so the thread is already up and its data provider
         # proven working by the time the first candle prints, rather than
@@ -277,26 +245,6 @@ class MarketScheduler:
             ),
             id='tmf_algo_watchdog',
             name='30-Min Opening Fakeout Algo Watchdog',
-            replace_existing=True,
-            misfire_grace_time=60,
-        )
-
-        # CPR Logic (the /cpr-logic rule run live on NIFTY options): up at
-        # 09:05 so the day's history is loaded before the first candle closes
-        # at 09:20, and the same watchdog shape brings it back if it dies.
-        self.scheduler.add_job(
-            self._start_cpr_logic,
-            CronTrigger(day_of_week='mon-fri', hour=9, minute=5, second=0, timezone='Asia/Kolkata'),
-            id='cpr_logic_start',
-            name='CPR Logic Algo Start',
-            replace_existing=True,
-            misfire_grace_time=120,
-        )
-        self.scheduler.add_job(
-            self._watchdog_cpr_logic,
-            CronTrigger(day_of_week='mon-fri', hour='9-15', minute='*/5', second=45, timezone='Asia/Kolkata'),
-            id='cpr_logic_watchdog',
-            name='CPR Logic Algo Watchdog',
             replace_existing=True,
             misfire_grace_time=60,
         )
@@ -793,44 +741,6 @@ class MarketScheduler:
         import os
         return os.getenv('MONITORING_USERNAME', 'Mine')
 
-    # ── 2nd 30-Sec Candle algo management ─────────────────────────────────────
-
-    def _ensure_sc_running(self, source: str = '') -> None:
-        """Start the 2nd-candle monitoring thread if it is not already running.
-        Always starts during market hours regardless of SC_ALGO_ACTIVE — the
-        kill-switch lives inside the loop and gates entries only. Gating thread
-        startup on the flag would leave the algo dormant until the next 5-min
-        watchdog tick after the user enables it.
-        """
-        try:
-            if not self.is_trading_day():
-                return
-            now = datetime.now()
-            h, m = now.hour, now.minute
-            in_window = (h > 9 or (h == 9 and m >= 15)) and (h < 15 or (h == 15 and m <= 27))
-            if not in_window:
-                return
-            from trading_app.algo.second_candle.second_candle_algo import SecondCandleAlgo, get_instance
-            username = self._algo_username()
-            existing = get_instance(username)
-            if existing and existing.is_running():
-                return  # Already alive
-            if existing:
-                logger.warning(f"[SC {source}] Monitoring thread dead — restarting")
-            else:
-                logger.info(f"[SC {source}] Starting monitoring thread for user={username}")
-            SecondCandleAlgo(username=username).start()
-        except Exception as e:
-            logger.error(f"[SC {source}] _ensure_sc_running failed: {e}", exc_info=True)
-
-    def _start_sc_monitoring(self) -> None:
-        """9:15 AM weekdays: start 2nd 30-Sec Candle algo monitoring thread."""
-        self._ensure_sc_running(source='Scheduler')
-
-    def _watchdog_sc(self) -> None:
-        """Every 5 minutes during market hours: restart 2nd-candle thread if it crashed."""
-        self._ensure_sc_running(source='Watchdog')
-
     # ── 30-Min Opening Fakeout algo management ─────────────────────────────────
 
     def _algo_enabled(self, var_name: str) -> bool:
@@ -847,7 +757,7 @@ class MarketScheduler:
 
     def _ensure_tmf_running(self, source: str = '') -> None:
         """Start the 30-Min Opening Fakeout monitoring thread if it is not
-        already running. Mirrors _ensure_sc_running: starts during market
+        already running. Starts during market
         hours regardless of TMF_ALGO_ACTIVE — the kill-switch lives inside
         the loop and gates order placement only (the thread always scans
         and logs signals). TMF_ALGO_ENABLED is separate: it is the user's
@@ -887,27 +797,6 @@ class MarketScheduler:
     def _watchdog_tmf(self) -> None:
         """Every 5 minutes during market hours: restart TMF thread if it crashed."""
         self._ensure_tmf_running(source='Watchdog')
-
-    # ── CPR Logic ────────────────────────────────────────────────────────────
-
-    def _ensure_cpr_running(self, source: str = '') -> None:
-        """Start the CPR Logic thread on a trading day unless the tab's Stop
-        was clicked (CPR_LOGIC_ENABLED=false). The window and the idempotence
-        are cpr_algo.ensure_running's; paper vs live is decided per entry
-        inside the thread, never here."""
-        try:
-            if not self.is_trading_day():
-                return
-            from trading_app.algo.cpr_logic import cpr_algo
-            cpr_algo.ensure_running(self._algo_username(), source=source)
-        except Exception as e:
-            logger.error(f"[CPR {source}] _ensure_cpr_running failed: {e}", exc_info=True)
-
-    def _start_cpr_logic(self) -> None:
-        self._ensure_cpr_running(source='Scheduler')
-
-    def _watchdog_cpr_logic(self) -> None:
-        self._ensure_cpr_running(source='Watchdog')
 
     # ── ATM Straddle ─────────────────────────────────────────────────────────
 
@@ -1335,10 +1224,8 @@ def init_scheduler(app):
         # Startup recovery: if the server restarted during market hours the 9:15 AM
         # cron already passed and the algo threads were never launched. Start
         # them now — every algo with a *_algo_start job must be listed here.
-        market_scheduler._ensure_sc_running(source='Startup')
         market_scheduler._ensure_tmf_running(source='Startup')
         market_scheduler._ensure_ema_confluence_running(source='Startup')
-        market_scheduler._ensure_cpr_running(source='Startup')
         market_scheduler._ensure_straddle_running(source='Startup')
         market_scheduler._ensure_stbb_running(source='Startup')
         # And the Telegram-call engine, for the case this restart is exactly

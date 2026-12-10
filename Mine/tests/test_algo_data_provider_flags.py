@@ -30,25 +30,25 @@ def _setup(monkeypatch, env, fyers_rows=(), icici_rows=(), kite_rows=None):
 def test_chain_reads_the_algos_own_flag_then_data_provider(monkeypatch):
     _setup(monkeypatch, {'ALGO_ST4_DATA_PROVIDER': 'ICICI,KITE', 'DATA_PROVIDER': 'FYERS'})
     assert mc.algo_chain('Mine', 'algo_st4') == ['ICICI', 'KITE', 'FYERS']
-    assert mc.algo_chain('Mine', 'algo_cpr') == ['FYERS']          # unset -> DATA_PROVIDER
+    assert mc.algo_chain('Mine', 'algo_st1') == ['FYERS']          # unset -> DATA_PROVIDER
 
 
 def test_default_order_is_fyers_kite_icici(monkeypatch):
     _setup(monkeypatch, {})
-    assert mc.algo_chain('Mine', 'algo_cpr') == ['FYERS', 'KITE', 'ICICI']
+    assert mc.algo_chain('Mine', 'algo_st1') == ['FYERS', 'KITE', 'ICICI']
 
 
 def test_fyers_first_serves_when_it_has_bars(monkeypatch):
-    fy, ic = _setup(monkeypatch, {'ALGO_CPR_DATA_PROVIDER': 'FYERS,KITE,ICICI'},
+    fy, ic = _setup(monkeypatch, {'ALGO_ST1_DATA_PROVIDER': 'FYERS,KITE,ICICI'},
                     fyers_rows=[{'close': 1}], kite_rows=[{'close': 2}])
-    rows = mc.algo_provider('algo_cpr', 'Mine').historical_data('NSE:NIFTY50-INDEX', 'a', 'b', 'minute')
+    rows = mc.algo_provider('algo_st1', 'Mine').historical_data('NSE:NIFTY50-INDEX', 'a', 'b', 'minute')
     assert rows == [{'close': 1}] and ic.calls == 0
 
 
 def test_empty_broker_hands_over_to_the_next_in_order(monkeypatch):
-    fy, ic = _setup(monkeypatch, {'ALGO_CPR_DATA_PROVIDER': 'FYERS,KITE,ICICI'},
+    fy, ic = _setup(monkeypatch, {'ALGO_ST1_DATA_PROVIDER': 'FYERS,KITE,ICICI'},
                     fyers_rows=[], kite_rows=None, icici_rows=[{'close': 3}])
-    rows = mc.algo_provider('algo_cpr', 'Mine').historical_data('NSE:NIFTY50-INDEX', 'a', 'b', 'minute')
+    rows = mc.algo_provider('algo_st1', 'Mine').historical_data('NSE:NIFTY50-INDEX', 'a', 'b', 'minute')
     assert rows == [{'close': 3}] and fy.calls == 1
 
 

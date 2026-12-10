@@ -582,65 +582,6 @@ body.ocean-theme .sm-gl-overlay {
     color: #9fa8da;
     cursor: wait;
 }
-/* Delta-strike result panel */
-.rtp-strikes-panel {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px 14px;
-    margin-top: 10px;
-    padding: 10px 14px;
-    background: #f5f7ff;
-    border-radius: 8px;
-    border: 1.5px solid #c5cae9;
-    font-size: 13px;
-    line-height: 1.8;
-}
-.rtp-strikes-panel .rsp-label {
-    color: #7986cb;
-    font-weight: 600;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .5px;
-}
-.rtp-strikes-panel .rsp-spot {
-    grid-column: 1 / -1;
-    font-size: 12px;
-    color: #555;
-    margin-bottom: 2px;
-}
-.rtp-strikes-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    grid-column: 1 / -1;
-    padding: 5px 0;
-    border-bottom: 1px dashed #c5cae9;
-}
-.rtp-strikes-row:last-child { border-bottom: none; }
-.rtp-strikes-row .rsr-type {
-    font-weight: 700;
-    font-size: 12px;
-    min-width: 24px;
-}
-.rtp-strikes-row .rsr-strike {
-    font-size: 15px;
-    font-weight: 700;
-    color: #1a237e;
-    min-width: 60px;
-}
-.rtp-strikes-row .rsr-delta {
-    font-size: 12px;
-    font-weight: 600;
-    color: #555;
-    min-width: 72px;
-}
-.rtp-strikes-row .rsr-ltp {
-    font-size: 12px;
-    color: #777;
-    margin-left: auto;
-}
-.rsr-type.ce { color: #1976d2; }
-.rsr-type.pe { color: #c62828; }
 
 /* ── Divider ──────────────────────────────────────────────────── */
 .ag-divider {
@@ -2254,47 +2195,6 @@ body.ocean-theme .sm-gl-overlay {
     color: #fff;
 }
 
-/* ── 2nd-Candle compact Strategy Settings ─────────────────────────────────── */
-.sc-settings-card { padding: 8px 12px; }
-.sc-settings-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 14px;
-}
-.sc-set-title {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--ag-text);
-    margin-right: 4px;
-}
-.sc-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--ag-text-2);
-    white-space: nowrap;
-}
-.sc-field input,
-.sc-field select {
-    padding: 3px 6px;
-    font-size: 12px;
-    border: 1px solid var(--ag-border);
-    border-radius: 5px;
-    background: var(--ag-bg);
-    color: var(--ag-text);
-}
-.sc-field input[type="number"] { width: 52px; }
-.sc-field input[type="time"]   { width: 92px; }
-.sc-save-btn { padding: 4px 14px; font-size: 12px; }
-.sc-set-msg {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--ag-pos);
-}
-
 /* ── Delete-All history button (card header) ─────────────────── */
 .ag-hist-delall-btn {
     background: none;
@@ -2311,21 +2211,7 @@ body.ocean-theme .sm-gl-overlay {
 }
 .ag-hist-delall-btn:hover { opacity: 1; background: rgba(220, 38, 38, 0.12); }
 
-/* ── Strike-mode dropdown (card header, next to Δ Strikes) ────── */
-.ag-strike-mode {
-    background: var(--ag-accent-dim);
-    color: var(--ag-text-2);
-    border: 1px solid var(--ag-border);
-    border-radius: 6px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    padding: 4px 6px;
-    cursor: pointer;
-    max-width: 130px;
-}
-.ag-strike-mode:focus { outline: 2px solid var(--ag-accent, #2563eb); outline-offset: 1px; }
-
-/* ── Live/Paper toggle on every live algo (SC, TMF, CPR, Straddle, Simple Trader
+/* ── Live/Paper toggle on every live algo (TMF, Straddle, Simple Trader
    chassis tabs: ST Touch Break, Hull Suite, 3 SuperTrend) ─────────────────── */
 /* The LIVE side goes green when it is the active one so the header reads at a
    glance which book new entries go to. */
@@ -2335,7 +2221,7 @@ body.ocean-theme .sm-gl-overlay {
     color: #fff;
 }
 
-/* ── CPR Logic tab ─────────────────────────────────────────── */
+/* ── Number boxes and the log (Simple Trader, ATM Straddle; first drawn for the CPR Logic tab) ── */
 .cpr-num { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; font-size: 11px; font-weight: 600; color: var(--ag-text-2); }
 .cpr-num input { width: 54px; padding: 2px 6px; font-size: 11px; }
 .cpr-num input:disabled { opacity: .45; }

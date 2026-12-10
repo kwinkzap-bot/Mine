@@ -7,8 +7,7 @@ of these helpers — nothing starts it, routes to it or schedules it.
 The rule is ``Backtest/st_bb_rsi_engine.py`` (its ``signals`` is called as-is),
 decided one closed 3-minute candle at a time by ``service/st_bb_rsi_live_engine.py``.
 This module is the thread around it: the clock, the candles, the option leg, the
-orders and the record. It is modelled on ``algo/cpr_logic/cpr_algo.py`` and keeps
-the same rules about real money:
+orders and the record. Its rules about real money:
 
 **The brokers decide paper or live** (since 2026-12-08; ``STBB_MODE`` is no longer read).
 With no account assigned every entry and exit is recorded at the option's real premium
@@ -790,18 +789,18 @@ class StBbRsiAlgo:
 
     def _pick_strike(self, t: Dict[str, Any], opt_type: str, s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """{'strike', 'premium'}: the strike whose live premium is nearest the setting, or None."""
-        from trading_app.service import cpr_live_engine as cpr_eng
+        from trading_app.service.live_strike import ladder_width, pick_strike
         step = self._chain_step()
         atm = int(round(t['index_entry'] / step) * step)
         # Wide enough to reach the target premium: BANKNIFTY's ≈500 on a month-out contract sits
         # ~20 strikes (100 apart) from the money. Until 2026-12-01 the ladder was ±13 for every
         # index, so live bought BANKNIFTY at 65700 CE ₹702 (ATM + 13) where the ≈500 strike was
         # further out — and a different strike again from the backtest's.
-        width = cpr_eng.ladder_width(t['index_entry'], step)
+        width = ladder_width(t['index_entry'], step)
         ladder = self._kite_premiums([atm + i * step for i in range(-width, width + 1)], opt_type)
         self._last_ladder = ladder              # the Simple Trader override settles a near-tie off it
-        return cpr_eng.pick_strike(lambda k: ladder.get(k) if ladder else self._premium(k, opt_type),
-                                   t['index_entry'], step, opt_type, s['premium'], max_steps=width)
+        return pick_strike(lambda k: ladder.get(k) if ladder else self._premium(k, opt_type),
+                           t['index_entry'], step, opt_type, s['premium'], max_steps=width)
 
     def _enter_paper(self, t, s) -> Dict[str, Any]:
         lots = paper_lots(self.username, self.p)

@@ -294,20 +294,20 @@ def test_an_option_native_engine_reads_its_prices_as_premiums(rbi):
 # ── per-group allow switches ─────────────────────────────────────────────────
 
 def test_groups_are_read_from_each_callers_tag():
-    assert eb.group_of('SC') == 'sc' and eb.group_of('TMF HDFCAMC') == 'tmf'
-    assert eb.group_of('CPR') == 'cpr' and eb.group_of('Straddle') == 'straddle'
+    assert eb.group_of('TMF HDFCAMC') == 'tmf' and eb.group_of('Straddle') == 'straddle'
     assert eb.group_of('TgCall NIFTY 23150 CE') == 'tg'
     # a chassis strategy is its /algo tab, whatever its family (2026-12-08 night)
     assert eb.group_of('ST1') == 'st' and eb.group_of('ST7') == 'st'
     assert eb.group_of('ST78') == 'ar1' and eb.group_of('ST89') == 'ar1' and eb.group_of('ST110') == 'ar1'
     assert eb.group_of('ST111') == 'bs1' and eb.group_of('ST139') == 'bs1'
-    assert [k for k, _ in eb.GROUPS] == ['sc', 'tmf', 'cpr', 'st', 'ar1', 'bs1', 'straddle', 'tg']
+    assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'straddle', 'tg']
 
 
-def test_a_stale_family_switch_in_the_file_is_ignored(rbi):
-    eb.save(eb.load(), allow={'sc': True, 'stb': True})
+def test_a_stale_switch_in_the_file_is_ignored(rbi):
+    """A family's key, or a removed algo's (2nd 30s Candle, CPR Logic)."""
+    eb.save(eb.load(), allow={'tmf': True, 'stb': True, 'sc': True, 'cpr': True})
     try:
-        assert eb.allowed() == {'sc': True, 'tmf': False, 'cpr': False, 'st': False, 'ar1': False, 'bs1': False,
+        assert eb.allowed() == {'tmf': True, 'st': False, 'ar1': False, 'bs1': False,
                                 'straddle': False, 'tg': False}
         assert eb.blocked(at('2027-02-05', '10:05'), 'ST78')                # a Touch Break copy on 🏆: blocked
     finally:
@@ -317,10 +317,10 @@ def test_a_stale_family_switch_in_the_file_is_ignored(rbi):
 def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rbi):
     now = at('2027-02-05', '10:05')
     assert eb.allowed()['ar1'] is False
-    assert eb.blocked(now, 'ST89') and eb.blocked(now, 'SC')
+    assert eb.blocked(now, 'ST89') and eb.blocked(now, 'TMF X')
     eb.set_allow({'ar1': True})
     assert eb.blocked(now, 'ST89') is None and eb.blocked(now, 'ST78') is None
-    assert eb.blocked(now, 'SC') and eb.blocked(now, 'ST1') and eb.blocked(now, 'ST111')
+    assert eb.blocked(now, 'TMF X') and eb.blocked(now, 'ST1') and eb.blocked(now, 'ST111')
     # adding an event keeps the switches, and they can be turned back off
     eb.add({'date': '2027-04-09', 'start': '10:00', 'end': '10:15'})
     assert eb.allowed()['ar1'] is True
@@ -331,10 +331,10 @@ def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rb
 
 
 def test_the_route_sets_a_switch(client, rbi):
-    r = client.post('/api/algo/event-blackouts', json={'allow': {'cpr': True}})
+    r = client.post('/api/algo/event-blackouts', json={'allow': {'tmf': True}})
     d = r.get_json()
-    assert d['success'] and d['allow']['cpr'] is True and d['allow']['sc'] is False
-    assert [g['key'] for g in d['groups']][:3] == ['sc', 'tmf', 'cpr']
+    assert d['success'] and d['allow']['tmf'] is True and d['allow']['st'] is False
+    assert [g['key'] for g in d['groups']][:3] == ['tmf', 'st', 'ar1']
     assert client.post('/api/algo/event-blackouts', json={'allow': {'bad': True}}).status_code == 400
 
 

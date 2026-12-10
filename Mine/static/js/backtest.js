@@ -37,58 +37,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // a `let` down there would still be in its temporal dead zone.
     let _optLoaderActive = false;
 
-    // ── Live-algo configs (LIVE badges) ──────────────────────────────────
-    // Param sets currently running as live algos. Used to flag the backtest
-    // form selection and the Best Params grid rows that are already live.
-    let _liveConfigs = { sc: null };
-    const LIVE_BADGE_HTML = '<span class="opt-live-badge">LIVE</span>';
-
-    function _isScComboLive(cfg) {
-        const v = _liveConfigs.sc;
-        return !!v && v.interval === cfg.interval &&
-            Number(v.candle_index) === Number(cfg.candle_index) &&
-            Number(v.rr_ratio)     === Number(cfg.rr_ratio) &&
-            v.direction === cfg.direction;
-    }
-
-    // Backtest-form selection → LIVE flag next to the strategy picker.
-    function updateLiveFlagBadge() {
-        const badge = document.getElementById('liveFlagBadge');
-        if (!badge) return;
-        const strat = document.getElementById('strategySelect')?.value || '';
-        let live = false;
-        if (strat === 'second_candle') {
-            live = _isScComboLive({
-                interval:     document.getElementById('interval')?.value,
-                candle_index: parseInt(document.getElementById('scCandleIndex')?.value || 2),
-                rr_ratio:     parseFloat(document.getElementById('scRrRatio')?.value || 3),
-                direction:    document.getElementById('scDirection')?.value || 'both',
-            });
-        }
-        badge.style.display = live ? '' : 'none';
-    }
-
-    async function refreshLiveConfigs() {
-        try {
-            const resp = await fetch('/api/algo/live-configs');
-            const data = await resp.json();
-            if (data && data.success) {
-                _liveConfigs = { sc: data.second_candle || null };
-                // Re-badge anything already rendered — same rows/sort, but the
-                // Live column's isLive() check re-reads the fresh _liveConfigs.
-                Object.values(_scOptGroupsByTf).forEach(st => DataGrid.refresh(st.gridEl));
-                updateLiveFlagBadge();
-            }
-        } catch (e) {
-            console.warn('live-configs fetch failed:', e);
-        }
-    }
-    refreshLiveConfigs();
-    ['strategySelect', 'interval',
-     'scCandleIndex', 'scRrRatio', 'scDirection'].forEach(id => {
-        document.getElementById(id)?.addEventListener('change', updateLiveFlagBadge);
-    });
-
     // Initialize dates (default to Jan 1st 2017)
     const today = new Date();
 
@@ -1370,8 +1318,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
-        live:    ['second_candle', 'thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
+        mine:    ['second_candle', 'triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
+        live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
     };
@@ -1433,8 +1381,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // The plain Hull Suite entry is not marked: only its three ★ rows run.
     const LIVE_ALGO_MARK = '  ⚡ LA';            // LA = Live Algo (the tooltip spells out the /algo tab)
     const ON_ALGO = {
-        second_candle: '2nd 30s Candle (paper only)', thirty_min_fakeout: '30-Min Fakeout',
-        swing_momentum: 'Swing Momentum (Live Watch)', ema_pullback: 'EMA Confluence', atm_straddle: 'ATM Straddle',
+        thirty_min_fakeout: '30-Min Fakeout', swing_momentum: 'Swing Momentum (Live Watch)', ema_pullback: 'EMA Confluence', atm_straddle: 'ATM Straddle',
         simpler_trader: 'Simple Trader 1', st_ema_rsi_cci: 'Simple Trader 2', st_rsi_pp_bb: 'Simple Trader 3',
         st_rsi_pp_bb_fut: 'Simple Trader 4', st_rsi_cci_wr_pp_bb_fut: 'Simple Trader 5',
         st_rsi_cpr_bb_sx: 'Simple Trader 6', st_rsi_cpr_bb_wr_sx: 'Simple Trader 7',
@@ -1514,7 +1461,6 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             strategySelect.selectedIndex = 0;
             updateStrategyView();
-            updateLiveFlagBadge();
         }
     }
 
@@ -5608,7 +5554,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // `legacyCols`: the existing SC_OPT_COLS shape — kept as-is
     // rather than rewritten as DataGrid columns, since each cell's fmt(r)
     // already reads whatever fields (including derived ₹ ones) it needs.
-    // `spec`: { idPrefix, isLive(row), derivedSort: {key: row=>comparable},
+    // `spec`: { idPrefix, derivedSort: {key: row=>comparable},
     //           applyFn(row), stateStore } — stateStore is the caller's own
     //           `_scOptGroupsByTf`-shaped object, kept alive so any other code
     //           reading it afterwards (there is none today, but the shape
@@ -5617,9 +5563,6 @@ document.addEventListener('DOMContentLoaded', function() {
         return legacyCols.map((c, idx) => {
             if (c.label === '#') {
                 return { label: '#', render: (_, r, i) => spec.ownIndex ? c.fmt(r, i) : i + 1 };
-            }
-            if (c.label === 'Live') {
-                return { label: 'Live', render: (_, r) => spec.isLive(r) ? LIVE_BADGE_HTML : '<span class="opt-live-off">—</span>' };
             }
             if (c.label === '') {
                 // The "Use this row" button. `i` is this row's position in the
@@ -5657,9 +5600,6 @@ document.addEventListener('DOMContentLoaded', function() {
         groups.forEach((g, gi) => {
             const grid = document.getElementById(`${spec.idPrefix}-${gi}`);
             if (!grid) return;
-            // gridEl lets refreshLiveConfigs() repaint the "Live" badge column
-            // later without re-fetching or re-sorting — DataGrid.refresh() just
-            // re-runs the same render with whatever _liveConfigs holds now.
             const tfState = { displayed: (g.results || []).slice(), sortState: null, gridEl: grid };
             spec.stateStore[g.tf_label] = tfState;
 
@@ -5714,7 +5654,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function _mountSingleOptGrid(gridId, rows, legacyCols, defaultSortKey, applyFn, derivedSort, defaultFn) {
         const grid = document.getElementById(gridId);
         if (!grid) return;
-        let columns = _mapLegacyOptColumns(legacyCols, { isLive: () => false, derivedSort: derivedSort || {}, withDefault: !!defaultFn })
+        let columns = _mapLegacyOptColumns(legacyCols, { derivedSort: derivedSort || {}, withDefault: !!defaultFn })
             // SM has no live-algo concept here — drop the column rather
             // than render one that's permanently off.
             .filter(c => c.label !== 'Live');
@@ -5886,7 +5826,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // 2nd-candle params). `key` (when set) is the field the column sorts on.
     const SC_OPT_COLS = [
         { label: '#',             key: null,            fmt: (r, i) => i + 1 },
-        { label: 'Live',          key: null,            fmt: r => _isScComboLive(r) ? LIVE_BADGE_HTML : '<span class="opt-live-off">—</span>' },
         { label: 'Candle',        key: 'candle_index',  fmt: r => r.candle_index },
         { label: 'Dir',           key: 'direction',     fmt: r => `<span style="white-space:nowrap">${r.direction}</span>` },
         { label: 'SL:Target',     key: 'rr_ratio',      fmt: r => `1:${r.rr_ratio}` },
@@ -5967,7 +5906,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const metaEl    = document.getElementById('scOptMeta');
         const recalcBtn = document.getElementById('scRecalcOptBtn');
 
-        refreshLiveConfigs();   // re-badge rows against the current live algos
         // The board's own basis (an older cached board has none: the checkbox it was asked with)
         const isOpt = data.pnl_basis ? data.pnl_basis !== 'index' : _scOptionBasis();
 
@@ -5983,7 +5921,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const { cols: scCols, derived: scDerived } = _scOptCols(isOpt);
         _renderOptTfGrids(container, data.timeframes || [], scCols, {
             idPrefix: 'scOptGrid',
-            isLive: _isScComboLive,
             applyFn: applyScOptResult,
             stateStore: _scOptGroupsByTf,
             derivedSort: {
@@ -6594,7 +6531,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const hidden = _optHiddenCols();
         _renderOptTfGrids(container, groups, cols.filter(c => !(_optColHideable(c.label) && hidden.has(c.label))), {
-            idPrefix: gridId + '-tf', isLive: () => false, ownIndex: true,
+            idPrefix: gridId + '-tf', ownIndex: true,
             applyFn: applySbrStrategyResult('hull_suite', data.swept || []),
             stateStore: _hsOptGroupsByTf, derivedSort: derived, defaultSortKey: 'score',
         });
@@ -6981,6 +6918,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (runKey === null || key.length !== runKey.length || key.some((d, i) => d !== runKey[i])) {
                 runKey = key;
                 picks = new Set(items.length ? [items[0].r] : []);
+                optFront = []; optScale = null;         // the old sweep's combinations
                 note.textContent = '';
                 const out = document.getElementById('sbrCombOptOut');
                 if (out) out.innerHTML = '';
@@ -7140,6 +7078,17 @@ document.addEventListener('DOMContentLoaded', function() {
             const maxPos = Math.max(0, ...perRow.map(p => p.max));
             return { peak, at, who, perRow, perDay, maxOpen, maxOpenAt, peakN, maxPos, ...bookStats(list) };
         }
+        // The years backtested: the boards' From → To, else the first to the last trade.
+        function yearsOf(list) {
+            const ents = [].concat(...list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
+            return [list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0],
+                    list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1]];
+        }
+        // Net ₹ (after slippage) of the trades entered inside [from, to].
+        const netIn = (list, [from, to]) => list.reduce((s, it) => s + it.r.book.reduce((a, e) => {
+            const d = String(e[B.entry] || '').slice(0, 10);
+            return d >= from && d <= to ? a + eNet(e) : a;
+        }, 0), 0);
         function paintCapital() {
             if (!capBox) return;
             const list = picked();
@@ -7152,15 +7101,19 @@ document.addEventListener('DOMContentLoaded', function() {
             const stamp = c.at ? c.at.replace('T', ' ') : '—';
             const grows = c.perRow.some(p => p.maxLots > 1);
             const d = c.perDay;
-            // the years backtested: the boards' From → To, else the first to the last trade
-            const ents = [].concat(...list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
-            const yrFrom = list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
-            const yrTo = list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
+            const [yrFrom, yrTo] = yearsOf(list);
             const card = (l, v, s, cls = '') => `<div class="bc-card ${cls}"><div class="bc-card-l">${l}</div>`
                 + `<div class="bc-card-v">${v}</div><div class="bc-card-s">${s}</div></div>`;
+            // ⚡ Optimize's columns as cards: avg return a year, the same on the last 3 years, net ÷ DD, score, months +, balance.
+            const gross = basisSel && basisSel.value === 'gross';
+            const score = window.BtBookScore([].concat(...list.map(it => it.r.book.map(e => [String(e[B.entry] || ''), gross ? eGross(e) : eNet(e)])))
+                .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+            const optCards = window.BtYearReturnCard(card, inr, score.net, total, yrFrom, yrTo)
+                + window.BtLast3YearsCard(card, inr, w3 => netIn(list, w3), total, yrFrom, yrTo)
+                + window.BtScoreCards(card, inr, score, balanceNow(score));
             // 3 SuperTrend rows are STOCK trades (each ≤ the Investment / Trade box), not option premium.
             if (list.every(it => it.b.data.cost_mult && !it.b.data.options)) {
-                capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp);
+                capBox.innerHTML = stockCapitalHtml(c, list, inr, card, stamp, optCards);
                 if (window.BtFoldH4) window.BtFoldH4(capBox);
                 return;
             }
@@ -7172,7 +7125,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     ${card('② Drawdown buffer', inr(c.dd), 'worst fall of the merged net book')}
                     ${card('Net P&L of the book', `<span class="${c.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(c.net)}</span>`,
                            total > 0 ? `${(c.net / total * 100).toFixed(0)} % on the capital needed` : '')}
-                    ${window.BtYearReturnCard ? window.BtYearReturnCard(card, inr, c.net, total, yrFrom, yrTo) : ''}
+                    ${optCards}
                     ${card('Days with a trade', d.days.toLocaleString('en-IN'), `${d.trades.toLocaleString('en-IN')} trades · ${d.days ? (d.trades / d.days).toFixed(2) : '0'} a day on average`)}
                     ${card('Busiest day', d.busy ? `${d.busy.n} trades` : '—', d.busy ? esc(d.busy.day) : '')}
                     ${card('Most open at once', `${c.maxOpen}`, c.maxOpenAt ? esc(c.maxOpenAt.replace('T', ' ')) : '')}
@@ -7205,7 +7158,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // The capital panel for stock rows: each trade buys ≤ ₹ per trade of one stock (delivery), and
         // a row takes many stocks at once — one open trade per stock — so the money needed is how many
         // stocks are held together × what each one cost, plus the drawdown.
-        function stockCapitalHtml(c, list, inr, card, stamp) {
+        function stockCapitalHtml(c, list, inr, card, stamp, optCards) {
             const d = c.perDay;
             const per = inr(c.maxPos);
             return `<h4>💰 Capital needed to run these ${list.length} row${list.length > 1 ? 's' : ''} live — stock trades</h4>
@@ -7216,6 +7169,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     ${card('② Drawdown buffer', inr(c.dd), 'worst fall of the merged net book')}
                     ${card('Net P&L of the book', `<span class="${c.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(c.net)}</span>`,
                            c.peak + c.dd > 0 ? `${(c.net / (c.peak + c.dd) * 100).toFixed(0)} % on the capital needed` : '')}
+                    ${optCards}
                 </div>
                 <ul class="bc-cap-why">
                     <li><b>Each entry</b> buys whole shares for at most ${per} (the Investment / Trade box), so no single position is bigger than that.</li>
@@ -7298,6 +7252,14 @@ document.addEventListener('DOMContentLoaded', function() {
             maxDDIn.addEventListener('change', () => localStorage.setItem('bt_comb_max_dd', maxDDIn.value || ''));
         }
         let optRunning = false, optFront = [];
+        // The last search's Balance scale, for the 💰 panel's card: good only for the sweep, P&L basis and slippage it ran on.
+        let optScale = null;
+        const optStamp = () => [(basisSel && basisSel.value) || 'net', slip()].join('|');
+        function balanceNow(s) {
+            if (!optScale || !optFront.length || optScale.at !== optStamp()) return null;
+            const hit = optFront.find(c => c.list.length === picks.size && c.list.every(it => picks.has(it.r)));
+            return { bal: hit ? hit.bal : optScale.of(s, true), of: optScale.n, listed: !!hit };
+        }
         const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
         // Rows with the same trades (a ★ Default that is also a ranked row, two settings that never
         // differ) are one candidate; a row that lost money on its own is left out.
@@ -7329,13 +7291,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // Balance (0-100): each aim scaled 0 → 1 across the qualifying combinations — net (more is
             // better), max DD (less is better), win % (more is better), share of months positive (more is better,
             // since 2026-12-07) — and averaged with equal weight.
-            const span = (f) => { const v = (pool.length ? pool : front).map(f); return [Math.min(...v), Math.max(...v)]; };
-            const [n0, n1] = span(c => c.net), [d0, d1] = span(c => c.dd), [w0, w1] = span(c => c.win),
-                  [u0, u1] = span(c => c.upPct || 0);
-            const part = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 1;
-            front.forEach(c => {
-                c.bal = (part(c.net, n0, n1) + (1 - part(c.dd, d0, d1)) + part(c.win, w0, w1) + part(c.upPct || 0, u0, u1)) / 4 * 100;
-            });
+            const balOf = window.BtBalance(marks);
+            front.forEach(c => { c.bal = balOf(c); });
             const top = (f) => pool.reduce((a, c) => f(c) > f(a) ? c : a);
             const chosen = !pool.length ? null
                 : mode === 'ratio' ? top(scoreOf)
@@ -7349,7 +7306,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const hiWin = marks.reduce((a, c) => c.win > a.win ? c : a);
             const hiUp = marks.reduce((a, c) => (c.upPct || 0) * 1e6 + Math.min(scoreOf(c), 1e5)
                                               > (a.upPct || 0) * 1e6 + Math.min(scoreOf(a), 1e5) ? c : a);
-            return { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop };
+            return { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop, balOf, scaled: marks.length };
         }
         async function optimize() {
             if (optRunning) return;
@@ -7360,6 +7317,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const { cand, twins, losers } = candidates(items, gross);
             if (!cand.length) { note.textContent = 'No row made a net profit — nothing to combine.'; return; }
             optRunning = true;
+            optScale = null;
+            const stamp = optStamp();
             if (optBtn) optBtn.disabled = true;
             let res;
             try {
@@ -7385,7 +7344,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const ratio = ratioOf, score = scoreOf;
             const capDD = parseFloat(maxDDIn && maxDDIn.value);
             const mode = (pickSel && pickSel.value) || 'balanced';
-            const { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop } = pickFrom(optFront, capDD, mode);
+            const { pool, chosen, best, lowDD, hiNet, hiWin, hiUp, balTop, balOf, scaled } = pickFrom(optFront, capDD, mode);
+            optScale = { at: stamp, of: balOf, n: scaled };
             const modeTxt = { balanced: 'the best balance of net, drawdown, win rate and positive months', net: 'the highest net',
                               ratio: 'the best score (net ÷ DD × win % ÷ 50)', dd: 'the lowest drawdown', win: 'the highest win rate',
                               months: 'the most months positive (then the best score)' }[mode];
@@ -7411,23 +7371,16 @@ document.addEventListener('DOMContentLoaded', function() {
             show.forEach(c => { if (c.cap === undefined) { const k = capitalNeeded(c.list, capLot); c.cap = k.peak + k.dd; } });
             // 📈 Avg return a year of each set — the 💰 panel's card: net ÷ the years backtested ÷ capital needed.
             const yrCell = (c) => {
-                const ents = [].concat(...c.list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
-                const f = c.list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
-                const t = c.list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
+                const [f, t] = yearsOf(c.list);
                 const r = window.BtYearReturn ? window.BtYearReturn(c.net, c.cap, f, t) : null;
                 return r ? `<span title="${inr0(r.perYear)} a year (net ÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr0(c.cap)}">${r.x.toFixed(2)}× · ${(r.x * 100).toFixed(0)} %</span>` : '–';
             };
             // …and on the last 3 years only (as of today, inside the boards' range): those trades' net ÷ those years ÷ capital.
             const yr3Cell = (c) => {
-                const ents = [].concat(...c.list.map(it => it.r.book.map(e => String(e[B.entry] || '')))).filter(Boolean).sort();
-                const f = c.list.map(it => it.b && it.b.data && it.b.data.start_date).filter(Boolean).sort()[0] || ents[0];
-                const t = c.list.map(it => it.b && it.b.data && it.b.data.end_date).filter(Boolean).sort().pop() || ents[ents.length - 1];
+                const [f, t] = yearsOf(c.list);
                 const w3 = window.BtLast3Years ? window.BtLast3Years(f, t) : null;
                 if (!w3) return '–';
-                const net3 = c.list.reduce((s, it) => s + it.r.book.reduce((a, e) => {
-                    const d = String(e[B.entry] || '').slice(0, 10);
-                    return d >= w3[0] && d <= w3[1] ? a + eNet(e) : a;
-                }, 0), 0);
+                const net3 = netIn(c.list, w3);
                 const r = window.BtYearReturn(net3, c.cap, w3[0], w3[1]);
                 return r ? `<span title="${inr0(net3)} net from ${w3[0]} to ${w3[1]} = ${inr0(r.perYear)} a year (÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr0(c.cap)}">${r.x.toFixed(2)}× · ${(r.x * 100).toFixed(0)} %</span>` : '–';
             };

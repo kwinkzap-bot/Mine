@@ -6,8 +6,7 @@
 
    Sources, all read-only and already used by the page:
      Simple Trader / 🏆 / ⭐   GET /api/algo/strategy-brokers   (per strategy: mode, running, today[account])
-     2nd 30s Candle, 30-Min Fakeout, CPR Logic, EMA Confluence   their /status + /history, read through
-                               algo.js's _ACTIVE_SOURCES readers (the same rows the Active Trade tab shows)
+     30-Min Fakeout, EMA Confluence   their /status + /history, read through algo.js's _ACTIVE_SOURCES readers (the same rows the Active Trade tab shows)
      ATM Straddle              /api/algo/straddle/status (dot only)
    Polled every 30 s while the page is visible. Display only: a failed read leaves the tab as it was. */
 (function () {
@@ -25,9 +24,7 @@
 
     // tab id (data-tb) → its _ACTIVE_SOURCES label and how its status reads live / running
     const OWN = {
-        sc:  { label: '2nd 30s Candle', live: d => d.mode === 'live', run: d => !!(d.running ?? d.active) },
         tmf: { label: '30-Min Fakeout', live: d => d.mode !== 'paper' && !!d.live_armed, run: d => !!d.running },
-        cpr: { label: 'CPR Logic', live: d => (d.settings || {}).mode === 'live' && !!d.live_armed, run: d => !!d.running },
         ema: { label: 'EMA Confluence', live: d => d.mode === 'live', run: d => !!d.running },
     };
 
@@ -82,7 +79,7 @@
     async function own(id) {
         const cfg = OWN[id], src = (typeof _ACTIVE_SOURCES !== 'undefined' ? _ACTIVE_SOURCES : []).find(s => s.label === cfg.label);
         if (!src) return 0;
-        const [data, hist] = await Promise.all([getJson(src.url).then(d => d && src.mark ? src.mark(d) : d), getJson(src.histUrl)]);
+        const [data, hist] = await Promise.all([getJson(src.url), getJson(src.histUrl)]);
         if (!data) return 0;
         const live = cfg.live(data), book = live ? 'live' : 'paper';
         let rows = [], done = [];
@@ -117,10 +114,10 @@
     async function refresh() {
         clearTimeout(timer);
         if (!document.hidden) {
-            const [s, sc, tmf, cpr, ema, str] = await Promise.all([sets(), own('sc'), own('tmf'), own('cpr'), own('ema'), straddle()]);
+            const [s, tmf, ema, str] = await Promise.all([sets(), own('tmf'), own('ema'), straddle()]);
             const setOpen = Object.values(s.open || {}).reduce((a, b) => a + b, 0);
             const group = typeof _algoGroup !== 'undefined' ? _algoGroup : 'option';
-            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : sc + cpr + setOpen;
+            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : setOpen;
             // While Active Trade is open its own rows are the count, so the badge and the panel never disagree.
             const panel = document.getElementById('algo-active-panel');
             if (panel && panel.classList.contains('active') && typeof _activeLast !== 'undefined' && _activeLast.rows) n = _activeLast.rows.length;

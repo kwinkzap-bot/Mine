@@ -327,7 +327,7 @@
         defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
         combined = window.BtGroupCombined({
             prefix: 'bcf' + combinedN, defs, title: 'Combined — All Find Best Params', basis: 'net', from, to,
-            lazy: true, grouped: true, compact: true, cache: true, runLabel: '▶ Backtest all rows',
+            lazy: true, grouped: true, compact: true, cache: true, minReturn: 2.5, runLabel: '▶ Backtest all rows',
             runTitle: 'BACKTEST every ticked row on these dates, each with its own index, timeframe and numbers — a row already backtested on them is read from the cache (the others open with the trades their Find Best Params board priced)',
             subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ⛏️ Mine: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows runs each as BACKTEST (kept in this browser; 🔄 Recalculate runs them again). ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_find_best_params.csv',

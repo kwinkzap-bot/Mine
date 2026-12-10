@@ -1,7 +1,8 @@
 """Candle Breakout (2nd candle) trades priced on REAL option candles.
 
 The signal, entry, SL, target and exit stay the index's
-(second_candle_engine, unchanged). The order is the option the live algo buys:
+(second_candle_engine, unchanged). The order is the option the live algo
+bought (removed 2026-12-10):
 a CE for a Long, a PE for a Short, the strike priced nearest ₹250
 (`premium250`, the live default) on the nearest weekly expiry. Until
 2026-11-11 the page's OPT P&L box priced that leg with Black-Scholes at a fixed

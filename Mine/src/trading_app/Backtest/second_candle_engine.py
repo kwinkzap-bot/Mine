@@ -66,9 +66,7 @@ from trading_app.Backtest.event_blackout_filter import excludes_events, split
 logger = logging.getLogger(__name__)
 
 # ── Option-leg model (only used when option_pnl=True) ─────────────────────────
-# Deliberately mirrors the live algo's own numbers — see
-# algo/second_candle/second_candle_algo.py: _SINGLE_LOT_QTY, _DELTA_TARGET,
-# _MAX_PREMIUM, _PREM250_TARGET, _STRIKE_STEP, _FALLBACK_IV.
+# The numbers the live algo traded with (it was removed on 2026-12-10).
 _STRIKE_STEP    = 50.0    # NIFTY's — other indices pass their own
 _DELTA_TARGET   = 0.90    # 'delta' strike mode
 _MAX_PREMIUM    = 500.0   # 'delta' mode premium cap

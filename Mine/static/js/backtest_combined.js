@@ -95,7 +95,7 @@ window.BtCombinedReport = function (o) {
     function stats(rows) {
         const s = { n: rows.length, wins: 0, losses: 0, net: 0, gross: 0, brok: 0, slip: 0, gp: 0, gl: 0,
                     peak: 0, dd: 0, ddDays: 0, winStreak: 0, lossStreak: 0, best: null, worst: null };
-        let w = 0, l = 0, cum = 0, peakIdx = -1;
+        let w = 0, l = 0, cum = 0, peakIdx = -1, ddFrom = 0, ddTo = 0;
         rows.forEach((r, i) => {
             s.net += r.net; s.gross += r.gross; s.brok += r.brok; s.slip += r.slip || 0;
             if (r.net > 0) { s.wins++; s.gp += r.net; w++; l = 0; }
@@ -106,11 +106,12 @@ window.BtCombinedReport = function (o) {
             if (cum > s.peak) { s.peak = cum; peakIdx = i; }
             if (s.peak - cum > s.dd) {
                 s.dd = s.peak - cum;
-                s.ddDays = new Set(rows.slice(peakIdx + 1, i + 1).map(x => x.entry.slice(0, 10))).size;
+                ddFrom = peakIdx + 1; ddTo = i + 1;
             }
             if (!s.best || r.net > s.best.net) s.best = r;
             if (!s.worst || r.net < s.worst.net) s.worst = r;
         });
+        s.ddDays = new Set(rows.slice(ddFrom, ddTo).map(x => x.entry.slice(0, 10))).size;     // once: per new low it froze 300k trades
         s.winRate = s.n ? s.wins / s.n * 100 : 0;
         s.pf = s.gl > 0 ? s.gp / s.gl : (s.gp > 0 ? Infinity : 0);
         s.avgWin = s.wins ? s.gp / s.wins : 0;
@@ -227,8 +228,9 @@ window.BtCombinedReport = function (o) {
         const byYear = [...groupBy(rows, r => r.entry.slice(0, 4))].sort().map(([k, v]) => ({ label: k, s: stats(v) }));
         const bySym = [...groupBy(rows, r => r.symbol)].map(([k, v]) => ({ label: k, s: stats(v) }));
         const bySide = [...groupBy(rows, r => r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
+        const ofSid = groupBy(rows, r => r.sid);        // once, not one filter of every trade per strategy
         const byStrat = o.groups().map(g => ({ label: `<i class="bc-dot" style="background:${g.color}"></i>${esc(g.name)}`,
-                                                plain: g.name, s: stats(rows.filter(r => r.sid === g.id)) }));
+                                                plain: g.name, s: stats(ofSid.get(g.id) || []) }));
         const byWhy = [...groupBy(rows, r => r.reason || 'unknown')].map(([k, v]) => ({ label: esc(k), s: stats(v) }));
 
         const pages = Math.ceil(rows.length / PAGE);
@@ -281,7 +283,7 @@ window.BtCombinedReport = function (o) {
           }</tbody></table></div>
           <div class="bc-pager">${pager(page, pages)}</div>`)}`;
 
-        drawEquity(rows);
+        drawEquity(rows, ofSid);
     }
 
     function pager(p, n) {
@@ -296,7 +298,7 @@ window.BtCombinedReport = function (o) {
         return out;
     }
 
-    function drawEquity(rows) {
+    function drawEquity(rows, ofSid) {
         const cv = box.querySelector('canvas.bc-equity');
         if (!cv || typeof Chart === 'undefined') return;
         if (equityChart) { equityChart.destroy(); equityChart = null; }
@@ -314,7 +316,7 @@ window.BtCombinedReport = function (o) {
             fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15, order: 0,
         }];
         o.groups().forEach(g => {
-            datasets.push({ label: g.name, data: series(rows.filter(r => r.sid === g.id)), borderColor: g.color,
+            datasets.push({ label: g.name, data: series(ofSid.get(g.id) || []), borderColor: g.color,
                 borderWidth: 1, pointRadius: 0, fill: false, tension: 0.15, order: 1, hidden: false });
         });
         equityChart = new Chart(cv, {
@@ -716,7 +718,7 @@ window.BtCache = window.BtCache || (function () {
             if (!force) {       // cached rows first, then only what is missing is run
                 await hydrate(DEFS, from, to);
                 todo = todo.filter(d => list ? !(state[d.id].status === 'done' && state[d.id].range === key) : !isRun(d, key));
-                paintStatus(); paintResults();
+                if (todo.length) { paintStatus(); paintResults(); }     // else the paint below is enough
             }
         } else if (!list && cfg.lazy) {
             const fresh = todo.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key));
@@ -736,15 +738,38 @@ window.BtCache = window.BtCache || (function () {
     // pick — 🎯 Balanced, ⭐ Best score, 💰 Highest net, 🗓 Most months + (2026-12-07, the user: "display best of 5 for all
     // option"; 🛡 Lowest DD and 🏹 Highest win % dropped 2026-12-08 — single small rows, not sets). The 🎯 Balanced #1 is ticked; Tick these ticks another.
     let bestNote = '', optFront = [], notesOpen = false;
+    // The last search's Balance scale, for the 💰 panel's card: good only for the dates, P&L basis and slippage it ran on.
+    let optScale = null;
+    const optStamp = () => [$(P + 'From').value, $(P + 'To').value, basis, window.BtSlip()].join('|');
+    const ticksAre = (c) => c.list.length === selected.size && c.list.every(d => selected.has(d.id));
+    function balanceNow(s) {
+        if (!optScale || !optFront.length || optScale.at !== optStamp()) return null;
+        const hit = optFront.find(ticksAre);
+        return { bal: hit ? hit.bal : optScale.of(s, true), of: optFront.length, listed: !!hit };
+    }
+    // cfg.minReturn (🔎 All Find Best Params only; 2026-12-10, the user: "Return a year should be more than 2.5"): the Min
+    // return a year box. Every set ⚡ Optimize lists must earn that many times its Capital ₹ a year (Avg return a year);
+    // when none does, only the highest-return sets are listed, and the note says so. 0 = no minimum.
+    const MINRET_KEY = 'bt_all_bestparams_minret_v1';
+    let optRet = 0, optTop = [];            // the last search's minimum, and its highest-return sets
+    const minRetNow = () => { if (!cfg.minReturn) return 0; const v = parseFloat($(P + 'MinRet').value); return v > 0 ? v : 0; };
+    const yrOf = (c) => { const r = window.BtYearReturn(c.net, capOf(c), $(P + 'From').value, $(P + 'To').value); return r ? r.x : 0; };
+    const retOk = (c) => !optRet || yrOf(c) >= optRet - 1e-6;
+    // the best 5 of a pick; under a minimum, each one's return is checked on the very Capital ₹ shown
+    const best5 = (list, cmp) => { const out = []; for (const c of [...list].sort(cmp)) { if (retOk(c)) out.push(c); if (out.length === 5) break; } return out; };
     async function findBest() {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         const key = from + '|' + to;
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
         applyBasis();
         const done = DEFS.filter(d => state[d.id].status === 'done' && state[d.id].trades.length);
-        const cand = done.map(d => ({ d, trades: state[d.id].trades.map(r => [r.entry, Number(r.net) || 0]) }))
+        const minRet = minRetNow(), yrs = minRet ? (window.BtYearReturn(1, 1, from, to) || { yrs: 0 }).yrs : 0;
+        const cand = done.map(d => ({ d, trades: state[d.id].trades.map(r => minRet
+            ? [r.entry, Number(r.net) || 0, r.exit, (Number(r.prem) || 0) * Math.max(1, Number(r.lots) || 1) * (r.lotSize || 1)]
+            : [r.entry, Number(r.net) || 0]) }))
             .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
-        optFront = [];
+        const stamp = optStamp();
+        optFront = []; optScale = null; optTop = []; optRet = minRet; capIds = cand.map(c => c.d.id); capNeed = null;
         if (!cand.length) { bestNote = 'No strategy made a profit — nothing to combine.'; paintStatus(); paintOpt(); return; }
         $(P + 'Best').disabled = true;
         // The search over hundreds of rows is slow, so its answer is kept too — on every candidate's every trade (a
@@ -753,22 +778,27 @@ window.BtCache = window.BtCache || (function () {
         if (cfg.cache) {
             let h1 = 0x811c9dc5, h2 = 5381;
             const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } };
-            cand.forEach(c => { eat(c.d.id); c.trades.forEach(x => eat(x[0] + '|' + x[1] + ';')); });
-            optKey = `opt|v1|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
+            cand.forEach(c => { eat(c.d.id); c.trades.forEach(x => eat(x[0] + '|' + x[1] + (minRet ? '|' + x[2] + '|' + x[3] : '') + ';')); });
+            optKey = `opt|${minRet ? `v2|min${minRet}` : 'v1'}|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
             const hit = await window.BtCache.get(optKey);
             if (hit) { res = hit.v; optAt = hit.at; }
         }
         try {
-            if (!res) res = await window.BtCombSearch(cand, { minWin: 0, onProgress: (k, of) => {
+            if (!res) res = await window.BtCombSearch(cand, { minWin: 0, minRet, yrs, onProgress: (k, of) => {
                 $(P + 'Note').textContent = `⚡ Searching ${cand.length} strategies… ${Math.round(k / of * 100)} %`;
             } });
         } finally { $(P + 'Best').disabled = false; }
         const score = (c) => (c.dd > 0 ? c.net / c.dd : 1e9) * (c.wins / c.n * 100) / 50;
-        optFront = res.front.map(c => ({ ...c, list: c.idx.map(j => cand[j].d), win: c.wins / c.n * 100, sc: score(c) }));
-        const span = (f) => { const v = optFront.map(f); return [Math.min(...v), Math.max(...v)]; };
-        const part = (v, [lo, hi]) => hi > lo ? (v - lo) / (hi - lo) : 1;
-        const sn = span(c => c.net), sd = span(c => c.dd), sw = span(c => c.win), su = span(c => c.upPct || 0);
-        optFront.forEach(c => { c.bal = (part(c.net, sn) + 1 - part(c.dd, sd) + part(c.win, sw) + part(c.upPct || 0, su)) / 4 * 100; });
+        const full = (c) => ({ ...c, list: c.idx.map(j => cand[j].d), win: c.wins / c.n * 100, sc: score(c) });
+        const nFront = res.front.length, seen = new Set(res.front.map(c => c.idx.join()));
+        // res.top (the highest returns met) holds the front's own best too, so only those sets' capital is worked out here
+        const high = new Set((res.top || []).map(c => c.idx.join()));
+        optFront = res.front.map(full).concat((res.top || []).filter(c => !seen.has(c.idx.join())).map(c => ({ ...full(c), extra: true })));
+        optTop = minRet ? optFront.filter(c => high.has(c.idx.join())).sort((a, b) => yrOf(b) - yrOf(a)).slice(0, 5) : [];
+        const met = !minRet || (nFront > 0 && optTop.length > 0 && yrOf(optTop[0]) >= minRet - 1e-6);
+        const balOf = window.BtBalance(optFront);
+        optFront.forEach(c => { c.bal = balOf(c); });
+        optScale = { at: stamp, of: balOf };
         // Net of the last 3 years (entries inside BtLast3Years) — each row's, summed over the set.
         const w3 = window.BtLast3Years(from, to);
         const net3Of = cand.map(c => w3 ? c.trades.reduce((t, x) => String(x[0]).slice(0, 10) >= w3[0] && String(x[0]).slice(0, 10) <= w3[1] ? t + x[1] : t, 0) : 0);
@@ -776,20 +806,27 @@ window.BtCache = window.BtCache || (function () {
         // A merged book's worst trade is the worst of its rows' worst trades.
         const worstOf = cand.map(c => Math.min(...c.trades.map(x => x[1])));
         optFront.forEach(c => { c.worst = Math.min(...c.idx.map(j => worstOf[j])); });
-        allRound = pickAllRound(from, to);
+        allRound = met ? pickAllRound(from, to) : { rows: [], all: true, pool: 0 };
+        const slimC = (c) => ({ idx: c.idx, net: c.net, dd: c.dd, up: c.up, mo: c.mo, upPct: c.upPct, n: c.n, wins: c.wins, cap: c.cap });
         if (optKey && !optAt) await window.BtCache.put(optKey, { exhaustive: res.exhaustive, combos: res.combos, evals: res.evals,
-            front: optFront.map(c => ({ idx: c.idx, net: c.net, dd: c.dd, up: c.up, mo: c.mo, upPct: c.upPct, n: c.n, wins: c.wins, cap: c.cap })) });
-        const top = allRound.rows[0] || [...optFront].sort((a, b) => b.bal - a.bal)[0];
+            front: optFront.slice(0, nFront).map(slimC), top: optFront.slice(nFront).map(slimC) });
+        const top = !met ? optTop[0] : allRound.rows[0] || best5(optFront, (a, b) => b.bal - a.bal)[0];
         selected.clear(); top.list.forEach(d => selected.add(d.id));
         bestNote = `⚡ Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
                 : `searched (beam) ${res.evals.toLocaleString('en-IN')} combinations of`} ${cand.length} profitable strategies`
-            + ` (${done.length - cand.length} losing left out): ${optFront.length} are not beaten on net, drawdown, win % and positive`
-            + ` months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'} #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`
+            + ` (${done.length - cand.length} losing left out): ` + (met
+                ? `${nFront} ${minRet ? `earning ${minRet}× or more a year ` : ''}are not beaten on net, drawdown, win % and positive months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'}`
+                : `NO set found earns ${minRet}× its capital a year — the highest is ${yrOf(optTop[0]).toFixed(2)}×. Only the 5 highest are below (lower Min return a year for the other picks); ticked: 📈 Highest return`)
+            + ` #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`
             + (optAt ? ` 💾 Search cached ${window.BtCache.stamp(optAt)}.` : '');
         report.resetPage(); paintStatus(); paintResults(); paintOpt();
     }
+    let capIds = [], capNeed = null;        // the last search's candidate rows; their capital reader, built when first asked
     const capOf = (c) => {
-        if (c.cap === undefined) c.cap = window.BtCombinedCapitalNeed(c.list.map(d => ({ rows: state[d.id].trades })));
+        if (c.cap === undefined) {
+            if (!capNeed) capNeed = window.BtCapitalNeeder(capIds.map(id => state[id].trades));
+            c.cap = capNeed(c.idx);
+        }
         return c.cap;
     };
     // 🏆 All-round (2026-12-08, the user): EVERY month positive first (a set with a losing month is not a candidate; if no
@@ -800,7 +837,8 @@ window.BtCache = window.BtCache || (function () {
     // cheap aims (net, DD, worst, win %, trades).
     let allRound = { rows: [], all: true, pool: 0 };
     function pickAllRound(from, to) {
-        const traded = optFront.filter(c => c.mo > 0);
+        const traded = optFront.filter(c => c.mo > 0 && !c.extra);
+        if (!traded.length) return { rows: [], all: true, pool: 0 };
         let pool = traded.filter(c => c.up === c.mo);
         const all = pool.length > 0;
         if (!all) { const best = Math.max(...traded.map(c => c.upPct || 0)); pool = traded.filter(c => (c.upPct || 0) >= best - 1e-9); }
@@ -821,6 +859,7 @@ window.BtCache = window.BtCache || (function () {
         };
         if (pool.length > 250) { const f = cheap(pool); pool = [...pool].sort((a, b) => f(b) - f(a)).slice(0, 250); }
         pool.forEach(c => { const r = window.BtYearReturn(c.net, capOf(c), from, to); c.yr = r ? r.x : 0; });
+        if (optRet) pool = pool.filter(c => c.yr >= optRet - 1e-6);
         const aims = [pr(pool, c => c.net), pr(pool, c => -capOf(c)), pr(pool, c => -c.dd), pr(pool, c => c.yr),
                       pr(pool, c => c.worst), pr(pool, c => c.win)];
         const t = tradeAim(pool);
@@ -838,7 +877,7 @@ window.BtCache = window.BtCache || (function () {
         if (!box) return;
         if (!optFront.length) { box.innerHTML = ''; return; }
         const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
-        const same = (c) => c.list.length === selected.size && c.list.every(d => selected.has(d.id));
+        const same = ticksAre;
         const from = $(P + 'From').value, to = $(P + 'To').value;
         const yrCell = (c) => {
             const r = window.BtYearReturn(c.net, capOf(c), from, to);
@@ -865,9 +904,10 @@ window.BtCache = window.BtCache || (function () {
             <tbody>${allRound.rows.length ? `<tr><td colspan="15" style="font-weight:700;padding-top:10px" title="Every month positive first, then net ↑, capital ↓, max DD ↓, avg return a year ↑, worst trade ↓, win % ↑ and trades at or under the median — each a rank among the candidates, equal weight">🏆 All-round
                 <span style="font-weight:400;opacity:.65">— best 5 of ${allRound.pool} set${allRound.pool > 1 ? 's' : ''} with ${allRound.all ? 'EVERY month positive'
                 : 'the most months positive (none has every month positive)'}: high net, low capital, low DD, high return a year, small worst trade, high win %, fewer trades</span></td></tr>`
-                + allRound.rows.map(row).join('') : ''}${OPT_PICKS.map(([name, how, cmp]) => `<tr><td colspan="15" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
+                + allRound.rows.map(row).join('') : ''}${optTop.length ? `<tr><td colspan="15" style="font-weight:700;padding-top:10px">📈 Highest return a year
+                <span style="font-weight:400;opacity:.65">— best 5 by net a year ÷ Capital ₹${yrOf(optTop[0]) >= optRet - 1e-6 ? '' : ` (none reaches ${optRet}×)`}</span></td></tr>` + optTop.map(row).join('') : ''}${(optRet && !(optTop.length && yrOf(optTop[0]) >= optRet - 1e-6) ? [] : OPT_PICKS).map(([name, how, cmp]) => `<tr><td colspan="15" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
                 <span style="font-weight:400;opacity:.65">— best 5 by ${esc(how)}</span></td></tr>`
-                + [...optFront].sort(cmp).slice(0, 5).map(row).join('')).join('')}</tbody></table></div>`;
+                + (best5(optFront, cmp).map(row).join(''))).join('')}</tbody></table></div>`;
     }
 
     // ── DOM ─────────────────────────────────────────────────────────────────────────────────
@@ -886,6 +926,7 @@ window.BtCache = window.BtCache || (function () {
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
                 ${window.BtSlipBox(P + 'Slip')}
+                ${cfg.minReturn ? `<label title="⚡ Optimize lists only sets whose Avg return a year (net a year ÷ Capital ₹) is at least this many times the capital: 2.5 = 250 % a year. 0 = no minimum. Press ⚡ Optimize after changing it.">Min return a year <input type="number" id="${P}MinRet" min="0" step="0.1" style="width:56px"> ×</label>` : ''}
                 <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
@@ -907,6 +948,11 @@ window.BtCache = window.BtCache || (function () {
         $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2020-01-01');
         $(P + 'To').value = rangeOverride ? rangeOverride[1] : (cfg.to || todayIso());
         $(P + 'Close').addEventListener('click', close);
+        if (cfg.minReturn) {
+            let v = null; try { v = localStorage.getItem(MINRET_KEY); } catch (e) { /* private mode */ }
+            $(P + 'MinRet').value = v === null ? cfg.minReturn : v;
+            $(P + 'MinRet').addEventListener('change', () => { try { localStorage.setItem(MINRET_KEY, String(minRetNow())); } catch (e) { /* private mode */ } });
+        }
         report = window.BtCombinedReport({
             box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName,
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
@@ -964,7 +1010,7 @@ window.BtCache = window.BtCache || (function () {
     function paintCap() {
         if (!capOpen || !modal) return;
         window.BtCombinedCapital($(P + 'Cap'), DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length)
-            .map(d => ({ name: d.name, color: d.color, rows: state[d.id].trades })), { from: $(P + 'From').value, to: $(P + 'To').value });
+            .map(d => ({ name: d.name, color: d.color, rows: state[d.id].trades })), { from: $(P + 'From').value, to: $(P + 'To').value, balance: balanceNow });
     }
     function paintResults() { if (report) report.paint(); paintCap(); }
 
@@ -1336,29 +1382,86 @@ window.BtLast3Years = function (from, to) {
 window.BtYearReturnCard = function (card, inr, net, total, from, to) {
     const r = window.BtYearReturn(net, total, from, to);
     if (!r) return card('Avg return a year', '—', 'needs a date range and capital');
-    const { yrs, perYear, x } = r;
-    return card('Avg return a year', `${x.toFixed(2)}× <small style="font-size:12px">(${(x * 100).toFixed(0)} %)</small>`,
-        `${inr(perYear)} a year (net ÷ ${yrs.toFixed(1)} yrs) ÷ capital ${inr(total)}`, x >= 0 ? 'bc-pos' : 'bc-neg');
+    return card('Avg return a year', window.BtYearReturnX(r.x),
+        `${inr(r.perYear)} a year (net ÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr(total)}`);
+};
+window.BtYearReturnX = (x) => `<span class="${x >= 0 ? 'bc-pos' : 'bc-neg'}">${x.toFixed(2)}× <small style="font-size:12px">(${(x * 100).toFixed(0)} %)</small></span>`;
+/* 📈 Return a year · last 3 yrs — the same card on the last 3 years only (2026-12-10, the user), ⚡ Optimize's column:
+ * net of the trades ENTERED inside BtLast3Years ÷ those years ÷ the book's full capital needed. net3: ([from, to]) => ₹. */
+window.BtLast3YearsCard = function (card, inr, net3, total, from, to) {
+    const label = 'Return a year · last 3 yrs', w3 = window.BtLast3Years(from, to);
+    const net = w3 ? net3(w3) : 0, r = w3 && window.BtYearReturn(net, total, w3[0], w3[1]);
+    if (!r) return card(label, '—', 'no date of the range falls in the last 3 years');
+    return card(label, window.BtYearReturnX(r.x),
+        `${inr(net)} from ${w3[0]} to ${w3[1]} = ${inr(r.perYear)} a year (÷ ${r.yrs.toFixed(1)} yrs) ÷ capital ${inr(total)}`);
+};
+
+/* ⚡ Optimize's last four columns as 💰 panel cards (2026-12-10, the user): Net ÷ DD, Score, Months +, Balance.
+ * BtBookScore: a merged book's figures exactly as the search counts them — trades = [[entry, ₹], …] in entry order. */
+window.BtBookScore = function (trades) {
+    const months = new Map();
+    let net = 0, hi = 0, dd = 0, wins = 0, up = 0;
+    trades.forEach(([t, v]) => {
+        net += v; if (v > 0) wins++;
+        if (net > hi) hi = net; else if (hi - net > dd) dd = hi - net;
+        const k = String(t).slice(0, 7);
+        months.set(k, (months.get(k) || 0) + v);
+    });
+    months.forEach(v => { if (v > 1e-9) up++; });
+    const n = trades.length, mo = months.size, win = n ? wins / n * 100 : 0;
+    return { net, dd, n, wins, win, up, mo, upPct: mo ? up / mo * 100 : 0,
+             ratio: dd > 0 ? net / dd : Infinity, sc: dd > 0 ? net / dd * win / 50 : Infinity };
+};
+/* 🎯 Balance (0-100): net ↑, max DD ↓, win % ↑ and months positive ↑, each scaled 0 → 1 across `sets` and averaged. Returns
+ * (set) => balance; `clamp` keeps a set that is not one of them (ticked by hand) inside 0-100. */
+window.BtBalance = function (sets) {
+    const span = (f) => { const v = sets.map(f); return [Math.min(...v), Math.max(...v)]; };
+    const up = (c) => c.upPct || 0;
+    const sn = span(c => c.net), sd = span(c => c.dd), sw = span(c => c.win), su = span(up);
+    return (c, clamp) => {
+        const part = (v, [lo, hi]) => { const p = hi > lo ? (v - lo) / (hi - lo) : 1; return clamp ? Math.max(0, Math.min(1, p)) : p; };
+        return (part(c.net, sn) + 1 - part(c.dd, sd) + part(c.win, sw) + part(up(c), su)) / 4 * 100;
+    };
+};
+/* The cards. s = BtBookScore's. balance: undefined = this popup's Optimize has no Balance (no card), null = not searched
+ * yet on these dates and figures, else { bal, of: sets compared, listed: the ticked set is one of them }. */
+window.BtScoreCards = function (card, inr, s, balance) {
+    const num = (v) => isFinite(v) ? v.toFixed(2) : '∞', lost = s.mo - s.up;
+    return card('Net ÷ DD', num(s.ratio), `${inr(s.net)} ÷ max drawdown ${inr(s.dd)}`)
+        + card('Score', num(s.sc), `net ÷ DD × win ${s.win.toFixed(1)} % ÷ 50`)
+        + card('Months +', s.mo ? `${s.up}/${s.mo} <small style="font-size:12px">(${s.upPct.toFixed(0)} %)</small>` : '—',
+               lost ? `${lost} month${lost > 1 ? 's' : ''} without a profit` : 'every month traded made a profit')
+        + (balance === undefined ? '' : !balance ? card('Balance', '—', 'press ⚡ Optimize: it ranks these rows against the other combinations')
+            : card('Balance', `${balance.bal.toFixed(0)} <small style="font-size:12px">/ 100</small>`,
+                   `net, DD, win % and months + against ⚡ Optimize's ${balance.of} set${balance.of > 1 ? 's' : ''}${balance.listed ? '' : ' (these rows are not one of them)'}`));
 };
 
 /* 💰 The capital a set needs, as one number — BtCombinedCapital's "Total capital needed": the most premium open at
  * once (entry premium × lots × lot size, an exit freeing its premium before an entry at the same stamp) + the merged
- * NET book's worst drawdown. list: [{rows: [{entry, exit, prem, lots, lotSize, nb}]}] */
-window.BtCombinedCapitalNeed = function (list) {
-    const ev = [];
-    list.forEach(it => it.rows.forEach(e => {
+ * NET book's worst drawdown. ⚡ Optimize asks it for hundreds of sets of the same rows, so every row's events are sorted
+ * once and a set is one walk over them. lists: one array of {entry, exit, prem, lots, lotSize, nb} per row →
+ * (idx: the set's row indexes) => ₹. */
+window.BtCapitalNeeder = function (lists) {
+    const ev = [], tr = [];
+    lists.forEach((rows, i) => rows.forEach(e => {
+        tr.push([e.entry, i, Number(e.nb) || 0]);
         const ep = Number(e.prem);
         if (!(ep > 0) || !e.entry) return;
         const cost = ep * Math.max(1, Number(e.lots) || 1) * (e.lotSize || 1);
-        ev.push({ t: e.entry, d: cost, open: true }, { t: e.exit || e.entry, d: -cost, open: false });
+        ev.push([e.entry, i, cost], [e.exit || e.entry, i, -cost]);
     }));
-    ev.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : (a.open === b.open ? 0 : a.open ? 1 : -1));
-    let cur = 0, peak = 0;
-    ev.forEach(x => { cur += x.d; if (cur > peak) peak = cur; });
-    const all = [].concat(...list.map(it => it.rows)).sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
-    let cum = 0, hi = 0, dd = 0;
-    all.forEach(e => { cum += Number(e.nb) || 0; hi = Math.max(hi, cum); dd = Math.max(dd, hi - cum); });
-    return peak + dd;
+    ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[2] > 0) - (b[2] > 0));
+    tr.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+    const er = Uint16Array.from(ev, x => x[1]), ed = Float64Array.from(ev, x => x[2]);
+    const rr = Uint16Array.from(tr, x => x[1]), rv = Float64Array.from(tr, x => x[2]);
+    const sel = new Uint8Array(lists.length);
+    return (idx) => {
+        sel.fill(0); idx.forEach(j => { sel[j] = 1; });
+        let cur = 0, peak = 0, cum = 0, hi = 0, dd = 0;
+        for (let k = 0; k < ed.length; k++) if (sel[er[k]]) { cur += ed[k]; if (cur > peak) peak = cur; }
+        for (let k = 0; k < rv.length; k++) if (sel[rr[k]]) { cum += rv[k]; if (cum > hi) hi = cum; else if (hi - cum > dd) dd = hi - cum; }
+        return peak + dd;
+    };
 };
 
 /* 💰 Capital needed for a Combined popup — the same reading as "Combined — Best Params"
@@ -1368,7 +1471,9 @@ window.BtCombinedCapitalNeed = function (list) {
  * The one difference: each trade carries its own lot size (`lotSize`), since a popup may mix NIFTY and
  * SENSEX rows; that popup reads one Lot value box for all.
  *
- *   BtCombinedCapital(box, list) — list: [{name, color, rows: [{entry, exit, prem, lots, lotSize, nb}]}]
+ *   BtCombinedCapital(box, list, {from, to, balance}) — list: [{name, color, rows: [{entry, exit, prem, lots, lotSize, nb, net}]}]
+ * The return-a-year and score cards read `net` (the P&L box's basis, less slippage), as ⚡ Optimize's columns do.
+ * balance: (BtBookScore) => BtScoreCards' balance; left out by a popup whose Optimize has none (Candle Breakout).
  */
 window.BtCombinedCapital = function (box, list, range) {
     'use strict';
@@ -1421,6 +1526,11 @@ window.BtCombinedCapital = function (box, list, range) {
     let cum = 0, hi = 0, ddv = 0;
     all.forEach(e => { cum += Number(e.nb) || 0; hi = Math.max(hi, cum); ddv = Math.max(ddv, hi - cum); });
 
+    const netOf = (e) => Number(e.net != null ? e.net : e.nb) || 0;
+    const bookNet = (rows) => rows.reduce((a, e) => a + netOf(e), 0);
+    const score = window.BtBookScore(all.map(e => [e.entry, netOf(e)]));
+    const yrFrom = (range && range.from) || (all[0] && all[0].entry);
+    const yrTo = (range && range.to) || (all.length && (all[all.length - 1].exit || all[all.length - 1].entry));
     const inr = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
     const total = peak + ddv;
     const sumMax = perRow.reduce((a, p) => a + p.max, 0);
@@ -1436,8 +1546,10 @@ window.BtCombinedCapital = function (box, list, range) {
             ${card('② Drawdown buffer', inr(ddv), 'worst fall of the merged net book')}
             ${card('Net P&L of the book', `<span class="${cum >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(cum)}</span>`,
                    total > 0 ? `${(cum / total * 100).toFixed(0)} % on the capital needed` : '')}
-            ${window.BtYearReturnCard(card, inr, cum, total, (range && range.from) || (all[0] && all[0].entry),
-                   (range && range.to) || (all.length && (all[all.length - 1].exit || all[all.length - 1].entry)))}
+            ${window.BtYearReturnCard(card, inr, score.net, total, yrFrom, yrTo)}
+            ${window.BtLast3YearsCard(card, inr, ([f, t]) => bookNet(all.filter(e => { const d = String(e.entry).slice(0, 10); return d >= f && d <= t; })),
+                   total, yrFrom, yrTo)}
+            ${window.BtScoreCards(card, inr, score, range && range.balance ? range.balance(score) : undefined)}
             ${card('Days with a trade', pd.days.toLocaleString('en-IN'), `${pd.trades.toLocaleString('en-IN')} trades · ${pd.days ? (pd.trades / pd.days).toFixed(2) : '0'} a day on average`)}
             ${card('Busiest day', pd.busy ? `${pd.busy.n} trades` : '—', pd.busy ? esc(pd.busy.day) : '')}
             ${card('Most open at once', `${maxOpen}`, maxOpenAt ? esc(String(maxOpenAt).replace('T', ' ')) : '')}
@@ -1798,11 +1910,262 @@ window.BtFoldH4 = (function () {
 // the book has a trade in it (as the Month by month table), positive when its net > 0: `up` of `mo` months.
 //   Every combination is checked when 2^rows × trades is small enough (`exhaustive: true`); past that
 //   it is a beam search (all singles, then the best `beam` sets each grown by every other row).
+//   The beam (2026-12-10; 628 rows / 312k trades took hours, every trade replayed for every set): a set of up to
+//   EXACT_TRADES trades is walked trade for trade (its base's trades merged with the new row's); a bigger one is first
+//   SCREENED on daily closes (~1,700 steps), and the leaders of each aim are then replayed trade for trade. Only exact
+//   figures are ever kept, offered or shown. Past GROW_FROM rows a step adds the base's best few rows by one aim at
+//   once (size ÷ 32), not one. The work runs in Web Workers, so the
+//   page stays alive; without them (or in a test) the same code runs in the page.
+window.BtCombCore = function () {
+    let m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, sel, mN, mH, pos, front = [];
+    // minRet > 0: a set qualifies only when net ÷ yrs ÷ (most premium open at once + max DD) reaches it. er / ed = every
+    // buy (+premium ₹) and sale (−) in time order, dayP = each row's most open on each day. `top` = the best by return.
+    const END = 2147483647, TOP = 25;
+    let minRet, yrs, er, ed, dayP, epos, top = [];
+    function init(d) {
+        ({ m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, minRet, yrs, er, ed, dayP } = d);
+        front = []; top = [];
+        if (minRet > 0) {
+            const cnt = new Int32Array(m), z = new Int32Array(m);
+            for (let k = 0; k < er.length; k++) cnt[er[k]]++;
+            epos = Array.from({ length: m }, (_, j) => new Int32Array(cnt[j]));
+            for (let k = 0; k < er.length; k++) epos[er[k]][z[er[k]]++] = k;
+        }
+        pos = Array.from({ length: m }, (_, j) => new Int32Array(nT[j]));       // each row's places in the merged book
+        const at = new Int32Array(m);
+        for (let k = 0; k < T; k++) pos[ri[k]][at[ri[k]]++] = k;
+        sel = new Uint8Array(m); mN = new Float64Array(M); mH = new Uint8Array(M);
+    }
+    const okOf = (w, n) => n > 0 && w * 100 >= minWin * n - 1e-9;
+    const retOf = (net, peak, dd) => peak + dd > 0 ? net / yrs / (peak + dd) : 0;
+    const retOk = (ret) => !(minRet > 0) || ret >= minRet - 1e-9;
+    function offerTop(ret, net, n, make) {
+        if (!(net > 0) || (top.length >= TOP && ret <= top[top.length - 1].ret)) return;
+        const idx = make(), id = idx.join();
+        if (top.some(x => x.id === id)) return;
+        top.push({ ret, id, idx }); top.sort((a, b) => b.ret - a.ret); top.length = Math.min(top.length, TOP);
+    }
+    // A quarter of the beam is the best net ÷ DD, a quarter the highest net, a quarter the highest win rate and a
+    // quarter the most positive months (then net ÷ DD), so every aim is grown.
+    // Under a minimum return, a set short of it is worth only its return: the beam climbs to the bar first, then grows
+    // the four aims among the sets that clear it.
+    function key(a, net, dd, up, mos, n, w, ret) {
+        const ok = okOf(w, n);
+        if (ok && !retOk(ret)) return ret * 1e6;
+        if (a === 0) return ok ? 1e12 + (dd > 0 ? net / dd : net * 1e3) : w / n * 1e6 + net / 1e6;
+        if (a === 1) return ok ? 1e12 + net : w / n * 1e6 + net / 1e6;
+        if (a === 2) return (ok ? 1e12 : 0) + w / n * 1e6 + net / 1e6;
+        return (ok ? 1e12 : 0) + (mos ? up / mos : 0) * 1e6 + (dd > 0 ? Math.min(net / dd, 999) : 999);
+    }
+    // The set's own book, every trade in entry order: the figures that are kept and shown.
+    function exact(idx) {
+        sel.fill(0); mN.fill(0); mH.fill(0);
+        let n = 0, wins = 0, cum = 0, peak = 0, dd = 0, up = 0, months = 0;
+        for (const j of idx) { sel[j] = 1; n += nT[j]; wins += nW[j]; }
+        for (let k = 0; k < T; k++) {
+            if (!sel[ri[k]]) continue;
+            const v = val[k];
+            cum += v; mN[mo[k]] += v; mH[mo[k]] = 1;
+            if (cum > peak) peak = cum; else if (peak - cum > dd) dd = peak - cum;
+        }
+        for (let j = 0; j < M; j++) if (mH[j]) { months++; if (mN[j] > 1e-9) up++; }
+        let ret = 0;
+        if (minRet > 0) {
+            let cur = 0, pk = 0;
+            for (let k = 0; k < ed.length; k++) if (sel[er[k]]) { cur += ed[k]; if (cur > pk) pk = cur; }
+            ret = retOf(cum, pk, dd);
+            if (okOf(wins, n)) offerTop(ret, cum, n, () => [...idx].sort((x, y) => x - y));
+        }
+        return { idx, net: cum, dd, up, mo: months, n, wins, ret, ok: okOf(wins, n) && retOk(ret) };
+    }
+    // The sets met while scanning on exact trades that nothing else met here beats on all four aims; handed over at the
+    // end. The last one that beat a newcomer is tried first, so most newcomers cost one look.
+    function offer(net, dd, up, mos, n, w, make) {
+        if (!(net > 0) || !okOf(w, n)) return;
+        const win = w / n * 100, pc = mos ? up / mos * 100 : 0;
+        for (let i = 0; i < front.length; i++) {
+            const a = front[i];
+            if (a.net >= net - 1e-6 && a.dd <= dd + 1e-6 && a.win >= win - 1e-9 && a.upPct >= pc - 1e-9) {
+                if (i) { front[i] = front[i >> 1]; front[i >> 1] = a; }
+                return;
+            }
+        }
+        let k = 0;
+        for (const a of front) if (!(net >= a.net && dd <= a.dd && win >= a.win && pc >= a.upPct)) front[k++] = a;
+        front.length = k;
+        front.push({ idx: make(), net, dd, up, mo: mos, n, wins: w, win, upPct: pc });
+    }
+    // Every base grown by every other row → this part's `want` best new sets of each aim. The same set is reached from
+    // several bases: one id per set (a sum of its rows' random numbers), whatever the order it was built in.
+    function scan(bases, grow, want) {
+        const B = new Float64Array(D), K = [0, 1, 2, 3].map(() => new Float64Array(m)), inB = new Uint8Array(m);
+        const tops = [0, 1, 2, 3].map(() => ({ l: [], floor: -Infinity }));
+        const trim = (t) => {
+            const by = new Map();
+            t.l.forEach(x => by.set(x.id, x));
+            t.l = [...by.values()].sort((x, y) => y.k - x.k).slice(0, want);
+            if (t.l.length === want) t.floor = t.l[want - 1].k;
+        };
+        const put = (a, k, id, idx, add, c) => {
+            const t = tops[a];
+            if (k <= t.floor) return;
+            t.l.push({ k, id, idx, add, c });
+            if (t.l.length >= want * 4) trim(t);
+        };
+        let evals = 0;
+        for (const idx of bases) {
+            B.fill(0); mN.fill(0); mH.fill(0); inB.fill(0);
+            let n = 0, w = 0, net0 = 0, a1 = 0, a2 = 0;
+            for (const j of idx) {
+                inB[j] = 1; n += nT[j]; w += nW[j]; a1 = (a1 + h1[j]) >>> 0; a2 = (a2 + h2[j]) >>> 0;
+                net0 += dayCum[j * D + D - 1];
+                const q = j * M;
+                for (let x = 0; x < M; x++) { mN[x] += mNetOf[q + x]; mH[x] |= mHitOf[q + x]; }
+            }
+            const exactly = n <= exactTrades, capped = minRet > 0;
+            let eb, ev, pk0 = 0, ub0 = 0, PB;
+            if (capped) {           // the base's own buys and sales, and the most it holds at once
+                let ne = 0, z = 0, cur = 0;
+                for (const j of idx) ne += epos[j].length;
+                eb = new Int32Array(ne + 1); ev = new Float64Array(ne);
+                for (const j of idx) { eb.set(epos[j], z); z += epos[j].length; }
+                eb[ne] = END; eb.sort();
+                for (let i = 0; i < ne; i++) { cur += ev[i] = ed[eb[i]]; if (cur > pk0) pk0 = cur; }
+                if (!exactly) {
+                    PB = new Float64Array(D);
+                    for (const j of idx) for (let d = 0, o = j * D; d < D; d++) PB[d] += dayP[o + d];
+                    for (let d = 0; d < D; d++) if (PB[d] > ub0) ub0 = PB[d];
+                }
+            }
+            let bp, bv;
+            if (exactly) {
+                bp = new Int32Array(n + 1); bv = new Float64Array(n);
+                let z = 0;
+                for (const j of idx) { bp.set(pos[j], z); z += nT[j]; }
+                bp[n] = 2147483647; bp.sort();
+                for (let i = 0; i < n; i++) bv[i] = val[bp[i]];
+            } else for (const j of idx) { const o = j * D; for (let d = 0; d < D; d++) B[d] += dayCum[o + d]; }
+            for (let j = 0; j < m; j++) {
+                if (inB[j]) continue;
+                const q = j * M;
+                let peak = 0, dd = 0, up = 0, months = 0, c = 0;
+                if (exactly) {
+                    const pj = pos[j];
+                    let i = 0;
+                    for (let r = 0; r <= pj.length; r++) {
+                        const stop = r < pj.length ? pj[r] : 2147483647;
+                        for (; bp[i] < stop; i++) { c += bv[i]; if (c > peak) peak = c; else if (peak - c > dd) dd = peak - c; }
+                        if (r < pj.length) { c += val[stop]; if (c > peak) peak = c; else if (peak - c > dd) dd = peak - c; }
+                    }
+                } else {
+                    const o = j * D;
+                    for (let d = 0; d < D; d++) {
+                        c = B[d] + dayCum[o + d];
+                        if (c > peak) peak = c; else if (peak - c > dd) dd = peak - c;
+                    }
+                }
+                for (let x = 0; x < M; x++) if (mH[x] | mHitOf[q + x]) { months++; if (mN[x] + mNetOf[q + x] > 1e-9) up++; }
+                const net = exactly ? c : net0 + dayCum[j * D + D - 1], n1 = n + nT[j], w1 = w + nW[j];
+                evals++;
+                let ret = 0;
+                if (capped) {
+                    let pk = pk0;
+                    if (exactly) {
+                        // short of the bar (and of the best returns) even on the base's own premium: no need to merge
+                        const most = retOf(net, pk0, dd);
+                        if (most >= minRet || top.length < TOP || most > top[top.length - 1].ret || grow === 1) {
+                            const ej = epos[j];
+                            let i = 0, cur = 0;
+                            for (let r = 0; r <= ej.length; r++) {
+                                const stop = r < ej.length ? ej[r] : END;
+                                for (; eb[i] < stop; i++) { cur += ev[i]; if (cur > pk) pk = cur; }
+                                if (r < ej.length) { cur += ed[stop]; if (cur > pk) pk = cur; }
+                            }
+                        }
+                    } else {        // each day's most-open summed over the rows overstates alike for the base and the new set
+                        let ub = 0;
+                        for (let d = 0, o = j * D; d < D; d++) { const v = PB[d] + dayP[o + d]; if (v > ub) ub = v; }
+                        pk = ub0 > 0 ? pk0 * ub / ub0 : ub;
+                    }
+                    ret = retOf(net, pk, dd);
+                    if (exactly && okOf(w1, n1)) offerTop(ret, net, n1, () => idx.concat(j).sort((x, y) => x - y));
+                }
+                if (exactly && retOk(ret)) offer(net, dd, up, months, n1, w1, () => idx.concat(j).sort((x, y) => x - y));
+                if (grow > 1) { for (let a = 0; a < 4; a++) K[a][j] = key(a, net, dd, up, months, n1, w1, ret); continue; }
+                const id = ((a1 + h1[j]) >>> 0) * 2097152 + (((a2 + h2[j]) >>> 0) & 2097151);
+                for (let a = 0; a < 4; a++) {
+                    const k = key(a, net, dd, up, months, n1, w1, ret);
+                    if (k > tops[a].floor) put(a, k, id, idx, [j], exactly ? { net, dd, up, mo: months, n: n1, wins: w1, ret, ok: okOf(w1, n1) && retOk(ret) } : null);
+                }
+            }
+            if (grow > 1) for (let a = 0; a < 4; a++) {
+                const add = [];
+                for (let j = 0; j < m; j++) if (!inB[j]) add.push(j);
+                add.sort((x, y) => K[a][y] - K[a][x]);
+                add.length = Math.min(add.length, grow);
+                let i1 = a1, i2 = a2;
+                for (const j of add) { i1 = (i1 + h1[j]) >>> 0; i2 = (i2 + h2[j]) >>> 0; }
+                put(a, K[a][add[0]], i1 * 2097152 + (i2 & 2097151), idx, add, null);
+            }
+        }
+        const out = tops.map(t => { trim(t); return t.l.map(x => ({ k: x.k, id: x.id, c: x.c, idx: x.idx.concat(x.add).sort((p, q) => p - q) })); });
+        return { out, evals };
+    }
+    return { init, key, run: (msg) => msg.init ? init(msg.init) : msg.front ? { front, top } : msg.scan ? scan(msg.scan, msg.grow, msg.want) : msg.sets.map(exact) };
+};
+// The search's workers: one BtCombCore each, all but two of the machine's cores (the live app may share it), 8 at most.
+window.BtCombPool = function (data) {
+    const here = () => {
+        const core = window.BtCombCore(); core.init(data);
+        return { end() {}, all: async (body) => [core.run(body)], async map(list, msg) {           // no workers: in the page, a little at a time
+            const out = [];
+            for (let i = 0; i < list.length; i += 5) {
+                out.push(core.run(msg(list.slice(i, i + 5))));
+                await new Promise(r => setTimeout(r, 0));
+            }
+            return out;
+        } };
+    };
+    if (typeof Worker === 'undefined' || typeof Blob === 'undefined') return here();
+    let ws = [], spare = null;
+    const url = URL.createObjectURL(new Blob([`const core = (${window.BtCombCore.toString()})();
+        onmessage = (e) => { const r = core.run(e.data); if (!e.data.init) postMessage(r); };`], { type: 'text/javascript' }));
+    const end = () => { ws.forEach(w => w.terminate()); ws = []; URL.revokeObjectURL(url); };
+    try {
+        const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 2));
+        for (let i = 0; i < n; i++) { const w = new Worker(url); ws.push(w); w.postMessage({ init: data }); }
+    } catch (e) { end(); return here(); }
+    const ask = (w, body) => new Promise((ok, bad) => {
+        w.onmessage = (e) => ok(e.data);
+        w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); bad(new Error(e.message || 'worker failed')); };
+        w.postMessage(body);
+    });
+    return { end, all: (body) => spare ? spare.all(body) : Promise.all(ws.map(w => ask(w, body))), async map(list, msg) {
+        if (spare) return spare.map(list, msg);
+        const out = [], size = Math.max(1, Math.ceil(list.length / (ws.length * 3)));    // small parts: an idle worker takes the next
+        let at = 0;
+        try {
+            await Promise.all(ws.map(async (w) => {
+                while (at < list.length) { const i = at; at += size; out[i / size] = await ask(w, msg(list.slice(i, i + size))); }
+            }));
+            return out;
+        } catch (e) { console.warn('⚡ Optimize workers unavailable, searching in the page:', e); end(); spare = here(); return spare.map(list, msg); }
+    } };
+};
 window.BtCombSearch = async function (rows, opts = {}) {
     const minWin = Number(opts.minWin) || 0, W = opts.beam || 150;
     const budget = opts.budget || 1.5e9, onProgress = opts.onProgress || (() => {});
     const m = rows.length;
-    const ev = [];
+    // minRet (with yrs): only sets whose net a year ÷ capital (BtCapitalNeeder's: most premium open at once + max DD) reaches it.
+    // Its trades are [entry, pnl, exit, premium ₹]. `top` = the 25 highest returns met, whether or not they reach it.
+    const minRet = opts.yrs > 0 ? Number(opts.minRet) || 0 : 0, yrs = opts.yrs || 0, tops = new Map();
+    const ev = [], pe = [];
+    if (minRet > 0) {
+        rows.forEach((r, i) => r.trades.forEach(([t, , x, cost]) => { if (cost > 0 && t) pe.push([t, i, cost], [x || t, i, -cost]); }));
+        pe.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[2] > 0) - (b[2] > 0));
+    }
+    const er = Uint16Array.from(pe, x => x[1]), ed = Float64Array.from(pe, x => x[2]);
+    const offerTop = (x) => { const k = x.idx.join(); if (!tops.has(k)) tops.set(k, x); };
     rows.forEach((r, i) => r.trades.forEach(([t, v]) => ev.push([t, i, Number(v) || 0])));
     ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
     const T = ev.length, ri = new Uint16Array(T), val = new Float64Array(T);
@@ -1817,6 +2180,7 @@ window.BtCombSearch = async function (rows, opts = {}) {
     const nW = rows.map(r => r.trades.filter(x => Number(x[1]) > 0).length);
     const sel = new Uint8Array(m);
     let evals = 0;
+    const combPool = window.BtCombPool;
     const ddOf = () => {
         evals++;
         let cum = 0, peak = 0, dd = 0;
@@ -1854,6 +2218,10 @@ window.BtCombSearch = async function (rows, opts = {}) {
     };
     const exhaustive = m <= 24 && Math.pow(2, m) * Math.max(T, 1) <= budget;
     if (exhaustive) {
+        const peakOf = () => { let cur = 0, pk = 0; for (let k = 0; k < ed.length; k++) if (sel[er[k]]) { cur += ed[k]; if (cur > pk) pk = cur; } return pk; };
+        const single = rows.map((r, i) => { sel.fill(0); sel[i] = 1; return peakOf(); });
+        sel.fill(0);
+        let best = [];
         // Gray code: each step flips one row, so the trade/win counts are kept in O(1) and only the
         // combinations that reach the Win % box pay for a drawdown walk.
         const N = Math.pow(2, m);
@@ -1868,59 +2236,88 @@ window.BtCombSearch = async function (rows, opts = {}) {
                 if (r.net > 0) {
                     const idx = [];
                     for (let j = 0; j < m; j++) if (sel[j]) idx.push(j);
+                    if (minRet > 0) {
+                        const floor = best.length < 25 ? 0 : best[best.length - 1].ret, reach = (pk) => pk + r.dd > 0 ? r.net / yrs / (pk + r.dd) : 0;
+                        if (reach(Math.max(...idx.map(j => single[j]))) < Math.min(minRet, floor)) continue;     // cannot get there
+                        const ret = reach(peakOf());
+                        if (ret > floor) { best.push({ ret, idx }); best.sort((a, b) => b.ret - a.ret); best.length = Math.min(best.length, 25); }
+                        if (ret < minRet - 1e-9) continue;
+                    }
                     offer({ idx, net: r.net, dd: r.dd, up: r.up, mo: r.mo, n, wins: w });
                 }
             }
             if ((g & 1023) === 0) await breathe(g, N);
         }
+        best.forEach(offerTop);
     } else {
-        const seen = new Set();
-        const score = (c) => c.ok ? 1e12 + (c.dd > 0 ? c.net / c.dd : c.net * 1e3) : c.wins / c.n * 1e6 + c.net / 1e6;
-        const evalSet = (idx) => {
-            sel.fill(0); idx.forEach(j => { sel[j] = 1; });
-            let w = 0, n = 0;
-            idx.forEach(j => { w += nW[j]; n += nT[j]; });
-            const r = ddOf(), c = { idx, net: r.net, dd: r.dd, up: r.up, mo: r.mo, n, wins: w, ok: ok(w, n) };
-            if (c.ok) offer(c);
-            return c;
-        };
-        // A quarter of the beam is the best net ÷ DD, a quarter the highest net…
-        const byNet = (c) => c.ok ? 1e12 + c.net : c.wins / c.n * 1e6 + c.net / 1e6;
-        // …a quarter the highest win rate, and a quarter the most positive months (then net ÷ DD), so every aim is grown.
-        const byWin = (c) => (c.ok ? 1e12 : 0) + c.wins / c.n * 1e6 + c.net / 1e6;
-        const byUp = (c) => (c.ok ? 1e12 : 0) + (c.mo ? c.up / c.mo : 0) * 1e6 + (c.dd > 0 ? Math.min(c.net / c.dd, 999) : 999);
+        // Each row's running net at every session's close, and its net and trades by month.
+        const dayKeys = ev.map(e => String(e[0]).slice(0, 10)), days = new Map();
+        dayKeys.forEach(k => { if (!days.has(k)) days.set(k, days.size); });
+        const D = days.size, dayCum = new Float64Array(m * D), mNetOf = new Float64Array(m * M), mHitOf = new Uint8Array(m * M);
+        for (let k = 0; k < T; k++) {
+            dayCum[ri[k] * D + days.get(dayKeys[k])] += val[k];
+            mNetOf[ri[k] * M + mo[k]] += val[k]; mHitOf[ri[k] * M + mo[k]] = 1;
+        }
+        for (let j = 0; j < m; j++) for (let d = 1; d < D; d++) dayCum[j * D + d] += dayCum[j * D + d - 1];
+        const dayP = new Float64Array(minRet > 0 ? m * D : 0), open = new Float64Array(m);
+        pe.forEach(([t, j, c]) => { open[j] += c; const d = days.get(String(t).slice(0, 10)); if (d !== undefined && open[j] > dayP[j * D + d]) dayP[j * D + d] = open[j]; });
+        let sd = 1;                                     // a fixed seed: the same rows always give the same answer
+        const rnd = () => { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; return (Math.imul(sd ^ (sd >>> 15), 2246822519) ^ (sd >>> 7)) >>> 0; };
+        const h1 = Uint32Array.from(rows, rnd), h2 = Uint32Array.from(rows, rnd);
+        const data = { minRet, yrs, er, ed, dayP, m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades: opts.exactTrades || (m > 200 ? 4000 : 12000) };
+        const pool = combPool(data), core = window.BtCombCore();
+        core.init(data);
+        const Q = Math.ceil(W / 4), GROW_FROM = opts.growFrom || 64;
+        const growAt = (size) => size < GROW_FROM ? 1 : Math.ceil(size / 32);
+        let steps = 1, step = 0;
+        for (let z = 1; z < m; z += growAt(z)) steps++;
+        const keyOf = (a, c) => core.key(a, c.net, c.dd, c.up, c.mo, c.n, c.wins, c.ret);
         const keep = (list) => {
-            const out = [], inOut = new Set(), third = Math.ceil(W / 4);
-            [score, byNet, byWin, byUp].forEach(f => {
-                [...list].sort((x, y) => f(y) - f(x)).filter(c => !inOut.has(c)).slice(0, third)
-                    .forEach(c => { inOut.add(c); out.push(c); });
-            });
+            const out = [], inOut = new Set();
+            for (let a = 0; a < 4; a++)
+                list.map(c => [keyOf(a, c), c]).sort((x, y) => y[0] - x[0]).filter(x => !inOut.has(x[1])).slice(0, Q)
+                    .forEach(x => { inOut.add(x[1]); out.push(x[1]); });
             return out;
         };
-        let beam = [];
-        for (let j = 0; j < m; j++) { seen.add(String(j)); beam.push(evalSet([j])); }
-        beam = keep(beam);
-        let best = Math.max(0, ...beam.map(score)), bestNet = Math.max(0, ...beam.map(byNet)), stale = 0;
-        for (let size = 2; size <= m && beam.length && stale < 4; size++) {
-            const next = [];
-            for (let bi = 0; bi < beam.length; bi++) {
-                const base = beam[bi];
-                for (let j = 0; j < m; j++) {
-                    if (base.idx.includes(j)) continue;
-                    const idx = [...base.idx, j].sort((a, b) => a - b), key = idx.join(',');
-                    if (seen.has(key)) continue;
-                    seen.add(key);
-                    next.push(evalSet(idx));
+        try {
+            const replay = async (sets) => {
+                const got = (await pool.map(sets, (part) => ({ sets: part }))).flat();
+                evals += got.length;
+                got.forEach(c => { if (c.ok) offer(c); });
+                return got;
+            };
+            let beam = keep(await replay(rows.map((r, j) => [j])));
+            let best = Math.max(0, ...beam.map(c => keyOf(0, c))), bestNet = Math.max(0, ...beam.map(c => keyOf(1, c))), stale = 0;
+            for (let size = 1; size < m && beam.length && stale < 4;) {
+                const grow = growAt(size), want = W;
+                const parts = await pool.map(beam.map(c => c.idx), (part) => ({ scan: part, grow, want }));
+                const pick = new Map(), known = [];
+                parts.forEach(p => { evals += p.evals; });
+                for (let a = 0; a < 4; a++) {
+                    const l = new Map();
+                    parts.forEach(p => p.out[a].forEach(x => l.set(x.id, x)));
+                    // figures read on every trade are final; of the screened ones twice the beam is replayed
+                    let z = 0;
+                    for (const x of [...l.values()].sort((p, q) => q.k - p.k).slice(0, want)) if (x.c || ++z <= Q * 2) pick.set(x.id, x);
                 }
-                await breathe(size, m);
+                pick.forEach((x, id) => { if (x.c) { known.push({ ...x.c, idx: x.idx }); pick.delete(id); } });
+                beam = keep(known.concat(await replay([...pick.values()].map(x => x.idx))));
+                const top = Math.max(0, ...beam.map(c => keyOf(0, c))), topNet = Math.max(0, ...beam.map(c => keyOf(1, c)));
+                if (top > best + 1e-9 || topNet > bestNet + 1e-9) { best = Math.max(best, top); bestNet = Math.max(bestNet, topNet); stale = 0; }
+                else stale++;
+                size += grow;
+                onProgress(++step, steps);
             }
-            beam = keep(next);
-            const top = Math.max(0, ...beam.map(score)), topNet = Math.max(0, ...beam.map(byNet));
-            if (top > best + 1e-9 || topNet > bestNet + 1e-9) { best = Math.max(best, top); bestNet = Math.max(bestNet, topNet); stale = 0; }
-            else stale++;
-        }
+            (await pool.all({ front: true })).forEach(x => { x.front.forEach(offer); x.top.forEach(offerTop); });
+        } finally { pool.end(); }
     }
     front.sort((a, b) => a.dd - b.dd || b.net - a.net);
-    return { front, exhaustive, evals, combos: exhaustive ? Math.pow(2, m) - 1 : evals, trades: T,
+    const top = [...tops.values()].sort((a, b) => b.ret - a.ret).slice(0, 25).map(x => {      // each with its full figures
+        sel.fill(0); let n = 0, w = 0;
+        x.idx.forEach(j => { sel[j] = 1; n += nT[j]; w += nW[j]; });
+        const r = ddOf();
+        return { idx: x.idx, ret: x.ret, net: r.net, dd: r.dd, up: r.up, mo: r.mo, n, wins: w, upPct: r.mo ? r.up / r.mo * 100 : 0 };
+    });
+    return { front, top, exhaustive, evals, combos: exhaustive ? Math.pow(2, m) - 1 : evals, trades: T,
              maxWin: Math.max(0, ...rows.map((r, i) => nT[i] ? nW[i] / nT[i] * 100 : 0)) };
 };

@@ -266,7 +266,7 @@ def cpr_logic():
 @require_user_auth
 @login_required
 def algo():
-    """Live Algo trading page (2nd candle / swing momentum / TMF / EMA Confluence / CPR / ST+BB+RSI)."""
+    """Live Algo trading page (Simple Trader, the portfolio tabs, TMF, ATM Straddle, EMA Confluence, swing momentum)."""
     from trading_app.service.simple_trader_live_engine import PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
     # ST Touch Break, Hull Suite, 3 SuperTrend and ALL Indicators had their own top tabs until 2026-12-08 (retired: SPECS
     # no longer holds them; simple_trader_live_engine.RETIRED). Their copies on the portfolio tabs below are unchanged.
