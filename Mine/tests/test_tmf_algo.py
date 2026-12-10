@@ -638,3 +638,61 @@ def test_margin_errors_are_told_apart():
     assert _is_margin_error(_MARGIN_ERROR)
     assert not _is_margin_error(_TICK_SIZE_ERROR)
     assert not _is_margin_error(_KITE_AUTH_ERROR)
+
+
+# ── the SL level traded before the entry (2026-12-10, BAJAJHLDNG) ────────────
+
+class _MinuteProvider:
+    """Today's 1-minute bars and a last price; counts the candle reads."""
+
+    def __init__(self, bars, ltp, fail=False):
+        self.bars, self.last, self.fail, self.reads = bars, ltp, fail, 0
+
+    def historical_data(self, instrument_token, from_date, to_date, interval, use_cache=True):
+        self.reads += 1
+        if self.fail:
+            raise RuntimeError('429')
+        assert use_cache is False
+        day = __import__('datetime').date.today().isoformat()
+        return [{'date': f'{day} {t}:00', 'open': o, 'high': h, 'low': l, 'close': c, 'volume': 1}
+                for t, o, h, l, c in self.bars]
+
+    def ltp(self, tokens):
+        return {t: {'last_price': self.last} for t in tokens}
+
+
+_SPIKE = [('10:30', 11830, 11900, 11813, 11814),          # before the watch window: its high does not count
+          ('10:58', 11820, 11848, 11815, 11839), ('10:59', 11837, 11856, 11762, 11783)]
+
+
+def _watching_tick(algo, provider, direction='short', trigger=11776.0, sl=11850.0):
+    s = {'phase': 'watching', 'direction': direction, 'trigger': trigger, 'sl_level': sl}
+    algo._broker_list = []
+    algo._tick(provider, True, {'stocks': {'BAJAJHLDNG': s}}, 100000, 905, False, now_mins=10 * 60 + 59)
+    return s
+
+
+def test_a_spike_through_the_sl_that_no_poll_saw_voids_the_setup(paper):
+    p = _MinuteProvider(_SPIKE, 11769.0)
+    s = _watching_tick(paper, p)
+    assert s['phase'] == 'done' and s['exit_reason'] == 'Invalidated (SL hit before entry)'
+    assert 'broker_positions' not in s and p.reads == 1
+
+
+def test_without_the_spike_the_entry_goes_out_as_before(paper):
+    bars = _SPIKE[:2] + [('10:59', 11837, 11849, 11762, 11783)]        # a point short of the SL; 10:30's 11,900 is too early
+    s = _watching_tick(paper, _MinuteProvider(bars, 11769.0))
+    assert s['phase'] == 'in_position' and s['entry_price'] == 11769.0
+
+
+def test_a_long_reads_the_low_and_an_unreadable_feed_leaves_the_entry_alone(paper):
+    bars = [('10:50', 100, 101, 94.9, 100)]
+    s = _watching_tick(paper, _MinuteProvider(bars, 103.0), 'long', 102.0, 95.0)
+    assert s['exit_reason'] == 'Invalidated (SL hit before entry)'
+    s = _watching_tick(paper, _MinuteProvider([], 103.0, fail=True), 'long', 102.0, 95.0)
+    assert s['phase'] == 'in_position'
+
+
+def test_the_candles_are_read_only_when_a_trigger_is_crossed(paper):
+    p = _MinuteProvider(_SPIKE, 11800.0)                                 # between the trigger and the SL
+    assert _watching_tick(paper, p)['phase'] == 'watching' and p.reads == 0

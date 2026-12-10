@@ -39,6 +39,8 @@ TIME_TOL_MIN = 1         # minutes
 # backtest books; Touch Break 4-6 (BANKNIFTY) sold 8 pts through the line at 11:53:06 where the
 # backtest books that wick minute's close — read as "logic differs" against a flat 3 points.
 INDEX_FILL_PCT = 0.03
+# What a live algo writes on a setup it only found while catching up after a (re)start.
+NOT_WATCHING = 'while the algo was not watching'
 
 
 def _hhmm(v: Any) -> Optional[str]:
@@ -93,9 +95,39 @@ def live_simple(state: Dict[str, Any], date_str: str) -> List[Dict[str, Any]]:
             'entry_premium': _avg(legs, 'entry'), 'exit_premium': _avg(legs, 'exit'),
             'reason': t.get('result') or t.get('error'),
             'signal_bar': _hhmm(t.get('signal_bar')),
+            'window': _break_window(t),
             'charges': _chassis_charges(),
         })
     return out
+
+
+def _break_window(t: Dict[str, Any]) -> Optional[List[int]]:
+    """The minutes an armed setup could have been entered in, [from, to]: its break window (Hull Suite, 3
+    SuperTrend), else the break candle up to its close (ST Touch Break). None for a candle-signal algo."""
+    start, sig = t.get('break_start'), _mins(_hhmm(t.get('signal_bar')))
+    if start is None:
+        return None
+    end = t.get('break_end')
+    if end is None:
+        end = start + (start - sig if sig is not None else 0)       # the signal candle's length again
+    return [int(start), int(end)]
+
+
+def attach_minute_ranges(live: List[Dict[str, Any]], minutes, date_str: str) -> List[Dict[str, Any]]:
+    """Put on each live trade the index's own low / high in the minute it was entered and left
+    (``entry_range`` / ``exit_range``), off the 1-minute frame the backtest is run on. A live price inside
+    its minute's range is that minute's market, read seconds into it — see ``_diffs``."""
+    import pandas as pd
+    for t in live:
+        for key in ('entry', 'exit'):
+            hm = t.get(f'{key}_time')
+            if not hm:
+                continue
+            ts = pd.Timestamp(f'{date_str} {hm}')
+            if ts in minutes.index:
+                bar = minutes.loc[ts]
+                t[f'{key}_range'] = [round(float(bar['low']), 2), round(float(bar['high']), 2)]
+    return live
 
 
 def _chassis_charges() -> Optional[float]:
@@ -232,6 +264,16 @@ def _norm_reason(r: Any) -> str:
     return s
 
 
+def _in_range(px: Any, rng: Optional[List[float]]) -> bool:
+    return bool(rng) and rng[0] - INDEX_TOL <= float(px) <= rng[1] + INDEX_TOL
+
+
+def _unwatched(lv: Dict[str, Any]) -> bool:
+    """A setup live only found while catching up after a start: it could not have been traded. (Until
+    2026-12-10 a move already over by then was recorded as missed with no reason at all.)"""
+    return lv.get('status') == 'missed' and (not lv.get('reason') or NOT_WATCHING in str(lv['reason']))
+
+
 def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     # A stock row carries its own tolerance (a share of its price) and reads 'Price', not 'Index'.
@@ -255,6 +297,12 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
                     ta, tb = _mins(_hhmm(lv.get(t_key)) or lv.get(t_key)), _mins(_hhmm(bt.get(t_key)) or bt.get(t_key))
                     same_min = ta is not None and tb is not None and abs(ta - tb) <= TIME_TOL_MIN
                     if same_min and abs(gap) <= abs(float(b)) * INDEX_FILL_PCT / 100:
+                        d['fill'] = True
+                    # Further apart than that, but live's price is inside what the index traded in that very
+                    # minute: the same decision, seconds into a fast minute. 10 Dec 2026, Simple Trader 6
+                    # (SENSEX): the backtest buys the 09:29 close, 84,732; the 09:30 minute ran 84,732 ->
+                    # 84,805 and live's order went out 6 s into it at 84,774 (the CE 523.75 -> 564.6).
+                    elif same_min and _in_range(a, lv.get('entry_range' if key == 'index_entry' else 'exit_range')):
                         d['fill'] = True
                     # A premium stop ('Stop Loss') is decided on the option, not the index: hit at the same
                     # minute on both sides, where the index stood is incidental — 3 Dec 2026, Simple Trader
@@ -280,10 +328,10 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def match(live: List[Dict[str, Any]], bt: List[Dict[str, Any]],
           tol: int = MATCH_TOLERANCE_MIN) -> List[Dict[str, Any]]:
-    """Pair each live trade with the backtest trade of the same side nearest its entry (signal
-    candle for one that never filled), within `tol` minutes. Rows: {'live', 'backtest', 'status',
-    'diffs'}; status is match / fill (same trade, only the option fill apart) / differs /
-    live_only / backtest_only."""
+    """Pair each live trade with the backtest trade of the same side nearest its entry, within `tol`
+    minutes; one that never filled pairs on its signal candle, or anywhere in the window it waited in.
+    Rows: {'live', 'backtest', 'status', 'diffs'}; status is match / fill (same trade, executed seconds
+    apart) / differs / live_only / backtest_only / not_running (live had not started yet)."""
     used = set()
     rows = []
     for lv in sorted(live, key=lambda t: t.get('entry_time') or t.get('signal_bar') or ''):
@@ -293,16 +341,20 @@ def match(live: List[Dict[str, Any]], bt: List[Dict[str, Any]],
             if (j in used or b['side'] != lv['side'] or t0 is None or not b.get('entry_time')
                     or b.get('symbol') != lv.get('symbol')):
                 continue
-            g = abs(_mins(b['entry_time']) - t0)
-            if g <= tol and (gap is None or g < gap):
+            bt0 = _mins(b['entry_time'])
+            g = abs(bt0 - t0)
+            win = lv.get('window') if not lv.get('entry_time') else None
+            near = g <= tol or (win is not None and win[0] <= bt0 <= win[1])
+            if near and (gap is None or g < gap):
                 best, gap = j, g
         if best is None:
-            rows.append({'live': lv, 'backtest': None, 'status': 'live_only', 'diffs': []})
+            rows.append({'live': lv, 'backtest': None, 'diffs': [],
+                         'status': 'not_running' if _unwatched(lv) else 'live_only'})
             continue
         used.add(best)
         b = bt[best]
         if lv.get('status') in ('missed', 'failed'):
-            rows.append({'live': lv, 'backtest': b, 'status': 'differs',
+            rows.append({'live': lv, 'backtest': b, 'status': 'not_running' if _unwatched(lv) else 'differs',
                          'diffs': [{'field': 'Live', 'live': lv['status'], 'backtest': 'traded'}]})
             continue
         d = _diffs(lv, b)
@@ -327,6 +379,16 @@ def not_running(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     'Backtest only' for an 11:07 SELL it never had the chance to take."""
     for r in rows:
         if r['status'] == 'backtest_only':
+            r['status'] = 'not_running'
+    return rows
+
+
+def before_start(rows: List[Dict[str, Any]], state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Backtest trades from before the algo began watching today (the day state's ``watch_from``) are
+    `not_running`: an algo added at 15:23 did not disagree about a 12:30 entry, it was not there."""
+    since = _mins(_hhmm(((state or {}).get('day') or {}).get('watch_from')))
+    for r in rows:
+        if since is not None and r['status'] == 'backtest_only' and (_mins(r['backtest'].get('entry_time')) or 0) < since:
             r['status'] = 'not_running'
     return rows
 
@@ -417,5 +479,5 @@ def bt_rows_tmf(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     } for t in trades]
 
 
-__all__ = ['live_simple', 'backtest_simple', 'bt_rows_simple', 'match', 'summary',
+__all__ = ['live_simple', 'attach_minute_ranges', 'before_start', 'backtest_simple', 'bt_rows_simple', 'match', 'summary',
            'live_tmf', 'backtest_tmf', 'bt_rows_tmf']

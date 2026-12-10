@@ -793,3 +793,43 @@ def test_vwap_side_arms_only_the_side_the_touch_candle_closed_on():
     day = tb.new_day(DAY)
     got = [e['trade']['type'] for e in tb.on_bar(day, bars, dict(s, vwap_side=True)) if e['event'] == 'armed']
     assert got == [x for x in base if (x == 'Long') == above] and len(got) < len(base)
+
+
+def test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed(paper8):
+    """10 Dec 2026, spec 161: started late, its catch-up met a trade already entered and stopped out. That trade stayed
+    'open' to the end of the catch-up (one at a time), so no later touch was armed. A fresh start must end where the
+    algo that ran all day is: the finished trade is missed, and the touch candle that just closed is waiting."""
+    rng = np.random.default_rng(3)
+    rows, price = [], 22000.0
+    for _ in range(115):                                                       # one session of 3-minute bars
+        o = price
+        price += rng.normal(0, 9)
+        rows.append((o, max(o, price) + abs(rng.normal(0, 4)), min(o, price) - abs(rng.normal(0, 4)), price))
+    df = _bars(rows)
+    paper8.update(ST8_MIN_BODY_PCT='0', ST8_MIN_WICK_PCT='0')
+
+    def tick_at(a, k):
+        a.spot = float(df['close'].iloc[k])
+        a.tick((df.index[k] + pd.Timedelta(minutes=3, seconds=10)).to_pydatetime().replace(tzinfo=IST))
+
+    all_day = _FakeAlgo('u', _prof(8), df)
+    checked = 0
+    for k in range(12, len(df)):
+        tick_at(all_day, k)
+        trades = all_day.state['day']['trades']
+        ts = df.index[k].strftime('%Y-%m-%d %H:%M:%S')
+        waiting = [t for t in trades if t['status'] == 'armed' and t['signal_bar'] == ts]
+        if not waiting or not any(t['status'] == 'closed' for t in trades):
+            continue
+        late = _FakeAlgo('late', _prof(8), df)
+        late._load_state = lambda today: {'day': tb.new_day(today), 'log': []}
+        late._save_state = lambda: None
+        tick_at(late, k)
+        got = late.state['day']['trades']
+        assert [t['signal_bar'] for t in got if t['status'] == 'armed'] == [ts]
+        missed = [t for t in got if t['status'] == 'missed']
+        assert missed and all('while the algo was not watching' in t['error'] and not t['legs'] for t in missed)
+        assert not any(t['status'] in ('open', 'closed') for t in got)         # nothing was bought on the way
+        assert late.state['day']['watch_from'] == (df.index[k] + pd.Timedelta(minutes=3)).strftime('%H:%M')
+        checked += 1
+    assert checked >= 2

@@ -665,7 +665,7 @@ function _cmpRender(keys, results) {
     return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
-        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, index levels), only the option price apart: the backtest books the candle's close, live's market order fills seconds later. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
+        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, exit reason), only the prices apart: the backtest books the candle's close, live's market order fills seconds into the next minute. <b>Not running</b> = the algo was started after that setup; left out of the header totals. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
 }
 
 function _cmpBlock(k, r) {
@@ -678,12 +678,14 @@ function _cmpBlock(k, r) {
         return A === B ? esc(A) : `${esc(A)} <span style="opacity:.55">/ ${esc(B)}</span>`;
     };
     const opt = t => t && t.strike != null ? `${t.option_type} ${t.strike}` : null;
-    const why = x => x.diffs.length
+    const why = x => x.status === 'not_running' && x.live
+        ? 'Live was not running at this setup (started or restarted later) — not a mismatch'
+        : x.diffs.length
         ? x.diffs.map(d => `${d.field}: ${d.live} vs ${d.backtest}${d.gap != null ? ` (${d.gap})` : ''}`).join('; ')
         : x.status === 'match' ? '—'
         : x.status === 'live_only' ? 'Backtest took no trade near this entry'
         : x.status === 'backtest_only' ? 'Live took no trade here'
-        : x.status === 'not_running' ? 'The live algo did not run today (added later, or off)' : '';
+        : x.status === 'not_running' ? 'The live algo was not running then (started later, or off)' : '';
     const eq = r.basis === 'equity';
     const head = [
         { key: 'status', label: 'Status', format: v => _CMP_STATUS[v][0], badge: v => _CMP_STATUS[v][1] },

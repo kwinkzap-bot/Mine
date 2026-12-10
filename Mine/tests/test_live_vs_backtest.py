@@ -272,3 +272,64 @@ def test_an_algo_that_did_not_run_today_is_not_a_mismatch():
 def test_chassis_rows_carry_its_flat_brokerage():
     bt = lvb.bt_rows_simple([{'type': 'Long', 'entry_time': '2026-12-09 11:38', 'exit_time': '2026-12-09 13:06'}])
     assert bt[0]['charges'] == 103.0
+
+
+# ── 10 Dec 2026: what Compare called a logic difference and was not ──────────
+
+def _ist_minutes(rows, day='2026-12-10'):
+    return pd.DataFrame([{'open': o, 'high': h, 'low': l, 'close': c} for _, o, h, l, c in rows],
+                        index=pd.to_datetime([f'{day} {t}' for t, *_ in rows]))
+
+
+def test_a_price_inside_its_own_minutes_range_is_a_fill_however_fast_the_minute():
+    """Simple Trader 6 (SENSEX): the backtest buys the 09:29 close; live's order went out 6 s into a minute that
+    ran 73 points. Same signal, minute, strike and exit reason."""
+    lv = _lv(entry_time='09:30', exit_time='09:35', index_entry=84774.04, index_exit=84664.09, strike=84300,
+             entry_premium=564.56, exit_premium=434.0, reason='Stop Loss')
+    bt = dict(lv, index_entry=84732.01, index_exit=84637.36, entry_premium=523.75, exit_premium=434.75)
+    assert lvb.match([dict(lv)], [bt])[0]['status'] == 'differs'          # without the minutes: 42 pts is over 0.03 %
+    m = _ist_minutes([('09:30', 84732.01, 84804.73, 84732.01, 84781.42), ('09:35', 84697.95, 84709.39, 84637.36, 84637.36)])
+    (row,) = lvb.match(lvb.attach_minute_ranges([dict(lv)], m, '2026-12-10'), [bt])
+    assert row['status'] == 'fill' and {d['field'] for d in row['diffs']} == {'Index entry', 'Index exit', 'Option entry'}
+    # a price the index never traded that minute is another series' price, not a fill
+    (row,) = lvb.match(lvb.attach_minute_ranges([dict(lv, index_entry=84900.0)], m, '2026-12-10'), [bt])
+    assert row['status'] == 'differs'
+    # and the same prices for another reason are still a different decision
+    (row,) = lvb.match(lvb.attach_minute_ranges([dict(lv, reason='SuperTrend Down')], m, '2026-12-10'), [bt])
+    assert row['status'] == 'differs'
+
+
+def _state(*trades, **day):
+    return {'day': dict({'date': '2026-12-10', 'trades': list(trades)}, **day)}
+
+
+def test_a_setup_found_while_catching_up_is_not_running_not_a_logic_difference():
+    late = {'n': 1, 'type': 'Short', 'status': 'missed', 'signal_bar': '2026-12-10 09:48:00', 'break_start': 591,
+            'error': 'the break candle closed while the algo was not watching — not chased'}
+    bt = [_lv(side='SELL', entry_time='09:54')]
+    (row,) = lvb.match(lvb.live_simple(_state(late), '2026-12-10'), bt)
+    assert row['status'] == 'not_running' and row['backtest'] is bt[0]
+    (row,) = lvb.match(lvb.live_simple(_state(dict(late, error=None)), '2026-12-10'), bt)      # books written before this
+    assert row['status'] == 'not_running'
+    # one live watched and let go is still a difference
+    run = dict(late, error='the index was already 30.0 pts past the 64,136.6 level when it was read — not chased')
+    (row,) = lvb.match(lvb.live_simple(_state(run), '2026-12-10'), bt)
+    assert row['status'] == 'differs'
+
+
+def test_a_missed_setup_pairs_anywhere_in_the_window_it_waited_in():
+    """Hull Suite: signal 12:15 on 15-minute candles, live to 13:15; the backtest filled at 12:35, 20 min after the signal."""
+    hull = {'n': 1, 'type': 'Short', 'status': 'missed', 'signal_bar': '2026-12-10 12:15:00', 'break_start': 750,
+            'break_end': 795, 'error': 'the level was crossed while the algo was not watching — not chased'}
+    rows = lvb.match(lvb.live_simple(_state(hull), '2026-12-10'), [_lv(side='SELL', entry_time='12:35')])
+    assert [r['status'] for r in rows] == ['not_running']
+    rows = lvb.match(lvb.live_simple(_state(hull), '2026-12-10'), [_lv(side='SELL', entry_time='13:20')])
+    assert sorted(r['status'] for r in rows) == ['backtest_only', 'not_running']
+
+
+def test_backtest_trades_from_before_the_algo_began_watching_are_not_running():
+    bt = [_lv(entry_time='12:30'), _lv(entry_time='15:25')]
+    rows = lvb.before_start(lvb.match([], bt), _state(watch_from='15:23'))
+    assert [r['status'] for r in rows] == ['not_running', 'backtest_only']
+    rows = lvb.before_start(lvb.match([], bt), _state())                  # a book without the mark: as before
+    assert [r['status'] for r in rows] == ['backtest_only', 'backtest_only']

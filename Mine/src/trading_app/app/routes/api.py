@@ -16349,7 +16349,8 @@ def algo_compare_today(key) -> EndpointResponse:
             live = lvb.live_simple(state, date_str)
             minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}")
             got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
-            rows = lvb.match(live, lvb.bt_rows_simple(got['trades']))
+            lvb.attach_minute_ranges(live, minutes, date_str)
+            rows = lvb.before_start(lvb.match(live, lvb.bt_rows_simple(got['trades'])), state)
             if not lvb.ran_today(state, date_str):
                 rows = lvb.not_running(rows)
             from trading_app.service.cpr_option_service import lot_size as _lot_size

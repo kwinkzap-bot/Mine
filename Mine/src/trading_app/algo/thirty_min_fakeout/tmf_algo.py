@@ -92,7 +92,9 @@ Known live/backtest divergences that remain by nature (not bugs):
     (catches any touch within the bar); the live watch loop instead polls
     last-traded-price every _POLL_SECS seconds — a brief intra-poll spike
     through a level can be missed, the same tolerance the other live algos accept
-    for their own spot polling.
+    for their own spot polling. One spike is NOT missed: through the SL level
+    before the entry, which voids the setup — the 1-minute bars are read for
+    it as the trigger is crossed (_sl_traded_before_entry).
   - The backtest's Target is the day's FULL session Low/High (hindsight);
     live can only use the session Low/High up to the entry fill, so live
     targets are nearer and its winners are smaller.
@@ -502,8 +504,11 @@ class TMFAlgo:
         from trading_app.service.provider_logic import get_data_provider
         return get_data_provider(user=self.username, context='algo_tmf')
 
-    def _fetch_today_candles(self, provider: Any, is_symbol_provider: bool, symbol: str) -> Optional[pd.DataFrame]:
-        from trading_app.Backtest.minute_candle_store import get_minute_history
+    def _fetch_today_candles(self, provider: Any, is_symbol_provider: bool, symbol: str,
+                             fresh: bool = False) -> Optional[pd.DataFrame]:
+        """Today's 1-minute bars. The shared store re-reads today at most every 15 minutes; ``fresh`` asks the
+        provider itself, for a decision that turns on the last few minutes."""
+        from trading_app.Backtest.minute_candle_store import _fetch, get_minute_history
         today_str = date.today().isoformat()
         if is_symbol_provider:
             spot_token = f'NSE:{symbol}-EQ'
@@ -516,6 +521,8 @@ class TMFAlgo:
                 return None
         provider_tag = _provider_tag(provider)
         try:
+            if fresh:
+                return _fetch(provider, spot_token, today_str, today_str)
             return get_minute_history(provider, spot_token, symbol, today_str, today_str, provider_tag=provider_tag)
         except Exception as e:
             logger.warning(f"[TMF] {symbol}: today-candle fetch failed: {e}")
@@ -669,6 +676,38 @@ class TMFAlgo:
             return target if target < entry_price else None
         target = _round_to_tick(max(float(df['high'].max()), entry_price), tick, 'down')
         return target if target > entry_price else None
+
+    def _sl_traded_before_entry(self, provider: Any, is_symbol_provider: bool, symbol: str,
+                                s: Dict[str, Any]) -> bool:
+        """Has the stock already traded through the SL level since the watch began (10:45)? Asked once, as the
+        trigger is crossed and before anything is ordered: the backtest drops such a setup, and the 5 s LTP
+        poll only sees the price it lands on.
+
+        2026-12-10, BAJAJHLDNG (short, trigger 11,776, SL 11,850): the 10:59 minute opened 11,837, ran to
+        11,856 and fell to 11,762. No poll read the 11,856, so live sold at 10:59:44 and was stopped out at
+        11:19 (-₹3,402, paper) on a setup the backtest had already dropped. The 1-minute bars keep the high
+        and low a poll misses; everything in them up to now is before the entry.
+
+        Unreadable candles answer False: the poll's own check stands, as it did before."""
+        _, _, _, _, watch_from_min = _thirty_min_engine()
+        try:
+            # fresh: the store's copy can be 15 minutes old, and this spike was seconds old
+            df = self._fetch_today_candles(provider, is_symbol_provider, symbol, fresh=True)
+            if df is None or df.empty:
+                return False
+            watch = df[(df.index.hour * 60 + df.index.minute) >= watch_from_min]
+            if watch.empty:
+                return False
+            short = s['direction'] == 'short'
+            extreme = float(watch['high'].max() if short else watch['low'].min())
+            hit = extreme >= s['sl_level'] if short else extreme <= s['sl_level']
+        except Exception as e:
+            logger.warning(f"[TMF] {symbol}: could not check the SL before the entry: {e}")
+            return False
+        if hit:
+            logger.info(f"[TMF] {symbol}: {s['direction'].upper()} trigger {s['trigger']} crossed, but the stock already "
+                        f"traded at {extreme} — through the SL {s['sl_level']} — setup dropped, as the backtest drops it")
+        return hit
 
     # ── Order placement ──────────────────────────────────────────────────
 
@@ -1562,12 +1601,18 @@ class TMFAlgo:
                         if ltp >= s['sl_level']:
                             s['phase'] = 'done'; s['exit_reason'] = 'Invalidated (SL hit before entry)'
                         elif ltp <= s['trigger']:
-                            self._fire_entry(symbol, s, capital_per_trade, algo_active)
+                            if self._sl_traded_before_entry(provider, is_symbol_provider, symbol, s):
+                                s['phase'] = 'done'; s['exit_reason'] = 'Invalidated (SL hit before entry)'
+                            else:
+                                self._fire_entry(symbol, s, capital_per_trade, algo_active)
                     else:
                         if ltp <= s['sl_level']:
                             s['phase'] = 'done'; s['exit_reason'] = 'Invalidated (SL hit before entry)'
                         elif ltp >= s['trigger']:
-                            self._fire_entry(symbol, s, capital_per_trade, algo_active)
+                            if self._sl_traded_before_entry(provider, is_symbol_provider, symbol, s):
+                                s['phase'] = 'done'; s['exit_reason'] = 'Invalidated (SL hit before entry)'
+                            else:
+                                self._fire_entry(symbol, s, capital_per_trade, algo_active)
                 except Exception as e:
                     logger.warning(f"[TMF] {symbol}: trigger check failed: {e}")
 

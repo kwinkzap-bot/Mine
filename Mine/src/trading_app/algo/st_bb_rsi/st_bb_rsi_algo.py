@@ -463,6 +463,9 @@ class StBbRsiAlgo:
         if not self.state or self.state['day']['date'] != today.isoformat():
             self.state = self._load_state(today.isoformat())
         day = self.state['day']
+        if day.get('last_bar') is None:
+            # When this algo began watching today: ⚖ Compare does not call a trade from before it a mismatch.
+            day.setdefault('watch_from', _hhmm(now))
         s = self._settings()
         events: List[Dict[str, Any]] = []
 
@@ -487,7 +490,11 @@ class StBbRsiAlgo:
                     for ev in self._decide(day, bars.iloc[:k + 1], dict(s, **self._window())):
                         ev['stale'] = stale
                         events.append(ev)
-        events = self._drop_round_trips(events)
+                    # Settled candle by candle: the engines take one trade at a time, so a move that is already
+                    # over must leave the day before the next candle is read, or it blocks every later setup.
+                    # 2026-12-10, spec 161 (started 15:23): its 09:45 round trip stayed 'open' through the
+                    # whole catch-up and the 12:24 touch the backtest trades at 12:30 was never seen.
+                    events = self._drop_round_trips(events)
         events += self._clock_exits(day, _hhmm(now), self._window()['exit_cutoff'])
         events += self._price_events(day, now, dict(s, **self._window()))
 
@@ -543,7 +550,8 @@ class StBbRsiAlgo:
             if ev['event'] == 'entry' and ev.get('stale'):
                 t = ev['trade']
                 if any(x['event'] == 'exit' and x['trade'] is t for x in events):
-                    t.update(status='missed', legs={})
+                    t.update(status='missed', legs={},
+                             error='entered and exited while the algo was not watching — not taken')
                     out = [x for x in out if x['trade'] is not t]
         return out
 

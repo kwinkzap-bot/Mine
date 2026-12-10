@@ -1336,7 +1336,26 @@ charges** on each algo's own rule (row `charges` — the Simple Trader chassis' 
 `ZerodhaCharges`), which is the Executed table's Net P&L (Bro) basis. 9 Dec: live −₹14,738 → −₹17,910 gross, −₹19,301 net.
 Each algo's own Live / Backtest figure is shown after charges too (gross − charges on hover), so a block reads the
 same ₹ as its Executed row (⭐ 13 · #34: −₹473 gross → −₹576).
-Tests: `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`.
+**10 Dec 2026's "4 logic differs, 1 live only, 2 backtest only" was one real bug and labels.** Labels: an index gap at the
+same minute is now `fill` when live's price is inside what the index traded in that very minute (`attach_minute_ranges`,
+`_in_range`; the 0.03 % rule stays for rows without minutes) — Simple Trader 6 bought 6 s into a 73-point SENSEX minute
+(84,774 vs the 09:29 close 84,732; the CE opened that minute at 523.75 and ran to 579.80, filled 564.6). A setup live found
+only while catching up after a start (`NOT_WATCHING` in its error), and a backtest trade from before the day state's
+`watch_from` (the first tick of the day, new), are **Not running**, not a difference — the 📈 tab went in at 15:23 that day.
+A missed setup pairs anywhere in its break window (Hull Suite fills up to `break_end`, past the 15-minute tolerance).
+* **The bug: a catch-up blocked later setups** (`StBbRsiAlgo.tick`, every chassis algo). `_drop_round_trips` ran after the whole
+  replay, so a trade entered AND exited inside it stayed `open` to the end and the engines (one at a time) armed nothing after
+  it: spec 161's 09:45 round trip hid the 12:24 touch. It now runs candle by candle. Consequence for the candle-signal
+  algos (Simple Trader 1-7, real money): after a mid-day start a LATER signal whose trend is still intact is now found and
+  entered late, as the first one always was.
+* **30-Min Fakeout voids a setup whose SL traded before the entry, from the 1-minute bars** (`tmf_algo._sl_traded_before_entry`,
+  read once as the trigger is crossed, 10:45 → now). The poll alone missed BAJAJHLDNG's 11,856 spike (SL 11,850) in the 10:59
+  minute and sold at 10:59:44 (−₹3,402 paper, "live only"). It reads `fresh=True`: `get_minute_history` re-reads today only
+  every 15 min (`_TAIL_REFRESH_TTL_SEC`), so the store's copy predated the spike. Unreadable candles leave the entry as before.
+  Since 1 Sep 2026 the same miss was in 7 of 175 trades (5 losers, 2 winners, net −₹7.2 k).
+
+Tests: `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
+`test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
 ## 🧮 Index Contribution Top 5 backtest (`index_contrib`, ⛏️ Mine, 2026-12-09)
 
