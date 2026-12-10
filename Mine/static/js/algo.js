@@ -12,6 +12,8 @@ const _ALGO_TABS = ['active', 'tmf', 'straddle',
 // ── Option / Stock groups ──
 // Every algo tab belongs to one group; Active Trade sits in both and reads only
 // the current group's algos (its sources, ⚖ Compare and 🧩 Combined).
+// 'ar1-' for a sub-tab of a portfolio top tab (🏆 ar1 · ⭐ bs1 · 📈 hr1 — whatever window.PF_SETS lists), else null
+const _pfPrefix = t => ((window.PF_SETS || []).map(s => s.id + '-').find(x => t.startsWith(x))) || null;
 const _ALGO_STOCK_TABS = ['tmf', 'ema-confluence', 'swing-momentum'];
 const _ALGO_SELLING_TABS = ['straddle'];   // Option Selling: the short-premium algos
 const _ALGO_GROUPS = ['option', 'stock', 'selling'];
@@ -796,7 +798,7 @@ function algoSwitch(tab) {
         document.getElementById('algo-' + t + '-panel').classList.toggle('active', t === tab);
         // the seven Simple Trader strategies share one top tab ('simple'), with sub-tabs inside
         // the Mine group's algos (ST Touch Break on NIFTY) are one top tab ('mine') the same way
-        const grp = t.startsWith('simple-') ? 'simple-' : (t.startsWith('mine-') ? 'mine-' : (t.startsWith('hull-') ? 'hull-' : (t.startsWith('tst-') ? 'tst-' : (t.startsWith('sai-') ? 'sai-' : (t.startsWith('ar1-') ? 'ar1-' : (t.startsWith('bs1-') ? 'bs1-' : null))))));
+        const grp = t.startsWith('simple-') ? 'simple-' : (t.startsWith('mine-') ? 'mine-' : (t.startsWith('hull-') ? 'hull-' : (t.startsWith('tst-') ? 'tst-' : (t.startsWith('sai-') ? 'sai-' : _pfPrefix(t)))));
         const top = grp ? grp.slice(0, -1) : t;
         const btn = document.getElementById('algo-tab-' + top);
         const on = grp ? tab.startsWith(grp) : t === tab;
@@ -817,7 +819,7 @@ function algoSwitch(tab) {
     } else if (tab === 'straddle') {
         _strFetchStatus();
         _strFetchHistory();
-    } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || tab.startsWith('ar1-') || tab.startsWith('bs1-')) {
+    } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
         _stbbActivate(tab);
     } else if (tab === 'ema-confluence') {
         _emacFetchStatus();

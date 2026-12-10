@@ -402,6 +402,60 @@ document.addEventListener('DOMContentLoaded', function() {
             set('sbrSlPct', SIMPLER_BN.slPct); set('sbrTslX', SIMPLER_BN.tslX); set('sbrTslY', SIMPLER_BN.tslY);
             if (prem && [...prem.options].some(o => o.value === SIMPLER_BN.premium)) prem.value = SIMPLER_BN.premium;
         }
+        const own = pfOwnSelected('st');            // a 📈 row of this strategy keeps its own numbers over the preset
+        if (own) pfOwnApplySt(own);
+    }
+
+    // 📈 Highest return #1 (2026-12-10): a portfolio tab whose rows are Find Best Params rows, not copies of an entry on
+    // this page, so each carries its own numbers — window.PF_OWN, read by the server off the live specs (pages._pf_own_rows).
+    // Its options carry data-own = "<set id>:<row>"; ST Touch Break and ALL Indicators rows go through stbApplyRow /
+    // saiApplyRow, a Simple Trader row fills that strategy's form here.
+    function pfOwnSelected(kind) {
+        const k = strategySelect?.selectedOptions[0]?.dataset.own;
+        if (!k) return null;
+        const [id, i] = k.split(':');
+        const r = (((window.PF_OWN || {})[id] || {}).rows || [])[+i];
+        return r && (!kind || r.kind === kind) ? r : null;
+    }
+    const PF_OWN_ST = {       // strategy → its form's id prefix and the fields named after the engine's arguments
+        1: { p: 'sbr', ids: { rsi_level: 'Rsi', rsi_period: 'RsiLen' } },
+        2: { p: 'sec', ids: { rsi_entry: 'RsiEntry', rsi_exit: 'RsiExit', rsi_period: 'RsiLen', cpr_narrow: 'CprNarrow' } },
+        5: { p: 'scw', ids: { rsi_level: 'RsiLevel', rsi_period: 'RsiLen' } },
+        7: { p: 'swx', sym: 'SENSEX', ids: { rsi_level: 'RsiLevel', rsi_cap: 'RsiCap', rsi_period: 'RsiLen', cpr_narrow: 'CprNarrow' } },
+    };
+    const PF_OWN_ST_IDS = { st_period: 'StLen', st_mult: 'StFactor', bb_period: 'BbLen', bb_mult: 'BbMult', ema_period: 'EmaLen',
+        cci_period: 'CciLen', cci_level: 'CciLevel', wr_period: 'WrLen', wr_level: 'WrLevel', sl_pct: 'SlPct', tsl_x: 'TslX', tsl_y: 'TslY',
+        entry_start: 'EntryStart', entry_end: 'EntryEnd', exit_cutoff: 'ExitCutoff', max_trades_per_day: 'MaxTrades' };
+    const _pfOwnOn = new Set();                     // forms a 📈 row has filled
+    function pfOwnOrReset(st) {                     // strategy 2 / 5 / 7 picked: the 📈 row's numbers, or the form's own again after one
+        const own = pfOwnSelected('st'), p = PF_OWN_ST[st].p;
+        if (own) { _pfOwnOn.add(p); pfOwnApplySt(own); return; }
+        if (!_pfOwnOn.delete(p)) return;
+        const r = { ...PF_OWN_ST_IDS, ...PF_OWN_ST[st].ids };
+        [...Object.values(r), 'Premium'].forEach(id => { const el = document.getElementById(p + id); if (el) el.value = stbFactory(p + id); });
+        const sym = PF_OWN_ST[st].sym || 'NIFTY', lot = document.getElementById('pcLotValue');
+        selectedSymbol = sym;
+        symbolSearch.value = sym;
+        if (lot) lot.value = lotValueForSymbol(sym);
+    }
+    function pfOwnApplySt(r) {
+        const t = r.t, f = PF_OWN_ST[r.st];
+        if (!f) return;
+        const el = k => document.getElementById(k);
+        const set = (k, v) => { if (el(k)) el(k).value = v; };
+        selectedSymbol = t.symbol;
+        symbolSearch.value = t.symbol;
+        set('interval', t.timeframe);
+        Object.entries({ ...PF_OWN_ST_IDS, ...f.ids }).forEach(([k, id]) => { if (t[k] !== undefined) set(f.p + id, t[k]); });
+        const prem = el(f.p + 'Premium');
+        if (prem) {
+            if (![...prem.options].some(o => o.value === String(t.premium))) prem.add(new Option(t.premium, t.premium));
+            prem.value = String(t.premium);
+        }
+        if (el(f.p + 'PriceOptions')) el(f.p + 'PriceOptions').checked = true;
+        if (el(f.p + 'Compound')) el(f.p + 'Compound').checked = false;
+        set('pcLotValue', lotValueForSymbol(t.symbol));
+        set('startDate', t.start);
     }
 
     // ST Touch Break: every symbol has its own default settings. The board's Default button keeps a row's
@@ -451,6 +505,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // was priced with (none on the older rows), no trail. It wins over the symbol's saved default,
     // which syncStbSymbol would otherwise lay on top.
     function stbSelectedRow() {
+        const own = pfOwnSelected('stb');
+        if (own) return own.t;
         const n = strategySelect?.selectedOptions[0]?.dataset.stbRow;
         return n ? (window.MINE_LIVE_TABS || []).find(t => String(t.n) === n) || null : null;
     }
@@ -463,7 +519,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const tf = document.getElementById('interval');
         if (tf) tf.value = t.timeframe;
         const start = document.getElementById('startDate');
-        if (start) start.value = '2026-11-01';     // this group's start date
+        if (start) start.value = t.start || '2026-11-01';     // this group's start date
         const lot = document.getElementById('pcLotValue');
         if (lot) lot.value = lotValueForSymbol(sym);
     }
@@ -499,6 +555,8 @@ document.addEventListener('DOMContentLoaded', function() {
         direction: 'hsDirection', entry_start: 'hsEntryStart', entry_end: 'hsEntryEnd', exit_cutoff: 'hsExitCutoff',
         max_trades_per_day: 'hsMaxTrades' };
     function hsSelectedRow() {
+        const own = pfOwnSelected('hs');
+        if (own) return own.t;
         const n = strategySelect?.selectedOptions[0]?.dataset.hsRow;
         return n ? HS_ROWS.find(t => String(t.n) === n) || null : null;
     }
@@ -510,7 +568,12 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         const set = (id, v) => { const el = document.getElementById(id); if (!el) return;
                                  if (el.type === 'checkbox') el.checked = v; else el.value = v; };
-        set('hsPriceOptions', true); set('hsPremium', '250'); set('hsCompound', false);
+        if (t.symbol) {                              // a 📈 row carries its own index
+            selectedSymbol = t.symbol; symbolSearch.value = t.symbol;
+            set('pcLotValue', lotValueForSymbol(t.symbol)); set('startDate', t.start);
+            _pfOwnOn.add('hs');
+        }
+        set('hsPriceOptions', true); set('hsPremium', String(t.premium || 250)); set('hsCompound', false);
         set('hsCapital', 25000); set('hsPerLot', 25000);
         const tf = document.getElementById('interval');
         if (tf) tf.value = t.timeframe;
@@ -676,6 +739,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const SAI_ROW_DEFAULTS = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
         cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
     function saiSelectedRow() {
+        const own = pfOwnSelected('sai');
+        if (own) return own.t;
         const n = strategySelect?.selectedOptions[0]?.dataset.saiRow;
         return n ? SAI_ROWS.find(t => String(t.n) === n) || null : null;
     }
@@ -1022,6 +1087,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
             if (startDateInput) startDateInput.value = '2020-01-01';
+            pfOwnOrReset(2);
             updatePcInvestment();
 
         } else if (val === 'st_rsi_pp_bb') {
@@ -1061,6 +1127,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '3minute';
             if (startDateInput) startDateInput.value = '2020-01-01';
+            pfOwnOrReset(5);
             updatePcInvestment();
 
         } else if (val === 'st_rsi_cpr_bb_sx') {
@@ -1091,6 +1158,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '5minute';
             if (startDateInput) startDateInput.value = '2023-10-24';
+            pfOwnOrReset(7);
             updatePcInvestment();
 
         } else if (val === 'st_all_indicators') {
@@ -1152,6 +1220,16 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intervalSelect) intervalSelect.value = '5minute';
             if (startDateInput) startDateInput.value = '2020-01-01';
             const hsRow = hsSelectedRow();
+            if (!(hsRow && hsRow.symbol) && _pfOwnOn.delete('hs')) {      // after a 📈 row: its index and numbers go
+                Object.values(HS_ROW_IDS).forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el && el.type === 'checkbox') el.checked = el.defaultChecked; else if (el) el.value = stbFactory(id);
+                });
+                selectedSymbol = 'NIFTY'; symbolSearch.value = 'NIFTY';
+                const hp = document.getElementById('hsPremium'), hl = document.getElementById('pcLotValue');
+                if (hp) hp.value = '250';
+                if (hl) hl.value = lotValueForSymbol('NIFTY');
+            }
             if (hsRow) hsApplyRow(hsRow);
             updatePcInvestment();
 
@@ -1314,6 +1392,10 @@ document.addEventListener('DOMContentLoaded', function() {
             ...['m1', 'm2', 'c2', 'c3', 'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1', 's2', 's3', 's5', 's6'].map(n => ({ sai: n })),
         ] },
     };
+    // …and the sets with numbers of their own (📈 Highest return #1), in their /algo tab's order
+    Object.entries(window.PF_OWN || {}).forEach(([id, s]) => {
+        PF_SETS[id] = { group: 'pf_' + id, title: s.title, icon: s.title.split(' ')[0], rows: s.rows.map((r, i) => ({ own: r, i })) };
+    });
     window.BT_PF_SETS = PF_SETS; window.BT_PF_ST = PF_ST;     // 🧩 Combined (backtest_combined.js) builds 🏆 / ⭐ popups on these
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
@@ -1415,6 +1497,15 @@ document.addEventListener('DOMContentLoaded', function() {
         let after = [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
         Object.entries(PF_SETS).forEach(([id, set]) => {
             set.rows.forEach((r, i) => {
+                if (r.own) {
+                    const o = new Option(`${set.icon} ${i + 1}. ${r.own.family} · ${r.own.t.tab}`,
+                        { stb: 'st_touch_break', sai: 'st_all_indicators', hs: 'hull_suite' }[r.own.kind] || PF_ST[r.own.st]);
+                    o.dataset.pf = id;
+                    o.dataset.own = `${id}:${r.i}`;
+                    o.title = `${set.title} row ${i + 1} — trades live on /algo → ${set.title} with these numbers`;
+                    strategySelect.appendChild(o);
+                    return;
+                }
                 const src = find(r);
                 if (!src) { console.warn('[backtest] no entry for', set.title, i + 1, r); return; }
                 const o = src.cloneNode(true);
@@ -3155,7 +3246,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!note && resultsArea) {
             note = document.createElement('div');
             note.id = 'osCheckNote';
-            note.style.cssText = 'margin:0 0 10px;padding:8px 12px;border:1px solid #f59e0b;border-radius:6px;font-size:13px;';
+            note.style.cssText = 'margin:0 0 10px;padding:8px 12px;border:1px solid #f59e0b;border-radius:6px;font-size:12px;';
             resultsArea.prepend(note);
         }
         if (note) {

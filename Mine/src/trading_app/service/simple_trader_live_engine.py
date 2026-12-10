@@ -54,6 +54,7 @@ class Spec:
         self.tab = tab                      # the Mine group's sub-tab name ('' for Simple Trader 1-7)
         self.portfolio = portfolio          # 'ar1' = a copy on the 🏆 All-round #1 tab (PORTFOLIOS), '' = its own tab
         self.source = None                  # a portfolio copy: the spec it was copied from (None = the row itself)
+        self.strategy = n if n <= 7 else None   # which of Simple Trader 1-7 this is (a copy keeps its original's)
 
     @property
     def option_type(self) -> str:
@@ -185,26 +186,26 @@ for _sp in (
 
 def _hull(n, tab, bar, slow, medium, fast, pullback_bars, max_wait, rr, slope_bars, slow_slope, pullback_pct,
           stop_mode, stop_buffer, max_risk, breakeven_rr, direction, entry_start, entry_end, exit_cutoff, max_trades,
-          lock_to_rr=0.0, trail_atr=0.0, sl_pct=0):
+          lock_to_rr=0.0, trail_atr=0.0, sl_pct=0, symbol='NIFTY', premium=250):
     """A Hull Suite row run live (kind 'hs', service/hull_suite_live_engine): the numbers of one Find Best Params
     row the user ticked on the Backtest page's 🧩 Combined popup — the /backtest 🌀 Hull Suite ★ group's rows.
-    Premium 250; `lock_to_rr` / `trail_atr` are the index exits, `sl_pct` the premium stop the board priced with
+    Premium ≈250 (≈500 on SENSEX / BANKNIFTY); `lock_to_rr` / `trail_atr` are the index exits, `sl_pct` the premium stop the board priced with
     (the chassis's ST<n>_SL_PCT, measured from the fill); paper first."""
     dirs = {'both': 'both directions', 'long': 'BUY only', 'short': 'SELL only'}[direction]
     stop_txt = 'the signal candle\'s low (high)' if stop_mode == 'signal' else 'the lower low (higher high) of it and the candle before'
-    return Spec(n, 'Hull Suite', HullSuiteEngine, 'hs', 'NIFTY', 'spot', bar,
-                'short' if direction == 'short' else 'long', 250, entry_start, sl_pct, 0, 0, max_trades,
+    return Spec(n, 'Hull Suite', HullSuiteEngine, 'hs', symbol, 'spot', bar,
+                'short' if direction == 'short' else 'long', premium, entry_start, sl_pct, 0, 0, max_trades,
                 dict(slow_len=slow, medium_len=medium, fast_len=fast, pullback_bars=pullback_bars, max_wait=max_wait,
                      rr=float(rr), slope_bars=slope_bars, pullback_pct=float(pullback_pct), stop_buffer=float(stop_buffer),
                      max_risk=float(max_risk), breakeven_rr=float(breakeven_rr), lock_to_rr=float(lock_to_rr),
                      trail_atr=float(trail_atr)),
                 fixed=dict(direction=direction, slow_slope=slow_slope, stop_mode=stop_mode, entry_end=entry_end,
                            exit_cutoff=exit_cutoff),
-                rule=f'NIFTY {bar}-min, signals {entry_start}-{entry_end}: HMA {slow} / {medium} / {fast} — the first candle to'
+                rule=f'{symbol} {bar}-min, signals {entry_start}-{entry_end}: HMA {slow} / {medium} / {fast} — the first candle to'
                      f' close above all three (below, for a sell), the medium and fast rising over {slope_bars} candle(s)'
                      + (' and the slow too' if slow_slope else '') +
                      (f', a low within {pullback_pct:g} % of the medium in the last {pullback_bars} candles' if pullback_bars else '')
-                     + f' arms a stop at its high (low); bought (≈250 CE, PE for a sell; {dirs}) the moment the index'
+                     + f' arms a stop at its high (low); bought (≈{premium:g} CE, PE for a sell; {dirs}) the moment the index'
                      f' trades through it within {max_wait} candle(s), dropped if it trades through the stop first.'
                      f' Stop {stop_txt}' + (f' ∓ {stop_buffer:g} pts' if stop_buffer else '')
                      + (f', target {rr:g} R' if rr else ', no target')
@@ -461,7 +462,7 @@ SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 
 # its own threads, books (simple_trader_<n>_*.json) and flags (ST<n>_*, BROKER_<i>_ST<n>_ACTIVE|LOTS): assigning a broker
 # here trades the set without touching the original tabs, and the original tabs' ST<n>_* overrides are NOT carried over
 # (a copy reads the backtest row's numbers). `portfolio` keeps them off MINE_TABS / HULL_TABS / TST_TABS / SAI_TABS.
-PORTFOLIOS = {'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1'}
+PORTFOLIOS = {'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1', 'hr1': '📈 Highest return #1'}
 AR1_FIRST = 74
 AR1_SOURCES = (2, 3, 5, 7,                      # Simple Trader
                10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
@@ -556,8 +557,84 @@ for _i, _r in enumerate(BS1_ROWS):
     SPECS[BS1_FIRST + _i] = (_pf_copy(BS1_FIRST + _i, SPECS[_r], 'bs1', _r) if isinstance(_r, int)
                              else _pf_copy(BS1_FIRST + _i, _SAI_ROWS[_r], 'bs1', None))
 BS1_TABS = [(n, f'bs1-{n}', f'bs{n}') for n, sp in SPECS.items() if sp.portfolio == 'bs1']
+
+
+# ── 📈 Highest return #1: a third portfolio tab (2026-12-10) ─────────────────────────────────────────────────────────
+# The user: "deploy this Highest return a year #1 into Live Algo with new tab and backtest new group", then the same
+# afternoon "update … Highest return #1 as like image attached with selected strategy": the 18 rows ticked on /backtest →
+# 🔎 All Best Params → Combined (2020-01-01 → 2026-12-09, 1 lot, net of brokerage, 4,020 trades). They replaced the first
+# set (10 rows, specs 140-149, which ran on paper for that afternoon only; its numbers are in git). Unlike 🏆 / ⭐ these are
+# rows of that day's Find Best Params boards, not copies of a strategy that already exists, so `source` is None and the
+# numbers below are the only record of them; /backtest's group of the same name reads them from here (pages._pf_own_rows,
+# OWN_PF). Each was recovered by re-running its board offline and matching it to the ticked chip ("#n" = the chip's place).
+def _hr1_simple(n: int, src: int, tab: str, rule: str, **kw) -> 'Spec':
+    """Simple Trader `src` (1-7) on its Find Best Params row's numbers: `kw` = Spec fields, or engine params."""
+    sp = _pf_copy(n, SPECS[src], 'hr1', None)
+    sp.tab, sp.rule = tab, rule
+    for k, v in kw.items():
+        if k in sp.params:
+            sp.params[k] = v
+        else:
+            assert hasattr(sp, k), k
+            setattr(sp, k, v)
+    return sp
+
+
+def _hr1_new(n: int, sp: 'Spec') -> 'Spec':
+    sp.n, sp.portfolio, sp.source = n, 'hr1', None
+    return sp
+
+
+HR1_FIRST = 150              # 140-149 were the first set: do not reuse them (their paper books are on disk)
+# ' · 10 Dec' keeps these apart from the older 🏆 / ⭐ rows of the same board place (strategy_brokers.resolve goes by name)
+_HR1_ROWS = (
+    _hr1_simple(0, 2, 'NIFTY - Sell - 3m - ST2 #2',
+                'NIFTY 3-min: below SuperTrend(10,1.5), EMA(200), S1 and BB(20,2) lower; RSI(20) < 30, CCI(20) < -200,'
+                ' %R(14) < -85, narrow CPR → buy the ≈250 PE; exit when RSI(20) > 50',
+                st_mult=1.5, rsi_exit=50),
+    _hr1_simple(0, 5, 'NIFTY - Buy - 3m - ST5 #2',
+                'NIFTY FUTURE 3-min: close above SuperTrend(14,2), R1 and BB(15,2) upper; RSI(14) > 78, CCI(20) > 350,'
+                ' %R(14) > -15 → buy the ≈250 CE; exit on a close below SuperTrend',
+                st_period=14, bb_period=15, bb_mult=2, cci_level=350),
+    _hr1_simple(0, 7, 'SENSEX - Buy - 5m - ST7 #1',
+                'SENSEX 5-min: close above SuperTrend(10,1.5), traditional R1 and BB(15,2.5) upper, RSI(14) 72-80,'
+                ' %R(14) > -10, narrow CPR → buy the ≈500 CE; exit on a close below SuperTrend',
+                bb_period=15, rsi_level=72),
+    #            tab                                    bar len fac setups  stop wick tol body outside from     until    sq-off  /day dir
+    _touch_break(0, 'NIFTY - Buy - 3m - #3 · 10 Dec', 3, 14, 3, 'through', 0, 25, 0, 0, 'close', '10:30', '14:30', '15:15', 1, 'long', sl_pct=20),
+    _touch_break(0, 'NIFTY - Buy - 5m - #17 · 10 Dec', 5, 10, 3, 'through', 0, 25, 0.02, 50, 'close', '10:30', '14:30', '15:15', 1, 'long', sl_pct=20),
+    _touch_break(0, 'NIFTY - Sell - 3m - #4 · 10 Dec', 3, 10, 3, 'through', 0, 25, 0.02, 25, 'close', '09:30', '13:00', '15:00', 5, 'short', sl_pct=20),
+    _touch_break(0, 'BANKNIFTY - Both - 15m - #7 · 10 Dec', 15, 7, 2, 'through', 0, 25, 0, 0, 'first', '09:15', '14:30', '15:15', 5, 'both',
+                 symbol='BANKNIFTY', premium=500, breakeven_rr=1, lock_to_rr=0.25, sl_pct=25),
+    _touch_break(0, 'BANKNIFTY - Buy - 15m - #1 · 10 Dec', 15, 14, 3, 'bounce', 0, 0, 0.05, 0, 'first', '09:15', '14:30', '15:15', 5, 'long',
+                 symbol='BANKNIFTY', premium=500, breakeven_rr=1, lock_to_rr=0, sl_pct=25),
+    _touch_break(0, 'BANKNIFTY - Sell - 3m - #1 · 10 Dec', 3, 7, 2.5, 'through', 1, 0, 0, 0, 'close', '09:30', '11:30', '15:15', 5, 'short',
+                 symbol='BANKNIFTY', premium=500, vwap_side=True, breakeven_rr=2, lock_to_rr=1),
+    _touch_break(0, 'BANKNIFTY - Sell - 5m - #13 · 10 Dec', 5, 10, 3, 'through', 1, 0, 0, 0, 'close', '09:15', '15:14', '15:15', 1, 'short',
+                 symbol='BANKNIFTY', premium=500, vwap_side=True, sl_pct=25),
+    _touch_break(0, 'SENSEX - Both - 15m - #13 · 10 Dec', 15, 7, 1.5, 'bounce', 1, 25, 0, 0, 'first', '10:00', '15:14', '15:15', 1, 'both',
+                 symbol='SENSEX', premium=500, breakeven_rr=2, lock_to_rr=1, sl_pct=20),
+    _touch_break(0, 'SENSEX - Buy - 3m - #1 · 10 Dec', 3, 7, 2, 'bounce', 1, 25, 0, 0, 'close', '09:30', '14:30', '15:15', 2, 'long',
+                 symbol='SENSEX', premium=500, breakeven_rr=2, lock_to_rr=1, sl_pct=30),
+    _touch_break(0, 'SENSEX - Sell - 15m - #20 · 10 Dec', 15, 10, 2, 'bounce', 0, 0, 0.05, 0, 'first', '10:00', '15:14', '15:15', 5, 'short',
+                 symbol='SENSEX', premium=500, breakeven_rr=1, lock_to_rr=0.5),
+    _hull(0, 'SENSEX - Both - 15m - #1 · 10 Dec', 15, 200, 50, 20, 24, 3, 0, 3, False, 0.2, 'two_bar', 5, 0, 1.5, 'both', '09:45', '13:30', '15:15', 2,
+          lock_to_rr=0.25, trail_atr=4, sl_pct=25, symbol='SENSEX', premium=500),
+    _all_ind(0, 'BANKNIFTY - Buy - 2m - #1 · 10 Dec', 2, 'ST+RSI+BB+CCI+PP', 7, 2, 15, 2.5, 70, -30, 150, 0, 'close', '09:15', '15:14', 5, '15:00',
+             symbol='BANKNIFTY', premium=500, sl_pct=15, tsl_x=10, tsl_y=5),
+    _all_ind(0, 'BANKNIFTY - Buy - 3m - #3 · 10 Dec', 3, 'ST+RSI+BB+PP', 7, 1.5, 20, 2.5, 70, -30, 100, 0, 'touch', '10:00', '15:14', 2, '15:00',
+             symbol='BANKNIFTY', premium=500, sl_pct=15, tsl_x=15, tsl_y=10),
+    _all_ind(0, 'SENSEX - Buy - 1m - #2 · 10 Dec', 1, 'ST+BB+PP+CPR', 7, 2.5, 20, 3.5, 60, -30, 100, 0.2, 'close', '09:15', '15:14', 5, '15:14',
+             symbol='SENSEX', premium=500, sl_pct=15, tsl_x=10, tsl_y=5),
+    _all_ind(0, 'SENSEX - Buy - 1m - #3 · 10 Dec', 1, 'ST+BB+%R+CCI+PP+CPR', 7, 2.5, 20, 3.5, 60, -40, 0, 0.2, 'touch', '09:15', '15:14', 5, '15:14',
+             symbol='SENSEX', premium=500, sl_pct=15, tsl_x=10, tsl_y=5),
+)
+for _i, _sp in enumerate(_HR1_ROWS):
+    SPECS[HR1_FIRST + _i] = _hr1_new(HR1_FIRST + _i, _sp)
+HR1_TABS = [(n, f'hr1-{n}', f'hr{n}') for n, sp in SPECS.items() if sp.portfolio == 'hr1']
 # Every portfolio tab's sub-tabs, by id.
-PF_TABS = {'ar1': AR1_TABS, 'bs1': BS1_TABS}
+PF_TABS = {'ar1': AR1_TABS, 'bs1': BS1_TABS, 'hr1': HR1_TABS}
+OWN_PF = ('hr1',)            # tabs whose rows are numbers of their own: /backtest builds its group from the specs
 
 # ── Retired from /algo (2026-12-08) ──────────────────────────────────────────────────────────────────────────────────
 # The user: "remove the Hull Suite, 3 SuperTrend, All Indicator and its all data … only in the Algo route not in the
@@ -576,7 +653,7 @@ HULL_TABS, TST_TABS, SAI_TABS = [], [], []
 # The user: "Keep single active and lot flag for the Algo group … Add broker also its common for the group". Every
 # strategy left on /algo belongs to one tab (SETS), and that tab has ONE pair of broker flags, read by the thread
 # (Profile.bpfx → st_bb_rsi_algo.accounts), the order dispatcher (api._STBB_FLAGS) and strategy_brokers:
-#     BROKER_<i>_<KEY>_ACTIVE=true   BROKER_<i>_<KEY>_LOTS=<lots>      KEY = SIMPLE | AR1 | BS1
+#     BROKER_<i>_<KEY>_ACTIVE=true   BROKER_<i>_<KEY>_LOTS=<lots>      KEY = SIMPLE | AR1 | BS1 | HR1
 # The per-strategy BROKER_<i>_ST<n>_* flags are not read any more.
 SETS = {'simple': 'Simple Trader', **PORTFOLIOS}
 

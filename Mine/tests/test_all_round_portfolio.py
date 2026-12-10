@@ -65,7 +65,7 @@ def test_the_original_tabs_are_untouched():
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
     assert all(n in sim.RETIRED and not sim.RETIRED[n].portfolio for n, _k, _p in sim.MINE_TABS)   # /backtest's 🧲 list
     assert [n for n in sim.SPECS if n < 74] == list(range(1, 8)) and not any(sim.SPECS[n].portfolio for n in range(1, 8))
-    assert all(sim.SPECS[n].portfolio == 'bs1' for n in sim.SPECS if n > 110)
+    assert all(sim.SPECS[n].portfolio == ('bs1' if n < 140 else 'hr1') for n in sim.SPECS if n > 110)
     assert algo._label(sim.RETIRED[70]) == 'ALL Indicators · NIFTY - Buy - 1m - #1'
 
 

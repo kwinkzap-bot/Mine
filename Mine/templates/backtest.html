@@ -18,14 +18,14 @@
             <h1>Backtest Strategy</h1>
         </div>
         <div class="bt-header-controls">
-            <select id="strategyStatusSelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
+            <select id="strategyStatusSelect" style="height:32px;padding:0 30px 0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="live">🔴 Live</option>
                 <option value="simpler">🎓 Simple Trader</option>
                 <option value="mine" selected>⛏️ Mine</option>
                 <option value="success">✅ Success</option>
                 <option value="testing">🧪 Testing</option>
             </select>
-            <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
+            <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="triple_st">🟢 3 SuperTrend Touch (Daily)</option>
                 <option value="second_candle">🕒 Candle Breakout</option>
                 <option value="option_breakout">🎯 30-Sec Option Breakout</option>
@@ -51,9 +51,9 @@
                 <option value="atm_straddle">⚖️ NIFTY ATM Straddle Sell (Monthly / Weekly)</option>
                 <option value="call_ratio">🧠 NIFTY Monthly Call Ratio 1:2 (No-Brainer)</option>
             </select>
-            <button id="btLogicBtn" type="button" title="Explain this strategy's backtest logic in simple words" style="height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">💡 Logic</button>
-            <button id="omChartBtn" type="button" title="The traded CE and PE of one session on 5-minute candles, with SuperTrend, VWAP, previous-day lines, the five-strike premium / OI readings and the backtest's entries and exits" style="display:none;height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">📈 Option Chart</button>
-            <button id="btCombinedBtn" type="button" title="Run every Simple Trader strategy and see them merged into one book" style="height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🧩 Combined</button>
+            <button id="btLogicBtn" type="button" title="Explain this strategy's backtest logic in simple words" style="height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">💡 Logic</button>
+            <button id="omChartBtn" type="button" title="The traded CE and PE of one session on 5-minute candles, with SuperTrend, VWAP, previous-day lines, the five-strike premium / OI readings and the backtest's entries and exits" style="display:none;height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">📈 Option Chart</button>
+            <button id="btCombinedBtn" type="button" title="Run every Simple Trader strategy and see them merged into one book" style="height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🧩 Combined</button>
             <button id="runBacktestBtn" class="btn-run" style="width:auto;margin:0;padding:8px 20px;font-size:12px;letter-spacing:.6px;">BACKTEST</button>
             <button id="runOptimiseBtn" class="btn-optimise" style="display:none;">⚡ Find Best Params</button>
             <!-- 🧩 New Combined: every board of this sweep in one full-size popup; shown only while the Best Params boards are -->
@@ -63,7 +63,7 @@
             <button type="button" id="sbrOptColsBtn" class="btn-optimise" style="display:none;"
                     title="Show or hide columns on the Best Params boards">☰ Columns</button>
             <!-- 🔖 Saved: rows bookmarked from the 🧩 Combined popup's 🔖 icon (this browser's localStorage) -->
-            <button id="btSavedBtn" type="button" title="Strategies saved with 🔖 in the Combined popup or the Straddle Best Params — use or remove them" style="height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🔖 Saved <span id="btSavedCount" class="bt-saved-count"></span></button>
+            <button id="btSavedBtn" type="button" title="Strategies saved with 🔖 in the Combined popup or the Straddle Best Params — use or remove them" style="height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🔖 Saved <span id="btSavedCount" class="bt-saved-count"></span></button>
             <button id="smGoLiveBtn" class="btn-sm-golive-main" style="display:none;">🚀 Go Live</button>
         </div>
     </div>
@@ -3132,8 +3132,8 @@
         <div class="bt-modal-body" style="padding:8px 14px 10px;display:flex;flex-direction:column;overflow:hidden;gap:4px;">
             <div id="omChartInfo" style="flex:none;font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
             <div style="flex:3 1 0;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
-                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartCeHdr" style="flex:none;font-weight:700;font-size:13px;margin-bottom:2px;">CE</div><div id="omChartCe" style="flex:1 1 0;min-height:0;"></div></div>
-                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartPeHdr" style="flex:none;font-weight:700;font-size:13px;margin-bottom:2px;">PE</div><div id="omChartPe" style="flex:1 1 0;min-height:0;"></div></div>
+                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartCeHdr" style="flex:none;font-weight:700;font-size:12px;margin-bottom:2px;">CE</div><div id="omChartCe" style="flex:1 1 0;min-height:0;"></div></div>
+                <div style="display:flex;flex-direction:column;min-height:0;"><div id="omChartPeHdr" style="flex:none;font-weight:700;font-size:12px;margin-bottom:2px;">PE</div><div id="omChartPe" style="flex:1 1 0;min-height:0;"></div></div>
             </div>
             <div style="flex:none;font-weight:700;font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Five strikes since 09:20 — <span style="color:#16a34a">CE premium %</span> · <span style="color:#dc2626">PE premium %</span> (left, ±5 % bands) · <span style="color:#2563eb">put share of OI added = CE-buy reading</span> (right, 55 / 45 lines)</div>
             <div id="omChartRead" style="flex:1.3 1 0;min-height:0;"></div>
@@ -3156,7 +3156,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }};</script>
+<script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }};</script>
 <script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">

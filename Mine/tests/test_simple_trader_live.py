@@ -279,16 +279,16 @@ def test_one_trade_a_day_for_strategy_1_and_five_for_the_rest():
 def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
-    # 1-7 Simple Trader, 74-110 🏆 All-round #1 and 111-139 ⭐ Best score #1 (copies, 2026-12-08). ST Touch Break 8-15 /
+    # 1-7 Simple Trader, 74-110 🏆 All-round #1 , 111-139 ⭐ Best score #1 (copies, 2026-12-08), 150-167 📈 Highest return #1 (2026-12-10). ST Touch Break 8-15 /
     # 19-40 / 69, Hull Suite 16-18 + 67-68, 3 SuperTrend 54-66 and ALL Indicators 70-73 were retired from /algo on
     # 2026-12-08 (sim.RETIRED): no thread, no routes, no page.
-    nums = list(range(1, 8)) + list(range(74, 140))
+    nums = list(range(1, 8)) + list(range(74, 140)) + list(range(150, 168))
     assert sorted(pr) == nums and all(pr[n].pfx == f'ST{n}' for n in nums)
-    assert len({p.state_file() for p in pr.values()}) == 73 and len({p.history_file() for p in pr.values()}) == 73
+    assert len({p.state_file() for p in pr.values()}) == 91 and len({p.history_file() for p in pr.values()}) == 91
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'
     # one broker set per tab: BROKER_<i>_SIMPLE|AR1|BS1_ACTIVE / _LOTS, read by the thread and the dispatcher alike
     for n in nums:
-        key = 'SIMPLE' if n < 74 else 'AR1' if n < 111 else 'BS1'
+        key = 'SIMPLE' if n < 74 else 'AR1' if n < 111 else 'BS1' if n < 140 else 'HR1'
         assert pr[n].bpfx == key and api._STBB_FLAGS[f'st{n}'] == key
     assert 'stbb' not in api._STBB_FLAGS                  # the ST + BB + RSI tabs are gone
 

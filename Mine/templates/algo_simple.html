@@ -80,7 +80,7 @@
                 <button type="button" class="ag-btn ag-btn-strikes agx-bkbtn" data-agx-bk onclick="AgxPop.open(this, 'brokers')" title="Where the whole tab trades: no broker = paper">🧾 Brokers</button>
             </span>
             <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>
-            <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the 🧩 All groups popup on /backtest (⚡ Optimize → {{ pf_title }}){% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
+            <a class="ag-btn ag-btn-strikes" href="/backtest" title="{% if pf %}The rule's backtest: the {{ pf_title }} group on /backtest{% elif group == 'mine' %}The rule's backtest: the ST Touch Break group{% elif group == 'hull' %}The rule's backtest: the 🌀 Hull Suite ★ group{% elif group == 'tst' %}The rule's backtest: the 🟢 3 SuperTrend ★ group{% elif group == 'sai' %}The rule's backtest: the 🎓 ALL Indicators ★ group{% else %}The rule's backtest: Simple Trader group, strategy {{ n }}{% endif %}">Backtest ↗</a>
             <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, -1)" title="Previous strategy">‹</button>
             <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, 1)" title="Next strategy">›</button>
         </span>

@@ -549,7 +549,7 @@ window.BtCache = window.BtCache || (function () {
     window.BtSimpleDefs = SIMPLE_DEFS;      // 🔎 All Best Params builds its Simple Trader sweeps on these payloads
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
     // The payload is what stbApplyRow() + the BACKTEST button send for that row; only OPT P&L and Lots are the page's.
-    const STB_DEFS = (window.MINE_LIVE_TABS || []).map((t, i) => {
+    const stbDef = (t, i) => {
       const sx = t.symbol === 'SENSEX', lot = ({ SENSEX: 20, BANKNIFTY: 30 })[t.symbol] || 65;
       return {
         id: 'stb_' + t.n, name: `${t.serial || i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: t.symbol || 'NIFTY', live: { spec: t.n },
@@ -565,7 +565,8 @@ window.BtCache = window.BtCache || (function () {
             lots: lots(), lot_value: lot, compounding: false, start_capital: 25000, per_lot: 0,
         }),
       };
-    });
+    };
+    const STB_DEFS = (window.MINE_LIVE_TABS || []).map(stbDef);
 
     const SENSEX_OPTIONS_FROM = '27 May 2024';
     const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
@@ -872,6 +873,22 @@ window.BtCache = window.BtCache || (function () {
         ['💰 Highest net', 'net ₹', (a, b) => b.net - a.net],
         ['🗓 Most months +', 'share of months positive, then score', (a, b) => (b.upPct || 0) - (a.upPct || 0) || b.sc - a.sc],
     ];
+    // 📋 a set as text: each strategy's BACKTEST endpoint + full payload, with the trades / net it was searched on
+    async function copySet(c) {
+        const from = $(P + 'From').value, to = $(P + 'To').value;
+        const text = JSON.stringify({ set: cfg.title, from, to, rows: c.list.length, trades: c.n, net: Math.round(c.net), dd: Math.round(c.dd), list: c.list.map(d => {
+            const t = (state[d.id] || {}).trades || [];
+            return { name: d.name, ep: d.ep, trades: t.length, net: Math.round(t.reduce((a, x) => a + x.net, 0)), payload: payloadOf(d, from, to) };
+        }) });
+        try { await navigator.clipboard.writeText(text); }
+        catch (e) {             // no clipboard API off https / localhost
+            const ta = document.createElement('textarea');
+            ta.value = text; modal.appendChild(ta); ta.select();
+            const ok = document.execCommand('copy'); ta.remove();
+            if (!ok) { window.prompt('Copy this text:', text); return; }
+        }
+        window.showNotification?.(`Copied ${c.list.length} strategies' settings`, 'success');
+    }
     function paintOpt() {
         const box = modal && $(P + 'Opt');
         if (!box) return;
@@ -895,7 +912,8 @@ window.BtCache = window.BtCache || (function () {
             <td class="bc-neg">${inr0(c.worst)}</td><td>${inr0(capOf(c))}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
             <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
             <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers
-                ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}</td></tr>`;
+                ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}${cfg.cache
+                ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-copyset="${optFront.indexOf(c)}" title="Copy every strategy of this set with its full BACKTEST settings, trades and net ₹, as text to paste">📋 Copy settings</button>` : ''}</td></tr>`;
         box.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
             <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
             <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th title="Net ÷ the years From → To = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th>
@@ -985,6 +1003,8 @@ window.BtCache = window.BtCache || (function () {
         $(P + 'Best').addEventListener('click', findBest);
         $(P + 'Note').addEventListener('toggle', (e) => { if (e.target.classList.contains('bc-datanotes')) notesOpen = e.target.open; }, true);
         $(P + 'Opt').addEventListener('click', (e) => {
+            const cpy = e.target.closest('[data-copyset]'), cc = cpy && optFront[+cpy.dataset.copyset];
+            if (cc) { copySet(cc); return; }
             const dep = e.target.closest('[data-deploy]'), dc = dep && optFront[+dep.dataset.deploy];
             if (dc) {           // 🚀 Deploy: this set's rows → their live /algo strategies → one broker (strategy_brokers.js)
                 window.StratBrokers.deploy(dc.list.map(d => ({ name: d.name, ...(d.live || {}) })),
@@ -1153,21 +1173,22 @@ window.BtCache = window.BtCache || (function () {
     // 🌀 Hull Suite ★ and 🟢 3 SuperTrend ★: their rows (window.BT_HS_ROWS / BT_TST_ROWS) are set by backtest.js on
     // DOMContentLoaded, after this file runs, so each popup is built on its first click. The payload is what picking the
     // row (hsApplyRow / tstApplyRow) + BACKTEST send; only OPT P&L and Lots are the page's.
-    const hsDefs = () => (window.BT_HS_ROWS || []).map((t, i) => ({
-        id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: 'NIFTY', interval: t.timeframe, lot: 65,
+    const hsDef = (t, i) => ({
+        id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: t.symbol || 'NIFTY', interval: t.timeframe, lot: t.lot || 65,
         live: t.backtestOnly ? null : { kind: 'hs', symbol: 'NIFTY', tab: t.tab },
         side: t.direction === 'long' ? 'CE' : t.direction === 'short' ? 'PE' : null,
         build: () => ({
-            premium: 250, price_options: chk('hsPriceOptions', true), direction: t.direction,
+            premium: t.premium || 250, price_options: chk('hsPriceOptions', true), direction: t.direction,
             slow_len: t.slow_len, medium_len: t.medium_len, fast_len: t.fast_len, slope_bars: t.slope_bars,
             slow_slope: t.slow_slope, pullback_bars: t.pullback_bars, pullback_pct: t.pullback_pct, max_wait: t.max_wait,
             stop_mode: t.stop_mode, stop_buffer: t.stop_buffer, max_risk: t.max_risk, rr: t.rr, breakeven_rr: t.breakeven_rr,
             lock_to_rr: t.lock_to_rr || 0, trail_atr: t.trail_atr || 0, sl_pct: t.sl_pct || 0,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
-            lots: lots(), lot_value: 65, compounding: false, start_capital: 25000, per_lot: 25000,
+            lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 25000,
         }),
-    }));
+    });
+    const hsDefs = () => (window.BT_HS_ROWS || []).map(hsDef);
     // 3 SuperTrend's route takes `timeframe` and polls on its own status route. A row's index, timeframe and trend
     // filters default to SENSEX 5m, filters off (tstApplyRow's defaults); each index numbers its own rows. Lots from its box.
     const tstDefs = () => {
@@ -1194,7 +1215,7 @@ window.BtCache = window.BtCache || (function () {
     const SAI_GATE = { st: 'ST', rsi: 'RSI', bb: 'BB', wr: '%R', cci: 'CCI', ema: 'EMA', pivot: 'PP' };
     const SAI_DFLT = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
         cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
-    const saiDefs = () => (window.BT_SAI_ROWS || []).map((t, i) => {
+    const saiDef = (t, i) => {
         const g = String(t.gates || '').split('+');
         const v = k => (t[k] ?? SAI_DFLT[k]);
         return {
@@ -1215,7 +1236,22 @@ window.BtCache = window.BtCache || (function () {
                 lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 0,
             }),
         };
-    });
+    };
+    const saiDefs = () => (window.BT_SAI_ROWS || []).map(saiDef);
+    // A row with numbers of its own (📈 Highest return #1, window.PF_OWN): the def of its family built on those numbers.
+    const IDX_LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+    const ownDef = (r) => {
+        const t = { ...r.t, lot: IDX_LOT[r.t.symbol] || 65 };
+        const live = { kind: r.spec_kind, symbol: t.symbol, tab: t.tab, own: false };      // 🚀 Deploy finds it on its own tab
+        if (r.kind === 'stb') return { ...stbDef(t, 0), live };
+        if (r.kind === 'sai') return { ...saiDef(t, 0), live };
+        if (r.kind === 'hs') return { ...hsDef(t, 0), live };
+        const base = SIMPLE_DEFS[r.st - 1], own = { ...t };
+        ['n', 'tab', 'symbol', 'timeframe', 'lot', 'start'].forEach(k => delete own[k]);
+        return { ...base, symbol: t.symbol, interval: t.timeframe, lot: t.lot, live, side: t.direction === 'short' ? 'PE' : 'CE',
+                 build: () => ({ ...base.build(), ...own, price_options: true, lots: lots(), lot_value: t.lot,
+                                 compounding: false, start_capital: 25000, per_lot: 0 }) };
+    };
     let hs = null, tst = null;
     const hsGroup = () => hs || (hs = groupCombined({
         prefix: 'bch', defs: hsDefs(), title: 'Combined — Hull Suite', basis: 'net', from: '2020-01-01',
@@ -1265,9 +1301,14 @@ window.BtCache = window.BtCache || (function () {
         const pool = {};
         SIMPLE_DEFS.forEach(d => { pool[d.id] = d; });
         [...STB_DEFS, ...tstDefs(), ...saiDefs()].forEach(d => { pool[d.id] = d; });
-        const fam = { st: '🎓 Simple Trader', stb: '🧲 ST Touch Break', tst: '🟢 3 SuperTrend', sai: '🎓 ALL Indicators' };
+        const fam = { st: '🎓 Simple Trader', stb: '🧲 ST Touch Break', hs: '〰️ Hull Suite', tst: '🟢 3 SuperTrend', sai: '🎓 ALL Indicators' };
         const defs = [];
         (set ? set.rows : []).forEach((r, i) => {
+            if (r.own) {
+                const k = r.own.kind;
+                defs.push({ ...ownDef(r.own), id: `${id}_${i + 1}`, group: fam[k], name: `${i + 1}. ${r.own.t.tab}` });
+                return;
+            }
             const k = Object.keys(fam).find(x => r[x] != null);
             const d = pool[k === 'st' ? ST[r.st] : `${k}_${r[k]}`];
             if (!d) { console.warn('[combined]', id, i + 1, 'no def for', r); return; }
@@ -1302,7 +1343,7 @@ window.BtCache = window.BtCache || (function () {
     const isStb = () => !!stb && !!group && group.value === 'mine' && !!strat && strat.value === 'st_touch_break';   // its rows sit in ⛏️ Mine since 2026-12-09
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
-    const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1
+    const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
     function syncVisibility() {
         btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'

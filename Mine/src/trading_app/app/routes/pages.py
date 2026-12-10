@@ -135,7 +135,7 @@ def dashboard():
 @login_required
 def backtest():
     """Backtest Strategy page."""
-    return render_template('backtest.html', mine_live=_mine_live_tabs())
+    return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows())
 
 
 def _mine_live_tabs():
@@ -146,18 +146,59 @@ def _mine_live_tabs():
     out = []
     for n, key, _p in MINE_TABS:
         sp = SPECS.get(n) or RETIRED[n]        # retired from /algo on 2026-12-08; the 🧲 rows still read them
-        pr, fx = sp.params, sp.fixed
-        out.append({'n': n, 'key': key, 'tab': sp.tab, 'symbol': sp.symbol, 'serial': mine_serial(n),
-                    'premium': sp.premium, 'direction': fx.get('direction', 'both'),
-                    'timeframe': f'{sp.bar}minute', 'st_period': pr['st_period'], 'st_mult': pr['st_mult'],
-                    'modes': fx.get('modes', 'bounce'), 'stop_mode': 'touch' if pr.get('stop_touch') else 'close',
-                    'min_wick_pct': pr['min_wick_pct'], 'touch_tol_pct': pr['touch_tol_pct'],
-                    'min_body_pct': pr['min_body_pct'], 'outside_bar': fx.get('outside_bar', 'close'),
-                    'entry_start': sp.entry_start, 'entry_end': fx.get('entry_end', '15:14'),
-                    'exit_cutoff': fx.get('exit_cutoff', '15:14'), 'max_trades_per_day': sp.max_trades,
-                    'vwap_side': bool(fx.get('vwap_side', False)), 'min_adx': 0, 'target_rr': 0, 'trail_atr': 0,
-                    'breakeven_rr': pr.get('breakeven_rr', 0), 'lock_to_rr': pr.get('lock_to_rr', 0),
-                    'sl_pct': sp.sl_pct})
+        out.append(dict(_touch_break_row(sp), key=key, serial=mine_serial(n)))
+    return out
+
+
+def _touch_break_row(sp):
+    """One ST Touch Break spec as the numbers the Backtest form carries."""
+    pr, fx = sp.params, sp.fixed
+    return {'n': sp.n, 'tab': sp.tab, 'symbol': sp.symbol,
+            'premium': sp.premium, 'direction': fx.get('direction', 'both'),
+            'timeframe': f'{sp.bar}minute', 'st_period': pr['st_period'], 'st_mult': pr['st_mult'],
+            'modes': fx.get('modes', 'bounce'), 'stop_mode': 'touch' if pr.get('stop_touch') else 'close',
+            'min_wick_pct': pr['min_wick_pct'], 'touch_tol_pct': pr['touch_tol_pct'],
+            'min_body_pct': pr['min_body_pct'], 'outside_bar': fx.get('outside_bar', 'close'),
+            'entry_start': sp.entry_start, 'entry_end': fx.get('entry_end', '15:14'),
+            'exit_cutoff': fx.get('exit_cutoff', '15:14'), 'max_trades_per_day': sp.max_trades,
+            'vwap_side': bool(fx.get('vwap_side', False)), 'min_adx': 0, 'target_rr': 0, 'trail_atr': 0,
+            'breakeven_rr': pr.get('breakeven_rr', 0), 'lock_to_rr': pr.get('lock_to_rr', 0),
+            'sl_pct': sp.sl_pct}
+
+
+def _pf_own_rows():
+    """The portfolio tabs whose rows are numbers of their own (📈 Highest return #1, 2026-12-10) for /backtest's group of
+    that name: {id: {title, rows}}, each row read off its live spec, so the backtest of a row IS what /algo trades.
+    `kind` = which form it fills: 'stb' ST Touch Break, 'sai' ALL Indicators, 'hs' Hull Suite, 'st' Simple Trader `st` (1-7)."""
+    from trading_app.service.simple_trader_live_engine import OWN_PF, PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
+    gates = (('st', 'ST'), ('rsi', 'RSI'), ('bb', 'BB'), ('wr', '%R'), ('cci', 'CCI'), ('ema', 'EMA'), ('pivot', 'PP'),
+             ('cpr_narrow', 'CPR'))
+    out = {}
+    for pf in OWN_PF:
+        rows = []
+        for n, _key, _p in PF_TABS[pf]:
+            sp = SPECS[n]
+            fx = sp.fixed
+            if sp.kind == 'tb':
+                kind, t = 'stb', _touch_break_row(sp)
+            else:
+                t = {'n': n, 'tab': sp.tab, 'symbol': sp.symbol, 'premium': sp.premium, 'direction': sp.side,
+                     'timeframe': 'minute' if sp.bar == 1 else f'{sp.bar}minute', **sp.params,
+                     'sl_pct': sp.sl_pct, 'tsl_x': sp.tsl_x, 'tsl_y': sp.tsl_y,
+                     'entry_start': sp.entry_start, 'entry_end': fx.get('entry_end', '15:14'),
+                     'exit_cutoff': fx.get('exit_cutoff', '15:14'), 'max_trades_per_day': sp.max_trades}
+                if sp.kind == 'hs':
+                    kind = 'hs'
+                    t.update(direction=fx['direction'], slow_slope=fx['slow_slope'], stop_mode=fx['stop_mode'])
+                elif sp.group == 'sai':
+                    kind = 'sai'
+                    t.update(gates='+'.join(lab for g, lab in gates if fx.get('use_' + g)), stop_mode=fx.get('stop_mode', 'close'))
+                else:
+                    kind = 'st'
+            rows.append({'kind': kind, 'st': sp.strategy if kind == 'st' else None, 'serial': pf_serial(n),
+                         'family': family(sp), 'spec_kind': 'sai' if sp.group == 'sai' else sp.kind,
+                         't': dict(t, start='2020-01-01')})
+        out[pf] = {'title': PORTFOLIOS[pf], 'rows': rows}
     return out
 
 @pages_bp.route('/contracts')
@@ -271,7 +312,7 @@ def algo():
     # ST Touch Break, Hull Suite, 3 SuperTrend and ALL Indicators had their own top tabs until 2026-12-08 (retired: SPECS
     # no longer holds them; simple_trader_live_engine.RETIRED). Their copies on the portfolio tabs below are unchanged.
     mine_tabs = []
-    # Portfolio tabs (2026-12-08: 🏆 All-round #1, ⭐ Best score #1): copies on one tab each; `kind` picks the sub-tab's
+    # Portfolio tabs (2026-12-08: 🏆 All-round #1, ⭐ Best score #1; 12-10: 📈 Highest return #1): copies on one tab each; `kind` picks the sub-tab's
     # fields (the family's own template part).
     _grp = {'tb': 'mine', 'hs': 'hull', 'tst': 'tst'}
     pf_sets = [{'id': pf, 'title': PORTFOLIOS[pf],

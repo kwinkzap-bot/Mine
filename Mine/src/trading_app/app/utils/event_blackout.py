@@ -55,6 +55,7 @@ _cache: Dict[str, Any] = {'mtime': None, 'events': [], 'allow': {}}
 GROUPS = [
     ('tmf', '30-Min Fakeout'),
     ('st', 'Simple Trader'), ('ar1', '🏆 All-round #1'), ('bs1', '⭐ Best score #1'),
+    ('hr1', '📈 Highest return #1'),
     ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
 ]
 _GROUP_KEYS = {k for k, _ in GROUPS}

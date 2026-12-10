@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 641 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 731 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -95,7 +95,7 @@ header's **📅 Events** button (`GET|POST /api/algo/event-blackouts`, `DELETE �
 RBI 10:00-10:15 → trading from 10:45; `from_open` off blocks only start → end + resume. Exits and open positions
 are never touched. Read per entry on the file's mtime: **no restart** to add or move a date. **Allow per algo group
 (2026-12-04)**: the 📅 Events modal's switches (`allow` in the same JSON, `POST …/event-blackouts {"allow": {"tst": true}}`,
-`eb.set_allow` / `allowed`; groups `eb.GROUPS` = the /algo tabs since 2026-12-08 night: tmf st ar1 bs1 straddle tg, `group_of(who)` maps each
+`eb.set_allow` / `allowed`; groups `eb.GROUPS` = the /algo tabs since 2026-12-08 night: tmf st ar1 bs1 hr1 straddle tg, `group_of(who)` maps each
 caller's tag, `ST<n>` to its tab — `st` or its portfolio `ar1` / `bs1`, whatever the family; stale keys in the file — a family's, `sc`, `cpr` — are ignored) let a group trade through every window; default all blocked. Live only — the backtests still drop them. Fails open on an
 unreadable file. Gated: Simple Trader chassis `StBbRsiAlgo._enter` (ST 1-61 → `missed`), TMF `_fire_entry` (`done` + reason), TG
 `take_call` (`tg_call_skipped`), Straddle `_maybe_enter` (waits). EMA Confluence is not gated. `conftest.py`
@@ -417,6 +417,33 @@ and the Combined popups (All groups, 🔎 All Best Params, 🏆 / ⭐) read `HS_
 BANKNIFTY · SENSEX, from `MINE_LIVE_TABS`) picks the row → `stbApplyRow`. The per-row options are still built unlisted (🏆 / ⭐
 clone them; a cloned row hides the Row box). Saved USE points the merged option at the saved row.
 
+## 📈 Highest return #1 tab (2026-12-10)
+
+The 18 rows the user ticked on /backtest → 🔎 All Best Params → Combined (2020-01-01 → 2026-12-09, 1 lot, net of brokerage, 4,020
+trades) as a third portfolio tab. **Specs 150-167** (`HR1_TABS`, id `hr1`; page keys `hr1-<n>`, DOM `hr<n>`; flags `ST150-167_*`,
+`BROKER_<i>_HR1_ACTIVE|LOTS`, `ALGO_HR1_SWITCH`; routes +90, api 641, inventory 731). **Paper; no broker flags.** Next free spec 168.
+The first set (10 rows, specs 140-149) ran on paper for one afternoon and was replaced the same day: **do not reuse 140-149**, their
+paper books (`simple_trader_14x_*.json`) stay on disk unread.
+
+* **Rows**: 1-3 Simple Trader 2 NIFTY, 5 NIFTY (on the future, `data='fut'`), 7 SENSEX · 4-13 ST Touch Break NIFTY BUY #3 (3m) #17 (5m),
+  SELL #4 (3m); BANKNIFTY Both #7 (15m), BUY #1 (15m), SELL #1 (3m, VWAP) #13 (5m, VWAP); SENSEX Both #13 (15m), BUY #1 (3m), SELL
+  #20 (15m) · 14 Hull Suite SENSEX 15m #1 · 15-18 ALL Indicators BANKNIFTY 2m #1, 3m #3, SENSEX 1m #2 #3. Find Best Params rows with
+  **numbers of their own**, not copies (`source` None): the specs are the only record. `_hull` takes `symbol` / `premium` for row 14.
+  Names end `· 10 Dec` because 🚀 Deploy finds a row by name and 🏆 / ⭐ hold older rows of the same board place.
+* **How they were recovered**: the sweeps lived in the user's browser; each board was re-run offline (disk candles + option cache) and
+  matched on the ticked chips' trade counts (each row within 0-4 trades; the short ones are the running December contracts, which
+  Breeze serves only after expiry). BANKNIFTY BUY #1 sat under a tooltip in the screenshot. Merged: 4,007 trades, ₹27,62,277, 44.6 %
+  win, DD ₹23,832, worst −₹4,989, 76 / 84 months +. In-sample.
+* **/backtest group** 📈 (`pf_hr1`): built from the specs (`pages._pf_own_rows` → `window.PF_OWN`, every id in `sim.OWN_PF`), so no list to keep
+  by hand. Options carry `data-own`; `pfOwnSelected` / `pfOwnApplySt` / `hsApplyRow` fill the forms (Simple Trader 1 / 2 / 5 / 7 only:
+  `PF_OWN_ST`), `ownDef` builds its 🧩 Combined, which re-runs to the boards' rows (4,007 trades, ₹27,62,298, DD ₹23,828).
+* `algo.js` reads the portfolio prefixes from `PF_SETS` (`_pfPrefix`): a new tab needs no edit there. Blackout group `hr1` added.
+* **Live vs backtest**, replayed on the last 40 sessions: every entry at the backtest's minute except row 7. **Known gap (shared by every
+  Touch Break spec, not fixed)**: `st_touch_break_live_engine.on_bar` returns after an exit, so a candle that closes a trade AND is a
+  new touch arms nothing live, while the backtest trades it — row 7: 19 of 299 trades, +₹12 k in 7 years; no other row has one on a flip.
+
+Tests: `tests/test_highest_return_portfolio.py`.
+
 ## ATM Straddle live algo
 
 The Backtest page's ⚖️ straddle run live — the **ATM Straddle** tab on /algo (`templates/algo_straddle.html`,
@@ -698,7 +725,7 @@ backtest trades is armed live, and the same per row for 9-16).
 
 The user: "Keep single active and lot flag for the Algo group … Start all and Stop all … Add broker also its common for
 the group". Every chassis tab left on /algo — **Simple Trader (1-7), 🏆 All-round #1 (74-110), ⭐ Best score #1 (111-139)** —
-is ONE broker set with one pair of flags, `sim.broker_key(spec)` = `SIMPLE` | `AR1` | `BS1`:
+is ONE broker set with one pair of flags, `sim.broker_key(spec)` = `SIMPLE` | `AR1` | `BS1` | `HR1`:
 
 ```
 BROKER_<i>_SIMPLE_ACTIVE=true   BROKER_<i>_SIMPLE_LOTS=1      # every Simple Trader strategy trades at account i

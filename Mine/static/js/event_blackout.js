@@ -25,7 +25,7 @@
 #ebModal h3{margin:0 0 3px;font-size:15px;font-weight:700}
 #ebModal .eb-sub{font-size:12px;color:var(--color-text-2,#6b7280);line-height:1.45}
 #ebModal .eb-close{margin-left:auto;flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--color-border,#e5e7eb);
-  background:transparent;color:inherit;cursor:pointer;font-size:13px}
+  background:transparent;color:inherit;cursor:pointer;font-size:12px}
 #ebModal .eb-close:hover{background:rgba(0,0,0,.06)}
 #ebModal .eb-body{overflow-y:auto;padding:14px 18px 18px;display:flex;flex-direction:column;gap:14px}
 #ebModal .eb-sec{border:1px solid var(--color-border,#e5e7eb);border-radius:10px;padding:11px 13px}

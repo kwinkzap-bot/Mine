@@ -200,7 +200,7 @@
         b.type = 'button';
         b.id = 'btRbiBtn';
         b.title = 'Trades of the last backtest left out because they entered inside an RBI policy window';
-        b.style.cssText = 'height:32px;padding:0 12px;font-size:13px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;';
+        b.style.cssText = 'height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;';
         b.addEventListener('click', () => open());
         run.parentNode.insertBefore(b, run);
         run.addEventListener('click', () => { rows = null; label(); }, true);

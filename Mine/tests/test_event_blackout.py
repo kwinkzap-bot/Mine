@@ -300,14 +300,15 @@ def test_groups_are_read_from_each_callers_tag():
     assert eb.group_of('ST1') == 'st' and eb.group_of('ST7') == 'st'
     assert eb.group_of('ST78') == 'ar1' and eb.group_of('ST89') == 'ar1' and eb.group_of('ST110') == 'ar1'
     assert eb.group_of('ST111') == 'bs1' and eb.group_of('ST139') == 'bs1'
-    assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'straddle', 'tg']
+    assert eb.group_of('ST150') == 'hr1' and eb.group_of('ST167') == 'hr1'
+    assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'hr1', 'straddle', 'tg']
 
 
 def test_a_stale_switch_in_the_file_is_ignored(rbi):
     """A family's key, or a removed algo's (2nd 30s Candle, CPR Logic)."""
     eb.save(eb.load(), allow={'tmf': True, 'stb': True, 'sc': True, 'cpr': True})
     try:
-        assert eb.allowed() == {'tmf': True, 'st': False, 'ar1': False, 'bs1': False,
+        assert eb.allowed() == {'tmf': True, 'st': False, 'ar1': False, 'bs1': False, 'hr1': False,
                                 'straddle': False, 'tg': False}
         assert eb.blocked(at('2027-02-05', '10:05'), 'ST78')                # a Touch Break copy on 🏆: blocked
     finally:
