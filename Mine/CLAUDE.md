@@ -1965,6 +1965,15 @@ The cache is still only invalidated by a save, so a **hand edit** of
 
 Tests: `tests/test_user_env_reads.py`.
 
+## `oi_data.db` and "database is locked" (2026-12-10)
+
+One 5.9 GB SQLite file (OI history, notifications, crossover scan, watchlists, value screener) in rollback-journal mode:
+**a read blocks every write for as long as it runs**, and a writer gives up after 5 s. `oi_history` had no index, so each
+read (the OI-Profile max-pain query in api.py, the IV-crush check, the latest snapshot) scanned the whole file, 6-9 s cold;
+that day writes failed all through the session (notifications 500, OI snapshots, the OIX scan). `idx_oi_history_symbol_ts`
+(symbol, timestamp), made by `OpenInterestService._init_db_schema`, takes them to ~2 ms. A new query on a big table here
+needs an index: check `EXPLAIN QUERY PLAN` says SEARCH, not SCAN. Test: `tests/test_oi_history_index.py`.
+
 ## Candle Breakout — option legs in market hours (2026-11-24)
 
 `_sc_price_real` (api.py) is the one path the BACKTEST and the Find Best Params board price

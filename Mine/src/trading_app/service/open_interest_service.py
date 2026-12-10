@@ -463,7 +463,14 @@ class OpenInterestService:
                     conn.commit()
                 except sqlite3.OperationalError:
                     pass # Column already exists
-                    
+
+                # Every read of this table asks for one symbol in time order. Without
+                # the index each one scanned the whole file (6-9 s cold at 5.9 GB), and
+                # a read that long outlasts the 5 s a writer waits: "database is locked"
+                # on notifications, OI snapshots and the OIX scan (2026-12-10).
+                cursor.execute('CREATE INDEX IF NOT EXISTS idx_oi_history_symbol_ts '
+                               'ON oi_history(symbol, timestamp)')
+
                 # Create ATM IV history table for Kite-accurate IV percentile
                 # Stores daily ATM IV per symbol for 250-day lookback ranking
                 cursor.execute('''

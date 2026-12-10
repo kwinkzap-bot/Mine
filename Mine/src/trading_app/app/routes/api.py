@@ -11143,7 +11143,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                 legs: Dict[int, Dict] = {}
                 lot = 65
 
-                def _price(batch, cache_only, label):
+                def _price(batch, cache_only, label, legs=legs, minutes=minutes):
                     nonlocal lot
                     for a in range(0, len(batch), MAX_OPTION_LEGS):
                         part = batch[a:a + MAX_OPTION_LEGS]
@@ -11198,7 +11198,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                     r['timeframe'] = tf
                     r.update(filters or {})       # the trend filters the row was swept under
                 all_rows.extend(rows)
-                del table, combos, legs, work, minutes, bars
+                del table, combos, legs, work, minutes, bars, _price    # _price holds legs and minutes too
             # One board across the timeframes: best by net, by net ÷ DD, by low DD
             # and net (bal_score) and every ★ frontier row — scored on all of them.
             rank_balance(all_rows)
