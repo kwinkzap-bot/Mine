@@ -249,7 +249,9 @@ body.embed-mode main {
 .custom-tooltip-el {
     position: fixed;
     pointer-events: none;
-    z-index: 999999;
+    /* Above every popup: .bt-modal-overlay sits at 100,000,000 and the RBI list at the browser's maximum.
+       Equal z-index goes to the later element, so app.js keeps this one last in <body>. */
+    z-index: 2147483647;
     padding: 5px 9px;
     font-size: 10px;
     font-weight: 600;
@@ -258,7 +260,12 @@ body.embed-mode main {
     opacity: 0;
     transform: scale(0.96) translateY(4px);
     transition: opacity 0.15s cubic-bezier(0.4, 0, 0.2, 1), transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-    white-space: nowrap;
+    /* A short tip stays on one line; a long one wraps, and the text's own line breaks are kept. */
+    width: max-content;
+    max-width: 360px;
+    line-height: 1.45;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
     border: 1px solid transparent;
 }
 

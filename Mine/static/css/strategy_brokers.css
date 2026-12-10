@@ -1,6 +1,7 @@
 /* strategy_brokers.css — 🧾 Brokers view, 🚀 Deploy dialog and the per-tab broker chips
    (static/js/strategy_brokers.js, service/strategy_brokers.py). */
-.sbk-overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0, 0, 0, .45); display: flex;
+/* Over the Combined popups 🚀 Deploy is pressed in (.bt-modal-overlay, 100,000,000) and the nav bar. */
+.sbk-overlay { position: fixed; inset: 0; z-index: 100000100; background: rgba(0, 0, 0, .45); display: flex;
     align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; }
 .sbk-box { background: var(--color-surface, #fff); color: var(--color-text, #111); border: 1px solid var(--color-border, #ddd);
     border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); width: min(1100px, 100%); max-width: 100%; }

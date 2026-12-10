@@ -79,10 +79,11 @@
         const el = document.createElement('div');
         el.className = 'sbk-overlay';
         el.innerHTML = `<div class="sbk-box${narrow ? ' sbk-narrow' : ''}"></div>`;
-        const close = () => { el.remove(); document.removeEventListener('keydown', key); };
-        const key = e => { if (e.key === 'Escape') close(); };
+        const close = () => { el.remove(); document.removeEventListener('keydown', key, true); };
+        // Escape closes this dialog only, not the Combined popup it was opened from (capture: before that one's listener).
+        const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
         el.addEventListener('click', e => { if (e.target === el) close(); });
-        document.addEventListener('keydown', key);
+        document.addEventListener('keydown', key, true);
         document.body.appendChild(el);
         return { el, box: el.firstElementChild, close };
     }

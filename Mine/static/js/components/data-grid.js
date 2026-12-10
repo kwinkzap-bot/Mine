@@ -525,6 +525,8 @@
         if (!text) return;
         const tip = tipNode();
         tip.textContent = text;          // plain text; CSS honours the newlines
+        // A popup opened since may share the top z-index; the later element wins.
+        if (document.body.lastElementChild !== tip) document.body.appendChild(tip);
         tip.hidden = false;
         _tipFor = th;
         th.setAttribute('aria-describedby', 'dg-tip');

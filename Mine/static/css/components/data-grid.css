@@ -152,7 +152,7 @@ body {
    `overflow-x: auto`, which clips descendants that reach past the cell. */
 .dg-tip {
     position: fixed;
-    z-index: 9999;
+    z-index: 2147483647;     /* above every popup; data-grid.js keeps it last in <body> */
     /* max-content + a fixed px cap. Both halves matter: without an
        explicit width a fixed element shrink-to-fits against the space
        left beside it, and without the cap a sentence sets one very long

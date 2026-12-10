@@ -3,7 +3,8 @@
     top: 20px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 10000;
+    /* Over every popup (.bt-modal-overlay is 100,000,000): a message about a popup's button must be seen. One under the tooltips. */
+    z-index: 2147483646;
     display: flex;
     flex-direction: column;
     align-items: center;

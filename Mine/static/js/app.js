@@ -620,6 +620,8 @@
             // Small 80ms delay for premium micro-animation feel
             showTimeout = setTimeout(() => {
                 tooltipEl.textContent = tooltipText;
+                // A popup opened since may share the top z-index; the later element wins.
+                if (document.body.lastElementChild !== tooltipEl) document.body.appendChild(tooltipEl);
                 tooltipEl.classList.add('show');
                 positionTooltip(target, tooltipEl);
             }, 80);
@@ -643,11 +645,14 @@
         document.addEventListener('mousedown', hideTooltip, true);
         document.addEventListener('click', hideTooltip, true);
         window.addEventListener('scroll', hideTooltip, true);
+        // Escape closes a popup without moving the mouse, so no mouseleave would take its tooltip away.
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTooltip(); }, true);
 
         // Calculate best coordinates to keep tooltips on-screen
         function positionTooltip(target, tooltip) {
             const rect = target.getBoundingClientRect();
-            const tooltipRect = tooltip.getBoundingClientRect();
+            // Its full size: getBoundingClientRect would read it mid-animation, still scaled down
+            const tooltipRect = { width: tooltip.offsetWidth, height: tooltip.offsetHeight };
             
             // Center above by default
             let top = rect.top - tooltipRect.height - 6;
@@ -657,17 +662,19 @@
             // 1. Top boundary check (if it goes off screen, place it below target)
             if (top < 6) {
                 top = rect.bottom + 6;
+                // A tall one that does not fit below either is kept on the screen
+                top = Math.max(6, Math.min(top, window.innerHeight - tooltipRect.height - 6));
             }
 
-            // 2. Left side overflow
-            if (left < 6) {
-                left = 6;
-            }
-
-            // 3. Right side overflow
+            // 2. Right side overflow
             const viewportWidth = window.innerWidth;
             if (left + tooltipRect.width > viewportWidth - 6) {
                 left = viewportWidth - tooltipRect.width - 6;
+            }
+
+            // 3. Left side overflow (last: the start of the text must stay readable)
+            if (left < 6) {
+                left = 6;
             }
 
             tooltip.style.top = `${top}px`;
