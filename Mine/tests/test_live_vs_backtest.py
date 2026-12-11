@@ -333,3 +333,17 @@ def test_backtest_trades_from_before_the_algo_began_watching_are_not_running():
     assert [r['status'] for r in rows] == ['not_running', 'backtest_only']
     rows = lvb.before_start(lvb.match([], bt), _state())                  # a book without the mark: as before
     assert [r['status'] for r in rows] == ['backtest_only', 'backtest_only']
+
+
+def test_a_close_decided_entry_says_how_late_its_order_was():
+    def lag(**t):
+        (row,) = lvb.live_simple(_state({'n': 1, 'type': 'Long', 'status': 'closed', 'mode': 'paper',
+                                         'entry_time': '14:06', 'legs': {'0': {'qty': 30, 'entry': 515.05,
+                                                                              'entry_time': '14:06:07'}}, **t}),
+                                 '2026-12-10')
+        return row['entry_lag']
+    assert lag() == 7                                                 # a candle signal
+    assert lag(break_start=840, confirm=True) == 7                    # a break judged at its candle's close
+    assert lag(break_start=840) is None                               # a level can be crossed at any second
+    assert lag(late=True) is None                                     # found after a restart
+    assert lag(legs={'0': {'qty': 30, 'entry': 515.05}}) is None      # an old leg without the order's seconds

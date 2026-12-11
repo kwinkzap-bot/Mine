@@ -96,9 +96,19 @@ def live_simple(state: Dict[str, Any], date_str: str) -> List[Dict[str, Any]]:
             'reason': t.get('result') or t.get('error'),
             'signal_bar': _hhmm(t.get('signal_bar')),
             'window': _break_window(t),
+            'entry_lag': _entry_lag(t, legs),
             'charges': _chassis_charges(),
         })
     return out
+
+
+def _entry_lag(t: Dict[str, Any], legs: List[Dict[str, Any]]) -> Optional[int]:
+    """Seconds from the candle's close to live's order, for a trade decided on a close (the backtest books that
+    close, so this is where a 'Fill differs' comes from). None for an intrabar entry: its level can be crossed at
+    any second of the minute. A candle closes on the minute, so the order's own seconds are the delay."""
+    intrabar = t.get('break_start') is not None and not t.get('confirm')
+    at = next((str(l['entry_time']) for l in legs if len(str(l.get('entry_time') or '')) == 8), None)
+    return int(at[6:]) if at and not intrabar and not t.get('late') else None
 
 
 def _break_window(t: Dict[str, Any]) -> Optional[List[int]]:

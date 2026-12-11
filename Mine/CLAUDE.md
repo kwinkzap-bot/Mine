@@ -360,8 +360,9 @@ The 🧩 All groups popup's ⚡ Optimize **🏆 All-round #1** set (37 rows) as 
   versa. The originals' `ST<n>_*` env overrides are not carried (there were none on 2026-12-08). Kind / group are the
   family's, so settings, the rule line, ⚖ Compare and the event-blackout groups are the family's. The original tabs (MINE /
   HULL / TST / SAI_TABS) exclude `portfolio` specs and are unchanged; the 16 🎓 rows stay `backtestOnly` on /backtest.
-* **Shared reads** (`simple_trader_algo._SharedReads`): the portfolio's threads share one `historical_data` read per (feed,
-  symbol, range) for 3 s, so a candle close costs a read per index, not per thread. Other tabs read as before.
+* **Shared reads** (`service/shared_market_reads.py`, all three portfolio tabs, rewritten 2026-12-11): the threads share one
+  candle read per (feed chain, symbol, range), one build of the candles, and one Kite session for option prices — see "Orders
+  late after the close" under ⚖ Compare. Simple Trader 1-7 read for themselves as before.
 * Page: top tab 🏆 All-round #1 (`algo.html`, `ar1_tabs` from `pages.algo`); each sub-tab is `algo_simple.html` with its
   family's `group` and `pf='ar1'` (a family-labelled sub-tab row, 🧩 Combined `ar1CombinedOpen`, 🧾 Brokers). Only the
   open sub-tab polls (`solo`).
@@ -1402,8 +1403,20 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   minute and sold at 10:59:44 (−₹3,402 paper, "live only"). It reads `fresh=True`: `get_minute_history` re-reads today only
   every 15 min (`_TAIL_REFRESH_TTL_SEC`), so the store's copy predated the spike. Unreadable candles leave the entry as before.
   Since 1 Sep 2026 the same miss was in 7 of 175 trades (5 losers, 2 winners, net −₹7.2 k).
+* **Orders late after the close (2026-12-11, the user's "compare … data difference": 16 trades, all `fill`, live ₹3,670 worse).** Every
+  decision was the backtest's; live bought 4-8 s after the close it books (BANKNIFTY ran 22 points in the first seconds of 14:06, the
+  option 500 → 512-515). The portfolio tabs' 84 threads queued behind each other at the brokers. Four causes, in
+  `service/shared_market_reads.py` (portfolio specs only): a shared candle read that lacked the last minute was served again for 3 s, so
+  retries got the same short answer (now 0.9 s; a complete one 3 s; never one begun in an earlier minute); today's minutes were read per
+  thread (`_feed`); each thread asked Kite for its own option price, and Kite refused 228 between 14:09 and 14:30, so the strike was often
+  settled without its minute close (`SharedKite`: at most one quote request a second, which refreshes every price watched in the last 12 s;
+  a refused one answers from a price ≤ 3 s old, else raises); each thread resampled the same rows (`_SharedCandles`, Hull Suite excluded).
+  **No order goes through it.** Offline replay of that 14:06 close with 86 threads on ASSUMED broker speeds and limits: orders at
+  6-13 s → 2.7-4.1 s, refused quotes 128-141 → 0. Not measured live: the log now says `bought X s after the HH:MM close (decided at Y s)`,
+  and ⚖ Compare's What-differs starts `Order X s after the close` on a close-decided entry (`entry_lag`). A gap of a few points stays:
+  no order can fill at a close that has already passed. The page's own polling (~1,450 requests a minute) is ~0.5 ms each — not a cause.
 
-Tests: `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
+Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
 ## 🧮 Index Contribution Top 5 backtest (`index_contrib`, ⛏️ Mine, 2026-12-09)

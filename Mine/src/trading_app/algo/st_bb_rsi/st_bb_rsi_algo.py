@@ -300,8 +300,10 @@ class StBbRsiAlgo:
         from trading_app.service import multichart_service as mc
         # Each algo's own ALGO_<KEY>_DATA_PROVIDER (ALGO_ST1 … ALGO_ST7) orders the brokers.
         raw = self._history_rows(mc.algo_provider(f'algo_{self.p.key}', self.username), today)
-        if not raw:
-            return pd.DataFrame()
+        return self._candles(raw, now) if raw else pd.DataFrame()
+
+    def _candles(self, raw: List[Dict[str, Any]], now: datetime) -> pd.DataFrame:
+        """The closed candles of the 1-minute rows `raw` as of `now` (see `_bars`)."""
         m = pd.DataFrame(raw)
         m['date'] = pd.to_datetime(m['date'])
         m = m.set_index('date').sort_index()

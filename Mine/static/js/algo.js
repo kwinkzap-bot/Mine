@@ -678,10 +678,12 @@ function _cmpBlock(k, r) {
         return A === B ? esc(A) : `${esc(A)} <span style="opacity:.55">/ ${esc(B)}</span>`;
     };
     const opt = t => t && t.strike != null ? `${t.option_type} ${t.strike}` : null;
+    // How late live's order was against the candle close the backtest books (close-decided entries only).
+    const lag = x => x.live && x.live.entry_lag != null && x.diffs.length && !x.diffs.some(d => d.field === 'Entry time') ? `Order ${x.live.entry_lag} s after the close; ` : '';
     const why = x => x.status === 'not_running' && x.live
         ? 'Live was not running at this setup (started or restarted later) — not a mismatch'
         : x.diffs.length
-        ? x.diffs.map(d => `${d.field}: ${d.live} vs ${d.backtest}${d.gap != null ? ` (${d.gap})` : ''}`).join('; ')
+        ? lag(x) + x.diffs.map(d => `${d.field}: ${d.live} vs ${d.backtest}${d.gap != null ? ` (${d.gap})` : ''}`).join('; ')
         : x.status === 'match' ? '—'
         : x.status === 'live_only' ? 'Backtest took no trade near this entry'
         : x.status === 'backtest_only' ? 'Live took no trade here'

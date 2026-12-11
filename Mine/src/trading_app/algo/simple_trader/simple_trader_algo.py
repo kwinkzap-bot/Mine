@@ -40,6 +40,7 @@ from trading_app.algo.st_bb_rsi.st_bb_rsi_algo import (   # noqa: F401 — the r
     StBbRsiAlgo, accounts, get_instance, load_history, mode, paper_lots, _flag, _hhmm, _now, _num, _uvar)
 from trading_app.app.utils.logger import logger
 from trading_app.service import simple_trader_live_engine as sim
+from trading_app.service.shared_market_reads import SharedHistory, SharedKite
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
 from trading_app.service import triple_supertrend_live_engine as tsl
@@ -72,39 +73,26 @@ def _label(spec: sim.Spec) -> str:
     return f'Simple Trader {spec.n}'
 
 
-class _SharedReads:
-    """The 🏆 All-round #1 tab runs 37 threads, most on the same three indices and many copies of a tab that already
-    reads the same candles. Its threads share one read of a (feed, symbol, range) for `_SHARED_SECS`, so a candle close
-    costs a request per index, not per thread. A read that misses the candle's last minute is dropped by `_bars` and
-    the tick tries again. Only the portfolio threads use it; every other tab reads as before."""
-    _cache: Dict[Any, Any] = {}
-    _locks: Dict[Any, Any] = {}
+_CANDLES_KEEP_SECS = 10.0
+
+
+class _SharedCandles:
+    """The candles built from one shared read (`SharedHistory` hands every thread the same list): the 1-minute
+    rows are resampled once per candle size, and each thread gets its own copy of the frame."""
+    _made: Dict[Any, Any] = {}
     _lock = threading.Lock()
 
-    def __init__(self, adapter):
-        self._a = adapter
-
-    def __getattr__(self, k):
-        return getattr(self._a, k)
-
-    def historical_data(self, *args, **kw):
-        key = (type(self._a).__name__, args, tuple(sorted(kw.items())))
-        with self._lock:                       # one lock per key: different indices do not wait on each other
-            klock = self._locks.setdefault(key, threading.Lock())
-        with klock:
-            hit = self._cache.get(key)
-            if hit and _time.monotonic() - hit[0] < _SHARED_SECS:
-                return hit[1]
-            rows = self._a.historical_data(*args, **kw)
-            if rows:
-                with self._lock:
-                    if len(self._cache) > 200:
-                        self._cache.clear()
-                    self._cache[key] = (_time.monotonic(), rows)
-            return rows
-
-
-_SHARED_SECS = 3.0
+    @classmethod
+    def get(cls, raw, bar: int, now, build):
+        key = (id(raw), bar, (now - timedelta(seconds=base._FEED_SECS)).strftime('%Y-%m-%d %H:%M'))
+        with cls._lock:
+            hit = cls._made.get(key)
+            if hit is None or hit[0] is not raw:          # `raw` is held beside its frame, so its id stays its own
+                at = _time.monotonic()
+                for k in [k for k, v in cls._made.items() if at - v[2] > _CANDLES_KEEP_SECS]:
+                    del cls._made[k]                      # ...and let go soon after: a read is ~5,000 rows
+                hit = cls._made[key] = (raw, build(), at)
+        return hit[1].copy()
 
 
 class SimpleProfile(base.Profile):
@@ -195,9 +183,23 @@ class SimpleTraderAlgo(StBbRsiAlgo):
 
     # ── the hooks ──────────────────────────────────────────────────────
 
+    def _feed(self, adapter):
+        """The portfolio tabs' 84 threads share one read of the same candles (service/shared_market_reads.py);
+        every other tab reads for itself."""
+        return SharedHistory(adapter) if self.spec.portfolio and adapter is not None else adapter
+
+    def _kite(self):
+        """...and one read of the same prices. Orders never go through this session."""
+        kite = super()._kite()
+        return SharedKite.of(kite) if self.spec.portfolio and kite else kite
+
+    def _candles(self, raw, now):
+        if not self.spec.portfolio or self.spec.kind == 'hs':     # Hull Suite joins its own run-in: a new list each read
+            return super()._candles(raw, now)
+        return _SharedCandles.get(raw, self.spec.bar, now, lambda: super(SimpleTraderAlgo, self)._candles(raw, now))
+
     def _history_rows(self, adapter, today: date) -> List[Dict[str, Any]]:
-        if self.spec.portfolio and adapter is not None:
-            adapter = _SharedReads(adapter)
+        adapter = self._feed(adapter)
         if self.spec.kind == 'hs':
             return self._hull_rows(adapter, today)
         if self.spec.data != 'fut':
@@ -245,6 +247,16 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         super().tick(now)
 
     def _decide(self, day, bars, s):
+        events = self._decide_candle(day, bars, s)
+        if len(bars):
+            end = bars.index[-1] + pd.Timedelta(minutes=self.spec.bar)
+            read_s = (_now().replace(tzinfo=None) - end).total_seconds()
+            for ev in events:
+                if ev['event'] == 'entry' and 'minute' not in ev:
+                    self._closed_at = (ev['trade'].get('n'), end, read_s)
+        return events
+
+    def _decide_candle(self, day, bars, s):
         if self.spec.kind in _INTRA and len(bars):
             # the candle's last minute is read first, as the backtest walks it before the next signal: a level,
             # stop or target in that minute is decided on the minute, not on the whole candle
@@ -333,7 +345,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
     def _today_minutes(self, today: date) -> List[Dict[str, Any]]:
         """Today's 1-minute bars of the series the candles are built from (the same provider chain)."""
         from trading_app.service import multichart_service as mc
-        adapter = mc.algo_provider(f'algo_{self.p.key}', self.username)
+        adapter = self._feed(mc.algo_provider(f'algo_{self.p.key}', self.username))
         sym = (mc.future_symbol(adapter, self.spec.symbol) if self.spec.data == 'fut'
                else mc.resolve_symbol(self.p.symbol))
         if not sym:
@@ -690,6 +702,13 @@ class SimpleTraderAlgo(StBbRsiAlgo):
 
     def _enter(self, t, now, s) -> None:
         super()._enter(t, now, s)
+        closed = getattr(self, '_closed_at', None)
+        if closed and closed[0] == t.get('n') and t['status'] == 'open' and not t.get('pending_entry'):
+            # The backtest buys at that candle's close, so these seconds are most of a "Fill differs" in ⚖ Compare.
+            self._closed_at = None
+            late = (_now().replace(tzinfo=None) - closed[1]).total_seconds()
+            if late < base._STALE_SECS:
+                self._note(f"#{t['n']}: bought {late:.1f} s after the {closed[1]:%H:%M} close (decided at {closed[2]:.1f} s)")
         # 4-5 decide on the NIFTY FUTURE, and the backtest's "Entry Price" is the future's (the signal
         # candle's close); the strike was picked off the index above, which is what the option prices on.
         if self.spec.data == 'fut' and t.get('index_entry') is not None:

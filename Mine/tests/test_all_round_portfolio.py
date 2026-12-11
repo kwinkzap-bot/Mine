@@ -136,7 +136,7 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
             calls.append(a)
             return [{'date': '2026-12-08 09:15:00', 'open': 1, 'high': 1, 'low': 1, 'close': 1, 'volume': 0}]
 
-    algo._SharedReads._cache.clear()
+    algo.SharedHistory._cache.clear()
     from datetime import date
     feed, day = Feed(), date(2026, 12, 8)
     for n in (93, 94, 95):            # three NIFTY 1-minute portfolio rows: one read
@@ -145,7 +145,7 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
     algo.SimpleTraderAlgo('u', algo.SimpleProfile(sim.RETIRED[70]))._history_rows(feed, day)   # not a portfolio's: reads as before
     algo.SimpleTraderAlgo('u', algo.SimpleProfile(sim.RETIRED[71]))._history_rows(feed, day)
     assert len(calls) == 3
-    algo._SharedReads._cache.clear()
+    algo.SharedHistory._cache.clear()
 
 
 # ── brokers ─────────────────────────────────────────────────────────────────
@@ -261,3 +261,40 @@ def test_the_route_takes_start_and_stop(env, monkeypatch):
     r = c.post('/api/algo/strategy-brokers/stop', json={'specs': AR1})
     assert r.status_code == 200 and r.get_json()['enabled'] is False
     assert sbk.overview('u')['strategies'][0].get('running') is False
+
+
+# ── shared reads (2026-12-11) ───────────────────────────────────────────────
+
+def _bars_1m(n=60):
+    from datetime import datetime, timedelta
+    t0 = datetime(2026, 12, 11, 9, 15)
+    return [{'date': t0 + timedelta(minutes=i), 'open': 100 + i, 'high': 101 + i, 'low': 99 + i, 'close': 100.5 + i,
+             'volume': 1} for i in range(n)]
+
+
+def test_portfolio_threads_share_the_candles_but_not_the_frame():
+    from datetime import datetime
+    now, raw = datetime(2026, 12, 11, 10, 15, 4), _bars_1m()
+    algo._SharedCandles._made.clear()
+    a, b = (algo.SimpleTraderAlgo('u', algo.PROFILES[n]) for n in (74, 75))
+    alone = algo.StBbRsiAlgo._candles(a, raw, now)
+    one = a._candles(raw, now)
+    assert one.equals(alone) and len(one)                           # the same candles as the thread would build itself
+    one.iloc[0, 0] = -1.0                                           # a thread may write on its own copy
+    assert a._candles(raw, now).equals(alone)
+    assert algo._SharedCandles.get(raw, a.spec.bar, now, lambda: 1 / 0).equals(alone)     # built once
+    later = datetime(2026, 12, 11, 10, 16, 4)
+    assert a._candles(raw, later).equals(algo.StBbRsiAlgo._candles(a, raw, later))        # never across a minute
+    algo._SharedCandles._made.clear()
+    assert b.spec.portfolio
+
+
+def test_only_the_portfolio_threads_use_the_shared_kite_session(monkeypatch):
+    kite = type('Kite', (), {'access_token': 'tok'})()
+    monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: kite)
+    algo.SharedKite._books.clear()
+    assert isinstance(algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite(), algo.SharedKite)
+    assert algo.SimpleTraderAlgo('u', algo.PROFILES[2])._kite() is kite
+    algo.SharedKite._books.clear()
+    monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: None)
+    assert algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite() is None
