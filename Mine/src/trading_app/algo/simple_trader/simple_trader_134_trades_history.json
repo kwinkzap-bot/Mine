@@ -1,0 +1,45 @@
+[
+  {
+    "date": "2026-12-11",
+    "n": 1,
+    "mode": "paper",
+    "side": "Long",
+    "signal_bar": "2026-12-11 14:03:00",
+    "signal": {
+      "rsi": 72.9,
+      "close": 64458.7,
+      "supertrend": 64314.12,
+      "bb_band": 64430.55,
+      "pivot": "R1",
+      "pivot_level": 64309.75,
+      "cci": 243.3,
+      "cpr_width": 0.285
+    },
+    "index_entry": 64483.55,
+    "entry_time": "14:06",
+    "index_exit": 64426.85,
+    "exit_time": "14:30",
+    "result": "SuperTrend stop",
+    "strike": 65900,
+    "option_type": "CE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 512.4,
+        "exit": 465.35,
+        "pnl": -1411.5,
+        "exit_reason": null,
+        "entry_time": "14:06:06",
+        "exit_time": "14:30:57",
+        "charges": 103.0,
+        "net": -1514.5
+      }
+    },
+    "pnl": -1411.5,
+    "charges": 103.0,
+    "net": -1514.5,
+    "unconfirmed": null
+  }
+]

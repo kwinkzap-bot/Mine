@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "FEDERALBNK",
+    "direction": "BUY",
+    "qty": 1453,
+    "entry_price": 343.95,
+    "exit_price": 346.0,
+    "sl_price": 339.9,
+    "target_price": 349.6,
+    "pnl": 2978.65,
+    "reason": "Time Exit",
+    "entry_time": "2026-12-11T10:50:44.448425",
+    "exit_time": "2026-12-11T15:05:04.898892",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-11"
+  },
+  {
     "symbol": "KPITTECH",
     "direction": "BUY",
     "qty": 875,

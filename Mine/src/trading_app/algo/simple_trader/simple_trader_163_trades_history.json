@@ -1,0 +1,86 @@
+[
+  {
+    "date": "2026-12-11",
+    "n": 1,
+    "mode": "paper",
+    "side": "Short",
+    "signal_bar": "2026-12-11 10:15:00",
+    "signal": {
+      "rsi": null,
+      "close": 83714.2,
+      "level": 83714.2,
+      "stop": 83974.0,
+      "slow": 84592.43,
+      "medium": 83876.69,
+      "fast": 83748.43
+    },
+    "index_entry": 83709.89,
+    "entry_time": "10:30",
+    "index_exit": 83964.83,
+    "exit_time": "12:20",
+    "result": "Stop Loss",
+    "strike": 83400,
+    "option_type": "PE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 503.9,
+        "exit": 378.0,
+        "pnl": -2518.0,
+        "exit_reason": null,
+        "entry_time": "10:30:04",
+        "exit_time": "12:20:24",
+        "charges": 103.0,
+        "net": -2621.0
+      }
+    },
+    "pnl": -2518.0,
+    "charges": 103.0,
+    "net": -2621.0,
+    "unconfirmed": null
+  },
+  {
+    "date": "2026-12-11",
+    "n": 3,
+    "mode": "paper",
+    "side": "Long",
+    "signal_bar": "2026-12-11 12:45:00",
+    "signal": {
+      "rsi": null,
+      "close": 84400.18,
+      "level": 84467.35,
+      "stop": 84018.76,
+      "slow": 84384.13,
+      "medium": 83653.16,
+      "fast": 83899.5
+    },
+    "index_entry": 84493.7,
+    "entry_time": "13:30",
+    "index_exit": 84558.82,
+    "exit_time": "15:15",
+    "result": "Time Exit",
+    "strike": 85000,
+    "option_type": "CE",
+    "legs": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": null,
+        "entry": 480.6,
+        "exit": 482.1,
+        "pnl": 30.0,
+        "exit_reason": null,
+        "entry_time": "13:30:04",
+        "exit_time": "15:15:00",
+        "charges": 103.0,
+        "net": -73.0
+      }
+    },
+    "pnl": 30.0,
+    "charges": 103.0,
+    "net": -73.0,
+    "unconfirmed": null
+  }
+]
