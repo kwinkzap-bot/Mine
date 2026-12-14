@@ -1,0 +1,457 @@
+"""🧱 CPR Stack Reversal — three CPRs touching, today's narrow, a reversal off it (2026-12-14).
+
+The user's rule: "three CPR touch each other / very near → good for reversal. Timeframe 5 min and
+1 hour. Last 2 CPR any, current CPR narrow. Check box: exclude if more than 3 touch (adjustment).
+SL SuperTrend."
+
+What is read here (the ask left these open — each is a box on the page):
+
+* **CPR** of a period from the one before: P = (H + L + C) / 3, BC = (H + L) / 2, TC = 2P − BC, the zone
+  = [min(BC, TC), max(BC, TC)], width % = |TC − BC| / P × 100. The timeframe picks the period (`CPR_BY_TF`,
+  the user's rule): 5-minute candles read the DAILY CPRs, 1-hour candles the WEEKLY ones (this week's, last
+  week's, the week before's).
+* **Three touching**: today's CPR and yesterday's, and yesterday's and the day before's, overlap or sit
+  within `near_pct` (0.1 %) of the price of each other (the gap between the two zones).
+* **Narrow**: today's width < `narrow_pct` (0.15 % — the user asked for a little narrower than the 0.2 % the other CPR backtests use).
+  The two earlier CPRs may be any width.
+* **Exclude more than 3** (`exclude_more`, default on): the CPR before those three ALSO touching the
+  third (4+ in a row — a long adjustment) skips the day.
+* **Entry = breakout (default since 2026-12-14, the user's ADANIENT 1-hour chart of Oct 2020)**: on a day the stack
+  qualifies, a candle CLOSING above both R1 (2P − prev low) and the previous period's high → BUY; below both S1
+  (2P − prev high) and the previous low → SELL; the candle before closed on the near side. The period is the
+  CPR's: 5 min = the previous DAY's high / low and the daily R1 / S1, 1 hour = the previous WEEK's and the weekly
+  R1 / S1. `entry_rule='reversal'` keeps the first rule:
+* **Reversal**: a candle that comes from above the CPR (the candle before closed above TC, or it opened
+  above on the first candle of the day), trades into the zone (low ≤ top + `tol_pct`) and CLOSES back
+  above it → BUY; the mirror from below → SELL. `st_agree` (default on): a BUY only while the candle
+  closes above the SuperTrend line (a SELL below), so the stop is not already crossed at entry.
+* **Entry** at that candle's close; **stop** = a later candle closing beyond SuperTrend(`st_period`,
+  `st_mult`) on the same candles; optional target `rr` × (entry − the line at entry), touched on the
+  1-minute bars; square-off `square_off` (15:15). One trade at a time, `max_trades` a day, signals
+  whose candle closes `entry_start` … `entry_end`.
+* **1 hour / weekly CPR is positional** (`positional`, set by `tf_rule`): no square-off — held across sessions
+  until a 1-hour candle closes beyond SuperTrend (or the target); one trade at a time across days; a trade
+  still held when the data ends is 'Still Open' at the last close.
+
+Pure: candles in, trades out (index points). The route prices them on the option.
+"""
+from __future__ import annotations
+
+import itertools
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+from trading_app.Backtest.st_bb_rsi_engine import supertrend
+
+INTERVALS = {'5minute': 5, '60minute': 60}
+# The CPR each timeframe reads (the user, 2026-12-14): 5-minute candles → the DAILY CPRs, 1-hour → the WEEKLY CPRs.
+CPR_BY_TF = {'5minute': 'day', '60minute': 'week'}
+# …and 1 hour / weekly is a POSITIONAL trade (the user, same day): held across sessions until the SuperTrend stop (or the
+# target), no square-off; the route books it on an option held and rolled across expiries (attach_positional_legs).
+POSITIONAL_TF = {'60minute'}
+# A positional trade buys an expiry at least this many sessions after the entry (a week): with 1, NIFTY 2026-02-23 10:15 bought
+# the 24 Feb weekly the day before it expired and the premium went 259.55 → 13.25 overnight.
+POSITIONAL_MIN_SESSIONS = 5
+
+
+def tf_rule(timeframe: str) -> Dict[str, Any]:
+    """What the timeframe fixes: the CPR period and whether the trade is held overnight."""
+    return {'cpr_period': CPR_BY_TF[timeframe], 'positional': timeframe in POSITIONAL_TF}
+DEFAULTS: Dict[str, Any] = {
+    'cpr_period': 'day', 'near_pct': 0.1, 'narrow_pct': 0.15, 'exclude_more': True,
+    'tol_pct': 0.02, 'direction': 'both', 'st_agree': True,
+    'st_period': 10, 'st_mult': 3.0, 'rr': 0.0,
+    'entry_start': '09:20', 'entry_end': '14:30', 'square_off': '15:15', 'max_trades': 1,
+    'positional': False, 'entry_rule': 'break',
+}
+
+# ⚡ Find Best Params: every combination of these (the timeframe too, 5 min and 1 hour); the page's CPR period,
+# entry window and square-off are the rule. Ranked on Score = (net ₹ ÷ max DD ₹) × (win % ÷ 50) on the option.
+SWEEP_GRID: Dict[str, Tuple] = {
+    # 0.35 / 0.5 and narrow 0.5: WEEKLY CPRs (1 hour) sit further apart and are wider — ADANIENT's Oct 2020 breakout
+    # (the user's chart) stacked at 0.31 % apart, 0.48 % wide
+    'near_pct': (0.05, 0.1, 0.15, 0.25, 0.35, 0.5),
+    'narrow_pct': (0.1, 0.15, 0.2, 0.3, 0.5),
+    'exclude_more': (True, False),
+    'tol_pct': (0.0, 0.02, 0.05),
+    'direction': ('both', 'buy', 'sell'),
+    'st_agree': (True, False),
+    'st': ((10, 3.0), (10, 2.0), (7, 3.0)),
+    'rr': (0.0, 1.5, 2.0, 3.0),
+    'max_trades': (1, 2),
+}
+SWEEP_TIMEFRAMES = ('5minute', '60minute')
+MIN_TRADES = 8
+# WEEKLY CPRs (1 hour) are 5-10× wider and further apart than daily ones: at the daily steps the stack held on 1 of 363
+# ADANIENSOL weeks (2020-26) and no setting reached 8 trades. These steps give ~10-40 trades in 7 years
+# (NIFTY 0.5 / 1.0: 31, RELIANCE 19, SBIN 16, ADANIENSOL 10), and a weekly row needs only MIN_TRADES_BY_TF trades.
+SWEEP_GRID_BY_TF: Dict[str, Dict[str, Tuple]] = {
+    '60minute': {'near_pct': (0.25, 0.5, 0.75, 1.0, 1.5), 'narrow_pct': (0.5, 0.75, 1.0, 1.5, 2.0)},
+}
+MIN_TRADES_BY_TF = {'5minute': MIN_TRADES, '60minute': 4}
+# The page's Very near / Narrow below when the timeframe is picked (the engine's own DEFAULTS are the daily ones).
+TF_PAGE_DEFAULTS = {'5minute': {'near_pct': 0.1, 'narrow_pct': 0.15}, '60minute': {'near_pct': 0.5, 'narrow_pct': 1.0}}
+
+
+def cpr_of(h: float, l: float, c: float) -> Dict[str, float]:
+    p = (h + l + c) / 3.0
+    bc = (h + l) / 2.0
+    tc = 2.0 * p - bc
+    return {'pivot': p, 'bc': bc, 'tc': tc, 'top': max(bc, tc), 'bot': min(bc, tc),
+            'width_pct': abs(tc - bc) / p * 100.0 if p else 0.0,
+            # classic floor pivots, and the high / low of the period the CPR is built from (the previous day / week)
+            'r1': 2.0 * p - l, 's1': 2.0 * p - h, 'ph': h, 'pl': l}
+
+
+def gap_pct(a: Dict[str, float], b: Dict[str, float]) -> float:
+    """How far apart two CPR zones are, % of price; ≤ 0 = they overlap."""
+    gap = max(a['bot'], b['bot']) - min(a['top'], b['top'])
+    return gap / a['pivot'] * 100.0
+
+
+def touching(a: Dict[str, float], b: Dict[str, float], near_pct: float) -> bool:
+    return gap_pct(a, b) <= near_pct + 1e-12
+
+
+def period_key(ts: pd.Timestamp, cpr_period: str) -> str:
+    if cpr_period == 'week':
+        iso = ts.isocalendar()
+        return f'{iso[0]}-W{iso[1]:02d}'
+    return ts.strftime('%Y-%m-%d')
+
+
+def period_cprs(minutes: pd.DataFrame, cpr_period: str = 'day') -> Dict[str, Dict[str, Any]]:
+    """{period key: {'cpr': CPR built from the period before, 'prev': [the 3 earlier CPRs, newest first]}}
+    from the session's 1-minute bars (09:15-15:29)."""
+    m = minutes
+    hm = m.index.hour * 60 + m.index.minute
+    m = m[(hm >= 9 * 60 + 15) & (hm <= 15 * 60 + 29)]
+    keys = [period_key(ts, cpr_period) for ts in m.index]
+    g = m.groupby(keys, sort=True).agg(high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
+    order = list(g.index)
+    cprs: List[Optional[Dict[str, float]]] = [None]
+    for k in range(1, len(order)):
+        r = g.iloc[k - 1]
+        cprs.append(cpr_of(float(r['high']), float(r['low']), float(r['close'])))
+    out: Dict[str, Dict[str, Any]] = {}
+    for k, key in enumerate(order):
+        prev = [cprs[j] for j in range(k - 1, max(-1, k - 4), -1)]
+        out[key] = {'cpr': cprs[k], 'prev': prev}
+    return out
+
+
+def qualify(entry: Optional[Dict[str, Any]], near_pct: float, narrow_pct: float, exclude_more: bool) -> Optional[str]:
+    """None when the period's CPR stack qualifies, else why not."""
+    if not entry:
+        return 'no history'
+    c, prev = entry['cpr'], entry['prev']
+    if c is None or len(prev) < 2 or prev[0] is None or prev[1] is None:
+        return 'no history'
+    if c['width_pct'] >= narrow_pct:
+        return 'not narrow'
+    if not (touching(c, prev[0], near_pct) and touching(prev[0], prev[1], near_pct)):
+        return 'not touching'
+    if exclude_more and len(prev) > 2 and prev[2] is not None and touching(prev[1], prev[2], near_pct):
+        return 'more than 3'
+    return None
+
+
+class Prep:
+    """What every run on one set of candles shares: the arrays, each session's candles, the CPRs and the
+    SuperTrend lines (built once per length / factor)."""
+
+    def __init__(self, bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int, cpr_period: str = 'day'):
+        bars = bars.sort_index()
+        self.idx = bars.index
+        self.o, self.h, self.l, self.c = (bars[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
+        self.step = pd.Timedelta(minutes=bar_minutes)
+        self.days = np.array([ts.strftime('%Y-%m-%d') for ts in self.idx])
+        ends = self.idx + self.step
+        # a candle's close, never past the session's: the 1-hour candle from 15:15 closes at 15:30, not 16:15
+        self.endm = np.minimum(np.asarray(ends.hour * 60 + ends.minute, dtype=int), SESSION_CLOSE)
+        self.mi = minutes.index
+        self.mh, self.ml = minutes['high'].to_numpy(float), minutes['low'].to_numpy(float)
+        self.cpr_period = cpr_period
+        self.cprs = period_cprs(minutes, cpr_period)
+        self.day_range: Dict[str, Tuple[int, int]] = {}
+        for k, d in enumerate(self.days):
+            a, _b = self.day_range.get(d, (k, k))
+            self.day_range[d] = (a, k + 1)
+        self.day_key = {d: period_key(self.idx[a], cpr_period) for d, (a, _b) in self.day_range.items()}
+        self._lines: Dict[Tuple[int, float], np.ndarray] = {}
+
+    def line(self, period: int, mult: float) -> np.ndarray:
+        k = (int(period), float(mult))
+        if k not in self._lines:
+            self._lines[k] = supertrend(self.h, self.l, self.c, k[0], k[1])[0]
+        return self._lines[k]
+
+    def sessions(self, start: str, end: str) -> List[str]:
+        return [d for d in self.day_range if start <= d <= end]
+
+
+SESSION_CLOSE = 15 * 60 + 30
+
+
+def _hm(s: str) -> int:
+    return int(s[:2]) * 60 + int(s[3:5])
+
+
+def _walk(pr: Prep, p: Dict[str, Any], days: List[str], excluded: Optional[List[Dict[str, Any]]] = None,
+          event_for: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """The rule on the sessions `days` that qualify (the caller has checked the CPR stack). Per session the
+    signal candles and each exit are found with numpy; the decisions are candle for candle the rule's."""
+    tol = float(p['tol_pct']) / 100.0
+    rr = float(p['rr'] or 0)
+    direction = p['direction']
+    line = pr.line(p['st_period'], p['st_mult'])
+    o, h, l, c, idx, step = pr.o, pr.h, pr.l, pr.c, pr.idx, pr.step
+    endm = pr.endm
+    e_from, e_until, sq = _hm(p['entry_start']), _hm(p['entry_end']), p['square_off']
+    sqm = _hm(sq)
+    max_tr, agree = int(p['max_trades']), bool(p['st_agree'])
+    can_buy, can_sell = direction in ('both', 'buy'), direction in ('both', 'sell')
+    positional = bool(p.get('positional'))
+    breakout = p.get('entry_rule', 'break') == 'break'
+    if positional:                                        # held across sessions: the stop is read on every later candle
+        with np.errstate(invalid='ignore'):
+            all_long, all_short = c < line, c > line
+        last = len(c) - 1
+    trades: List[Dict[str, Any]] = []
+    ev_seen: set = set()
+    busy_until = -1                                       # positional: the bar the open trade exits on
+    for day in days:
+        a, b = pr.day_range[day]
+        if b - a < 2:
+            continue
+        key = pr.day_key[day]
+        z = pr.cprs[key]['cpr']
+        top, bot = z['top'], z['bot']
+        cc, ln = c[a:b], line[a:b]
+        came = np.concatenate(([o[a]], cc[:-1]))
+        # Positional (1 hour): any candle may enter, the day's last one (15:15 → 15:30) too — the trade is held
+        # overnight, so neither the intraday "entries until" nor "nothing left to hold today" applies.
+        ok = np.isfinite(ln) & (endm[a:b] >= e_from) & ((endm[a:b] <= e_until) | positional)
+        if not positional:
+            ok[-1] = False                                # nothing left to hold after the day's last candle
+        if breakout:                                      # closes through R1 AND the previous high (S1 AND the low)
+            up, dn = max(z['r1'], z['ph']), min(z['s1'], z['pl'])
+            buy = (came <= up) & (cc > up) & ok if can_buy else np.zeros(b - a, bool)
+            sell = (came >= dn) & (cc < dn) & ok if can_sell else np.zeros(b - a, bool)
+        else:                                             # reversal off the CPR
+            up, dn = top, bot
+            buy = (came > top) & (l[a:b] <= top * (1 + tol)) & (cc > top) & ok if can_buy else np.zeros(b - a, bool)
+            sell = (came < bot) & (h[a:b] >= bot * (1 - tol)) & (cc < bot) & ok if can_sell else np.zeros(b - a, bool)
+        with np.errstate(invalid='ignore'):
+            if agree:
+                buy &= cc > ln
+                sell &= cc < ln
+            stop_long, stop_short = cc < ln, cc > ln
+        sell &= ~buy                                      # a candle that is both reads as the BUY
+        sq_hit = endm[a:b] >= sqm
+        sq_hit[-1] = True
+        cand = np.nonzero(buy | sell)[0]
+        taken, free_from = 0, 0
+        for j in cand:
+            if taken >= max_tr:
+                break
+            if j < free_from or a + int(j) <= busy_until or (positional and a + int(j) >= last):
+                continue
+            i = a + int(j)
+            long = bool(buy[j])
+            side = 'BUY' if long else 'SELL'
+            entry_ts = idx[i].normalize() + pd.Timedelta(minutes=int(endm[i]))      # the candle's close (≤ 15:30)
+            px = c[i]
+            risk = abs(px - line[i])
+            target = (px + rr * risk if long else px - rr * risk) if rr > 0 and risk > 0 else None
+            if positional:
+                out = np.nonzero((all_long if long else all_short)[i + 1:])[0]
+                if out.size:
+                    exit_k, reason = i + 1 + int(out[0]), 'ST stop'
+                else:                                     # still held when the data ends
+                    exit_k, reason = last, 'Still Open'
+            else:
+                stop = stop_long if long else stop_short
+                out = np.nonzero((stop | sq_hit)[j + 1:])[0]
+                ek = int(j + 1 + out[0])                  # sq_hit[-1] guarantees one
+                exit_k = a + ek
+                reason = 'ST stop' if stop[ek] else f'Square-off {sq}'
+            exit_px = c[exit_k]
+            exit_ts, intrabar = None, False
+            if target is not None:
+                ma = pr.mi.searchsorted(idx[i + 1])
+                mb = pr.mi.searchsorted(idx[exit_k] + step)
+                hit = np.nonzero(pr.mh[ma:mb] >= target)[0] if long else np.nonzero(pr.ml[ma:mb] <= target)[0]
+                if hit.size:
+                    exit_ts, intrabar = pr.mi[ma + int(hit[0])], True
+                    exit_k = int(idx.searchsorted(exit_ts, side='right')) - 1
+                    exit_px, reason = target, 'Target'
+            if exit_ts is None:
+                exit_ts = idx[exit_k] + step
+                if positional:                            # the session's last candle closes at 15:30, not 16:15
+                    if exit_ts.strftime('%H:%M') > '15:30':
+                        exit_ts = pd.Timestamp(f"{idx[exit_k].strftime('%Y-%m-%d')} 15:30:00")
+                elif exit_ts.strftime('%H:%M') > sq:
+                    exit_ts = pd.Timestamp(f'{day} {sq}:00')
+            pnl = (exit_px - px) if long else (px - exit_px)
+            t = {
+                'signal_date': idx[i].strftime('%Y-%m-%d %H:%M'),
+                'entry_time': entry_ts.strftime('%Y-%m-%d %H:%M:%S'),
+                'exit_time': exit_ts.strftime('%Y-%m-%d %H:%M:%S'),
+                'direction': side, 'type': 'Long' if long else 'Short',
+                'entry_price': round(px, 2), 'exit_price': round(float(exit_px), 2), 'level': round(px, 2),
+                'sl_price': round(float(line[i]), 2),
+                'target_price': round(target, 2) if target is not None else None,
+                'pnl': round(pnl, 2), 'pnl_pct': round(pnl / px * 100, 2) if px else 0.0,
+                'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
+                'exit_reason': reason,
+                'days_held': (exit_ts.normalize() - entry_ts.normalize()).days,
+                'positional': positional,
+                'intrabar_entry': False, 'intrabar_exit': intrabar,
+                'entry_rule': 'break' if breakout else 'reversal',
+                'break_level': round(up if long else dn, 2),
+                'r1': round(z['r1'], 2), 's1': round(z['s1'], 2), 'prev_high': round(z['ph'], 2),
+                'prev_low': round(z['pl'], 2),
+                'cpr_top': round(top, 2), 'cpr_bot': round(bot, 2), 'cpr_width_pct': round(z['width_pct'], 3),
+                'cpr_gaps': [round(gap_pct(z, pr.cprs[key]['prev'][0]), 3),
+                             round(gap_pct(pr.cprs[key]['prev'][0], pr.cprs[key]['prev'][1]), 3)],
+            }
+            ev = event_for(t['entry_time']) if event_for else None
+            if ev:
+                from trading_app.Backtest.event_blackout_filter import reason as _ev_reason
+                t['event_blackout'] = _ev_reason(ev)
+                wkey = (day, ev.get('from'), side)     # one set-aside per side per window; it holds no slot
+                if excluded is not None and wkey not in ev_seen:
+                    ev_seen.add(wkey)
+                    excluded.append(t)
+                continue
+            trades.append(t)
+            taken += 1
+            free_from = exit_k - a + 1
+            busy_until = exit_k
+    return trades
+
+
+def qualified_days(pr: Prep, start: str, end: str, near_pct: float, narrow_pct: float, exclude_more: bool,
+                   stats: Optional[Dict[str, Any]] = None) -> List[str]:
+    out, why = [], []
+    for d in pr.sessions(start, end):
+        w = qualify(pr.cprs.get(pr.day_key[d]), near_pct, narrow_pct, exclude_more)
+        why.append(w)
+        if w is None:
+            out.append(d)
+    if stats is not None:
+        stats.update({'sessions': len(why), 'qualified_days': len(out), 'not_narrow': why.count('not narrow'),
+                      'not_touching': why.count('not touching'), 'more_than_3': why.count('more than 3')})
+    return out
+
+
+def explain_no_trades(pr: Prep, start: str, end: str, p: Dict[str, Any]) -> str:
+    """Why a run booked nothing, in words: how many days (weeks) the stack held and what failed, and — when the
+    stack never held — the loosest thresholds that would have found one."""
+    p = {**DEFAULTS, **{k: v for k, v in p.items() if v is not None}}
+    unit = 'weeks' if p['cpr_period'] == 'week' else 'days'
+    st: Dict[str, Any] = {}
+    days = qualified_days(pr, start, end, float(p['near_pct']), float(p['narrow_pct']), bool(p['exclude_more']), st)
+    n_per = len({pr.day_key[d] for d in pr.sessions(start, end)})
+    if not st.get('sessions'):
+        return f'No candles between {start} and {end}.'
+    if days:
+        q = len({pr.day_key[d] for d in days})
+        what = ('closed through R1 + the previous high (or S1 + the previous low)'
+                if p.get('entry_rule', 'break') == 'break' else 'bounced off the CPR')
+        return (f'The 3 CPRs stacked on {q} of {n_per} {unit}, but no candle there {what}'
+                + (' on the SuperTrend side' if p['st_agree'] else '') + ' inside the entry window.')
+    why = (f"The 3 CPRs never stacked: of {n_per} {unit}, the current CPR was not narrow (< {p['narrow_pct']} %) in "
+           f"{st['not_narrow']} sessions, not touching (within {p['near_pct']} %) in {st['not_touching']}"
+           + (f", more than 3 touching in {st['more_than_3']}" if p['exclude_more'] else '') + '.')
+    for near, narrow in ((0.25, 0.3), (0.35, 0.5), (0.5, 0.5), (0.5, 0.75), (0.5, 1.0), (1.0, 1.0), (1.0, 1.5), (1.5, 2.0)):
+        if near < p['near_pct'] and narrow < p['narrow_pct']:
+            continue
+        k = qualified_days(pr, start, end, max(near, p['near_pct']), max(narrow, p['narrow_pct']), bool(p['exclude_more']))
+        if k:
+            q = len({pr.day_key[d] for d in k})
+            why += (f" With Very near {max(near, p['near_pct'])} % and Narrow below {max(narrow, p['narrow_pct'])} % "
+                    f"it stacks on {q} {unit}" + (' — weekly CPRs sit further apart and are wider than daily ones.'
+                                                  if unit == 'weeks' else '.'))
+            break
+    return why
+
+
+def run(bars: pd.DataFrame, minutes: pd.DataFrame, start: str, end: str, bar_minutes: int,
+        excluded: Optional[List[Dict[str, Any]]] = None, event_for=None,
+        stats: Optional[Dict[str, Any]] = None, prep: Optional[Prep] = None, **params) -> List[Dict[str, Any]]:
+    """Trades (index points) on `bars` (open/high/low/close, DatetimeIndex = candle start) for sessions
+    `start` … `end`. `minutes` = the 1-minute bars (CPRs and target touches). An entry inside an RBI-day
+    window (`event_for`) goes to `excluded` and takes no slot."""
+    p = {**DEFAULTS, **{k: v for k, v in params.items() if v is not None}}
+    pr = prep or Prep(bars, minutes, bar_minutes, p['cpr_period'])
+    days = qualified_days(pr, start, end, float(p['near_pct']), float(p['narrow_pct']), bool(p['exclude_more']), stats)
+    return _walk(pr, p, days, excluded, event_for)
+
+
+def combos(entry_rule: str = 'break', timeframe: str = '5minute') -> List[Dict[str, Any]]:
+    """Every SWEEP_GRID combination (the timeframe's own steps where SWEEP_GRID_BY_TF has them); under the
+    breakout entry the touch tolerance is not read, so only 0."""
+    grid = {**SWEEP_GRID, **SWEEP_GRID_BY_TF.get(timeframe, {})}
+    if entry_rule == 'break':
+        grid['tol_pct'] = (0.0,)
+    keys = list(grid)
+    out = []
+    for vals in itertools.product(*(grid[k] for k in keys)):
+        d = dict(zip(keys, vals))
+        st = d.pop('st')
+        d['st_period'], d['st_mult'] = st
+        out.append(d)
+    return out
+
+
+def trade_key(t: Dict[str, Any]) -> Tuple:
+    return (t['entry_time'], t['direction'], t['exit_time'], t['exit_price'])
+
+
+def sweep(pr: Prep, start: str, end: str, base: Dict[str, Any], event_for=None, progress=None
+          ) -> Tuple[List[Tuple[Dict[str, Any], List[Tuple]]], Dict[Tuple, Dict[str, Any]]]:
+    """([(combo, [trade keys])] for every SWEEP_GRID combo on one timeframe, {trade key: trade}) — each
+    trade (index points) kept once, so the route prices every unique trade on the option once."""
+    qcache: Dict[Tuple, List[str]] = {}
+    out, trades = [], {}
+    cs = combos(base.get('entry_rule', DEFAULTS['entry_rule']),
+                '60minute' if base.get('cpr_period') == 'week' else '5minute')
+    for n, d in enumerate(cs, 1):
+        p = {**DEFAULTS, **base, **d}
+        q = (p['near_pct'], p['narrow_pct'], p['exclude_more'])
+        if q not in qcache:
+            qcache[q] = qualified_days(pr, start, end, *q)
+        tr = _walk(pr, p, qcache[q], None, event_for) if qcache[q] else []
+        keys = []
+        for t in tr:
+            k = trade_key(t)
+            trades.setdefault(k, t)
+            keys.append(k)
+        out.append((d, keys))
+        if progress and n % 200 == 0:
+            progress(n, len(cs))
+    return out, trades
+
+
+def score(rupees: List[float]) -> Dict[str, Any]:
+    """Board figures of one combo's trade ₹ (entry order)."""
+    n = len(rupees)
+    if not n:
+        return {'trades': 0}
+    arr = np.asarray(rupees, float)
+    eq = np.cumsum(arr)
+    dd = float(np.max(np.maximum.accumulate(np.concatenate(([0.0], eq)))[1:] - eq)) if n else 0.0
+    dd = max(dd, 0.0)
+    wins = int((arr > 0).sum())
+    gw, gl = float(arr[arr > 0].sum()), float(-arr[arr < 0].sum())
+    net = float(arr.sum())
+    win = wins / n * 100
+    sc = (net / dd if dd > 0 else (net if net > 0 else 0.0)) * (win / 50.0)
+    half = n // 2
+    return {'trades': n, 'win': round(win, 1), 'net': round(net), 'dd': round(dd), 'worst': round(float(arr.min())),
+            'pf': round(gw / gl, 2) if gl else None, 'score': round(sc, 2),
+            'h1': round(float(arr[:half].sum())), 'h2': round(float(arr[half:].sum()))}

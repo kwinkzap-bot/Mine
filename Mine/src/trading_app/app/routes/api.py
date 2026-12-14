@@ -11632,6 +11632,369 @@ def run_index_contrib_backtest_api():
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
+# ── 🧱 CPR Stack Reversal (⛏️ Mine, 2026-12-14) ─────────────────────────────────────
+# Three CPRs touching (today's, yesterday's, the day before's — or weeks), today's narrow, a candle rejecting the
+# CPR → BUY above it / SELL below it, out on a candle closing beyond SuperTrend. Backtest/cpr_stack_engine.py.
+# Index candles from the 1-minute store (5 / 60 minutes), booked on the ≈₹250 (NIFTY) / ≈₹500 CE / PE through
+# attach_option_legs, as the 3 SuperTrend intraday run. Polled on /backtest/triple-supertrend/status/<id>.
+_INDEX_SYMBOLS_CS = {'NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX', 'NIFTYNXT50'}
+
+
+def _cs_lot(symbol: str) -> int:
+    """The lot when the option pricing did not say one: the NFO dump's (a stock's own), else NIFTY's 65."""
+    try:
+        return int(_fno_lot_sizes().get(symbol) or 65)
+    except Exception:
+        return 65
+
+
+def _cs_params(data: dict) -> dict:
+    from trading_app.Backtest.cpr_stack_engine import DEFAULTS
+    p = dict(DEFAULTS)
+    num = lambda k, lo, hi: min(hi, max(lo, float(data[k]))) if data.get(k) not in (None, '') else p[k]
+    flag = lambda k: (data[k] if isinstance(data[k], bool) else str(data[k]).lower() in ('1', 'true', 'yes')) \
+        if k in data else p[k]
+    hm = lambda k: str(data.get(k) or p[k])[:5]
+    p.update(near_pct=num('near_pct', 0, 5), narrow_pct=num('narrow_pct', 0.01, 5),
+             exclude_more=flag('exclude_more'), tol_pct=num('tol_pct', 0, 1),
+             direction=data.get('direction') if data.get('direction') in ('both', 'buy', 'sell') else p['direction'],
+             st_agree=flag('st_agree'), st_period=int(num('st_period', 2, 50)), st_mult=num('st_mult', 0.5, 10),
+             entry_rule=data.get('entry_rule') if data.get('entry_rule') in ('break', 'reversal') else p['entry_rule'],
+             rr=num('rr', 0, 10), entry_start=hm('entry_start'), entry_end=hm('entry_end'),
+             square_off=hm('square_off'), max_trades=int(num('max_trades', 1, 10)))
+    for k in ('entry_start', 'entry_end', 'square_off'):
+        if not re.fullmatch(r'\d\d:\d\d', p[k]):
+            raise ValueError(f'{k} must be HH:MM')
+    if not ('09:15' < p['entry_start'] <= p['entry_end'] < p['square_off'] <= '15:29'):
+        raise ValueError('Entries from / until must be in the session (from ≤ until) and before the square-off')
+    return p
+
+
+@api_bp.route('/backtest/cpr-stack', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_cpr_stack_backtest_api():
+    """Start a CPR Stack Reversal backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    Body: start_date, end_date; symbol (NIFTY, or any F&O stock — booked on its ATM option); timeframe '5minute'
+    (daily CPRs) | '60minute' (weekly CPRs);
+    near_pct (0.1); narrow_pct (0.15); exclude_more (true); tol_pct (0.02); direction 'both' | 'buy' | 'sell';
+    st_agree (true); st_period (10); st_mult (3); rr (0 = no target); entry_start ('09:20'); entry_end ('14:30');
+    square_off ('15:15'); max_trades (1); lots (1). See Backtest/cpr_stack_engine.py."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = str(data.get('start_date') or '2023-01-01')[:10]
+    end = str(data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    try:
+        datetime.strptime(start, '%Y-%m-%d'), datetime.strptime(end, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Dates must be YYYY-MM-DD'}), 400
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    from trading_app.Backtest import cpr_stack_engine as cse
+    timeframe = str(data.get('timeframe') or '5minute')
+    if timeframe not in cse.INTERVALS:
+        return jsonify({'success': False, 'error': 'Timeframe is 5minute or 60minute'}), 400
+    try:
+        params = _cs_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    params.update(cse.tf_rule(timeframe))     # 5 min → daily CPR, intraday; 1 hour → weekly CPR, positional
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+    symbol = str(data.get('symbol') or 'NIFTY').strip().upper()
+    if not _tst_intraday_symbol_ok(symbol):
+        return jsonify({'success': False, 'error': 'Runs on one index (NIFTY, BANKNIFTY, SENSEX …) or one F&O stock.'}), 400
+    fyers = get_fyers_adapter()
+    if fyers is None:
+        return jsonify({'success': False, 'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    bar_minutes = cse.INTERVALS[timeframe]
+    token = _sp_instrument_token(fyers, symbol)
+    # A weekly CPR needs four earlier weeks of sessions, the SuperTrend its run-in: 60 days.
+    minutes, candles_df, _junk, _n = _sbr_load_bars(fyers, token, symbol, start, end, timeframe, warmup_days=60)
+    if minutes is None:
+        return jsonify({'success': False, 'error': 'No 1-minute candles stored for that range.'}), 404
+    bars = candles_df.set_index('date').sort_index()
+    ev_out: list = []
+    stats: dict = {}
+    prep = cse.Prep(bars, minutes, bar_minutes, params['cpr_period'])
+    trades = cse.run(None, minutes, start, end, bar_minutes, excluded=ev_out, event_for=_ebf.event_for,
+                     stats=stats, prep=prep, **params)
+    no_trades = None if trades or ev_out else cse.explain_no_trades(prep, start, end, params)
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': len(trades), 'unit': 'option legs'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs, brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+
+        def _progress(done, total):
+            task['progress'] = {'done': done, 'total': total, 'unit': 'option legs'}
+        try:
+            warning = None
+            sessions = sorted(set(minutes.index.date))
+            now = datetime.now()
+            in_market = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (15, 45)
+            underlying = 0
+            try:
+                legs = [dict(t, _k=n) for n, t in enumerate(trades + ev_out)]
+                if params['positional']:      # 1 hour: held across sessions, rolled at expiry
+                    from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
+                    priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol), _progress,
+                                                          calendar=sessions, cache_only=in_market,
+                                                          min_sessions=cse.POSITIONAL_MIN_SESSIONS)
+                else:
+                    priced, info = attach_option_legs(symbol, legs, _tst_premium(symbol), bar_minutes,
+                                                      _progress, calendar=sessions, index_minutes=minutes,
+                                                      cache_only=in_market)
+                lot = int(info.get('lot') or _cs_lot(symbol))
+                basis = 'option'
+                # A trade with no option candles is booked on the stock's (index's) own price × lot, not dropped.
+                got = {t['_k'] for t in priced}
+                for t in legs:
+                    if t['_k'] not in got:
+                        priced.append(dict(t, priced_on='underlying', index_pnl=t['pnl'],
+                                           entry_premium=None, exit_premium=None))
+                        underlying += 1
+                for t in priced:
+                    t.pop('_k', None)
+                if underlying:
+                    warning = (f"{underlying} of {len(legs)} trades had no option candles"
+                               + (' (in market hours only cached ones are read — re-run after 15:45)' if in_market else '')
+                               + f" — booked on the {'index' if symbol in _INDEX_SYMBOLS_CS else 'stock'} price × lot instead.")
+            except Exception as e:          # no ICICI session: keep the index points
+                logger.warning('[CprStack] option pricing failed: %s', e)
+                priced, lot, basis = trades + [dict(t) for t in ev_out], _cs_lot(symbol), 'index'
+                warning = f'Option premiums unavailable ({e}); booked on INDEX points × lot.'
+            qty = lots * lot
+            brok = brokerage_for(lots)
+            priced, ev_priced = _ebf.split(priced)
+            for t in priced + ev_priced:
+                t['symbol'] = symbol
+                t['qty'] = qty
+                t['lot_size'] = lot
+                t['capital'] = round(float(t.get('entry_premium') or t['entry_price']) * qty, 2)
+                t['brokerage'] = brok
+                t['sl_risk_rupees'] = t['capital'] if basis == 'option' else round(
+                    abs(t['entry_price'] - t['sl_price']) * qty, 2)
+                t['gross_pnl_rupees'] = round(t['pnl'] * qty, 2)
+                t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+            priced.sort(key=lambda t: t['entry_time'])
+            summary = summarize_trades(priced)
+            rs = summarize_trades([{**t, 'pnl': t['pnl_rupees']} for t in priced])
+            gross = summarize_trades([{**t, 'pnl': t['gross_pnl_rupees']} for t in priced])
+            n = len(priced)
+            summary.update({
+                'total_pnl_rupees': rs['total_pnl'], 'total_gross_pnl_rupees': gross['total_pnl'],
+                'avg_win_rupees': rs['avg_win'], 'avg_loss_rupees': rs['avg_loss'],
+                'profit_factor_rupees': rs['profit_factor'], 'max_drawdown_rupees': rs['max_drawdown'],
+                'capital_per_trade': round(sum(t['capital'] for t in priced) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2),
+                'pnl_basis': basis, 'timeframe': timeframe, 'premium': _tst_premium(symbol), 'lots': lots,
+                'sizing': 'lots', 'max_open': 0, 'compound': False,
+                'targets': sum(1 for t in priced if t['exit_reason'] == 'Target'),
+                'stops': sum(1 for t in priced if t['exit_reason'] == 'ST stop'),
+                'time_exits': sum(1 for t in priced if t['exit_reason'].startswith('Square-off')),
+                'still_open': sum(1 for t in priced if t['exit_reason'] == 'Still Open'),
+                'avg_days_held': round(sum(t.get('days_held') or 0 for t in priced) / n, 2) if n else 0.0,
+                'rolls': int(info.get('rolls') or 0) if basis == 'option' else 0,
+                'avg_pnl_pct': round(sum(t['pnl_pct'] for t in priced) / n, 2) if n else 0.0,
+                'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0,
+                'symbols_no_data': 0, 'symbols_failed': 0, 'multi_symbol': True,
+                'underlying_trades': underlying if basis == 'option' else n,
+                **stats, **params, 'cagr_pct': 0.0, 'warning': warning, 'no_trades': no_trades,
+            })
+            task['payload'] = {'trades': priced, 'summary': summary, **_ebf.payload(ev_priced, start)}
+            task['status'] = 'complete'
+            logger.info('[CprStack] %s %s %s..%s: %d trades (%s), %s qualified days', symbol, timeframe,
+                        start, end, n, basis, stats.get('qualified_days'))
+        except Exception as e:
+            logger.error(f"[CprStack] run failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'cs-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+@api_bp.route('/backtest/cpr-stack/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_cpr_stack_api():
+    """⚡ Find Best Params for CPR Stack Reversal; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    The page's symbol, dates, entry window, square-off and lots are the rule (5 min reads the daily CPRs, 1 hour the weekly); every cpr_stack_engine.SWEEP_GRID
+    combination is walked on 5-minute AND 1-hour candles (SWEEP_TIMEFRAMES), each unique trade priced on its CE / PE
+    once (attach_option_legs; only cached option candles in market hours), every combo scored on those ₹ after
+    brokerage (RBI-window entries dropped, as BACKTEST) and ranked on Score = (net ÷ max DD) × (win % ÷ 50), ≥
+    cpr_stack_engine.MIN_TRADES trades. ★ = the page's own settings on the page's timeframe. Settings booking the same
+    trades are one row (Same)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = str(data.get('start_date') or '2023-01-01')[:10]
+    end = str(data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    try:
+        datetime.strptime(start, '%Y-%m-%d'), datetime.strptime(end, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Dates must be YYYY-MM-DD'}), 400
+    if start > end:
+        return jsonify({'success': False, 'error': 'From is after To'}), 400
+    from trading_app.Backtest import cpr_stack_engine as cse
+    page_tf = str(data.get('timeframe') or '5minute')
+    if page_tf not in cse.INTERVALS:
+        return jsonify({'success': False, 'error': 'Timeframe is 5minute or 60minute'}), 400
+    try:
+        page = _cs_params(data)
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    page.update(cse.tf_rule(page_tf))
+    lots = max(1, min(27, int(data.get('lots') or 1)))
+    symbol = str(data.get('symbol') or 'NIFTY').strip().upper()
+    if not _tst_intraday_symbol_ok(symbol):
+        return jsonify({'success': False, 'error': 'Runs on one index (NIFTY, BANKNIFTY, SENSEX …) or one F&O stock.'}), 400
+    fyers = get_fyers_adapter()
+    if fyers is None:
+        return jsonify({'success': False, 'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
+    base = {k: page[k] for k in ('entry_start', 'entry_end', 'square_off', 'entry_rule')}
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': sum(len(cse.combos(page['entry_rule'], tf)) for tf in cse.SWEEP_TIMEFRAMES), 'unit': 'combos walked'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest.st_bb_rsi_engine import MAX_OPTION_LEGS, attach_option_legs, brokerage_for
+        try:
+            token = _sp_instrument_token(fyers, symbol)
+            minutes, _df, _j, _n = _sbr_load_bars(fyers, token, symbol, start, end, '5minute', warmup_days=60)
+            if minutes is None:
+                raise ValueError('No 1-minute candles stored for that range.')
+            now = datetime.now()
+            in_market = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (15, 45)
+            sessions_cal = sorted(set(minutes.index.date))
+            n_all = sum(len(cse.combos(page['entry_rule'], tf)) for tf in cse.SWEEP_TIMEFRAMES)
+            offsets = {tf: sum(len(cse.combos(page['entry_rule'], t)) for t in cse.SWEEP_TIMEFRAMES[:i])
+                       for i, tf in enumerate(cse.SWEEP_TIMEFRAMES)}
+            results, pools, star_keys, stats, preps = [], {}, None, {}, {}
+            for nf, tf in enumerate(cse.SWEEP_TIMEFRAMES):
+                bar_minutes = cse.INTERVALS[tf]
+                bars_df, _nb = _sbr_bars(minutes, tf, start)
+                tf_base = {**base, **cse.tf_rule(tf)}       # 5 min → daily CPR intraday, 1 hour → weekly CPR positional
+                prep = cse.Prep(bars_df.set_index('date').sort_index(), minutes, bar_minutes, tf_base['cpr_period'])
+                preps[tf] = prep
+
+                def _prog(done, total, _off=offsets[tf]):
+                    task['progress'] = {'done': _off + done, 'total': n_all,
+                                        'unit': f'combos walked ({tf.replace("minute", "m")})'}
+                res, trades = cse.sweep(prep, start, end, tf_base, event_for=_ebf.event_for, progress=_prog)
+                if tf == page_tf:
+                    star = cse.run(None, minutes, start, end, bar_minutes, event_for=_ebf.event_for, prep=prep,
+                                   stats=stats, **page)
+                    star_keys = [cse.trade_key(t) for t in star]
+                    for t in star:
+                        trades.setdefault(cse.trade_key(t), t)
+                pools[tf] = trades
+                results += [(tf, d, keys) for d, keys in res]
+            # Every unique trade once on its option.
+            rupee: Dict[Tuple, float] = {}
+            lot = None
+            brok = brokerage_for(lots)
+            unpriced = 0
+            for tf, trades in pools.items():
+                items = list(trades.items())
+                for c0 in range(0, len(items), MAX_OPTION_LEGS):
+                    chunk = items[c0:c0 + MAX_OPTION_LEGS]
+                    task['progress'] = {'done': c0, 'total': len(items), 'unit': f'option legs priced ({tf.replace("minute", "m")})'}
+                    legs = [dict(t, _k=n) for n, (_k, t) in enumerate(chunk)]
+                    if tf in cse.POSITIONAL_TF:   # 1 hour: held across sessions, rolled at expiry
+                        from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
+                        priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol),
+                                                              calendar=sessions_cal, cache_only=in_market,
+                                                              min_sessions=cse.POSITIONAL_MIN_SESSIONS)
+                    else:
+                        priced, info = attach_option_legs(symbol, legs, _tst_premium(symbol), cse.INTERVALS[tf],
+                                                          calendar=sessions_cal, index_minutes=minutes,
+                                                          cache_only=in_market)
+                    lot = lot or int(info.get('lot') or 0) or None
+                    unpriced += int(info.get('unpriced') or 0)
+                    for t in priced:
+                        rupee[(tf,) + chunk[t['_k']][0]] = t['pnl']
+            lot = lot or _cs_lot(symbol)
+            for k in list(rupee):
+                rupee[k] = rupee[k] * lot * lots - brok
+            # No option candles: the trade is booked on the stock's (index's) own points × lot, never dropped.
+            under: Dict[Tuple, float] = {}
+            for tf, trades in pools.items():
+                for k0, t in trades.items():
+                    if (tf,) + k0 not in rupee:
+                        under[(tf,) + k0] = t['pnl'] * lot * lots - brok
+
+            def _row(tf, keys):
+                opt = [(tf,) + k for k in keys if (tf,) + k in rupee]
+                got = [rupee[(tf,) + k] if (tf,) + k in rupee else under[(tf,) + k] for k in keys]
+                r = cse.score(got)
+                r['priced'] = f'{len(opt)} / {len(keys)}'
+                r['cover'] = len(opt) / len(keys) if keys else 0.0
+                return r
+            groups: Dict[Tuple, Dict] = {}
+            for tf, d, keys in results:
+                if len(keys) < cse.MIN_TRADES_BY_TF[tf]:
+                    continue
+                sig = (tf, tuple(keys))
+                if sig in groups:
+                    groups[sig]['same'] += 1
+                    continue
+                groups[sig] = {'tf': tf, 'd': d, 'keys': keys, 'same': 1}
+            rows = []
+            for g in groups.values():
+                r = _row(g['tf'], g['keys'])
+                if r.get('trades', 0) < cse.MIN_TRADES_BY_TF[g['tf']]:
+                    continue
+                d = g['d']
+                rows.append({**d, 'timeframe': g['tf'], 'same': g['same'], **r})
+            rows.sort(key=lambda r: (r['cover'] < 0.9, -r['score'], -r['net']))
+            # Each timeframe keeps its own leaders: weekly (1 hour) rows have far fewer trades and would
+            # otherwise never make the cut beside the 5-minute ones.
+            keep = {'5minute': 100, '60minute': 50}
+            rows = [r for tf in cse.SWEEP_TIMEFRAMES for r in [x for x in rows if x['timeframe'] == tf][:keep[tf]]]
+            rows.sort(key=lambda r: (r['cover'] < 0.9, -r['score'], -r['net']))
+            star_row = None
+            if star_keys is not None:
+                star_row = {**{k: page[k] for k in ('near_pct', 'narrow_pct', 'exclude_more', 'tol_pct', 'direction',
+                                                     'st_agree', 'st_period', 'st_mult', 'rr', 'max_trades')},
+                            'timeframe': page_tf, **_row(page_tf, star_keys)}
+            task['payload'] = {
+                'rows': rows, 'star': star_row, 'combos': len(results), 'tested': len(groups),
+                'no_trades': (None if any(len(k) for _tf, _d, k in results) else
+                              ' · '.join(f"{'1 hour' if tf == '60minute' else '5 min'}: " + cse.explain_no_trades(
+                                  preps[tf], start, end, {**page, **cse.tf_rule(tf)}) for tf in cse.SWEEP_TIMEFRAMES)),
+                'star_reason': (cse.explain_no_trades(preps[page_tf], start, end, page)
+                                if star_row is not None and not star_keys else None),
+                'meta': {'symbol': symbol, 'start': start, 'end': end, 'lots': lots, 'lot': lot, **base,
+                         'min_trades': cse.MIN_TRADES, 'min_trades_by_tf': cse.MIN_TRADES_BY_TF, 'premium': _tst_premium(symbol), 'unpriced': unpriced,
+                         'cache_only': in_market, 'sessions': stats.get('sessions'),
+                         'timeframes': list(cse.SWEEP_TIMEFRAMES)},
+            }
+            task['status'] = 'complete'
+            logger.info('[CprStack optimise] %s %s..%s: %d combos, %d distinct, %d priced legs', symbol, start, end,
+                        len(results), len(groups), len(rupee))
+        except Exception as e:
+            logger.error(f"[CprStack optimise] failed: {e}", exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'cso-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
 # ── 📊 RSI VWAP Logic (⛏️ Mine, 2026-12-09) ─────────────────────────────────────
 # NIFTY index + the CE (100 under the 09:15 candle's close) + the PE (100 over it) on 5-minute candles: SMA 6 / VWAP
 # touch and RSI 14 / its EMA 14 touch, same candle or one apart, on all three charts around 10:20 → buy the option

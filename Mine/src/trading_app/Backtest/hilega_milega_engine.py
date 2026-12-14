@@ -402,9 +402,13 @@ def _fill_minute(stamp: str) -> str:
 def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: float = 250.0,
                            progress=None, calendar=None, min_sessions: int = POSITIONAL_MIN_SESSIONS,
                            roll: str = 'same', roll_minute: str = ROLL_MINUTE,
-                           sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0
+                           sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
+                           cache_only: bool = False
                            ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Re-price each positional index trade on an option held, and rolled, across its sessions.
+
+    `cache_only` (CPR Stack Reversal in market hours): read expired contracts from the disk cache
+    alone, never Breeze; a contract-session not cached leaves that trade unpriced.
 
     `attach_option_legs` prices a trade inside one session on the weekly expiry running that
     day: the wrong contract for a trade held for days. Here the trade is bought on the nearest
@@ -434,7 +438,8 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
         return [], info
     work = trades[-MAX_OPTION_LEGS:]
     info['truncated'] = len(trades) - len(work)
-    fetch = cos._option_minutes_fetcher(symbol)               # raises without a Breeze login
+    fetch = (cos._cached_option_minutes_fetcher(symbol, cos.OPTION_EXCHANGE.get(symbol.upper(), 'NFO'))
+             if cache_only else cos._option_minutes_fetcher(symbol))   # raises without a Breeze login
     days = sorted({_date.fromisoformat(t['entry_time'][:10]) for t in work}
                   | {_date.fromisoformat(t['exit_time'][:10]) for t in work})
     cal = sorted(set(calendar)) if calendar else cos._trading_days(symbol, days[0], days[-1])

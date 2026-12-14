@@ -1541,6 +1541,74 @@ through the multi-symbol ₹ view (`isWcb`, columns `RV_OPTION_COLS`). **Backtes
 
 Tests: `tests/test_rsi_vwap_engine.py`.
 
+## 🧱 CPR Stack Reversal backtest (`cpr_stack`, ⛏️ Mine, 2026-12-14)
+
+The user: "three CPR touch each other / very near → good for reversal. Timeframe 5 min and 1 hour. Last 2 CPR any, current
+CPR narrow. Check box: exclude if more than 3 touch / adjustment. SL SuperTrend." `Backtest/cpr_stack_engine.py` (pure), route
+`POST /api/backtest/cpr-stack` (+1 rule, inventory 733; polled on `/backtest/triple-supertrend/status/<id>`), params row
+`#cprStackParamsRow` (`cs*` ids, own Symbol = the 5 indices + every F&O future stock, filled from `/api/backtest/symbols` by
+`_populateCsSymbolDropdown`; own Timeframe), JS `runCprStack` / `csPayload`, results through the multi-symbol ₹ view
+with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`). **Backtest only.** Needs a restart to serve.
+**The /backtest default selection since the same day** (the user: "make this default"; the `selected` option in
+`templates/backtest.html`, replacing 🧮 Index Contribution Top 5).
+
+* **The timeframe picks the CPR (the user, same day)**: 5 min reads the DAILY CPRs, 1 hour the WEEKLY CPRs (`CPR_BY_TF`; the CPR
+  box went). **Entry and exit are the symbol's own option**: CE for a BUY, PE for a SELL — ≈₹250 NIFTY / ≈₹500 BANKNIFTY, SENSEX,
+  the ATM strike for the other indices and every stock (its listed lot; `_cs_lot` falls back to the NFO dump's lot, never 65 for a
+  stock). Checked offline 2025-26: RELIANCE 5m 12 trades (lot 500), SBIN 6 (lot 750), HDFCBANK 3 (650); 1 hour × weekly almost never
+  qualifies at narrow 0.15 % (a weekly CPR is far wider) — Find Best Params tries narrow 0.5 % too (`SWEEP_GRID`, 17,280 combos a timeframe).
+* **1 hour / weekly is POSITIONAL (the user, same day)**: `tf_rule(timeframe)` = {cpr_period, positional}; on 1 hour no square-off,
+  the trade is held across sessions until a 1-hour candle closes beyond SuperTrend (or the target), one at a time across days,
+  'Still Open' at the data's end. Booked by `hilega_milega_engine.attach_positional_legs` (now with `cache_only`, default off) on an
+  expiry at least `POSITIONAL_MIN_SESSIONS` (5) sessions away, rolled at expiry while still on — with 1, NIFTY 2026-02-23 bought the
+  next day's weekly and lost 259 → 13. Offline 2022-26 the weekly stack is rare: NIFTY 1-3 trades, RELIANCE 1-2 (held up to 28 days);
+  their far contracts were not in the option cache in market hours, so positional ₹ is not yet checked.
+* **Entry = BREAKOUT (default since the same afternoon, the user's ADANIENT 1-hour chart of Oct 2020)**: on a day the stack
+  qualifies, a candle CLOSING above both R1 (2P − prev low) and the previous period's high → BUY (CE); below both S1 and the previous
+  low → SELL (PE); the candle before closed on the near side. 5 min = the daily R1/S1 and the previous DAY's high/low, 1 hour = the
+  weekly R1/S1 and the previous WEEK's. Box **Entry** (`entry_rule` `break` | `reversal`, the first rule kept); touch tol is reversal
+  only (the sweep runs tol 0 only under break). Positional (1 hour) may enter on the 15:15 candle (closes 15:30, `SESSION_CLOSE`).
+  ADANIENT: the 29 Oct 2020 15:15 close 321.58 through R1 316.38 / PH 317.85 → held to 21 Dec, +108.8 — needs near ≥ 0.35 / narrow
+  0.5 (weekly CPRs 0.31 % apart, 0.48 % wide), so the sweep's near adds 0.35 / 0.5 (8,640 combos a timeframe under break). Test
+  `test_adanient_oct_2020_breakout_from_the_users_chart` (reads the Fyers store). Offline 2022-26 points, break vs reversal: NIFTY 5m
+  40 tr 65 % +6.2 % vs 23 tr 43 % +0.6 %; NIFTY 1h (0.35/0.5) 10 tr +7.4 % vs −2.5 %; SBIN 5m +8.9 % vs +2.6 %; ADANIENT 5m −3.4 % vs
+  +1.1 %. Few trades, in-sample.
+* **No option candles → the underlying's price (same day, the user)**: a trade `attach_option_legs` / `attach_positional_legs`
+  cannot price is booked on the stock's (index's) own points × lot (`priced_on='underlying'`, column badge STOCK / INDEX price),
+  in BACKTEST and in Find Best Params (column Opt priced k / n; rows under 90 % option-priced still listed last). Before, they were
+  dropped, and in market hours (cache only) the board came out empty but ★. **A run with no trades says why**
+  (`explain_no_trades`: weeks / days stacked and what failed, or the looser Near / Narrow that would stack) — BACKTEST's
+  `summary.no_trades`, the board's `no_trades` / `star_reason` in its meta line.
+* **1 hour has its own thresholds (same day, the user: "1 hour weekly returns nothing")**: weekly CPRs are 5-10× wider and further
+  apart — at the daily 0.1 / 0.15 % ADANIENSOL stacked on 1 of 363 weeks (2020-26) and no setting reached 8 trades. Picking 1 hour
+  sets the page's Very near / Narrow below to 0.5 / 1.0 (`TF_PAGE_DEFAULTS`; the route accepts up to 5 %); the sweep walks
+  `SWEEP_GRID_BY_TF['60minute']` (near 0.25-1.5, narrow 0.5-2.0), a weekly row needs `MIN_TRADES_BY_TF` 4 trades, and the board
+  keeps 100 5-minute + 50 1-hour leaders. At 0.5 / 1.0, 2020-26: NIFTY 31 trades, RELIANCE 19, SBIN 16, ADANIENSOL 10.
+* **Read here (the ask left them open, each a box)**: CPR from the period before; "touching" = today's and yesterday's zones, and yesterday's and the day before's, overlap or
+  sit within `near_pct` 0.1 % of price; narrow = today's |TC − BC| ÷ P < `narrow_pct` **0.15 %** (the user: "a little bit more narrow" than the first 0.2 %); **Exclude if more than 3**
+  (default on) = the CPR before the three touching too. **Reversal**: a candle coming from above (previous close above TC) trades
+  into the zone (± `tol_pct`) and closes back above → BUY; mirror → SELL; with `st_agree` (default on) only while the close is on
+  the SuperTrend's side. Entry at that close; out on a candle closing beyond SuperTrend(10, 3), optional R:R target on 1-minute
+  bars, 15:15; 1 a day. RBI-window entries set aside (one per side per window). Booked on the ≈₹250 / ≈₹500 CE / PE (cache-only
+  in market hours).
+* **First run, NIFTY 2022-01-01 → 2026-12-11 (index points, offline)**: 70 of 1,226 sessions qualify (19 more dropped as "more
+  than 3"). 5m: 27 trades, 48 % win, +259 pts, DD 300; cache-priced options 27 / 27, net +₹5.5 k, DD ₹21 k (1 lot). 1h: 17 trades,
+  35 %, −1,018 pts (two ST stops −348 / −474). Weekly CPR: 15 sessions, 3-5 trades. Exclude off: 35 trades, +355 pts. In-sample, few trades.
+  Narrow 0.2 → 0.15 → 0.1 %: qualifying days 70 → 55 → 35; 5m 27 / +259 → 23 / +175 → 13 / −122 pts; 1h loses at all three.
+* **⚡ Find Best Params (same day)**: `POST /api/backtest/cpr-stack/optimise` (+1 rule, inventory 734; panel `#csOptimisePanel`, JS
+  `runCsOptimise` / `renderCsBoard` / `applyCsRow`). The page's symbol, dates, CPR period, entry window, square-off and lots are the
+  rule; `SWEEP_GRID` (near × narrow × exclude × tol × direction × ST side × ST 10/3 · 10/2 · 7/3 × R:R × trades a day = 13,824) on
+  BOTH 5 min and 1 hour (`SWEEP_TIMEFRAMES`); `Prep` holds the candles / CPRs / SuperTrend lines once, `_walk` finds each day's
+  signals and exits with numpy (same trades as the first loop: 27 / 27 on the old defaults); each unique trade priced on its option
+  once (cache-only in market hours); Score on option ₹, ≥ `MIN_TRADES` 8, same trade sets one row (Same), < 90 % priced last; ★ =
+  the page's settings. USE sets the Timeframe box too. Test: every sweep row = `run()` of its settings (60 random rows on real NIFTY
+  too). ~2 min of CPU for 2022-26. **First board, NIFTY 2022-01-01 → 2026-12-12, cache-priced ≈₹250, 1 lot**: every leader is 5 min ·
+  ST 7 / 3 · Exclude on; e.g. near 0.1 · narrow < 0.3 · tol 0.05 · SELL · ST side · 2 R → 33 trades, 63.6 %, +₹92.7 k, DD ₹6.4 k
+  (halves +₹28 k / +₹65 k); best net (near 0.25 · narrow 0.3 · exclude off · both · no target) 221 trades, 43 %, +₹1.50 L, DD
+  ₹47.6 k. In-sample, few trades — a 33-trade row is ~7 a year.
+
+Tests: `tests/test_cpr_stack_engine.py`.
+
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 
 From two Tamil videos (Prabhakaran Sir, Helping Tamil Traders; youtube NANLVfu6cgo / KcgrBH8bni4 — auto-captions

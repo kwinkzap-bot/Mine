@@ -36,9 +36,10 @@
                 <option value="hilega_milega">🌀 Hilega Milega (RSI + VWMA)</option>
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
-                <option value="index_contrib" selected>🧮 Index Contribution Top 5 (NIFTY stock options)</option>
+                <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
+                <option value="cpr_stack" selected>🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
                 <option value="st_ema_rsi_cci">🎓 2. ST EMA RSI CCI WR CPR BB + SL (Quantman PE)</option>
@@ -2357,6 +2358,27 @@
                 <div class="form-group"><label for="ictOptions" title="On: each trade bought on the stock’s ATM CE (long) / PE (short), ICICI option minutes (cache only in market hours). Off: stock points × lot.">Price on options</label><input type="checkbox" id="ictOptions" checked></div>
                 <div class="form-group"><label for="ictLots">Lots</label><input type="number" id="ictLots" value="1" min="1" max="27"></div>
             </div>
+            <!-- 🧱 CPR Stack Reversal (2026-12-14): Backtest/cpr_stack_engine.py, POST /api/backtest/cpr-stack -->
+            <div id="cprStackParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="csSymbol">Symbol</label><select id="csSymbol" title="The index or F&amp;O stock the CPRs and candles are read on. The trade is its own option: CE for a BUY, PE for a SELL — ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX) premium, the ATM strike for the other indices and every stock (its monthly contract)"><option value="NIFTY" selected>NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option><option value="FINNIFTY">FINNIFTY</option><option value="MIDCPNIFTY">MIDCPNIFTY</option></select></div>
+                <div class="form-group"><label for="csTimeframe" title="The candles the reversal and the SuperTrend stop are read on. 5 min reads the DAILY CPRs (today, yesterday, the day before); 1 hour reads the WEEKLY CPRs (this week, last week, the week before) and is POSITIONAL: held across days until a 1-hour candle closes beyond SuperTrend (or the target), no square-off, the option rolled at expiry.">Timeframe · CPR</label><select id="csTimeframe"><option value="5minute" selected>5 min · daily CPR · intraday</option><option value="60minute">1 hour · weekly CPR · positional</option></select></div>
+                
+                <div class="form-group"><label for="csNear" title="Two CPRs count as touching when their zones overlap or the gap between them is at most this % of price (0.1 % ≈ 25 NIFTY points). Picking 1 hour sets 0.5 — weekly CPRs sit much further apart.">Very near %</label><input type="number" id="csNear" value="0.1" min="0" max="5" step="0.05"></div>
+                <div class="form-group"><label for="csNarrow" title="Today's CPR width |TC − BC| ÷ pivot must be below this %. The two earlier CPRs may be any width. Picking 1 hour sets 1.0 — a weekly CPR is far wider than a daily one.">Narrow below %</label><input type="number" id="csNarrow" value="0.15" min="0.01" max="5" step="0.05"></div>
+                <div class="form-group"><label for="csExclude" title="Skip the day when the CPR before the three also touches them (4 or more in a row: a long adjustment)"><input type="checkbox" id="csExclude" checked> Exclude if more than 3 touch</label></div>
+                <div class="form-group"><label for="csEntry" title="Breakout (default): on a day the CPRs stack, a candle CLOSING above both R1 and the previous high → BUY (CE), below both S1 and the previous low → SELL (PE). 5 min uses the daily R1/S1 and the previous DAY's high/low, 1 hour the weekly R1/S1 and the previous WEEK's high/low. Reversal: the first rule — a bounce off the CPR.">Entry</label><select id="csEntry"><option value="break" selected>Breakout: R1 + prev high / S1 + prev low</option><option value="reversal">Reversal off the CPR</option></select></div>
+                <div class="form-group"><label for="csTol" title="Reversal entry only: the candle's low (BUY) / high (SELL) may stop this % short of the CPR and still count as testing it">Touch tol % (reversal)</label><input type="number" id="csTol" value="0.02" min="0" max="1" step="0.01"></div>
+                <div class="form-group"><label for="csDirection">Direction</label><select id="csDirection"><option value="both" selected>Both</option><option value="buy">Buy only (bounce off top)</option><option value="sell">Sell only (rejected at bottom)</option></select></div>
+                <div class="form-group"><label for="csStAgree" title="BUY only while the signal candle closes above the SuperTrend line (SELL below), so the stop is not already crossed at entry"><input type="checkbox" id="csStAgree" checked> SuperTrend on the trade's side</label></div>
+                <div class="form-group"><label for="csStPeriod">ST length</label><input type="number" id="csStPeriod" value="10" min="2" max="50"></div>
+                <div class="form-group"><label for="csStMult">ST factor</label><input type="number" id="csStMult" value="3" min="0.5" max="10" step="0.5"></div>
+                <div class="form-group"><label for="csRr" title="Target = this × (entry − SuperTrend line at entry), touched on 1-minute bars. 0 = no target: out on the SuperTrend stop or the square-off.">Target R:R</label><input type="number" id="csRr" value="0" min="0" max="10" step="0.5"></div>
+                <div class="form-group"><label for="csFrom" title="The first candle CLOSE that may signal (the 09:15 candle closes 09:20 on 5 min, 10:15 on 1 hour)">Entries from</label><input type="time" id="csFrom" value="09:20" step="300"></div>
+                <div class="form-group"><label for="csUntil" title="The last candle close that may signal">Entries until</label><input type="time" id="csUntil" value="14:30" step="300"></div>
+                <div class="form-group"><label for="csSquare" title="5 min only: the intraday square-off. 1 hour is positional and has none.">Square-off (5 min)</label><input type="time" id="csSquare" value="15:15" step="300"></div>
+                <div class="form-group"><label for="csMax">Trades a day</label><input type="number" id="csMax" value="1" min="1" max="10"></div>
+                <div class="form-group"><label for="csLots">Lots</label><input type="number" id="csLots" value="1" min="1" max="27"></div>
+            </div>
             <!-- 📊 RSI VWAP Logic (2026-12-09): Backtest/rsi_vwap_engine.py, POST /api/backtest/rsi-vwap -->
             <div id="rsiVwapParamsRow" class="form-row" style="display:none">
                 <div class="form-group"><label for="rvStart" title="The first 5-minute candle whose CLOSE is checked for the touches (09:20 closes at 09:25 → bought at 09:25). The 09:15 candle only sets the strikes.">Signal from</label><input type="time" id="rvStart" value="09:20" step="300"></div>
@@ -2739,6 +2761,18 @@
             </div>
 
             <!-- 🧮 Index Contribution Top 5 ⚡ Find Best Params (POST /api/backtest/index-contrib/optimise) -->
+            <div id="csOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">🧱 CPR Stack Reversal Best Params</h4>
+                        <button id="csRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                    </div>
+                    <small id="csOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="csOptGrid"></div>
+                </div>
+            </div>
             <div id="rvOptimisePanel" style="display:none;">
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">

@@ -89,6 +89,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 // resolves — re-apply now that real lot sizes are in.
                 applyLotValueForSymbol(selectedSymbol);
                 _fetchTmfSymbolDefaults();
+                _populateCsSymbolDropdown(data.indices || [], data.symbols || []);
                 _fetchEmaSymbolDefaults();
             } else {
                 if (window.showNotification) window.showNotification('Error loading symbols: ' + data.error, 'error');
@@ -96,6 +97,18 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (error) {
             console.error('Failed to fetch symbols:', error);
         }
+    }
+
+    // 🧱 CPR Stack Reversal's Symbol box: the indices, then every F&O future stock (booked on its own ATM option).
+    function _populateCsSymbolDropdown(indices, stocks) {
+        const sel = document.getElementById('csSymbol');
+        if (!sel) return;
+        const current = sel.value || 'NIFTY';
+        const idx = indices.filter(s => s !== 'NIFTYNXT50');
+        const stk = stocks.filter(s => s !== 'NIFTYNXT50' && !idx.includes(s)).sort();
+        sel.innerHTML = `<optgroup label="Indices">${idx.map(s => `<option value="${s}">${s}</option>`).join('')}</optgroup>`
+            + `<optgroup label="F&amp;O stocks (${stk.length})">${stk.map(s => `<option value="${s}">${s}</option>`).join('')}</optgroup>`;
+        sel.value = [...idx, ...stk].includes(current) ? current : 'NIFTY';
     }
 
     // Fills the TMF "Symbol" dropdown (defaults to "All Stocks", i.e. the
@@ -866,8 +879,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (ictParamsRow)  ictParamsRow.style.display  = 'none';
         const rvParamsRow   = document.getElementById('rsiVwapParamsRow');
         if (rvParamsRow)   rvParamsRow.style.display   = 'none';
+        const csParamsRow   = document.getElementById('cprStackParamsRow');
+        if (csParamsRow)   csParamsRow.style.display   = 'none';
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
+        { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -937,7 +953,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1243,6 +1259,12 @@ document.addEventListener('DOMContentLoaded', function() {
             if (startDateInput) startDateInput.value = '2026-01-01';
             updatePcInvestment();
 
+        } else if (val === 'cpr_stack') {
+            // Index + timeframe are the row's own boxes.
+            if (csParamsRow) csParamsRow.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2023-01-01';   // stock option candles (Breeze / Stockmojo) start Jan 2023
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
@@ -1400,7 +1422,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
+        mine:    ['second_candle', 'triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout'],
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1807,6 +1829,13 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Filters', 'India VIX ≥ 10; signal candle closes by 14:45. S/R Blocker: no entry with a previous-day high/low (either option) or today\'s open within 1 ATR above — by default switched on once a trade of the day misses its target. A second trade on a side needs a pullback candle first.'],
             ['Entry', 'At the open of the next candle, on the option (1-minute bars from ICICI Breeze, OI included).'],
             ['Exit', 'Fixed stop = fill − 3 × ATR(14) of the 5-minute candles. Trailing stop = fixed stop + (highest high of the 5-minute candles completed since entry − fill): it moves only after a candle closes and never down. Target = fill + (VIX − 10) × 70 % × the 5-minute ATR(14), capped at 200 pts (15 when VIX < 13), pulled 10 under a previous-day high/low of either option in the way. At 95 % of the target the stop jumps to 90 %. Square-off 15:15. All on a touch.']] },
+        cpr_stack: { sub: 'Three CPRs touching (or very near), the current one narrow → a close through R1 + the previous high (S1 + low), SuperTrend stop', steps: [
+            ['CPR', '5 min reads the DAILY CPRs, 1 hour the WEEKLY CPRs. Each from the period before: pivot = (H + L + C) ÷ 3, BC = (H + L) ÷ 2, TC = 2 × pivot − BC. Width = |TC − BC| ÷ pivot.'],
+            ['Stack', 'The current CPR (today\'s on 5 min, this week\'s on 1 hour) touches the previous one and the previous one touches the one before — the zones overlap or sit within Very near % of each other. Today\'s width is below Narrow %, the other two any width. Exclude if more than 3: the CPR before them touching as well (4+ in a row) skips the day.'],
+            ['Entry', 'Breakout (default): on a day the stack qualifies, a candle CLOSING above both R1 (2 × pivot − previous low) and the previous high → BUY the CE; below both S1 (2 × pivot − previous high) and the previous low → SELL, i.e. buy the PE. The candle before closed on the near side. 5 min: the daily R1 / S1 and the previous DAY\'s high / low. 1 hour: the weekly R1 / S1 and the previous WEEK\'s high / low. With "SuperTrend on the trade\'s side" a BUY also needs the close above the SuperTrend line (SELL below).'],
+            ['Reversal (Entry box)', 'The first rule, kept as a choice. BUY: a candle coming from above the CPR (the one before closed above it) trades into it and closes back above the top. SELL: from below, trades up into it and closes back under the bottom. With "SuperTrend on the trade\'s side", a BUY needs the close above the SuperTrend line, a SELL below.'],
+            ['Timing', 'At that candle\'s close (5 min or 1 hour candles), first signal from Entries from to Entries until, Trades a day at most, one at a time.'],
+            ['Exit', 'SL: a candle closing beyond SuperTrend (10, 3) on the same candles. Optional target R:R × (entry − the line at entry), touched on 1-minute bars. 5 min: square-off 15:15. 1 hour is POSITIONAL: no square-off, held across days until the SuperTrend stop or the target; the option is bought on an expiry at least one session away and rolled to the next one if the trade is still on at expiry. Entry and exit are on the symbol\'s own option: CE for a BUY, PE for a SELL — ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX), the ATM strike for the other indices and every F&O stock. ₹ = premium points × lot × lots − brokerage.']] },
         rsi_vwap: { sub: 'SMA 6 / VWAP and RSI 14 / its EMA touching on NIFTY, the CE and the PE at once, 09:20-15:00', steps: [
             ['Charts', 'NIFTY index, the CE and the PE on 5-minute candles, each with SMA 6, VWAP, RSI 14 and the RSI\'s smoothing line (EMA 14). The lines run over the previous session too, as on TradingView. The index has no volume, so its VWAP is the equal-weight session average.'],
             ['Strikes', 'The first 5-minute candle\'s close (09:15-09:19): the CE is the 100 below it, the PE the 100 above — 25,880 → 25800 CE and 25900 PE — on the running weekly.'],
@@ -2321,6 +2350,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'index_contrib') {
             await runIndexContrib();
+            return;
+        }
+        if (_strat === 'cpr_stack') {
+            await runCprStack();
             return;
         }
         if (_strat === 'rsi_vwap') {
@@ -3594,6 +3627,222 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ── 🧱 CPR Stack Reversal — start + poll (polled on the 3 SuperTrend status route) ──
+    let _csRun = 0;
+    function csPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        const ck = (id, d) => { const el = document.getElementById(id); return el ? el.checked : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            symbol: v('csSymbol', 'NIFTY'), timeframe: v('csTimeframe', '5minute'), entry_rule: v('csEntry', 'break'),
+            near_pct: parseFloat(v('csNear', 0.1)), narrow_pct: parseFloat(v('csNarrow', 0.15)),
+            exclude_more: ck('csExclude', true), tol_pct: parseFloat(v('csTol', 0.02)), direction: v('csDirection', 'both'),
+            st_agree: ck('csStAgree', true), st_period: parseInt(v('csStPeriod', 10)), st_mult: parseFloat(v('csStMult', 3)),
+            rr: parseFloat(v('csRr', 0)), entry_start: v('csFrom', '09:20'), entry_end: v('csUntil', '14:30'),
+            square_off: v('csSquare', '15:15'), max_trades: parseInt(v('csMax', 1)),
+            lots: Math.max(1, parseInt(v('csLots', 1))),
+        };
+    }
+    async function runCprStack() {
+        const payload = csPayload();
+        const myRun = ++_csRun;
+        resultsArea.style.display = 'none';
+        const btTradesSec = document.getElementById('btTradesSection');
+        const periodSec   = document.getElementById('periodBreakdownSection');
+        if (btTradesSec) btTradesSec.style.display = 'none';
+        if (periodSec)   periodSec.style.display   = 'none';
+        _showOptLoader('Running CPR Stack Reversal', 'Reading candles…');
+        try {
+            let data = await (await fetch('/api/backtest/cpr-stack', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _csRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _csRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Running CPR Stack Reversal', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            const s = data.summary || {};
+            if (s.no_trades) window.showNotification(`No trades — ${s.no_trades}`, 'warning');
+            if (s.warning) window.showNotification(s.warning, 'info');
+            window.showNotification(`${s.qualified_days || 0} of ${s.sessions || 0} sessions had 3 CPRs touching with a narrow one`
+                + ` (not narrow ${s.not_narrow || 0} · not touching ${s.not_touching || 0} · more than 3 ${s.more_than_3 || 0})`, 'info');
+            displayResults(data);
+        } catch (err) {
+            if (myRun !== _csRun) return;
+            _hideOptLoader();
+            console.error('CPR Stack error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
+    // ── 🧱 CPR Stack Reversal ⚡ Find Best Params ──
+    // The page's symbol, dates, CPR period, entry window, square-off and lots are the rule; the server walks every
+    // SWEEP_GRID combo on 5 min AND 1 hour, prices each unique trade on its CE / PE once and ranks on Score. USE fills the boxes.
+    let _csOptRun = 0;
+    async function runCsOptimise() {
+        const payload = csPayload();
+        const myRun = ++_csOptRun;
+        const panel = document.getElementById('csOptimisePanel');
+        _showOptLoader('CPR Stack Reversal — Find Best Params', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/cpr-stack/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Find Best Params failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (myRun !== _csOptRun) return;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (myRun !== _csOptRun) return;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('CPR Stack Reversal — Find Best Params', `${(p.done || 0).toLocaleString('en-IN')} / ${(p.total || 0).toLocaleString('en-IN')} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Find Best Params failed');
+            renderCsBoard(data);
+            if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } catch (err) {
+            if (myRun !== _csOptRun) return;
+            _hideOptLoader();
+            console.error('CPR Stack optimise error:', err);
+            window.showNotification(err.message || 'Find Best Params failed', 'error');
+        }
+    }
+    function renderCsBoard(data) {
+        const m = data.meta || {};
+        const rows = [...(data.star ? [{ ...data.star, _star: true }] : []), ...(data.rows || [])];
+        // One grid per timeframe (the user, 2026-12-14): 5 min / daily CPR and 1 hour / weekly CPR positional,
+        // each ranked on its own; ★ sits in the page timeframe's grid.
+        const TFS = [['5minute', '5 min · daily CPR · intraday'], ['60minute', '1 hour · weekly CPR · positional']];
+        const byTf = Object.fromEntries(TFS.map(([tf]) => [tf, rows.filter(r => (r.timeframe || '5minute') === tf)]));
+        const meta = document.getElementById('csOptMeta');
+        if (meta) meta.textContent = `${m.symbol} · ${m.start} → ${m.end} · ${m.sessions || 0} sessions · entry ${m.entry_rule === 'reversal' ? 'reversal off the CPR' : 'breakout R1 + prev high / S1 + prev low'}`
+            + ` · entries ${m.entry_start}-${m.entry_end} · 5 min (daily CPR, sq-off ${m.square_off}) and 1 hour (weekly CPR, positional) · ${(data.combos || 0).toLocaleString('en-IN')} combos,`
+            + ` ${(data.tested || 0).toLocaleString('en-IN')} distinct with ≥ ${m.min_trades} trades (1 hour ≥ ${(m.min_trades_by_tf || {})['60minute'] || 4}) · on the ${m.premium ? '≈₹' + m.premium : 'ATM'} CE / PE,`
+            + ` ${m.lots} lot × ${m.lot}, after brokerage · RBI-day entries dropped, as BACKTEST`
+            + (m.unpriced ? ` · ⚠ ${m.unpriced} trades had no option candles${m.cache_only ? ' (market hours: cached only — Recalculate after 15:45)' : ''}, booked on the stock / index price × lot instead` : '')
+            + ' · rows under 90 % option-priced listed last · in-sample'
+            + (data.no_trades ? ` · ⚠ NO TRADES — ${data.no_trades}` : '')
+            + (data.star_reason ? ` · ★ found no trade: ${data.star_reason}` : '');
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const yn = v => v ? 'on' : 'off';
+        const cols = [
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate cs-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', render: (_, r) => {
+                  if (r._star) return '★';
+                  const g = byTf[r.timeframe || '5minute'];
+                  return String(g.indexOf(r) + (g.some(x => x._star) ? 0 : 1));
+              },
+              title: (_, r) => r._star ? 'The page\'s own settings (as BACKTEST runs them)' : '' },
+            { key: 'timeframe', label: 'TF · CPR', sortable: true, format: v => v === '60minute' ? '1h · weekly · pos' : '5m · daily' },
+            { key: 'near_pct', label: 'Near %', sortable: true }, { key: 'narrow_pct', label: 'Narrow <%', sortable: true },
+            { key: 'exclude_more', label: 'Excl >3', sortable: true, format: yn },
+            { key: 'tol_pct', label: 'Tol %', sortable: true },
+            { key: 'direction', label: 'Dir', sortable: true },
+            { key: 'st_agree', label: 'ST side', sortable: true, format: yn },
+            { key: 'st_period', label: 'ST', sortable: true, format: (v, r) => `${v} / ${r.st_mult}` },
+            { key: 'rr', label: 'R:R', sortable: true, format: v => +v ? v : 'none' },
+            { key: 'max_trades', label: '/day', sortable: true },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50), on the option ₹' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true, format: v => v == null ? '—' : v },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'The first half of the row\'s trades' },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'priced', label: 'Opt priced', align: 'right', thTitle: 'Trades priced on the option / trades — the rest are booked on the stock (index) price × lot' },
+            { key: 'same', label: 'Same', align: 'right', sortable: true, format: v => v == null ? '—' : v,
+              thTitle: 'How many swept settings booked exactly these trades' },
+            { key: '_save', label: '🔖', thTitle: 'Save this row to 🔖 Saved (this browser)',
+              render: (_, r) => {
+                  const on = !!(window.BtSaved && window.BtSaved.has(csSavedEntry(r, m).key));
+                  return `<button type="button" class="os-save-btn cs-save" data-i="${rows.indexOf(r)}" style="border:0;background:none;cursor:pointer;font-size:16px;line-height:1;color:#d4a017"`
+                      + ` title="${on ? 'Saved — click to remove from 🔖 Saved' : 'Save this row to 🔖 Saved'}">${on ? '★' : '☆'}</button>`;
+              } },
+        ];
+        const grid = document.getElementById('csOptGrid');
+        const minOf = tf => (m.min_trades_by_tf || {})[tf] || (tf === '60minute' ? 4 : (m.min_trades || 8));
+        grid.innerHTML = TFS.map(([tf, title]) => {
+            const n = byTf[tf].filter(r => !r._star).length;
+            return `<div class="cs-tf-board" style="margin:10px 0 18px">
+                <div style="font-weight:600;margin:0 0 6px">${title} <small style="font-weight:400;opacity:.7">· ${n} row${n === 1 ? '' : 's'} (≥ ${minOf(tf)} trades)</small></div>
+                <div class="cs-tf-grid" data-tf="${tf}" style="max-height:340px;overflow:auto;overscroll-behavior:contain"></div></div>`;
+        }).join('');
+        TFS.forEach(([tf]) => DataGrid.mountSortable(grid.querySelector(`.cs-tf-grid[data-tf="${tf}"]`), {
+            columns: cols.filter(c => c.key !== 'timeframe'), rows: byTf[tf],
+            empty: `No ${tf === '60minute' ? '1 hour' : '5 min'} combination reached ${minOf(tf)} trades`
+                + (data.no_trades ? '' : (tf === '60minute' ? ' — weekly CPRs stack only a few times a year; try a longer range' : '')),
+            rowClass: r => r._star ? 'opt-star-row' : '' }));
+        grid.onclick = e => {
+            const b = e.target.closest('.cs-use');
+            if (b) { e.preventDefault(); b.blur(); applyCsRow(rows[+b.dataset.i], true); return; }
+            const sv = e.target.closest('.cs-save');
+            if (!sv || !window.BtSaved) return;
+            const entry = csSavedEntry(rows[+sv.dataset.i], m);
+            const on = window.BtSaved.toggle(entry);
+            sv.textContent = on ? '★' : '☆';
+            sv.title = on ? 'Saved — click to remove from 🔖 Saved' : 'Save this row to 🔖 Saved';
+            window.showNotification(`${on ? 'Saved to' : 'Removed from'} 🔖 Saved: ${entry.tag} · ${entry.label}`, on ? 'success' : 'info');
+        };
+    }
+    // 🔖 A CPR Stack board row as the Saved list keeps it (window.BtSaved): its settings, the board's symbol,
+    // entry rule and range, and its figures; keyed on all of them.
+    const _CS_SAVE_KEYS = ['timeframe', 'near_pct', 'narrow_pct', 'exclude_more', 'tol_pct', 'direction', 'st_agree',
+                           'st_period', 'st_mult', 'rr', 'max_trades'];
+    function csSavedEntry(r, m) {
+        const tf = r.timeframe === '60minute' ? '1h weekly' : '5m daily';
+        const label = `${tf} · near ${r.near_pct} · narrow <${r.narrow_pct}${r.exclude_more ? ' · excl >3' : ''}`
+            + ` · ${r.direction}${r.st_agree ? ' · ST side' : ''} · ST ${r.st_period}/${r.st_mult}`
+            + `${+r.rr ? ` · ${r.rr} R` : ''} · ${r.max_trades}/day`;
+        const params = {};
+        Object.entries(r).forEach(([k, v]) => { if (!k.startsWith('_') && (v === null || typeof v !== 'object')) params[k] = v; });
+        Object.assign(params, { symbol: m.symbol, entry_rule: m.entry_rule || 'break', lots: m.lots,
+                                total_trades: r.trades, win_rate: r.win, profit_factor: r.pf, net_rs: r.net, max_dd_rs: r.dd });
+        return {
+            key: ['cpr_stack', m.symbol, m.entry_rule || 'break', ..._CS_SAVE_KEYS.map(k => r[k] ?? ''), m.start, m.end].join('|'),
+            strategy: 'cpr_stack', direction: null, swept: [],
+            board: '🧱 CPR Stack', tag: `${m.symbol} · ${m.entry_rule === 'reversal' ? 'reversal' : 'breakout'}`, label,
+            title: `${label} · net ₹${Math.round(r.net || 0).toLocaleString('en-IN')} · max DD ₹${Math.round(r.dd || 0).toLocaleString('en-IN')}`
+                + ` · ${r.trades} trades · option-priced ${r.priced || '—'}`,
+            symbol: m.symbol, start_date: m.start, end_date: m.end, params,
+        };
+    }
+    function applyCsRow(r, run = false) {
+        const set = (id, val) => { const el = document.getElementById(id); if (el != null && val != null) el.value = String(val); };
+        const chk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+        set('csSymbol', r.symbol); set('csEntry', r.entry_rule); set('csLots', r.lots);   // a 🔖 Saved row carries these
+        set('csTimeframe', r.timeframe); set('csNear', r.near_pct); set('csNarrow', r.narrow_pct); chk('csExclude', r.exclude_more);
+        set('csTol', r.tol_pct); set('csDirection', r.direction); chk('csStAgree', r.st_agree);
+        set('csStPeriod', r.st_period); set('csStMult', r.st_mult); set('csRr', r.rr); set('csMax', r.max_trades);
+        // No scroll (the board stays where it is) — the row's BACKTEST runs at once; its results open below the board.
+        if (run) { window.showNotification('Settings filled — running BACKTEST on this row', 'success'); runCprStack(); }
+    }
+    window.applyCsRow = applyCsRow;          // the 🔖 Saved list's USE
+    window.runCprStack = runCprStack;
+    document.getElementById('csRecalcOptBtn')?.addEventListener('click', () => runCsOptimise());
+    // Weekly CPRs (1 hour) are far wider and further apart than daily ones: picking the timeframe sets the
+    // Very near / Narrow below boxes to that timeframe's defaults (cpr_stack_engine.TF_PAGE_DEFAULTS).
+    document.getElementById('csTimeframe')?.addEventListener('change', e => {
+        const d = { '5minute': [0.1, 0.15], '60minute': [0.5, 1.0] }[e.target.value];
+        if (!d) return;
+        const near = document.getElementById('csNear'), nar = document.getElementById('csNarrow');
+        if (near) near.value = d[0];
+        if (nar) nar.value = d[1];
+    });
+
     // ── 📊 RSI VWAP Logic — start + poll (polled on the 3 SuperTrend status route) ──
     let _rvRun = 0;
     function rvPayload() {
@@ -4500,7 +4749,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'cpr_stack');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -5256,14 +5505,16 @@ document.addEventListener('DOMContentLoaded', function() {
     const TST_OPTION_COLS = [
         { label: 'Option', sortable: true,
           sortValue: t => `${t.option_type || ''}${t.strike || 0}`,
-          render: (_, t) => DataGrid.badge(`${t.strike || '—'} ${t.option_type || ''}`.trim(),
+          render: (_, t) => t.priced_on === 'underlying' ? DataGrid.badge('STOCK / INDEX price', '')
+                             : DataGrid.badge(`${t.strike || '—'} ${t.option_type || ''}`.trim(),
                                            t.option_type === 'PE' ? 'neg' : 'pos'),
-          title: (_, t) => t.expiry ? `expiry ${t.expiry}` : '' },
+          title: (_, t) => t.priced_on === 'underlying' ? 'No option candles for this trade: booked on the underlying\'s own entry → exit × lot'
+                             : (t.expiry ? `expiry ${t.expiry}` : '') },
         { key: 'entry_premium', label: 'Option Entry', sortable: true, strong: true,
-          format: v => (v || 0).toFixed(2),
+          format: v => v == null ? '—' : (v || 0).toFixed(2),
           title: (_, t) => `bought at ${formatDate(t.entry_time)}` },
         { key: 'exit_premium', label: 'Option Exit', sortable: true, strong: true,
-          format: v => (v || 0).toFixed(2),
+          format: v => v == null ? '—' : (v || 0).toFixed(2),
           title: (_, t) => `sold at ${formatDate(t.exit_time)}` },
         { key: 'pnl', label: 'Option P&L (pts)', sortable: true,
           format: v => (v || 0).toFixed(2), tone: DataGrid.sign },
@@ -6377,6 +6628,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'index_contrib') runIctOptimise();
         else if (strat === 'rsi_vwap') runRvOptimise();
+        else if (strat === 'cpr_stack') runCsOptimise();
         else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);
@@ -8063,7 +8315,7 @@ document.addEventListener('DOMContentLoaded', function() {
         function paint() {
             const all = load();
             if (!all.length) {
-                list.innerHTML = '<div class="bc-empty">Nothing saved yet — click ☆ on a row in 🧩 Combined — Best Params or the ⚖️ Straddle Best Params.</div>';
+                list.innerHTML = '<div class="bc-empty">Nothing saved yet — click ☆ on a row in 🧩 Combined — Best Params, the ⚖️ Straddle or 🧱 CPR Stack Best Params.</div>';
                 return;
             }
             list.innerHTML = `<div class="bc-scroll"><table class="bc-tbl bt-saved-tbl">
@@ -8121,6 +8373,13 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (x.strategy === 'atm_straddle') applyStraddleOptResult(x.params || {});
             else if (x.strategy === 'triple_st') applyTstOptResult(x.params || {});
+            else if (x.strategy === 'cpr_stack') {
+                window.applyCsRow?.(x.params || {});
+                const st = document.getElementById('startDate'), en = document.getElementById('endDate');
+                if (st && x.start_date) st.value = x.start_date;
+                if (en && x.end_date) en.value = x.end_date;
+                window.runCprStack?.();             // as the board's USE: the saved row's BACKTEST at once
+            }
             else if (x.strategy === 'simpler_trader') applySbrSimpleResult(x.params || {});
             else withDirection(applySbrStrategyResult(x.strategy, x.swept || []), x.direction)(x.params || {});
             close();
