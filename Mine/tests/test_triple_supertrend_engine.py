@@ -563,3 +563,15 @@ def test_board_keeps_low_dd_rows_the_net_cut_drops(monkeypatch):
     nets = [r['net_pnl_rupees'] for r in kept]
     # Top 2 by net, plus the low-DD row (best bal_score and on the frontier), listed by net.
     assert nets == [300_000, 290_000, 250_000]
+
+
+@pytest.mark.parametrize('n', [3, 5])
+def test_a_break_in_the_candles_first_minute_is_still_an_intrabar_fill(n):
+    """Filled at the level is inside a minute, whichever minute of the candle it is. Until 2026-12-14 a break in the
+    candle's FIRST minute read as a close entry, so its option was priced on the minute before, ahead of the break
+    (BANKNIFTY #29 that morning: the backtest bought 63600 PE at 514.5, live 63500 at 500)."""
+    mins = _synthetic_minutes()
+    trades = e.run_intraday(_bars(mins, n), mins, '2026-01-15', '2026-03-31', n, direction='both', buffer_pct=0.05)
+    first = [t for t in trades if pd.Timestamp(t['entry_time']).minute % n == 0]        # 09:15-anchored candles
+    assert first and all(t['intrabar_entry'] for t in first)
+    assert all(t['intrabar_entry'] for t in trades)                 # gaps are skipped: every fill is at the level

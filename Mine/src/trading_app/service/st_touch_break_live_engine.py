@@ -213,7 +213,9 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
 
     # 2. an open trade: its candle traded through the stop line (a wick the 5 s price poll missed), or
     #    closed with the SuperTrend against it
-    open_t = next((t for t in day['trades'] if t['status'] == 'open'), None)
+    # the newest: a restart's catch-up acts on its events only at the end, so a trade exited on an earlier candle
+    # of it is still 'open' here and must not hide the one entered after it
+    open_t = next((t for t in reversed(day['trades']) if t['status'] == 'open'), None)
     if open_t is not None:
         side = 1 if open_t['type'] == 'Long' else -1
         if tmin >= open_t['entry_bar_start']:
@@ -236,7 +238,12 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
                         and ((hi >= be_at) if side == 1 else (lo <= be_at))):
                     open_t['lock_stop'] = open_t['cost_px']
                     events.append({'event': 'lock', 'trade': open_t, 'bar': ts_s})
-        return events
+        if not any(e['event'] == 'exit' for e in events):
+            return events
+        # Closed on this candle: the backtest frees the slot from this very candle (`free_from = exit_k + 1` is
+        # the BREAK candle), so a touch on it arms the next one. Until 2026-12-14 live returned here and missed it:
+        # 📈 #7 BANKNIFTY that day, out at the 10:30 close on a SuperTrend flip, the backtest then sold the 10:15
+        # touch at 10:32. The exit is booked by the caller before it reads the armed event.
 
     # 3. a touch candle that has just closed arms the next candle's break
     if any(t['status'] == 'armed' for t in day['trades']) or not touch[i]:

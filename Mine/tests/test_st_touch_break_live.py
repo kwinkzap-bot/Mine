@@ -833,3 +833,35 @@ def test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_c
         assert late.state['day']['watch_from'] == (df.index[k] + pd.Timedelta(minutes=3)).strftime('%H:%M')
         checked += 1
     assert checked >= 2
+
+
+def test_a_candle_that_closes_a_trade_can_arm_the_next_setup():
+    """The backtest frees the slot from the exit candle itself (the next break candle may start right after it), so a
+    touch on the candle that ends a trade trades. Live returned after the exit until 2026-12-14 and armed nothing:
+    📈 #7 BANKNIFTY that day, out on the 10:30 close, the backtest sold the 10:15 touch at 10:32 and live did not."""
+    rows, _, _ = _touch_setup()
+    df = _bars(rows)
+    day = tb.new_day(DAY)
+    old = {'n': 1, 'type': 'Short', 'status': 'open', 'entry_bar_start': 0}   # the uptrend closes this short
+    day['trades'].append(old)
+    evs = tb.on_bar(day, df, S)
+    assert [e['event'] for e in evs] == ['exit', 'armed']
+    assert evs[0]['trade'] is old and evs[1]['trade']['type'] == 'Long'
+    assert evs[1]['trade']['signal_bar'][11:16] == _hhmm_of(df, len(df) - 1)
+
+
+def test_a_trade_still_held_arms_nothing():
+    rows, _, _ = _touch_setup()
+    day = tb.new_day(DAY)
+    day['trades'].append({'n': 1, 'type': 'Long', 'status': 'open', 'entry_bar_start': 0})
+    assert [e['event'] for e in tb.on_bar(day, _bars(rows), S)] == []
+
+
+def test_a_catch_up_reads_the_newest_open_trade():
+    """A restart's catch-up books its events only at the end, so a trade it saw exit is still 'open' on the next
+    candle; the trade entered after it is the one that candle is about."""
+    rows, _, _ = _touch_setup()
+    day = tb.new_day(DAY)
+    day['trades'] += [{'n': 1, 'type': 'Short', 'status': 'open', 'entry_bar_start': 0},
+                      {'n': 2, 'type': 'Long', 'status': 'open', 'entry_bar_start': 0}]
+    assert tb.on_bar(day, _bars(rows), S) == []                     # the long is held, so no exit and nothing armed

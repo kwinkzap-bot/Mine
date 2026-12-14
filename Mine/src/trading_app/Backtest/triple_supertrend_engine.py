@@ -886,6 +886,7 @@ def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: fl
     b = buffer_pct / 100.0
     level = sig['high'] * (1 + b) if long else sig['low'] * (1 - b)
     k = entry_ts = px = None
+    gapped = False
     for j in range(i + 1, min(i + break_days, n - 1) + 1):
         if p.day[j] != day or p.hm[j] >= entry_end:
             break
@@ -950,7 +951,10 @@ def _sim_intraday(p: '_IntradayPrep', sig: Dict, break_days: int, buffer_pct: fl
         'pnl': round(pnl, 2), 'pnl_pct': round(pnl / px * 100, 2) if px else 0.0,
         'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
         'exit_reason': reason, 'days_held': 0,
-        'intrabar_entry': entry_ts != idx[k], 'intrabar_exit': intrabar_exit,
+        # Filled at the level is a fill inside a minute, even the candle's FIRST minute. Until 2026-12-14 this was
+        # `entry_ts != idx[k]`, so a break in that minute read as a close entry and its option was priced on the minute
+        # before, ahead of the break: BANKNIFTY #29 that morning took 63600 PE at 514.5 where live bought 63500 at 500.
+        'intrabar_entry': not gapped, 'intrabar_exit': intrabar_exit,
         'touched': sig['touched'], 'wick_pct': sig['wick_pct'],
         'st_3': round(sig['st_3'], 2), 'st_3_5': round(sig['st_3_5'], 2), 'st_4': round(sig['st_4'], 2),
         '_exit_i': int(exit_k),

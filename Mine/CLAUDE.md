@@ -439,9 +439,11 @@ paper books (`simple_trader_14x_*.json`) stay on disk unread.
   by hand. Options carry `data-own`; `pfOwnSelected` / `pfOwnApplySt` / `hsApplyRow` fill the forms (Simple Trader 1 / 2 / 5 / 7 only:
   `PF_OWN_ST`), `ownDef` builds its 🧩 Combined, which re-runs to the boards' rows (4,007 trades, ₹27,62,298, DD ₹23,828).
 * `algo.js` reads the portfolio prefixes from `PF_SETS` (`_pfPrefix`): a new tab needs no edit there. Blackout group `hr1` added.
-* **Live vs backtest**, replayed on the last 40 sessions: every entry at the backtest's minute except row 7. **Known gap (shared by every
-  Touch Break spec, not fixed)**: `st_touch_break_live_engine.on_bar` returns after an exit, so a candle that closes a trade AND is a
-  new touch arms nothing live, while the backtest trades it — row 7: 19 of 299 trades, +₹12 k in 7 years; no other row has one on a flip.
+* **Live vs backtest**, replayed on the last 40 sessions: every entry at the backtest's minute except row 7. **Gap fixed 2026-12-14 (every
+  Touch Break spec)**: `st_touch_break_live_engine.on_bar` returned after an exit, so a candle that closes a trade AND is a new touch
+  armed nothing live, while the backtest trades it (its `free_from = exit_k + 1` is the BREAK candle) — row 7: 19 of 299 trades, +₹12 k
+  in 7 years; it cost row 7 its 10:32 sell on 2026-12-14. It now falls through to arming after an exit, and reads the NEWEST open trade
+  (a restart's catch-up books exits only at the end).
 
 Tests: `tests/test_highest_return_portfolio.py`.
 
@@ -1415,6 +1417,12 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   6-13 s → 2.7-4.1 s, refused quotes 128-141 → 0. Not measured live: the log now says `bought X s after the HH:MM close (decided at Y s)`,
   and ⚖ Compare's What-differs starts `Order X s after the close` on a close-decided entry (`entry_lag`). A gap of a few points stays:
   no order can fill at a close that has already passed. The page's own polling (~1,450 requests a minute) is ~0.5 ms each — not a cause.
+  **First session on it (2026-12-14): 2.4-2.6 s** (decided at 1.5-2.3 s), every candle-close entry; Compare 11 fill, 0 logic.
+* **2026-12-14's two real differences**: (1) 3 SuperTrend #29 BANKNIFTY bought another strike (63500 PE ₹500 live, 63600 PE ₹514.5
+  backtest): `triple_supertrend_engine._sim_intraday` set `intrabar_entry = entry_ts != idx[k]`, so a break inside the candle's FIRST
+  minute (09:18:27 here) read as a close entry and its option was priced on the minute before, ahead of the break. Now `not gapped`;
+  re-run, the backtest takes 63500 PE at 501.66. Every 3 SuperTrend board / book priced before this read those trades a minute early.
+  (2) 📈 #7 BANKNIFTY's 10:32 "backtest only": the Touch Break exit-candle gap above, now fixed.
 
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
