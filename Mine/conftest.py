@@ -64,3 +64,10 @@ def _block_outbound_side_effects(monkeypatch):
         eb._cache.update(mtime=None, events=[])
     except Exception:
         pass
+    # The /backtest 🔖 Saved list (service/saved_strategies.py): never the user's real one.
+    try:
+        import tempfile
+        from trading_app.service import saved_strategies as ss
+        monkeypatch.setattr(ss, "PATH", os.path.join(tempfile.mkdtemp(), "bt_saved_strategies.json"))
+    except Exception:
+        pass

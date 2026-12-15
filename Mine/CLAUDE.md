@@ -1424,6 +1424,14 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   re-run, the backtest takes 63500 PE at 501.66. Every 3 SuperTrend board / book priced before this read those trades a minute early.
   (2) 📈 #7 BANKNIFTY's 10:32 "backtest only": the Touch Break exit-candle gap above, now fixed.
 
+* **2026-12-15: 7 fill, 0 logic; ₹1,523 worse over 7. Premium stops were read every 5 s.** 📈 5's option went through its 185.6 stop between
+  two polls and was sold at 178.95 (minute 12:41 ran 197.4 → 174.45); 🏆 32 / ⭐ 25 were 3 points past theirs. `SimpleTraderAlgo._poll_wait`
+  now polls every second while a held leg is within `_PREMIUM_NEAR_PCT` (3 %) of its premium stop, every chassis spec. Measured on stored
+  1-second option prices (14,554 stops hit, 2024-26): price read past the stop 0.81 % → 0.48 % on average (≈ 1.6 points of a ₹500 option);
+  5 / 8 % no better. Kite answers about one quote request a second, so Simple Trader 1-7 read prices through `SharedKite` while they HOLD a
+  leg (`_holding`); their entries still read for themselves. Candle-close entries that day: 2.1-3.9 s paper, 4.8 s for Simple Trader 6
+  (real; it includes placing the broker stop).
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
@@ -1616,6 +1624,19 @@ with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`
   ₹47.6 k. In-sample, few trades — a 33-trade row is ~7 a year.
 
 Tests: `tests/test_cpr_stack_engine.py`.
+
+## 🔖 Saved list on /backtest — kept on the server (2026-12-15)
+
+The user: "yesterday I saved so many strategies but now it's gone". The rows lived only in localStorage, which belongs to one
+address in one browser (`localhost:5000` ≠ `127.0.0.1:5000`; a private window's is thrown away). Now `GET|POST /api/backtest/saved`
+(+1 rule, inventory 735) → `service/saved_strategies.py` → **`app/utils/bt_saved_strategies.json`, to be tracked** (a branch switch
+must not delete it), per user. localStorage is only that address's copy: on page load, on every ☆ / ✕ and on opening 🔖 Saved
+the page posts its whole copy and takes the merged list back, so rows left in another address or browser are added when it next
+opens /backtest. Removals are remembered (`removed`, key → time), so a stale copy cannot bring a row back; saving it again can.
+One bad row refuses the whole request (the page replaces its copy with the answer); an unreadable file raises and is never
+overwritten. With the server not answering the row stays in the browser, says so, and goes up on the next sync.
+
+Tests: `tests/test_saved_strategies.py` (the page's own code runs under node).
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 

@@ -379,6 +379,27 @@ def test_a_candle_is_read_a_second_after_it_closes_and_retried_every_second():
     assert a._poll_wait(_at('09:20:02')) == 5                          # read: back to the ordinary poll
 
 
+@pytest.mark.parametrize('n', [6, 105, 154])
+def test_the_option_is_read_every_second_near_its_premium_stop(monkeypatch, n):
+    """15 Dec 2026, spec 154: the premium went through a 185.6 stop between two 5 s polls and was sold at 178.95."""
+    a = algo.SimpleTraderAlgo('u', algo.PROFILES[n])
+    cfg = {'sl_pct': 20.0}
+    monkeypatch.setattr(a, '_settings', lambda: cfg)
+    monkeypatch.setattr(algo.base.StBbRsiAlgo, '_poll_wait', lambda self, now: 5)
+    leg = {'open': True, 'entry': 234.3, 'ltp': 197.4}
+    t = {'n': 1, 'type': 'Long', 'status': 'open', 'legs': {'1': leg}, 'ref_entry': 231.95, 'stop': 185.6}
+    a.state = {'day': {'trades': [t]}}
+    assert a._poll_wait(_at('12:41:00')) == 5            # 11.8 away
+    leg['ltp'] = 191.0
+    assert a._poll_wait(_at('12:41:00')) == 1            # 5.4 away: inside 3 %
+    t['stop'], leg['ltp'] = 330.0, 335.0                 # a trailed stop, the same
+    assert a._poll_wait(_at('12:41:00')) == 1
+    cfg['sl_pct'] = 0                                    # no premium stop: `stop` is not a premium
+    assert a._poll_wait(_at('12:41:00')) == 5
+    cfg['sl_pct'], t['status'] = 20.0, 'closed'
+    assert a._poll_wait(_at('12:41:00')) == 5
+
+
 def test_a_candle_without_its_last_minute_is_not_closed(monkeypatch):
     a = algo.SimpleTraderAlgo('u', algo.PROFILES[6])
     mins = pd.date_range('2026-11-02 09:15', '2026-11-02 09:18', freq='1min')

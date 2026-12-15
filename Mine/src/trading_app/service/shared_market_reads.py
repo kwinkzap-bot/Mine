@@ -9,7 +9,8 @@ and Kite refused 228 option quotes ("Too many requests") between 14:09 and 14:30
 * ``SharedKite``: last prices and option candles off one Kite session; quotes are one request a second at
   most, and that request refreshes every price the threads are watching.
 
-Nothing here places an order, and an order never goes through it. Simple Trader 1-7 do not use it.
+Nothing here places an order, and an order never goes through it. Simple Trader 1-7 use only
+``SharedKite``, and only while they hold a position (so their price can be watched every second near the stop).
 """
 import threading
 import time as _time

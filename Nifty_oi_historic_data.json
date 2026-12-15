@@ -20577,5 +20577,19 @@
     "idx_fut_oi": 13249795,
     "fii_fut_oi": -82750,
     "FII_Index_futures": 360.54
+  },
+  {
+    "date": "2026-12-14",
+    "symbol": "NIFTY",
+    "ce_oi": 228653555,
+    "pe_oi": 170631435,
+    "open": 25989.15,
+    "high": 26046.4,
+    "low": 25798.1,
+    "close": 25931.5,
+    "vwap": 25883.62,
+    "idx_fut_oi": 13344695,
+    "fii_fut_oi": -86149,
+    "FII_Index_futures": -643.16
   }
 ]

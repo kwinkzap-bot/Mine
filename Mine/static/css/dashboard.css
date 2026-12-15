@@ -275,13 +275,36 @@
 }
 .opt-panel + .opt-panel { margin-top: 12px; }
 .opt-header {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between;
     padding: 7px 12px;
     background: var(--oip-header-bg);
     border-bottom: 1px solid var(--oip-border);
 }
 .opt-header h4 { margin: 0; font-size: 11px; font-weight: 700; color: var(--oip-text); }
 .opt-header small { font-size: 10px; color: var(--oip-metric-lbl); }
+/* A long meta line used to squeeze the title to one word a line: the title keeps its width, the text
+   takes the rest, or the next line when there is too little. */
+.opt-header > div:first-child { flex: 0 0 auto; max-width: 100%; flex-wrap: wrap; }
+.opt-header > small { flex: 0 1 auto; max-width: 100%; }
+/* The run's facts as label / value / detail under the title (🧱 CPR Stack Reversal, renderCsBoard) */
+.opt-header > .opt-facts-wrap { flex: 1 0 100%; display: flex; flex-direction: column; gap: 8px; padding-bottom: 3px; container-type: inline-size; }
+.opt-facts {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px;
+    background: var(--oip-border); border: 1px solid var(--oip-border); border-radius: 6px; overflow: hidden;
+}
+@container (max-width: 960px) { .opt-facts { grid-template-columns: repeat(3, 1fr); } }
+@container (max-width: 500px) { .opt-facts { grid-template-columns: repeat(2, 1fr); } }
+.opt-fact { display: flex; flex-direction: column; gap: 2px; padding: 7px 11px; background: var(--oip-card-bg); min-width: 0; }
+.opt-fact__k { font-size: 10px; color: var(--oip-metric-lbl); }
+.opt-fact__v { font-size: 13px; font-weight: 700; color: var(--oip-text); font-variant-numeric: tabular-nums; }
+.opt-fact__s { font-size: 10.5px; line-height: 1.35; color: var(--oip-metric-lbl); }
+.opt-warn {
+    display: flex; gap: 7px; padding: 6px 11px; border-radius: 6px; font-size: 11.5px; line-height: 1.45; color: var(--oip-text);
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+}
+.opt-warn > i { font-style: normal; color: var(--color-warning); }
+.opt-foot { font-size: 10.5px; color: var(--oip-metric-lbl); }
 .opt-table-wrap { overflow-x: auto; }
 /* Every Find Best Params list on /backtest: at most 700px tall with its own
    scroll. A max, not a height: a 10-row board (Candle Breakout's per-timeframe

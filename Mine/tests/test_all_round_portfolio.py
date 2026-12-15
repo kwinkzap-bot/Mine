@@ -294,7 +294,15 @@ def test_only_the_portfolio_threads_use_the_shared_kite_session(monkeypatch):
     monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: kite)
     algo.SharedKite._books.clear()
     assert isinstance(algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite(), algo.SharedKite)
-    assert algo.SimpleTraderAlgo('u', algo.PROFILES[2])._kite() is kite
+    own = algo.SimpleTraderAlgo('u', algo.PROFILES[2])
+    assert own._kite() is kite
+    trade = {'n': 1, 'status': 'open'}                 # entered, strike not picked yet: the entry still reads for itself
+    own.state = {'day': {'trades': [trade]}}
+    assert own._kite() is kite
+    trade['legs'] = {'1': {'open': True, 'entry': 250.0}}                                  # held: watched together
+    assert isinstance(own._kite(), algo.SharedKite)
+    trade['legs']['1']['open'] = False
+    assert own._kite() is kite
     algo.SharedKite._books.clear()
     monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: None)
     assert algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite() is None

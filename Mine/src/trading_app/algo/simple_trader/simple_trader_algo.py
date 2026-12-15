@@ -47,6 +47,9 @@ from trading_app.service import triple_supertrend_live_engine as tsl
 
 _DIR = os.path.dirname(__file__)
 _NEAR_PCT = 0.1                    # ST Touch Break: within this % of the touch-stop line the index is polled every second
+# ...and within this % of an open trade's premium stop so is the option. On stored 1-second prices (14,554 stops hit,
+# 2024-26) the price read on the 5 s poll was 0.81 % past the stop on average, 0.48 % with this; 5 % or 8 % adds nothing.
+_PREMIUM_NEAR_PCT = 3.0
 _MINUTE_TRIES = 10                # ST Touch Break: polls spent waiting for a closed minute the feed has not served yet
 _OPTION_MINUTES_SECS = 20        # how often an open trade re-reads its option's 1-minute candles
 _BACKSTOP_TRIES = 3               # moves of the resting SL-M onto the backtest's stop before it alerts and leaves it
@@ -189,9 +192,30 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         return SharedHistory(adapter) if self.spec.portfolio and adapter is not None else adapter
 
     def _kite(self):
-        """...and one read of the same prices. Orders never go through this session."""
+        """...and one read of the same prices. Orders never go through this session. Simple Trader 1-7 read for
+        themselves until they hold something: from then on the prices watched every second near the stop are the
+        shared ones too, because Kite answers one quote request a second for everybody."""
         kite = super()._kite()
-        return SharedKite.of(kite) if self.spec.portfolio and kite else kite
+        return SharedKite.of(kite) if kite and (self.spec.portfolio or self._holding()) else kite
+
+    def _holding(self) -> bool:
+        """Is a bought leg open? (A trade is 'open' before its strike is picked; its legs come with the order.)"""
+        return any(l.get('open') for t in ((getattr(self, 'state', None) or {}).get('day') or {}).get('trades') or []
+                   if t.get('status') == 'open' for l in (t.get('legs') or {}).values())
+
+    def _near_premium_stop(self) -> bool:
+        """Is an open trade's option within _PREMIUM_NEAR_PCT of its premium stop (`_after_mark` sets both)?
+        15 Dec 2026, spec 154: 185.6 was the stop, and the 5 s poll that found it broken read 178.95."""
+        if self._settings()['sl_pct'] <= 0:
+            return False
+        for t in self.state['day']['trades']:
+            stop = float(t.get('stop') or 0)
+            if t['status'] != 'open' or not t.get('ref_entry') or stop <= 0:
+                continue
+            if any(l.get('open') and l.get('ltp') and float(l['ltp']) - stop <= _PREMIUM_NEAR_PCT / 100.0 * float(l['ltp'])
+                   for l in (t.get('legs') or {}).values()):
+                return True
+        return False
 
     def _candles(self, raw, now):
         if not self.spec.portfolio or self.spec.kind == 'hs':     # Hull Suite joins its own run-in: a new list each read
@@ -357,8 +381,11 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         """ST Touch Break's touch stop (and an intrabar break level) is watched on the polled index:
         within _NEAR_PCT of the line the poll runs every second, not every 5 s. On 2 Nov 2026 (#4
         Short, line 23,247.81) the index went above it only by 2 pts, late in the 13:57 minute, and the
-        exit's 239 fill came at 13:57:56 — a premium that fell 249 → 239.25 inside that minute."""
+        exit's 239 fill came at 13:57:56 — a premium that fell 249 → 239.25 inside that minute.
+        Every strategy with a premium stop is read every second near that stop too."""
         wait = super()._poll_wait(now)
+        if wait > 1.0 and self.state and self._holding() and self._near_premium_stop():
+            return 1.0
         if not (self.spec.kind in ('hs', 'tst') or self._touch_kind()) or not self.state:
             return wait
         spot = self.state.get('spot')

@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "JINDALSTEL",
+    "direction": "BUY",
+    "mode": "paper",
+    "qty": 625,
+    "lot_size": 625,
+    "entry_price": 1127.9,
+    "exit_price": 1090.1,
+    "spot_entry_price": 1121.7,
+    "spot_exit_price": 1087.7,
+    "sl_price": 1089.2,
+    "target_price": 1289.95,
+    "pnl": -23625.0,
+    "reason": "SL",
+    "signal_date": "2026-12-07",
+    "entry_time": "2026-12-08T09:15:53.697227",
+    "exit_time": "2026-12-15T09:34:47.362484",
+    "date": "2026-12-15"
+  },
+  {
     "symbol": "GMRAIRPORT",
     "direction": "BUY",
     "mode": "paper",

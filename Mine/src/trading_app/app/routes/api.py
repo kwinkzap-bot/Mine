@@ -11822,6 +11822,27 @@ def run_cpr_stack_backtest_api():
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
+@api_bp.route('/backtest/saved', methods=['GET', 'POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def backtest_saved_api() -> EndpointResponse:
+    """The page's 🔖 Saved list (service/saved_strategies.py): GET reads it; POST {items, removed} merges
+    what this browser holds into it. Both answer the whole list."""
+    from trading_app.service import saved_strategies as ss
+    user = session['username']
+    try:
+        if request.method == 'POST':
+            data = request.get_json(silent=True) or {}
+            return jsonify({'success': True, 'items': ss.sync(user, data.get('items'), data.get('removed'))})
+        return jsonify({'success': True, 'items': ss.rows(user)})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[backtest saved] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 @api_bp.route('/backtest/cpr-stack/optimise', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth

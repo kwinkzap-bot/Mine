@@ -3726,14 +3726,34 @@ document.addEventListener('DOMContentLoaded', function() {
         const TFS = [['5minute', '5 min · daily CPR · intraday'], ['60minute', '1 hour · weekly CPR · positional']];
         const byTf = Object.fromEntries(TFS.map(([tf]) => [tf, rows.filter(r => (r.timeframe || '5minute') === tf)]));
         const meta = document.getElementById('csOptMeta');
-        if (meta) meta.textContent = `${m.symbol} · ${m.start} → ${m.end} · ${m.sessions || 0} sessions · entry ${m.entry_rule === 'reversal' ? 'reversal off the CPR' : 'breakout R1 + prev high / S1 + prev low'}`
-            + ` · entries ${m.entry_start}-${m.entry_end} · 5 min (daily CPR, sq-off ${m.square_off}) and 1 hour (weekly CPR, positional) · ${(data.combos || 0).toLocaleString('en-IN')} combos,`
-            + ` ${(data.tested || 0).toLocaleString('en-IN')} distinct with ≥ ${m.min_trades} trades (1 hour ≥ ${(m.min_trades_by_tf || {})['60minute'] || 4}) · on the ${m.premium ? '≈₹' + m.premium : 'ATM'} CE / PE,`
-            + ` ${m.lots} lot × ${m.lot}, after brokerage · RBI-day entries dropped, as BACKTEST`
-            + (m.unpriced ? ` · ⚠ ${m.unpriced} trades had no option candles${m.cache_only ? ' (market hours: cached only — Recalculate after 15:45)' : ''}, booked on the stock / index price × lot instead` : '')
-            + ' · rows under 90 % option-priced listed last · in-sample'
-            + (data.no_trades ? ` · ⚠ NO TRADES — ${data.no_trades}` : '')
-            + (data.star_reason ? ` · ★ found no trade: ${data.star_reason}` : '');
+        if (meta) {
+            const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const num = v => (v || 0).toLocaleString('en-IN');
+            const day = v => {
+                const d = new Date(`${v}T00:00:00`);
+                return isNaN(d) ? (v || '—') : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ` ’${v.slice(2, 4)}`;
+            };
+            const rev = m.entry_rule === 'reversal';
+            const facts = [
+                ['Symbol', m.symbol, `${num(m.sessions)} sessions`],
+                ['Period', `${day(m.start)} → ${day(m.end)}`, 'in-sample'],
+                ['Entry', rev ? 'Reversal' : 'Breakout', rev ? 'off the CPR' : 'R1 + prev high / S1 + prev low'],
+                ['Entry window', `${m.entry_start} – ${m.entry_end}`, `5 min out by ${m.square_off} · 1 hour held`],
+                ['Priced on', `${m.premium ? '≈₹' + m.premium : 'ATM'} CE / PE`, `${m.lots} lot × ${m.lot} · after brokerage`],
+                ['Settings tried', num(data.combos), `${num(data.tested)} distinct with ≥ ${m.min_trades} trades (1 hour ≥ ${(m.min_trades_by_tf || {})['60minute'] || 4})`],
+            ];
+            const warns = [
+                data.no_trades && `<b>No trades.</b> ${esc(data.no_trades)}`,
+                data.star_reason && `<b>★ Your page settings found no trade.</b> ${esc(data.star_reason)}`,
+                m.unpriced && `<b>${num(m.unpriced)} trades had no option candles</b>, so they are booked on the stock / index price × lot.`
+                    + (m.cache_only ? ' Market hours read saved candles only: Recalculate after 15:45.' : ''),
+            ].filter(Boolean);
+            meta.className = 'opt-facts-wrap';
+            meta.innerHTML = `<span class="opt-facts">${facts.map(([k, v, sub]) =>
+                    `<span class="opt-fact"><span class="opt-fact__k">${k}</span><b class="opt-fact__v">${esc(v)}</b><span class="opt-fact__s">${esc(sub)}</span></span>`).join('')}</span>`
+                + warns.map(w => `<span class="opt-warn"><i>⚠</i><span>${w}</span></span>`).join('')
+                + '<span class="opt-foot">RBI-day entries are left out, as in BACKTEST. Rows with under 90 % of trades priced on the option are listed last.</span>';
+        }
         const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
         const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
         const yn = v => v ? 'on' : 'off';
@@ -3766,7 +3786,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'priced', label: 'Opt priced', align: 'right', thTitle: 'Trades priced on the option / trades — the rest are booked on the stock (index) price × lot' },
             { key: 'same', label: 'Same', align: 'right', sortable: true, format: v => v == null ? '—' : v,
               thTitle: 'How many swept settings booked exactly these trades' },
-            { key: '_save', label: '🔖', thTitle: 'Save this row to 🔖 Saved (this browser)',
+            { key: '_save', label: '🔖', thTitle: 'Save this row to 🔖 Saved',
               render: (_, r) => {
                   const on = !!(window.BtSaved && window.BtSaved.has(csSavedEntry(r, m).key));
                   return `<button type="button" class="os-save-btn cs-save" data-i="${rows.indexOf(r)}" style="border:0;background:none;cursor:pointer;font-size:16px;line-height:1;color:#d4a017"`
@@ -8262,34 +8282,60 @@ document.addEventListener('DOMContentLoaded', function() {
         window._sbrCombinedClose = close;
     })();
 
-    // 🔖 Saved: rows bookmarked from the Combined popup, kept in this browser. USE applies the row the
-    // way its board's USE does (direction included); ✕ removes it.
+    // 🔖 Saved: rows bookmarked from the Combined popup / Best Params boards. The list is the SERVER's
+    // (/api/backtest/saved, service/saved_strategies.py); localStorage is this address's copy of it. Every sync
+    // sends the copy and gets the merged list back, so rows only this browser holds are added, not lost
+    // (localhost:5000 and 127.0.0.1:5000 are separate copies). USE applies the row the way its board's USE
+    // does (direction included); ✕ removes it.
     (function wireBtSaved() {
         const KEY = 'bt_saved_strategies_v1';
+        const GONE = 'bt_saved_removed_v1';          // removals the server has not been told of yet: key → ISO time
         const btn   = document.getElementById('btSavedBtn');
         const modal = document.getElementById('btSavedModal');
         const list  = document.getElementById('btSavedList');
         const count = document.getElementById('btSavedCount');
         const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { return []; } };
-        const store = (arr) => {
-            try { localStorage.setItem(KEY, JSON.stringify(arr)); }
-            catch (e) { if (window.showNotification) window.showNotification('Could not save — browser storage is unavailable', 'error'); }
-            paintCount();
-            if (modal && modal.style.display !== 'none') paint();
-        };
+        const mem = {};                              // what the browser refused to store, for this page view
+        const read = (k, d) => { if (k in mem) return mem[k]; try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
+        const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); delete mem[k]; } catch (e) { mem[k] = v; } };
+        const load = () => read(KEY, []);
+        const repaint = () => { paintCount(); if (modal && modal.style.display !== 'none') paint(); };
         const paintCount = () => { if (count) { const n = load().length; count.textContent = n ? `(${n})` : ''; } };
+        let syncing = null, again = false;
+        function sync(changed = false) {
+            if (syncing) { again = again || changed; return syncing; }
+            syncing = (async () => {
+                do {
+                    again = false;
+                    const items = load(), removed = read(GONE, {}), sent = JSON.stringify(items);
+                    const resp = await fetch('/api/backtest/saved', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, removed }) });
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok || !data.success || !Array.isArray(data.items)) throw new Error(data.error || `HTTP ${resp.status}`);
+                    const left = read(GONE, {});
+                    Object.keys(removed).forEach(k => { if (left[k] === removed[k]) delete left[k]; });
+                    // Saved or removed here (or in another tab) meanwhile: keep that and ask again.
+                    if (JSON.stringify(load()) !== sent) again = true;
+                    else { write(GONE, left); write(KEY, data.items); repaint(); }
+                } while (again);
+            })().catch(e => {                        // the copy here stays; the next change or page load sends it
+                console.warn('[Saved] not synced:', e);
+                if ((changed || again) && window.showNotification) window.showNotification(`🔖 Saved list kept in this browser only — the server did not take it (${e.message})`, 'error');
+            }).finally(() => { syncing = null; });
+            return syncing;
+        }
+        const store = (arr) => { write(KEY, arr); repaint(); sync(true); };
+        const drop = (all, x) => { write(GONE, { ...read(GONE, {}), [x.key]: new Date().toISOString() }); store(all.filter(s => s !== x)); };
         window.BtSaved = {
             has: (key) => load().some(x => x.key === key),
             toggle(entry) {
-                const all = load();
-                const i = all.findIndex(x => x.key === entry.key);
-                if (i >= 0) { all.splice(i, 1); store(all); return false; }
-                all.unshift({ ...entry, id: 's' + Date.now().toString(36), saved_at: new Date().toISOString() });
-                store(all);
+                const all = load(), x = all.find(s => s.key === entry.key);
+                if (x) { drop(all, x); return false; }
+                store([{ ...entry, id: 's' + Date.now().toString(36), saved_at: new Date().toISOString() }, ...all]);
                 return true;
             },
         };
+        sync();
         paintCount();
         if (!btn || !modal || !list) return;
         document.body.appendChild(modal);       // see wireSbrCombined: a contained ancestor breaks position:fixed
@@ -8394,6 +8440,7 @@ document.addEventListener('DOMContentLoaded', function() {
             paint();
             modal.style.display = 'flex';
             document.body.style.overflow = 'hidden';
+            sync();                                  // rows saved at another address or browser
         });
         list.addEventListener('click', (e) => {
             const u = e.target.closest('[data-use]'), d = e.target.closest('[data-del]');
@@ -8403,7 +8450,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!x) return;
             if (u) { use(x); return; }
             if (!confirm(`Remove ${x.board} ${x.tag} (${x.label}) from Saved?`)) return;
-            store(all.filter(s => s.id !== x.id));
+            drop(all, x);
         });
         document.getElementById('btSavedClose')?.addEventListener('click', close);
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
