@@ -260,3 +260,19 @@ def test_one_hour_sweeps_its_own_weekly_steps():
     assert {d['narrow_pct'] for d in h1} == set(cse.SWEEP_GRID_BY_TF['60minute']['narrow_pct'])
     assert {d['near_pct'] for d in cse.combos('break')} == set(cse.SWEEP_GRID['near_pct'])
     assert cse.MIN_TRADES_BY_TF['60minute'] < cse.MIN_TRADES
+
+
+def test_run_hands_out_its_own_copies_of_the_shared_trades():
+    """A Prep keeps each trade for every combo of a sweep; changing a run's trade must not reach the next run."""
+    m, days = _stack(3)
+    last = days[-1].strftime('%Y-%m-%d')
+    top = cse.period_cprs(m, 'day')[last]['cpr']['top']
+    path = [top + 60, top + 40, top + 5, top - 3, top + 15, top + 40, top + 80, top + 120, top + 60, top - 80]
+    m = pd.concat([m[m.index.strftime('%Y-%m-%d') != last], _day(last, top + 60, 0, 0, 0, path=path)])
+    pr = cse.Prep(_bars(m), m, 5, 'day')
+    kw = dict(prep=pr, entry_rule='reversal', st_agree=False)
+    first = cse.run(None, m, last, last, 5, **kw)
+    assert first
+    pnl = first[0]['pnl']
+    first[0]['pnl'] = 1e9
+    assert cse.run(None, m, last, last, 5, **kw)[0]['pnl'] == pnl

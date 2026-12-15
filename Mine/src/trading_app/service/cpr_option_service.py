@@ -42,6 +42,7 @@ import json
 import os
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -513,6 +514,61 @@ def _spot_minutes(symbol: str, first: date, last: date) -> Dict[str, List[Dict[s
     return out
 
 
+# One read per contract-session, shared. A backtest prices its legs on six threads, and its trades share contracts:
+# two settings that bought the same strike at 10:00 and 11:00 asked Breeze for that session at the same moment, and
+# each paid the 1.5-requests-a-second pacer before either had cached it (CPR Stack's Find Best Params, 2026-12-15:
+# 163 requests for 85 empty contract-sessions). The second asker now waits for the first one's answer. The newest
+# SHARED_READS_MAX sessions stay parsed for SHARED_READS_TTL seconds, so a warm leg skips the disk read too
+# (~150 KB a session: kept small, this is the live trading process).
+SHARED_READS_MAX = 96
+SHARED_READS_TTL = 120.0
+_shared_reads: 'OrderedDict[tuple, tuple]' = OrderedDict()
+_shared_locks: Dict[tuple, list] = {}            # key -> [lock, threads holding or waiting on it]
+_shared_guard = threading.Lock()
+
+
+def _shared_hit(key: tuple) -> Optional[List[Dict[str, Any]]]:
+    with _shared_guard:
+        hit = _shared_reads.get(key)
+        if hit is None or time.time() - hit[0] > SHARED_READS_TTL:
+            return None
+        _shared_reads.move_to_end(key)
+        return hit[1]
+
+
+def _shared_read(key: tuple, load: Callable[[], Tuple[List[Dict[str, Any]], bool]]) -> List[Dict[str, Any]]:
+    """`load()` → (bars, final), run by one thread at a time per key. Only a `final` answer is shared: a failed
+    request is asked again by the next leg, as before. The bars are shared — read them, never change them."""
+    bars = _shared_hit(key)
+    if bars is not None:
+        return bars
+    with _shared_guard:
+        slot = _shared_locks.setdefault(key, [threading.Lock(), 0])
+        slot[1] += 1
+    try:
+        with slot[0]:
+            bars = _shared_hit(key)
+            if bars is not None:
+                return bars
+            bars, final = load()
+            if final:
+                with _shared_guard:
+                    _shared_reads[key] = (time.time(), bars)
+                    _shared_reads.move_to_end(key)
+                    while len(_shared_reads) > SHARED_READS_MAX:
+                        _shared_reads.popitem(last=False)
+            return bars
+    finally:
+        with _shared_guard:
+            slot[1] -= 1
+            if slot[1] <= 0:
+                _shared_locks.pop(key, None)
+
+
+def _read_key(source: str, symbol: str, con: Dict[str, Any], day: date) -> tuple:
+    return (source, symbol.upper(), con['expiry'], con['strike'], con['option_type'], day)
+
+
 def _cached_option_minutes_fetcher(symbol: str, exchange: str) -> Callable[[Dict[str, Any], date], List[Dict[str, Any]]]:
     """No Breeze session (not logged in, or Breeze refusing sessions — 2026-11-15 "Unable to
     retrieve customer details"): price from what earlier runs cached on disk. A contract-session
@@ -528,10 +584,13 @@ def _cached_option_minutes_fetcher(symbol: str, exchange: str) -> Callable[[Dict
         expiry = date.fromisoformat(con['expiry'])
         if expiry >= date.today():
             return _kite_option_minutes(symbol, con, day, exchange) or _fyers_option_minutes(symbol, con, day, exchange)
-        raw = cached_option_minutes(symbol, expiry, con['strike'], con['option_type'], day)
-        if raw is None:
-            raise OptionCacheMiss('not in the option cache and Breeze is not connected')
-        return cpr_bt._intraday_by_session(raw).get(day.isoformat(), [])     # as the live fetch reads it
+
+        def load():
+            raw = cached_option_minutes(symbol, expiry, con['strike'], con['option_type'], day)
+            if raw is None:
+                raise OptionCacheMiss('not in the option cache and Breeze is not connected')
+            return cpr_bt._intraday_by_session(raw).get(day.isoformat(), []), True     # as the live fetch reads it
+        return _shared_read(_read_key('cache', symbol, con, day), load)
 
     fetch.cache_only = True
     return fetch
@@ -544,7 +603,7 @@ def _option_minutes_fetcher(symbol: str) -> Callable[[Dict[str, Any], date], Lis
     if adapter is None or not hasattr(adapter, 'historical_option_minutes'):
         return _cached_option_minutes_fetcher(symbol, exchange)
 
-    def fetch(con: Dict[str, Any], day: date) -> List[Dict[str, Any]]:
+    def read(con: Dict[str, Any], day: date) -> Tuple[List[Dict[str, Any]], bool]:
         raw = adapter.historical_option_minutes(
             symbol, date.fromisoformat(con['expiry']), con['strike'], con['option_type'],
             day, exchange_code=exchange)
@@ -560,7 +619,15 @@ def _option_minutes_fetcher(symbol: str) -> Callable[[Dict[str, Any], date], Lis
             # had 375 bars). A listed contract is on Zerodha, then Fyers (capped at
             # 5,000 requests a day, spent by the afternoon).
             bars = _kite_option_minutes(symbol, con, day, exchange) or _fyers_option_minutes(symbol, con, day, exchange)
-        return bars
+            return bars, bool(bars)
+        # No bars: "Breeze has none" is an answer to share, a timeout is not.
+        said_none = getattr(adapter, 'last_history_was_empty', None)
+        return bars, bool(bars) or bool(said_none and said_none())
+
+    def fetch(con: Dict[str, Any], day: date) -> List[Dict[str, Any]]:
+        if day >= date.today():                  # still forming: always read afresh
+            return read(con, day)[0]
+        return _shared_read(_read_key('live', symbol, con, day), lambda: read(con, day))
 
     return fetch
 

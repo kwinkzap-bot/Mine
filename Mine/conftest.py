@@ -64,6 +64,12 @@ def _block_outbound_side_effects(monkeypatch):
         eb._cache.update(mtime=None, events=[])
     except Exception:
         pass
+    # Option sessions shared between a backtest's threads: one test's fake candles must not answer the next one's.
+    try:
+        from trading_app.service import cpr_option_service as _cos
+        _cos._shared_reads.clear()
+    except Exception:
+        pass
     # The /backtest 🔖 Saved list (service/saved_strategies.py): never the user's real one.
     try:
         import tempfile

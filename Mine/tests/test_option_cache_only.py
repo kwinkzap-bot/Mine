@@ -58,3 +58,35 @@ def test_a_cache_miss_is_not_skipped_by_the_strike_walk():
         raise RuntimeError('Breeze hiccup')
     picked, _, _ = cos.pick_strike('NIFTY', con, date(2026, 7, 8), '10:00', 250.0, flaky)
     assert picked['strike'] == 24000
+
+
+def test_threads_on_one_contract_session_share_one_request(monkeypatch):
+    """Two legs on the same strike and day used to ask Breeze twice (neither had cached it yet)."""
+    import threading
+    import time as _t
+    asked, empty = [], [True]
+
+    class Breeze:
+        def historical_option_minutes(self, root, expiry, strike, ot, day, exchange_code='NFO'):
+            asked.append(strike)
+            _t.sleep(0.05)
+            return []
+
+        def last_history_was_empty(self):
+            return empty[0]
+
+    import trading_app.service.provider_logic as pl
+    monkeypatch.setattr(pl, 'get_icici_adapter', lambda *a, **k: Breeze())
+    con = {'strike': 24000, 'option_type': 'CE', 'expiry': '2024-06-27'}
+    day = date(2024, 6, 25)
+
+    def ask(c):
+        ts = [threading.Thread(target=lambda: cos._option_minutes_fetcher('NIFTY')(c, day)) for _ in range(4)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+    ask(con)
+    assert asked == [24000]                                  # "Breeze has nothing" is an answer: shared
+    empty[0] = False
+    ask(dict(con, strike=24100))
+    assert asked.count(24100) == 4                           # a failed request is not: each leg asks again
+    assert not cos._shared_locks

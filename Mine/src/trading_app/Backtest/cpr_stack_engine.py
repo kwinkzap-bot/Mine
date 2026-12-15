@@ -128,7 +128,9 @@ def period_cprs(minutes: pd.DataFrame, cpr_period: str = 'day') -> Dict[str, Dic
     m = minutes
     hm = m.index.hour * 60 + m.index.minute
     m = m[(hm >= 9 * 60 + 15) & (hm <= 15 * 60 + 29)]
-    keys = [period_key(ts, cpr_period) for ts in m.index]
+    # Named once per session, not once per minute (380k strftime calls in a four-year run).
+    codes, sess = pd.factorize(m.index.normalize())
+    keys = np.array([period_key(ts, cpr_period) for ts in sess], dtype=object)[codes]
     g = m.groupby(keys, sort=True).agg(high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
     order = list(g.index)
     cprs: List[Optional[Dict[str, float]]] = [None]
@@ -167,7 +169,8 @@ class Prep:
         self.idx = bars.index
         self.o, self.h, self.l, self.c = (bars[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
         self.step = pd.Timedelta(minutes=bar_minutes)
-        self.days = np.array([ts.strftime('%Y-%m-%d') for ts in self.idx])
+        codes, sess = pd.factorize(self.idx.normalize())
+        self.days = np.array([ts.strftime('%Y-%m-%d') for ts in sess])[codes]
         ends = self.idx + self.step
         # a candle's close, never past the session's: the 1-hour candle from 15:15 closes at 15:30, not 16:15
         self.endm = np.minimum(np.asarray(ends.hour * 60 + ends.minute, dtype=int), SESSION_CLOSE)
@@ -181,6 +184,10 @@ class Prep:
             self.day_range[d] = (a, k + 1)
         self.day_key = {d: period_key(self.idx[a], cpr_period) for d, (a, _b) in self.day_range.items()}
         self._lines: Dict[Tuple[int, float], np.ndarray] = {}
+        # What the combos of a sweep share (_walk): a day's signal candles per entry settings, and each trade per
+        # (entry candle, side, SuperTrend, target). Neither depends on near / narrow / exclude / trades a day.
+        self.signals: Dict[Tuple, Dict[str, List[Tuple[int, bool]]]] = {}
+        self.trades: Dict[Tuple, Dict[Tuple[int, bool], Tuple[Dict[str, Any], int, Tuple]]] = {}
 
     def line(self, period: int, mult: float) -> np.ndarray:
         k = (int(period), float(mult))
@@ -199,137 +206,157 @@ def _hm(s: str) -> int:
     return int(s[:2]) * 60 + int(s[3:5])
 
 
-def _walk(pr: Prep, p: Dict[str, Any], days: List[str], excluded: Optional[List[Dict[str, Any]]] = None,
-          event_for: Optional[Callable] = None) -> List[Dict[str, Any]]:
-    """The rule on the sessions `days` that qualify (the caller has checked the CPR stack). Per session the
-    signal candles and each exit are found with numpy; the decisions are candle for candle the rule's."""
+def _day_signals(pr: Prep, p: Dict[str, Any], day: str, line: np.ndarray) -> List[Tuple[int, bool]]:
+    """[(candle, is a BUY)]: the day's candles that signal under `p`, in time order."""
+    a, b = pr.day_range[day]
+    if b - a < 2:
+        return []
+    z = pr.cprs[pr.day_key[day]]['cpr']
     tol = float(p['tol_pct']) / 100.0
-    rr = float(p['rr'] or 0)
-    direction = p['direction']
-    line = pr.line(p['st_period'], p['st_mult'])
-    o, h, l, c, idx, step = pr.o, pr.h, pr.l, pr.c, pr.idx, pr.step
-    endm = pr.endm
-    e_from, e_until, sq = _hm(p['entry_start']), _hm(p['entry_end']), p['square_off']
-    sqm = _hm(sq)
-    max_tr, agree = int(p['max_trades']), bool(p['st_agree'])
-    can_buy, can_sell = direction in ('both', 'buy'), direction in ('both', 'sell')
+    can_buy, can_sell = p['direction'] in ('both', 'buy'), p['direction'] in ('both', 'sell')
+    positional = bool(p.get('positional'))
+    endm, cc, ln = pr.endm[a:b], pr.c[a:b], line[a:b]
+    came = np.concatenate(([pr.o[a]], cc[:-1]))
+    # Positional (1 hour): any candle may enter, the day's last one (15:15 → 15:30) too — the trade is held
+    # overnight, so neither the intraday "entries until" nor "nothing left to hold today" applies.
+    ok = np.isfinite(ln) & (endm >= _hm(p['entry_start'])) & ((endm <= _hm(p['entry_end'])) | positional)
+    if not positional:
+        ok[-1] = False                                    # nothing left to hold after the day's last candle
+    none = np.zeros(b - a, bool)
+    if p.get('entry_rule', 'break') == 'break':           # closes through R1 AND the previous high (S1 AND the low)
+        up, dn = max(z['r1'], z['ph']), min(z['s1'], z['pl'])
+        buy = (came <= up) & (cc > up) & ok if can_buy else none
+        sell = (came >= dn) & (cc < dn) & ok if can_sell else none
+    else:                                                 # reversal off the CPR
+        top, bot = z['top'], z['bot']
+        buy = (came > top) & (pr.l[a:b] <= top * (1 + tol)) & (cc > top) & ok if can_buy else none
+        sell = (came < bot) & (pr.h[a:b] >= bot * (1 - tol)) & (cc < bot) & ok if can_sell else none
+    if p['st_agree']:
+        with np.errstate(invalid='ignore'):
+            buy, sell = buy & (cc > ln), sell & (cc < ln)
+    # a candle that is both reads as the BUY
+    return [(a + int(j), bool(buy[j])) for j in np.nonzero(buy | sell)[0]]
+
+
+def _trade_at(pr: Prep, p: Dict[str, Any], day: str, line: np.ndarray, i: int, long: bool
+              ) -> Tuple[Dict[str, Any], int, Tuple]:
+    """(trade, the candle it exits on, its trade_key) for a signal on candle `i`."""
+    a, b = pr.day_range[day]
+    key = pr.day_key[day]
+    z = pr.cprs[key]['cpr']
+    c, idx, step, endm = pr.c, pr.idx, pr.step, pr.endm
+    rr, sq = float(p['rr'] or 0), p['square_off']
     positional = bool(p.get('positional'))
     breakout = p.get('entry_rule', 'break') == 'break'
-    if positional:                                        # held across sessions: the stop is read on every later candle
-        with np.errstate(invalid='ignore'):
-            all_long, all_short = c < line, c > line
-        last = len(c) - 1
-    trades: List[Dict[str, Any]] = []
+    side = 'BUY' if long else 'SELL'
+    entry_ts = idx[i].normalize() + pd.Timedelta(minutes=int(endm[i]))      # the candle's close (≤ 15:30)
+    px = c[i]
+    risk = abs(px - line[i])
+    target = (px + rr * risk if long else px - rr * risk) if rr > 0 and risk > 0 else None
+    last = len(c) - 1 if positional else b - 1            # positional: the stop is read on every later candle
+    with np.errstate(invalid='ignore'):
+        stop = c[i + 1:last + 1] < line[i + 1:last + 1] if long else c[i + 1:last + 1] > line[i + 1:last + 1]
+    if positional:
+        out = np.nonzero(stop)[0]
+        if out.size:
+            exit_k, reason = i + 1 + int(out[0]), 'ST stop'
+        else:                                             # still held when the data ends
+            exit_k, reason = last, 'Still Open'
+    else:
+        sq_hit = endm[i + 1:b] >= _hm(sq)
+        sq_hit[-1] = True                                 # the day's last candle always ends it
+        ek = int(np.nonzero(stop | sq_hit)[0][0])
+        exit_k = i + 1 + ek
+        reason = 'ST stop' if stop[ek] else f'Square-off {sq}'
+    exit_px = c[exit_k]
+    exit_ts, intrabar = None, False
+    if target is not None:
+        ma = pr.mi.searchsorted(idx[i + 1])
+        mb = pr.mi.searchsorted(idx[exit_k] + step)
+        hit = np.nonzero(pr.mh[ma:mb] >= target)[0] if long else np.nonzero(pr.ml[ma:mb] <= target)[0]
+        if hit.size:
+            exit_ts, intrabar = pr.mi[ma + int(hit[0])], True
+            exit_k = int(idx.searchsorted(exit_ts, side='right')) - 1
+            exit_px, reason = target, 'Target'
+    if exit_ts is None:
+        exit_ts = idx[exit_k] + step
+        if positional:                                    # the session's last candle closes at 15:30, not 16:15
+            if exit_ts.strftime('%H:%M') > '15:30':
+                exit_ts = pd.Timestamp(f"{idx[exit_k].strftime('%Y-%m-%d')} 15:30:00")
+        elif exit_ts.strftime('%H:%M') > sq:
+            exit_ts = pd.Timestamp(f'{day} {sq}:00')
+    pnl = (exit_px - px) if long else (px - exit_px)
+    if breakout:
+        level = max(z['r1'], z['ph']) if long else min(z['s1'], z['pl'])
+    else:
+        level = z['top'] if long else z['bot']
+    t = {
+        'signal_date': idx[i].strftime('%Y-%m-%d %H:%M'),
+        'entry_time': entry_ts.strftime('%Y-%m-%d %H:%M:%S'),
+        'exit_time': exit_ts.strftime('%Y-%m-%d %H:%M:%S'),
+        'direction': side, 'type': 'Long' if long else 'Short',
+        'entry_price': round(px, 2), 'exit_price': round(float(exit_px), 2), 'level': round(px, 2),
+        'sl_price': round(float(line[i]), 2),
+        'target_price': round(target, 2) if target is not None else None,
+        'pnl': round(pnl, 2), 'pnl_pct': round(pnl / px * 100, 2) if px else 0.0,
+        'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
+        'exit_reason': reason,
+        'days_held': (exit_ts.normalize() - entry_ts.normalize()).days,
+        'positional': positional,
+        'intrabar_entry': False, 'intrabar_exit': intrabar,
+        'entry_rule': 'break' if breakout else 'reversal',
+        'break_level': round(level, 2),
+        'r1': round(z['r1'], 2), 's1': round(z['s1'], 2), 'prev_high': round(z['ph'], 2),
+        'prev_low': round(z['pl'], 2),
+        'cpr_top': round(z['top'], 2), 'cpr_bot': round(z['bot'], 2), 'cpr_width_pct': round(z['width_pct'], 3),
+        'cpr_gaps': [round(gap_pct(z, pr.cprs[key]['prev'][0]), 3),
+                     round(gap_pct(pr.cprs[key]['prev'][0], pr.cprs[key]['prev'][1]), 3)],
+    }
+    return t, exit_k, trade_key(t)
+
+
+def _walk(pr: Prep, p: Dict[str, Any], days: List[str], excluded: Optional[List[Dict[str, Any]]] = None,
+          event_for: Optional[Callable] = None) -> List[Tuple[Dict[str, Any], Tuple]]:
+    """The rule on the sessions `days` that qualify (the caller has checked the CPR stack): [(trade, its
+    trade_key)]. A day's signals and each trade are worked out once per Prep and read by every combo that shares
+    them, so the trades are SHARED — copy one before changing it (`run` does)."""
+    rr, st = float(p['rr'] or 0), (int(p['st_period']), float(p['st_mult']))
+    positional = bool(p.get('positional'))
+    rule = p.get('entry_rule', 'break')
+    line = pr.line(*st)
+    sig_of = pr.signals.setdefault((st, p['direction'], bool(p['st_agree']), float(p['tol_pct']), rule, positional,
+                                    p['entry_start'], p['entry_end']), {})
+    trade_of = pr.trades.setdefault((st, rr, rule, positional, p['square_off']), {})
+    max_tr = int(p['max_trades'])
+    last = len(pr.c) - 1
+    trades: List[Tuple[Dict[str, Any], Tuple]] = []
     ev_seen: set = set()
-    busy_until = -1                                       # positional: the bar the open trade exits on
+    busy_until = -1                                       # the candle the last trade exits on (positional: days later)
     for day in days:
-        a, b = pr.day_range[day]
-        if b - a < 2:
-            continue
-        key = pr.day_key[day]
-        z = pr.cprs[key]['cpr']
-        top, bot = z['top'], z['bot']
-        cc, ln = c[a:b], line[a:b]
-        came = np.concatenate(([o[a]], cc[:-1]))
-        # Positional (1 hour): any candle may enter, the day's last one (15:15 → 15:30) too — the trade is held
-        # overnight, so neither the intraday "entries until" nor "nothing left to hold today" applies.
-        ok = np.isfinite(ln) & (endm[a:b] >= e_from) & ((endm[a:b] <= e_until) | positional)
-        if not positional:
-            ok[-1] = False                                # nothing left to hold after the day's last candle
-        if breakout:                                      # closes through R1 AND the previous high (S1 AND the low)
-            up, dn = max(z['r1'], z['ph']), min(z['s1'], z['pl'])
-            buy = (came <= up) & (cc > up) & ok if can_buy else np.zeros(b - a, bool)
-            sell = (came >= dn) & (cc < dn) & ok if can_sell else np.zeros(b - a, bool)
-        else:                                             # reversal off the CPR
-            up, dn = top, bot
-            buy = (came > top) & (l[a:b] <= top * (1 + tol)) & (cc > top) & ok if can_buy else np.zeros(b - a, bool)
-            sell = (came < bot) & (h[a:b] >= bot * (1 - tol)) & (cc < bot) & ok if can_sell else np.zeros(b - a, bool)
-        with np.errstate(invalid='ignore'):
-            if agree:
-                buy &= cc > ln
-                sell &= cc < ln
-            stop_long, stop_short = cc < ln, cc > ln
-        sell &= ~buy                                      # a candle that is both reads as the BUY
-        sq_hit = endm[a:b] >= sqm
-        sq_hit[-1] = True
-        cand = np.nonzero(buy | sell)[0]
-        taken, free_from = 0, 0
-        for j in cand:
+        signals = sig_of.get(day)
+        if signals is None:
+            signals = sig_of[day] = _day_signals(pr, p, day, line)
+        taken = 0
+        for sig in signals:
             if taken >= max_tr:
                 break
-            if j < free_from or a + int(j) <= busy_until or (positional and a + int(j) >= last):
+            i, long = sig
+            if i <= busy_until or (positional and i >= last):
                 continue
-            i = a + int(j)
-            long = bool(buy[j])
-            side = 'BUY' if long else 'SELL'
-            entry_ts = idx[i].normalize() + pd.Timedelta(minutes=int(endm[i]))      # the candle's close (≤ 15:30)
-            px = c[i]
-            risk = abs(px - line[i])
-            target = (px + rr * risk if long else px - rr * risk) if rr > 0 and risk > 0 else None
-            if positional:
-                out = np.nonzero((all_long if long else all_short)[i + 1:])[0]
-                if out.size:
-                    exit_k, reason = i + 1 + int(out[0]), 'ST stop'
-                else:                                     # still held when the data ends
-                    exit_k, reason = last, 'Still Open'
-            else:
-                stop = stop_long if long else stop_short
-                out = np.nonzero((stop | sq_hit)[j + 1:])[0]
-                ek = int(j + 1 + out[0])                  # sq_hit[-1] guarantees one
-                exit_k = a + ek
-                reason = 'ST stop' if stop[ek] else f'Square-off {sq}'
-            exit_px = c[exit_k]
-            exit_ts, intrabar = None, False
-            if target is not None:
-                ma = pr.mi.searchsorted(idx[i + 1])
-                mb = pr.mi.searchsorted(idx[exit_k] + step)
-                hit = np.nonzero(pr.mh[ma:mb] >= target)[0] if long else np.nonzero(pr.ml[ma:mb] <= target)[0]
-                if hit.size:
-                    exit_ts, intrabar = pr.mi[ma + int(hit[0])], True
-                    exit_k = int(idx.searchsorted(exit_ts, side='right')) - 1
-                    exit_px, reason = target, 'Target'
-            if exit_ts is None:
-                exit_ts = idx[exit_k] + step
-                if positional:                            # the session's last candle closes at 15:30, not 16:15
-                    if exit_ts.strftime('%H:%M') > '15:30':
-                        exit_ts = pd.Timestamp(f"{idx[exit_k].strftime('%Y-%m-%d')} 15:30:00")
-                elif exit_ts.strftime('%H:%M') > sq:
-                    exit_ts = pd.Timestamp(f'{day} {sq}:00')
-            pnl = (exit_px - px) if long else (px - exit_px)
-            t = {
-                'signal_date': idx[i].strftime('%Y-%m-%d %H:%M'),
-                'entry_time': entry_ts.strftime('%Y-%m-%d %H:%M:%S'),
-                'exit_time': exit_ts.strftime('%Y-%m-%d %H:%M:%S'),
-                'direction': side, 'type': 'Long' if long else 'Short',
-                'entry_price': round(px, 2), 'exit_price': round(float(exit_px), 2), 'level': round(px, 2),
-                'sl_price': round(float(line[i]), 2),
-                'target_price': round(target, 2) if target is not None else None,
-                'pnl': round(pnl, 2), 'pnl_pct': round(pnl / px * 100, 2) if px else 0.0,
-                'result': 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
-                'exit_reason': reason,
-                'days_held': (exit_ts.normalize() - entry_ts.normalize()).days,
-                'positional': positional,
-                'intrabar_entry': False, 'intrabar_exit': intrabar,
-                'entry_rule': 'break' if breakout else 'reversal',
-                'break_level': round(up if long else dn, 2),
-                'r1': round(z['r1'], 2), 's1': round(z['s1'], 2), 'prev_high': round(z['ph'], 2),
-                'prev_low': round(z['pl'], 2),
-                'cpr_top': round(top, 2), 'cpr_bot': round(bot, 2), 'cpr_width_pct': round(z['width_pct'], 3),
-                'cpr_gaps': [round(gap_pct(z, pr.cprs[key]['prev'][0]), 3),
-                             round(gap_pct(pr.cprs[key]['prev'][0], pr.cprs[key]['prev'][1]), 3)],
-            }
+            got = trade_of.get(sig)
+            if got is None:
+                got = trade_of[sig] = _trade_at(pr, p, day, line, i, long)
+            t, exit_k, tkey = got
             ev = event_for(t['entry_time']) if event_for else None
             if ev:
-                from trading_app.Backtest.event_blackout_filter import reason as _ev_reason
-                t['event_blackout'] = _ev_reason(ev)
-                wkey = (day, ev.get('from'), side)     # one set-aside per side per window; it holds no slot
+                wkey = (day, ev.get('from'), long)     # one set-aside per side per window; it holds no slot
                 if excluded is not None and wkey not in ev_seen:
+                    from trading_app.Backtest.event_blackout_filter import reason as _ev_reason
                     ev_seen.add(wkey)
-                    excluded.append(t)
+                    excluded.append(dict(t, event_blackout=_ev_reason(ev)))
                 continue
-            trades.append(t)
+            trades.append((t, tkey))
             taken += 1
-            free_from = exit_k - a + 1
             busy_until = exit_k
     return trades
 
@@ -389,7 +416,7 @@ def run(bars: pd.DataFrame, minutes: pd.DataFrame, start: str, end: str, bar_min
     p = {**DEFAULTS, **{k: v for k, v in params.items() if v is not None}}
     pr = prep or Prep(bars, minutes, bar_minutes, p['cpr_period'])
     days = qualified_days(pr, start, end, float(p['near_pct']), float(p['narrow_pct']), bool(p['exclude_more']), stats)
-    return _walk(pr, p, days, excluded, event_for)
+    return [dict(t) for t, _k in _walk(pr, p, days, excluded, event_for)]
 
 
 def combos(entry_rule: str = 'break', timeframe: str = '5minute') -> List[Dict[str, Any]]:
@@ -417,6 +444,12 @@ def sweep(pr: Prep, start: str, end: str, base: Dict[str, Any], event_for=None, 
     """([(combo, [trade keys])] for every SWEEP_GRID combo on one timeframe, {trade key: trade}) — each
     trade (index points) kept once, so the route prices every unique trade on the option once."""
     qcache: Dict[Tuple, List[str]] = {}
+    events: Dict[str, Any] = {}
+
+    def _event(entry_time: str):                          # the same entries come back in thousands of combos
+        if entry_time not in events:
+            events[entry_time] = event_for(entry_time)
+        return events[entry_time]
     out, trades = [], {}
     cs = combos(base.get('entry_rule', DEFAULTS['entry_rule']),
                 '60minute' if base.get('cpr_period') == 'week' else '5minute')
@@ -425,10 +458,8 @@ def sweep(pr: Prep, start: str, end: str, base: Dict[str, Any], event_for=None, 
         q = (p['near_pct'], p['narrow_pct'], p['exclude_more'])
         if q not in qcache:
             qcache[q] = qualified_days(pr, start, end, *q)
-        tr = _walk(pr, p, qcache[q], None, event_for) if qcache[q] else []
         keys = []
-        for t in tr:
-            k = trade_key(t)
+        for t, k in (_walk(pr, p, qcache[q], None, _event if event_for else None) if qcache[q] else []):
             trades.setdefault(k, t)
             keys.append(k)
         out.append((d, keys))

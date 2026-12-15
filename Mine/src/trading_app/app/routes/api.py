@@ -11930,19 +11930,23 @@ def optimise_cpr_stack_api():
             brok = brokerage_for(lots)
             unpriced = 0
             for tf, trades in pools.items():
-                items = list(trades.items())
+                # In time order, so trades on one contract sit together and share its read.
+                items = sorted(trades.items(), key=lambda kt: kt[0][:3])
                 for c0 in range(0, len(items), MAX_OPTION_LEGS):
                     chunk = items[c0:c0 + MAX_OPTION_LEGS]
-                    task['progress'] = {'done': c0, 'total': len(items), 'unit': f'option legs priced ({tf.replace("minute", "m")})'}
+
+                    def _legs_prog(done, _total, _c0=c0, _n=len(items), _tf=tf.replace('minute', 'm')):
+                        task['progress'] = {'done': _c0 + done, 'total': _n, 'unit': f'option legs priced ({_tf})'}
+                    _legs_prog(0, 0)
                     legs = [dict(t, _k=n) for n, (_k, t) in enumerate(chunk)]
                     if tf in cse.POSITIONAL_TF:   # 1 hour: held across sessions, rolled at expiry
                         from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
-                        priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol),
+                        priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol), _legs_prog,
                                                               calendar=sessions_cal, cache_only=in_market,
                                                               min_sessions=cse.POSITIONAL_MIN_SESSIONS)
                     else:
                         priced, info = attach_option_legs(symbol, legs, _tst_premium(symbol), cse.INTERVALS[tf],
-                                                          calendar=sessions_cal, index_minutes=minutes,
+                                                          _legs_prog, calendar=sessions_cal, index_minutes=minutes,
                                                           cache_only=in_market)
                     lot = lot or int(info.get('lot') or 0) or None
                     unpriced += int(info.get('unpriced') or 0)

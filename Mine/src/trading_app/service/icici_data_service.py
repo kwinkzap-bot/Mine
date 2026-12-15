@@ -1613,6 +1613,13 @@ class IciciDataServiceAdapter:
         return getattr(_HIST_ERROR, 'msg', None)
 
     @staticmethod
+    def last_history_was_empty() -> bool:
+        """After this thread's historical_option_minutes() returned []: True when Breeze (or the disk cache of
+        its answer) said there is nothing, False when the request failed."""
+        return (getattr(_HIST_ERROR, 'msg', None) is None
+                or bool(getattr(_HIST_ERROR, 'empty_answer', False)))
+
+    @staticmethod
     def history_requests_made() -> int:
         """How many history requests THIS THREAD has actually sent to Breeze
         since it started — a cache hit does not move it. Monotonic; take the

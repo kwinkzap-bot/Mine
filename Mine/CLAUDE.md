@@ -1622,6 +1622,13 @@ with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`
   ST 7 / 3 · Exclude on; e.g. near 0.1 · narrow < 0.3 · tol 0.05 · SELL · ST side · 2 R → 33 trades, 63.6 %, +₹92.7 k, DD ₹6.4 k
   (halves +₹28 k / +₹65 k); best net (near 0.25 · narrow 0.3 · exclude off · both · no target) 221 trades, 43 %, +₹1.50 L, DD
   ₹47.6 k. In-sample, few trades — a 33-trade row is ~7 a year.
+* **Find Best Params made fast (2026-12-15, the user: "very slow")**: OIL 2023-26 took 4 min 42 s. Two causes. (1) The walk redid every
+  qualified day for all 15,840 combos: a `Prep` now keeps each day's signal candles (`_day_signals`) and each trade (`_trade_at`) once,
+  22-33 s → ~2 s; `_walk` returns SHARED trades, so copy one before changing it (`run` does). (2) Breeze is paced at 1.5 requests a second
+  and threads on one contract each asked for it: `cos._shared_read` (every backtest that prices through `_option_minutes_fetcher`) lets
+  one ask and the rest wait, 388 → 223 requests on a cold OIL. A failed request is never shared. So a symbol priced before takes
+  seconds; a NEW one still costs its distinct option sessions ÷ 1.5 a second (OIL ~2.5 min). The status now counts legs as they
+  price. Old and new payloads of the sweep and both backtests were equal on OIL (cached options).
 
 Tests: `tests/test_cpr_stack_engine.py`.
 
