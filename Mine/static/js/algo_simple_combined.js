@@ -684,7 +684,7 @@
     // Active Trade merges 30-Min Fakeout + EMA Confluence, Option Selling the ATM Straddle, Option
     // every other algo.
     const GROUP_OF = { tmf: 'stock', ema: 'stock', str: 'selling' };
-    const WORD = { option: 'Option', stock: 'Stock', selling: 'Option Selling' };
+    const WORD = { option: 'Option', stock: 'Stock', selling: 'Option Selling', sopt: 'Stock Option' };
     const allOpen = {};
     window.allAlgosCombinedOpen = function () {
         const grp = (typeof _algoGroup !== 'undefined' && WORD[_algoGroup]) ? _algoGroup : 'option';
@@ -695,6 +695,7 @@
                   api: '/api/algo/thirty-min-fakeout/history', adapt: ADAPT.tmf },
                 { id: 'str', name: 'ATM Straddle', symbol: 'NIFTY', side: 'Short Straddle', group: 'Positional',
                   api: '/api/algo/straddle/history', adapt: ADAPT.str },
+                ...(window.SO_SETS || []).map(x => ({ id: 'so-' + x.id, so: 1, name: x.name, symbol: 'Stocks', side: 'CE', group: 'Stock Option', api: '/api/algo/stock-option/history?set=' + x.id })),
                 { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',
                   api: '/api/algo/ema-confluence/history', adapt: ADAPT.ema },
                 ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ n, name: 'ST ' + n + '. ' + NAMES[n], symbol: n > 5 ? 'SENSEX' : 'NIFTY',
@@ -707,7 +708,7 @@
                 ...sai.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'ALL Indicators' })),
                 ...(window.PF_SETS || []).flatMap(st => pfDefs(st.tabs).map(d => Object.assign(d, { name: d.group + ' · ' + d.name, group: st.title }))),
             ];
-            const mineDefs = defs.filter(d => (GROUP_OF[d.id] || 'option') === grp);
+            const mineDefs = defs.filter(d => (d.so ? 'sopt' : GROUP_OF[d.id] || 'option') === grp);
             const word = WORD[grp];
             allOpen[grp] = makeCombined({
                 title: `Combined — ${word} Live Algos`,

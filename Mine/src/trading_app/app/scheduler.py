@@ -268,6 +268,25 @@ class MarketScheduler:
             misfire_grace_time=60,
         )
 
+        # Stock Option (the 🚀 sent CPR Stack set on stock options, paper by default): up at 08:45, because each
+        # symbol's history is read before the open to know whose CPRs are stacked today.
+        self.scheduler.add_job(
+            self._start_stock_option,
+            CronTrigger(day_of_week='mon-fri', hour=8, minute=45, second=20, timezone='Asia/Kolkata'),
+            id='stock_option_start',
+            name='Stock Option Algo Start',
+            replace_existing=True,
+            misfire_grace_time=600,
+        )
+        self.scheduler.add_job(
+            self._watchdog_stock_option,
+            CronTrigger(day_of_week='mon-fri', hour='9-15', minute='*/5', second=55, timezone='Asia/Kolkata'),
+            id='stock_option_watchdog',
+            name='Stock Option Algo Watchdog',
+            replace_existing=True,
+            misfire_grace_time=60,
+        )
+
         # ST + BB + RSI (the Backtest page's strategy run live on NIFTY options,
         # paper by default): up at 09:05 so it is watching before the first
         # 3-minute candle closes at 09:18, with the same watchdog shape.
@@ -818,6 +837,24 @@ class MarketScheduler:
     def _watchdog_straddle(self) -> None:
         self._ensure_straddle_running(source='Watchdog')
 
+    # ── Stock Option ─────────────────────────────────────────────────────────
+
+    def _ensure_stock_option_running(self, source: str = '') -> None:
+        """Start the Stock Option thread on a trading day when its set may enter or a position is open."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.algo.stock_option import stock_option_algo
+            stock_option_algo.ensure_running(self._algo_username(), source=source)
+        except Exception as e:
+            logger.error(f"[StockOption {source}] _ensure_stock_option_running failed: {e}", exc_info=True)
+
+    def _start_stock_option(self) -> None:
+        self._ensure_stock_option_running(source='Scheduler')
+
+    def _watchdog_stock_option(self) -> None:
+        self._ensure_stock_option_running(source='Watchdog')
+
     # ── ST + BB + RSI ────────────────────────────────────────────────────────
 
     def _ensure_stbb_running(self, source: str = '') -> None:
@@ -1227,6 +1264,7 @@ def init_scheduler(app):
         market_scheduler._ensure_tmf_running(source='Startup')
         market_scheduler._ensure_ema_confluence_running(source='Startup')
         market_scheduler._ensure_straddle_running(source='Startup')
+        market_scheduler._ensure_stock_option_running(source='Startup')
         market_scheduler._ensure_stbb_running(source='Startup')
         # And the Telegram-call engine, for the case this restart is exactly
         # what it has to survive: a live position with a stop resting at the

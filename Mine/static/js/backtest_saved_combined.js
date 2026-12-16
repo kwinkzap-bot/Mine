@@ -73,6 +73,63 @@
         };
     }
 
+    // ── The arithmetic, shared with /algo's 📋 Strategies popup (BtSavedCombined.capital). slip(row) => that trade's slippage ₹ ──
+    function figuresOf(rows, slip) {
+        const f = { slip: 0, n: rows.length, wins: 0, net: 0, dd: 0, entry: 0, lot: 0, cap: 0, priced: 0, estCap: false };
+        let hi = 0;
+        rows.slice().sort((a, b) => a.entry.localeCompare(b.entry)).forEach(r => {
+            const cut = slip(r), net = r.nb - cut, prem = Number(r.prem) || 0, cost = prem * r.lots * r.lotSize;
+            f.slip += cut; f.net += net; if (net > 0) f.wins++;
+            hi = Math.max(hi, f.net); f.dd = Math.max(f.dd, hi - f.net);
+            f.lot = r.lotSize * r.lots;
+            if (prem > 0 && !r.est) f.priced++;
+            if (cost > f.cap) { f.cap = cost; f.entry = prem; f.estCap = !!r.est; }
+        });
+        f.win = f.n ? f.wins / f.n * 100 : 0;
+        return f;
+    }
+    const lessSlip = (rows, slip) => rows.map(r => ({ ...r, nb: r.nb - slip(r) }));
+    function totalOf(lists, slip, each = lists.map(l => figuresOf(l, slip))) {
+        const p = window.BtCapitalNeeder(lists.map(l => lessSlip(l, slip))).parts(lists.map((_, i) => i)), sum = (k) => each.reduce((a, f) => a + f[k], 0);
+        return { peak: p.peak, at: p.at, dd: p.dd, cap: p.peak + p.dd, net: sum('net'), n: sum('n'), priced: sum('priced'), slip: sum('slip'), all: sum('cap') };
+    }
+    function gapSlip(spreads, r) {
+        const g = spreads && spreads.spreads[r.symbol], qty = r.lots * r.lotSize;
+        return g ? Math.max(g.use / 100 * ((Number(r.prem) || 0) + (Number(r.xp) || 0)) / 2, 0.05) * qty : null;
+    }
+    const flag = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+    // What a sent set carries of its capital: each strategy's own figures, and the total of all of them and of each timeframe
+    const btOf = (f) => ({ trades: f.n, win: f.win, net: f.net, real: f.priced, cap: f.cap, dd: f.dd, est: f.estCap ? 1 : 0 });
+    function capitalOf(items, slip, from, to) {           // items: [{frame, rows}] that have run
+        const out = { from, to };
+        [['all', items], ...FRAMES.map(([k]) => [k, items.filter(x => x.frame === k)])].forEach(([k, l]) => {
+            if (!l.length) return;
+            const t = totalOf(l.map(x => x.rows), slip);
+            out[k] = { count: l.length, trades: t.n, priced: t.priced, peak: t.peak, dd: t.dd, net: t.net, sum: t.all, at: t.at.slice(0, 16) };
+        });
+        return out;
+    }
+    /* The capital of a set sent before its capital was sent with it (/algo): read off the results this browser kept, on the dates and
+       boxes the popup was last on. A strategy counts only when it has the trades it was sent with and about the same net (an evening's newer option prices move it a little). → null when none does. */
+    async function capital(sent) {
+        const d = { from: '2023-01-01', to: today(), ...stored() }, real = flag(REAL, '0') === '1';
+        const [data, spreads] = await Promise.all([ask(), fetch(SPREADS, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+        const gap = flag(GAP, '1') !== '0' && spreads, slip = (r) => { const v = gap ? gapSlip(spreads, r) : null; return v == null ? window.BtSlip() : v; };
+        const defs = data.items.map(defOf), key = (x) => [x.symbol, x.frame || x.timeframe, x.label].join('|');
+        const byKey = new Map(defs.map(x => [key(x), x])), want = sent.map(r => ({ r, d: byKey.get(key(r)) })).filter(x => x.d);
+        const got = await window.BtCache.getMany(want.map(({ d: x }) => `bt|v1|${x.ep}|${JSON.stringify({ symbol: x.symbol, interval: x.interval, start_date: d.from, end_date: d.to, ...x.build() })}`));
+        const items = [], bt = {};
+        want.forEach(({ r, d: x }, i) => {
+            if (!got[i]) return;
+            const rows = got[i].v.trades.filter(t => !real || !t.est).map(t => ({ symbol: x.symbol, entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
+                prem: t.entry_premium, xp: t.exit_premium, lots: t.lots, lotSize: Number(t.lot_size) || 1, nb: Number(t.pnl_rupees), est: !!t.est }));
+            const f = figuresOf(rows, slip);
+            if (f.n !== r.bt.trades || Math.abs(f.net - r.bt.net) > Math.max(1, Math.abs(r.bt.net) * 0.1)) return;
+            items.push({ frame: x.frame, rows }); bt[r.id] = btOf(f);
+        });
+        return items.length ? { capital: capitalOf(items, slip, d.from, d.to), bt } : null;
+    }
+
     function make(data, spreads) {
         const P = 'bsc' + (++seq);
         const defs = data.items.map(defOf).sort((a, b) => a.symbol.localeCompare(b.symbol) || a.frame.localeCompare(b.frame));
@@ -87,8 +144,7 @@
         let byGap = !!spreads;
         try { byGap = byGap && localStorage.getItem(GAP) !== '0'; } catch (e) { /* private mode */ }
         const slipOn = (r) => {
-            const g = byGap && gapOf(r.symbol), qty = r.lots * r.lotSize;
-            return g ? Math.max(g.use / 100 * ((Number(r.prem) || 0) + (Number(r.xp) || 0)) / 2, 0.05) * qty : null;
+            return byGap ? gapSlip(spreads, r) : null;
         };
         const slipNow = (r) => { const v = slipOn(r); return v == null ? window.BtSlip() : v; };
         const slipKey = () => (byGap ? 'gap' + spreads.at : '') + '|' + window.BtSlip();
@@ -118,33 +174,19 @@
         function figures(rows) {
             const key = slipKey();
             let f = perRow.get(rows);
-            if (f && f.key === key) return f;
-            f = { key, slip: 0, n: rows.length, wins: 0, net: 0, dd: 0, entry: 0, lot: 0, cap: 0, priced: 0, estCap: false };
-            let hi = 0;
-            rows.slice().sort((a, b) => a.entry.localeCompare(b.entry)).forEach(r => {
-                const cut = slipNow(r), net = r.nb - cut, prem = Number(r.prem) || 0, cost = prem * r.lots * r.lotSize;
-                f.slip += cut; f.net += net; if (net > 0) f.wins++;
-                hi = Math.max(hi, f.net); f.dd = Math.max(f.dd, hi - f.net);
-                f.lot = r.lotSize * r.lots;
-                if (prem > 0 && !r.est) f.priced++;
-                if (cost > f.cap) { f.cap = cost; f.entry = prem; f.estCap = r.est; }
-            });
-            f.win = f.n ? f.wins / f.n * 100 : 0;
-            perRow.set(rows, f);
+            if (!f || f.key !== key) perRow.set(rows, f = { key, ...figuresOf(rows, slipNow) });
             return f;
         }
         // a result kept from before the estimate holds trades with no price: not counted until it has run again
         const statusOf = (ctx, id) => { const st = ctx.status(id); return st === 'done' && ctx.rows(id).some(r => !(Number(r.prem) > 0)) ? 'idle' : st; };
         // BtCapitalNeeder reads the drawdown off `nb`, before slippage; here it is taken off first, as from the profit
-        const afterSlip = (rows) => rows.map(r => ({ ...r, nb: r.nb - slipNow(r) }));
+        const afterSlip = (rows) => lessSlip(rows, slipNow);
         let memoKey = '', memo = null;
         function total(done, ctx) {
             const key = [slipKey(), ctx.from, ctx.to].join('|') + done.map(id => id + ctx.rows(id).length).join(',');
             if (key === memoKey) return memo;
-            const lists = done.map(id => afterSlip(ctx.rows(id))), p = window.BtCapitalNeeder(lists).parts(lists.map((_, i) => i));
-            const each = done.map(id => figures(ctx.rows(id))), sum = (k) => each.reduce((a, f) => a + f[k], 0);
             memoKey = key;
-            return (memo = { peak: p.peak, at: p.at, dd: p.dd, cap: p.peak + p.dd, net: sum('net'), n: sum('n'), priced: sum('priced'), slip: sum('slip'), all: sum('cap') });
+            return (memo = totalOf(done.map(id => ctx.rows(id)), slipNow, done.map(id => figures(ctx.rows(id)))));
         }
 
         // ── The panel ────────────────────────────────────────────────────────────────────────────────
@@ -160,7 +202,8 @@
                 ${spreads ? `<label title="On: each trade pays the gap between the bid and the offer of its own stock's option. Off: every trade pays the ₹ in the Slippage box."><input type="checkbox" data-gap${byGap ? ' checked' : ''}> Bid–offer slippage</label>` : ''}
                 ${byGap ? `<label class="bsc-max" title="Untick every strategy whose Bid–offer % is above this, and leave it out of Optimize. 0 = no limit. Raise it or set 0 to tick them again.">Max gap % <input type="number" data-maxgap min="0" step="0.5" value="${maxGap}"></label>` : ''}
                 <label class="bsc-max" title="Untick every strategy with fewer trades than this, and leave it out of Optimize: a few winning trades can be luck. Counts the Trades column, so only real-priced trades while “Only option trades” is on. 0 = no limit.">Min trades <input type="number" data-mintrades min="0" step="1" value="${minTrades}"></label>${cut.size ? `<small>${num(cut.size)} unticked by these limits</small>` : ''}</span>
-              <span>${ctx.to < today() ? `<button type="button" class="bc-pick" data-today title="These results end on ${ctx.to}. Run every ticked strategy up to today.">Results end ${ctx.to} · update to today</button>` : ''}</span></div>`;
+              <span><button type="button" class="bc-run" data-live title="Make the ticked strategies a sub-tab of /algo → Stock Option">🚀 Send to live algo</button>
+                ${ctx.to < today() ? `<button type="button" class="bc-pick" data-today title="These results end on ${ctx.to}. Run every ticked strategy up to today.">Results end ${ctx.to} · update to today</button>` : ''}</span></div>`;
         }
 
         function head(ctx) {
@@ -239,6 +282,69 @@
             tick(yes ? all.filter(id => !wide.includes(id)) : all, yes);
             if (yes && wide.length) { wide.filter(id => !lastCtx.on(id)).forEach(id => cut.add(id)); cutAt = onNow().join(); draw(lastEl, lastCtx); }
         };
+        // 🚀 the ticked strategies become a sub-tab of /algo → Stock Option (the user, 2026-12-16: "Convert this to new live algo",
+        // then "more than one … separately"): a new one, or in place of an existing one's. Optimize's sets exist only in this browser,
+        // so the page has to send them. A new sub-tab starts on paper at no account.
+        async function sendLive(btn) {
+            const on = onNow(), tell = (m, k) => window.showNotification?.(m, k);
+            if (!on.length) { tell('Tick the strategies to send first', 'warning'); return; }
+            btn.disabled = true;
+            let st;
+            try {
+                st = await fetch('/api/algo/stock-option/status').then(r => r.json());
+                if (!st.success || !st.sets) throw new Error(st.error || 'the app has to be restarted once to load the sub-tabs');
+            } catch (e) { tell(`Not sent: ${e.message || e}`, 'error'); return; } finally { btn.disabled = false; }
+            const ran = on.filter(id => statusOf(lastCtx, id) === 'done'), f = ran.length ? total(ran, lastCtx) : null;
+            const frames = [...new Set(on.map(id => of.get(id).frame))], word = frames.length > 1 ? 'Set' : frames[0] === '60minute' ? '1H' : '5 Min';
+            let k = 1;
+            while (st.sets.some(x => x.name.toLowerCase() === `cpr stack · ${word} #${k}`.toLowerCase())) k++;
+            const empty = st.sets.find(x => !x.count), box = document.createElement('div');
+            box.className = 'sbk-overlay';
+            box.innerHTML = `<div class="sbk-box sbk-narrow" role="dialog" aria-modal="true" aria-label="Send to live algo"><div class="sbk-hdr"><div><div class="sbk-title">🚀 Send ${strategies(on.length)} to live algo</div>
+                    <div class="sbk-sub">${f ? `Backtest: ${num(f.n)} trades, net ${inr(f.net)}; ${num(f.priced)} of those trades have a real option price. Capital ${f.priced < f.n ? '≈ ' : ''}${inr(f.cap)}` : ''}</div></div>
+                    <button type="button" class="sbk-x" data-x title="Close">✕</button></div>
+                <div class="sbk-body"><div style="margin-bottom:6px">Where on /algo → Stock Option?</div>
+                    <label class="sbk-row"><input type="radio" name="soTo" value="new" ${empty ? '' : 'checked'}> New sub-tab
+                        <input type="text" data-name maxlength="40" value="CPR Stack · ${word} #${k}" aria-label="Name of the new sub-tab" style="flex:1;min-width:160px;padding:5px 8px;border:1px solid var(--color-border,#ccc);border-radius:6px;background:transparent;color:inherit"></label>
+                    ${st.sets.map(x => `<label class="sbk-row"><input type="radio" name="soTo" value="${esc(x.id)}" ${x === empty ? 'checked' : ''}> ${x.count ? 'Replace' : 'Use'} <b>${esc(x.name)}</b>
+                        <span class="sbk-sub" style="margin:0">${x.count ? `${strategies(x.count)} · ` : 'empty · '}${x.mode === 'live' ? '<b class="sbk-neg">LIVE</b>' : 'paper'}${x.open ? ` · ${x.open} open` : ''}</span></label>`).join('')}
+                    <div data-say></div>
+                    <div class="sbk-row" style="justify-content:flex-end"><button type="button" class="sbk-btn" data-x>Cancel</button><button type="button" class="sbk-btn sbk-btn-primary" data-go>Send</button></div></div></div>`;
+            const close = () => { document.removeEventListener('keydown', key, true); box.remove(); };
+            const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };        // closes this, not the popup under it
+            const at = () => st.sets.find(x => x.id === box.querySelector('[name=soTo]:checked').value);
+            const say = err => {
+                const x = at(), name = box.querySelector('[data-name]').value.trim();
+                box.querySelector('[data-say]').innerHTML = err ? `<div class="sbk-warn">${esc(err)}</div>`
+                    : x && x.mode === 'live' ? `<div class="sbk-warn">⚠ ${esc(x.name)} is LIVE: these will trade with REAL MONEY from the next signal.</div>`
+                    : `<div class="sbk-sub">${x ? `Its ${strategies(x.count)} are taken out; an open position is still managed. It stays on paper.` : `${esc(name || 'It')} starts on paper with no account ticked.`}</div>`;
+                box.querySelector('[data-go]').textContent = x && x.mode === 'live' ? 'Send to LIVE' : 'Send';
+            };
+            document.addEventListener('keydown', key, true);
+            box.addEventListener('input', e => { if (e.target.matches('[data-name]')) box.querySelector('[value=new]').checked = true; say(); });
+            box.addEventListener('click', async e => {
+                if (e.target === box || e.target.closest('[data-x]')) return close();
+                const go = e.target.closest('[data-go]');
+                if (!go) return;
+                const x = at();
+                go.disabled = true;
+                try {
+                    const now = on.filter(id => statusOf(lastCtx, id) === 'done');
+                    const rows = on.map(id => {
+                        const d = of.get(id), r = statusOf(lastCtx, id) === 'done' ? figures(lastCtx.rows(id)) : null;
+                        return { symbol: d.symbol, timeframe: d.frame, label: d.label, params: d.build(), bt: r ? btOf(r) : {} };
+                    });
+                    const r = await fetch('/api/algo/stock-option/set', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ rows, capital: now.length ? capitalOf(now.map(id => ({ frame: of.get(id).frame, rows: lastCtx.rows(id) })), slipNow, lastCtx.from, lastCtx.to) : null, ...(x ? { action: 'replace', set: x.id } : { action: 'new', name: box.querySelector('[data-name]').value }) }) });
+                    const a = await r.json().catch(() => ({}));
+                    if (!r.ok || !a.success) throw new Error(a.error || `HTTP ${r.status}`);
+                    close();
+                    tell(`${strategies(a.count)} sent to /algo → Stock Option → ${a.name} (${a.mode === 'live' ? 'LIVE' : 'paper'})`, 'success');
+                } catch (er) { go.disabled = false; say(`Not sent: ${er.message || er}`); }
+            });
+            document.body.appendChild(box);
+            say();
+        }
         function wire(el) {
             el.dataset.wired = '1';
             el.addEventListener('change', (e) => {
@@ -273,6 +379,8 @@
                     const k = th.dataset.sort;
                     desc = k === sort ? !desc : !TEXT.includes(k);
                     sort = k; draw(el, lastCtx);
+                } else if (e.target.closest('[data-live]')) {
+                    sendLive(e.target.closest('[data-live]'));
                 } else if (e.target.closest('[data-today]')) {
                     document.getElementById(P + 'To').value = today();
                     popup.openOn(ids.filter(lastCtx.on));
@@ -322,5 +430,5 @@
             return;
         } finally { asking = false; }
         box.open();
-    } };
+    }, capital };
 })();

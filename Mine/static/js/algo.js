@@ -2,7 +2,7 @@
 'use strict';
 
 let _activeTimer       = null;
-const _ALGO_TABS = ['active', 'tmf', 'straddle',
+const _ALGO_TABS = ['active', 'tmf', 'straddle', 'stock-option',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
@@ -16,10 +16,11 @@ const _ALGO_TABS = ['active', 'tmf', 'straddle',
 const _pfPrefix = t => ((window.PF_SETS || []).map(s => s.id + '-').find(x => t.startsWith(x))) || null;
 const _ALGO_STOCK_TABS = ['tmf', 'ema-confluence', 'swing-momentum'];
 const _ALGO_SELLING_TABS = ['straddle'];   // Option Selling: the short-premium algos
-const _ALGO_GROUPS = ['option', 'stock', 'selling'];
-const _ALGO_GROUP_LABEL = { option: 'Option', stock: 'Stock', selling: 'Option Selling' };
+const _ALGO_SOPT_TABS = ['stock-option'];   // Stock Option: CPR Stack sets on stock options
+const _ALGO_GROUPS = ['option', 'stock', 'selling', 'sopt'];
+const _ALGO_GROUP_LABEL = { option: 'Option', stock: 'Stock', selling: 'Option Selling', sopt: 'Stock Option' };
 const algoGroupOf = tab => _ALGO_STOCK_TABS.includes(tab) ? 'stock'
-    : (_ALGO_SELLING_TABS.includes(tab) ? 'selling' : 'option');
+    : (_ALGO_SELLING_TABS.includes(tab) ? 'selling' : (_ALGO_SOPT_TABS.includes(tab) ? 'sopt' : 'option'));
 const _algoGroupOk = g => _ALGO_GROUPS.includes(g) ? g : 'option';
 let _algoGroup = (() => {
     try { return _algoGroupOk(localStorage.getItem('algo_group')); } catch { return 'option'; }
@@ -235,6 +236,8 @@ const _ACTIVE_SOURCES = [
       histUrl: '/api/algo/thirty-min-fakeout/history', open: _tmfOpen, done: _tmfDone },
     { label: 'EMA Confluence', group: 'stock', url: '/api/algo/ema-confluence/status',
       histUrl: '/api/algo/ema-confluence/history', open: _emacOpen, done: _emacDone },
+    { label: 'Stock Option', group: 'sopt', url: '/api/algo/stock-option/status',
+      histUrl: '/api/algo/stock-option/history', open: (s, d) => _soOpen(s, d), done: (s, t) => _soDone(s, t) },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
         label: `Simple Trader ${n}`, url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
@@ -744,7 +747,7 @@ const _ALGO_REASON_TONE = {
 
 function algoLoad() {
     const hash = location.hash.replace('#', '');
-    if (hash === 'stock' || hash === 'option' || hash === 'selling') { algoSetGroup(hash); }
+    if (hash === 'stock' || hash === 'option' || hash === 'selling' || hash === 'sopt') { algoSetGroup(hash); }
     else {
         if (hash === 'active') _algoGroup = 'option';
         algoSwitch(_ALGO_TABS.includes(hash) ? hash : 'active');
@@ -808,11 +811,14 @@ function algoSwitch(tab) {
         const on = grp ? tab.startsWith(grp) : t === tab;
         if (btn) btn.classList.toggle('active', on);
     });
+    // the Stock Option sets are sub-tabs over one panel (algo_stock_option.js: soOpenSet)
+    document.querySelectorAll('[data-so-set]').forEach(b => b.classList.toggle('active', tab === 'stock-option' && b.dataset.soSet === soCurrentSet()));
     // Active Trade's address names its group: #active (Option) / #stock / #selling.
     history.replaceState(null, '', '#' + (tab === 'active' && _algoGroup !== 'option' ? _algoGroup : tab));
     clearTimeout(_activeTimer);
     if (typeof _tmfClearTimers === 'function') _tmfClearTimers();
     if (typeof _strClearTimers === 'function') _strClearTimers();
+    if (typeof _soClearTimers === 'function') _soClearTimers();
     if (typeof _stbbClearTimers === 'function') _stbbClearTimers();
     if (typeof _emacClearTimers === 'function') _emacClearTimers();
     if (tab === 'active') {
@@ -823,6 +829,8 @@ function algoSwitch(tab) {
     } else if (tab === 'straddle') {
         _strFetchStatus();
         _strFetchHistory();
+    } else if (tab === 'stock-option') {
+        _soActivate();
     } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
         _stbbActivate(tab);
     } else if (tab === 'ema-confluence') {

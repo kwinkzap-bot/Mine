@@ -79,3 +79,14 @@ def _block_outbound_side_effects(monkeypatch):
         monkeypatch.setattr(cst, "PATH", os.path.join(tempfile.mkdtemp(), "bt_combined_strategies.json"))
     except Exception:
         pass
+    # The Stock Option live algo: its strategies, open positions and trades are the user's real ones.
+    try:
+        import tempfile
+        from trading_app.algo.stock_option import stock_option_algo as _so
+        from trading_app.service import stock_option_set as _sos
+        _d = tempfile.mkdtemp()
+        monkeypatch.setattr(_sos, "PATH", os.path.join(_d, "stock_option_set.json"))
+        monkeypatch.setattr(_so, "STATE_FILE", os.path.join(_d, "stock_option_state.json"))
+        monkeypatch.setattr(_so, "HISTORY_FILE", os.path.join(_d, "stock_option_trades_history.json"))
+    except Exception:
+        pass

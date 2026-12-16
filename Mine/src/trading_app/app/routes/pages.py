@@ -322,7 +322,13 @@ def algo():
                           'side': SPECS[n].fixed.get('direction') or SPECS[n].side}
                          for n, key, p in tabs]}
                for pf, tabs in PF_TABS.items() if tabs]
-    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets)
+    try:            # one sub-tab per Stock Option set; an unreadable file must not take the page down with it
+        from trading_app.service import stock_option_set as sos
+        so_sets = [{'id': x['id'], 'name': x['name'], 'count': len(x['rows'])} for x in sos.sets(session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine'))]
+    except Exception as e:
+        current_app.logger.error(f'[algo] Stock Option sets unreadable: {e}')
+        so_sets = []
+    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets, so_sets=so_sets)
 
 
 @pages_bp.route('/trading')

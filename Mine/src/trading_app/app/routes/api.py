@@ -16233,6 +16233,226 @@ def algo_tmf_stop() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+# ── Stock Option (algo/stock_option): the 🚀 sent CPR Stack set on each stock's own option ──
+
+def _so_user():
+    return session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+
+
+def _so_set(username, sid) -> Dict[str, Any]:
+    """The set a request names (its sub-tab), or ValueError."""
+    from trading_app.service import stock_option_set as sos
+    try:
+        return sos.get(username, str(sid or ''))
+    except KeyError:
+        raise ValueError('that tab is gone: reload the page')
+
+
+@api_bp.route('/algo/stock-option/status', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_status() -> EndpointResponse:
+    """Every Stock Option set (sub-tab) in short, and the open positions. ?set=<id> adds that set's settings, accounts and
+    strategies with what each is doing today, and keeps only its positions."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.service import stock_option_set as sos
+        username, sid = _so_user(), request.args.get('set')
+        inst = so.get_instance(username)
+        running = bool(inst and inst.is_running())
+        state = inst.state if running else so.load_state()
+        day = state.get('day') or {}
+        fresh = day.get('date') == datetime.now().strftime('%Y-%m-%d')
+        all_pos = list((state.get('positions') or {}).values())
+        sets = [{'id': x['id'], 'name': x['name'], 'sent_at': x['sent_at'], 'count': len(x['rows']), 'mode': so.mode(username, x['id']),
+                 'enabled': so.settings(username, x['id'])['enabled'], 'open': sum(p['set'] == x['id'] for p in all_pos)} for x in sos.sets(username)]
+        out = {'success': True, 'running': running, 'sets': sets, 'log': (state.get('log') or [])[-60:], 'updated': state.get('updated') if fresh else None}
+        if sid:
+            try:
+                one = _so_set(username, sid)
+            except ValueError as e:
+                return jsonify({'success': False, 'gone': True, 'sets': sets, 'error': str(e)}), 404
+            all_pos = [p for p in all_pos if p['set'] == sid]
+            held, why = {p['sid'] for p in all_pos}, dict(inst._why) if running else {}
+            rows = [r for r in sos.rows(username) if r['set'] == sid]
+            out.update(set=sid, name=one['name'], sent_at=one['sent_at'], capital=one.get('capital'), settings=so.settings(username, sid), mode=so.mode(username, sid),
+                       accounts=so.accounts(username, sid),
+                       rows=[{**r, 'holding': r['id'] in held, 'checked': r['id'] in why, 'why': why.get(r['id']),
+                              'note': (day.get('notes') or {}).get(r['id']) if fresh else None} for r in rows])
+        names, positions = {x['id']: x['name'] for x in sets}, []
+        for p in all_pos:
+            p = {**p, 'set_name': names.get(p['set'], p['set_name'])}
+            legs = [{'key': a['key'], 'name': a['name'], 'lots': a['lots'], 'held': sum(int(h) for h in a['held'].values()),
+                     'cash': round(float(a['cash']), 2), 'unconfirmed': a.get('unconfirmed')} for a in p['accounts'].values()]
+            mark = p.get('mark')
+            pnl = round(sum(a['cash'] + a['held'] * mark for a in legs), 2) if mark else None
+            positions.append({k: p.get(k) for k in ('id', 'sid', 'set', 'set_name', 'n', 'symbol', 'timeframe', 'label', 'mode', 'side', 'right',
+                                                    'strike', 'expiry', 'tsym', 'px', 'sl', 'line', 'target', 'entry_time', 'entry_premium',
+                                                    'spot', 'mark', 'rolls', 'exit', 'lot_size')} | {'legs': legs, 'pnl': pnl})
+        return jsonify({**out, 'positions': positions})
+    except Exception as e:
+        logger.error(f'[stock-option/status] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/settings', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_settings() -> EndpointResponse:
+    """Save a set's boxes, or one of its accounts ({set, broker, active, lots}). Read at the next entry: no restart."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.app.utils.user_env import UserEnvManager
+        username = _so_user()
+        data = request.get_json(silent=True) or {}
+        try:
+            sid = _so_set(username, data.get('set'))['id']
+            saves = so.clean_settings(data, sid)
+        except ValueError as e:
+            return jsonify({'success': False, 'error': str(e)}), 400
+        if saves and not UserEnvManager.save_user_vars(username, saves):
+            return jsonify({'success': False, 'error': 'Settings could not be saved'}), 500
+        logger.warning(f'[stock-option/settings] {username}: {saves}')
+        return jsonify({'success': True, 'saved': saves, 'mode': so.mode(username, sid)})
+    except Exception as e:
+        logger.error(f'[stock-option/settings] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/history', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_history() -> EndpointResponse:
+    """Every closed Stock Option trade, paper and live, newest first; ?set=<id> = one set's. Named by its tab's name now."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.service import stock_option_set as sos
+        names, sid = {x['id']: x['name'] for x in sos.sets(_so_user())}, request.args.get('set')
+        rows = [{**t, 'set_name': names.get(t['set'], t['set_name'])} for t in reversed(so.load_history()) if sid in (None, t['set'])]
+        return jsonify({'success': True, 'trades': rows, 'count': len(rows)})
+    except Exception as e:
+        logger.error(f'[stock-option/history] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/start', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_start() -> EndpointResponse:
+    """Allow new entries and start the thread (SO_ENABLED)."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.app.utils.user_env import UserEnvManager
+        username = _so_user()
+        try:
+            one = _so_set(username, (request.get_json(silent=True) or {}).get('set'))
+        except ValueError as e:
+            return jsonify({'success': False, 'error': str(e)}), 400
+        UserEnvManager.save_user_var(username, f"{so.prefix(one['id'])}_ENABLED", 'true')
+        started = so.ensure_running(username, source='start-button')
+        return jsonify({'success': True, 'message': f"{one['name']} started" if started else
+                                                    f"{one['name']} enabled. It runs 08:45-15:30 on trading days"})
+    except Exception as e:
+        logger.error(f'[stock-option/start] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/stop', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_stop() -> EndpointResponse:
+    """No new entries until Start. Open positions are still managed until they are flat."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.app.utils.user_env import UserEnvManager
+        username = _so_user()
+        try:
+            one = _so_set(username, (request.get_json(silent=True) or {}).get('set'))
+        except ValueError as e:
+            return jsonify({'success': False, 'error': str(e)}), 400
+        UserEnvManager.save_user_var(username, f"{so.prefix(one['id'])}_ENABLED", 'false')
+        n = sum(p['set'] == one['id'] for p in (so.load_state().get('positions') or {}).values())
+        return jsonify({'success': True, 'message': f'No new entries. {n} open position(s) still managed' if n else f"{one['name']} stopped"})
+    except Exception as e:
+        logger.error(f'[stock-option/stop] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/square-off', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_square_off() -> EndpointResponse:
+    """Close one open position ({id}), or every one of a set ({set, all: true}), on the next poll."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        data = request.get_json(silent=True) or {}
+        if not data.get('id') and not (data.get('all') is True and data.get('set')):
+            return jsonify({'success': False, 'error': 'Say which position'}), 400
+        inst = so.get_instance(_so_user())
+        if not inst or not inst.is_running():
+            return jsonify({'success': False, 'error': 'The algo is not running (it runs 08:45-15:30 on trading days)'}), 409
+        n = inst.request_square_off(data.get('id'), str(data.get('set') or ''))
+        if not n:
+            return jsonify({'success': False, 'error': 'No such open position'}), 404
+        return jsonify({'success': True, 'message': f'Closing {n} position(s)'})
+    except Exception as e:
+        logger.error(f'[stock-option/square-off] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/stock-option/set', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_stock_option_set() -> EndpointResponse:
+    """The sub-tabs: {action: 'new', name, rows} | {action: 'replace', set, rows} (the 🚀 button of /backtest's Combined popup) |
+    {action: 'rename', set, name} | {action: 'capital', set, sent_at, capital, bt} | {action: 'remove', set}. Open positions keep the settings they were entered with."""
+    try:
+        from trading_app.algo.stock_option import stock_option_algo as so
+        from trading_app.app.utils.user_env import UserEnvManager
+        from trading_app.service import stock_option_set as sos
+        username, data = _so_user(), request.get_json(silent=True) or {}
+        act, sid = data.get('action'), str(data.get('set') or '')
+
+        def paper(i):
+            if not UserEnvManager.save_user_vars(username, so.paper_flags(username, i)):
+                raise ValueError('its settings could not be saved')
+        try:
+            if act == 'new':
+                one = sos.add(username, data.get('name'), data.get('rows'), before=paper, capital=data.get('capital'))
+            elif act == 'replace':
+                one = sos.replace(username, sid, data.get('rows'), data.get('capital'))
+            elif act == 'capital':
+                one = sos.put_capital(username, sid, data.get('sent_at'), data.get('capital'), data.get('bt'))
+            elif act == 'rename':
+                one = sos.rename(username, sid, data.get('name'))
+            elif act == 'remove':
+                inst = so.get_instance(username)
+                state = inst.state if inst and inst.is_running() else so.load_state()
+                if any(p['set'] == sid for p in list((state.get('positions') or {}).values())):
+                    raise ValueError('it has open positions: square them off first')
+                one = _so_set(username, sid)
+                sos.remove(username, sid)
+                paper(sid)
+            else:
+                raise ValueError('reload the page and try again')
+        except ValueError as e:
+            return jsonify({'success': False, 'error': str(e)}), 400
+        if act in ('new', 'replace'):
+            so.ensure_running(username, source='set')
+        logger.warning(f"[stock-option/set] {username}: {act} {one['id']} {one['name']}, {len(one['rows'])} strategies")
+        return jsonify({'success': True, 'set': one['id'], 'name': one['name'], 'count': len(one['rows']), 'mode': so.mode(username, one['id'])})
+    except Exception as e:
+        logger.error(f'[stock-option/set] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 @api_bp.route('/algo/straddle/status', methods=['GET'])
 @csrf.exempt
 @limiter.exempt

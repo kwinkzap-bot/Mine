@@ -1705,6 +1705,43 @@ popup". The header's 🧩 Combined shows on CPR Stack too → `static/js/backtes
 
 Tests: `tests/test_combined_strategies.py`.
 
+## 📈 Stock Option live algo (/algo → Stock Option, one sub-tab per set, 2026-12-16)
+
+The user: "Convert this to new live algo strategy in new group (Stock Option) … Highest return of the year #1". The CPR Stack strategies
+of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the live order path has only met a made-up broker.**
+
+* **One set = one sub-tab** (that evening, the user: "maintain more than one live algo strategy separately"): own strategies, mode, accounts,
+  lots, positions, history. `stock_option_set.json` = {user: {next, sets: [{id, name, sent_at, rows}]}}; env prefix `SO` for set 1, `SO<id>`
+  for the rest (`SO2_MODE`, `BROKER_1_SO2_ACTIVE`; `so.prefix`). An id is never given out twice, and a new or removed set is written to paper with
+  no account. One thread and one read per stock for all sets; a strategy's id is `<set>-<sha>`, so the same one in two sets is two. Two sets in one
+  stock hold it twice unless `SKIP_HELD` is ticked; the broker shows one net, each set sells only its own. `POST …/set` takes `action` new |
+  replace | rename | remove (not with a position open); status / history take `?set=`. The page has ONE panel (`soOpenSet`, `window.SO_SETS`).
+* **The sets are sent by the page.** Optimize's sets exist only in the user's browser, so the 🧩 Combined — CPR Stack popup's **🚀 Send to
+  live algo** (dialog: new sub-tab, or replace one) posts the ticked rows → `service/stock_option_set.py` → `app/utils/stock_option_set.json` (**to be tracked**). One bad row refuses
+  the set; a new set replaces the old; an open position carries its own settings, so replacing never orphans it.
+* `algo/stock_option/stock_option_algo.py` (one thread for all, 08:45-15:31; jobs `stock_option_start|watchdog`, startup recovery), pure rule
+  reading in `service/cpr_stack_live_engine.py` (the backtest's own `cpr_stack_engine`, never a copy). Routes
+  `/api/algo/stock-option/{status,settings,history,start,stop,square-off,set}` (+7, api 653, inventory 743). State `stock_option_state.json`
+  (ignored), trades `stock_option_trades_history.json` (**to be tracked**). Event blackout group `so`.
+* Env: `SO_MODE` `SO_ENABLED` `SO_LOTS` (paper) `SO_MAX_GAP_PCT` (10) `SO_ROLL_BEFORE` (0) `SO_SKIP_HELD` (false); `BROKER_<i>_SO_ACTIVE|LOTS`, zerodha only. Live =
+  `SO_MODE=live` AND such an account, else paper. Read at each entry.
+* Before the open each symbol's 60 days are read to see whose CPRs are stacked; only those and open positions are read in the day. Entry at a
+  candle's close, ≤ 120 s late or missed. Contract as the backtest: ATM (NIFTY ≈250, BANKNIFTY / SENSEX ≈500); 1H ≥ 5 sessions to expiry,
+  rolled on expiry day at 15:16 to the same strike.
+* **Orders**: LIMIT at the live depth, 3 tries, a buy never over 3 % above the first price; an entry with a wide or empty book is skipped. One
+  order at a time per account, saved with its tag BEFORE it is sent and resolved before the next. A sell is capped at the broker's net, and a
+  smaller net is believed only on a second reading. Exits retry until flat. Nothing rests at the broker.
+* **Replayed against the backtest** (`tests/stock_option_replay.py`, stored Fyers minutes Jun-Dec 2026, 4 stocks + NIFTY): every 5-minute trade entered and left at the same minute;
+  1H differs where the signal or stop is the day's LAST candle: live judges it at 15:28, the backtest on its final close, which for a stock is the
+  closing auction. Over all 200 1H rows 2023-26: 2,172 of 2,221 signals the same.
+* Its strategies are in the **📋 Strategies** popup (header button), not on the page. That popup heads with the set's **capital** (the Combined popup's own
+  ① + ②, `capitalOf` / `totalOf` in backtest_saved_combined.js, × the lots in use), sent with the set and kept in its JSON; a set sent without it is worked
+  out on /algo from this browser's `BtCache` (`BtSavedCombined.capital`, only strategies whose trades still match, net within 10 %) and, when all do, saved (`action: 'capital'`).
+* The sub-tab reads **📈 CPR Stack · HR #1** (HR = highest return; was "Highest return #1", renamed the same day).
+* Not covered: ⚖ Compare, 💰 Capital, 🧾 Brokers (the tab has its own accounts card). Most of a 📈 set's backtest prices are estimates (≈).
+
+Tests: `tests/test_stock_option_algo.py`.
+
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 
 From two Tamil videos (Prabhakaran Sir, Helping Tamil Traders; youtube NANLVfu6cgo / KcgrBH8bni4 — auto-captions

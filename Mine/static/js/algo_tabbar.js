@@ -96,6 +96,22 @@
         return rows.length;
     }
 
+    // Stock Option: one read for all its sets, a dot and today's ₹ on each sub-tab
+    async function stockOption() {
+        const src = (typeof _ACTIVE_SOURCES !== 'undefined' ? _ACTIVE_SOURCES : []).find(s => s.group === 'sopt');
+        if (!src) return 0;
+        const [d, h] = await Promise.all([getJson(src.url), getJson(src.histUrl)]);
+        if (!d || !d.sets) return 0;
+        if (typeof _soDrawTabs === 'function') _soDrawTabs(d.sets);
+        d.sets.forEach(x => {
+            const mine = r => r.set === x.id && r.mode === x.mode;
+            const o = d.positions.filter(mine), c = ((h && h.trades) || []).filter(t => mine(t) && t.date === today());
+            paint(document.querySelector(`.agx-tabbar [data-tb="so:${x.id}"]`), { live: x.mode === 'live', run: d.running && x.enabled && !!x.count,
+                pnl: o.reduce((a, p) => a + (p.pnl || 0), 0) + c.reduce((a, t) => a + t.net, 0), trades: c.length, open: o.length });
+        });
+        return d.positions.length;
+    }
+
     async function straddle() {
         const d = await getJson('/api/algo/straddle/status');
         if (!d) return 0;
@@ -105,7 +121,7 @@
     }
 
     function counts() {
-        ['option', 'stock', 'selling'].forEach(g => {
+        ['option', 'stock', 'selling', 'sopt'].forEach(g => {
             const el = document.querySelector(`.agx-tabbar [data-grp-cnt="${g}"]`);
             if (el) el.textContent = document.querySelectorAll(`.agx-tabbar .ag-tab[data-grp="${g}"]`).length;
         });
@@ -114,10 +130,11 @@
     async function refresh() {
         clearTimeout(timer);
         if (!document.hidden) {
-            const [s, tmf, ema, str] = await Promise.all([sets(), own('tmf'), own('ema'), straddle()]);
+            counts();
+            const [s, tmf, ema, str, so] = await Promise.all([sets(), own('tmf'), own('ema'), straddle(), stockOption()]);
             const setOpen = Object.values(s.open || {}).reduce((a, b) => a + b, 0);
             const group = typeof _algoGroup !== 'undefined' ? _algoGroup : 'option';
-            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : setOpen;
+            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : group === 'sopt' ? so : setOpen;
             // While Active Trade is open its own rows are the count, so the badge and the panel never disagree.
             const panel = document.getElementById('algo-active-panel');
             if (panel && panel.classList.contains('active') && typeof _activeLast !== 'undefined' && _activeLast.rows) n = _activeLast.rows.length;
