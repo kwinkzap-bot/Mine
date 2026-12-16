@@ -8326,12 +8326,17 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const store = (arr) => { write(KEY, arr); repaint(); sync(true); };
         const drop = (all, x) => { write(GONE, { ...read(GONE, {}), [x.key]: new Date().toISOString() }); store(all.filter(s => s !== x)); };
+        // A row's key without the To date it ends in (CPR Stack and Straddle keys; the Combined popup's have no dates).
+        const settingsOf = (x) => { const end = '|' + x.end_date; return x.key.endsWith(end) ? x.key.slice(0, -end.length) : x.key; };
         window.BtSaved = {
             has: (key) => load().some(x => x.key === key),
             toggle(entry) {
                 const all = load(), x = all.find(s => s.key === entry.key);
                 if (x) { drop(all, x); return false; }
-                store([{ ...entry, id: 's' + Date.now().toString(36), saved_at: new Date().toISOString() }, ...all]);
+                // The same settings saved up to another To date: this save takes that row's place.
+                const now = new Date().toISOString(), me = settingsOf(entry), old = all.filter(s => settingsOf(s) === me);
+                if (old.length) write(GONE, { ...read(GONE, {}), ...Object.fromEntries(old.map(s => [s.key, now])) });
+                store([{ ...entry, id: 's' + Date.now().toString(36), saved_at: now }, ...all.filter(s => !old.includes(s))]);
                 return true;
             },
         };

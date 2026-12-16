@@ -1642,6 +1642,8 @@ the page posts its whole copy and takes the merged list back, so rows left in an
 opens /backtest. Removals are remembered (`removed`, key → time), so a stale copy cannot bring a row back; saving it again can.
 One bad row refuses the whole request (the page replaces its copy with the answer); an unreadable file raises and is never
 overwritten. With the server not answering the row stays in the browser, says so, and goes up on the next sync.
+**One row per settings (2026-12-16)**: CPR Stack and Straddle keys end in the To date, so saving a row again on a later day added a twin
+(53 removed that day). `BtSaved.toggle` now drops the row(s) equal but for the To date and records them as removed; From still tells rows apart.
 
 Tests: `tests/test_saved_strategies.py` (the page's own code runs under node).
 

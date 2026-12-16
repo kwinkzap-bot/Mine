@@ -104,6 +104,18 @@ const eq = (a, b, m) => { if (a !== b) { console.error(m, 'got', a, 'want', b); 
     eq(a.rows(), 'B,C,D,E,F,G', 'mid-sync');
     const c = browser([old('A')]); await wait();        // a stale copy of the removed row
     eq(c.rows(), 'B,C,D,E,F,G', 'stale copy');
+    const day = (n, end, k = 'cpr|' + n + '|2023-01-01|' + end) => ({ key: k, end_date: end });   // saved again on a later day
+    const d = browser([]); await wait();
+    d.S.toggle(day('X', '2026-12-14')); d.S.toggle(day('Y', '2026-12-14')); await wait();
+    const stale = browser(JSON.parse(JSON.stringify(server.rows))); await wait();
+    eq(d.S.has(day('X', '2026-12-15').key), false, 'a new To date is not saved yet');
+    eq(d.S.toggle(day('X', '2026-12-15')), true, 'saved again'); await wait();
+    const want = 'B,C,D,E,F,G,cpr|X|2023-01-01|2026-12-15,cpr|Y|2023-01-01|2026-12-14';
+    eq(d.rows(), want, 'one row per settings');
+    stale.S.toggle({ key: 'Z' }); await wait(); stale.S.toggle({ key: 'Z' }); await wait();
+    eq(stale.rows(), want, 'a stale copy does not bring the old date back');
+    eq(d.S.toggle(day('X', '2026-12-15')), false, 'a second click still removes'); await wait();
+    eq(d.rows(), 'B,C,D,E,F,G,cpr|Y|2023-01-01|2026-12-14', 'removed');
     const q = browser([], true); q.S.toggle({ key: 'Q' }); await wait();   // a browser that refuses to store
     eq(q.S.has('Q') && q.S.has('B'), true, 'quota'); eq(server.rows.some(x => x.key === 'Q'), true, 'quota reached server');
 })();
