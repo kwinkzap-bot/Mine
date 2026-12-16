@@ -217,4 +217,9 @@ class SharedKite:
             return rows
 
 
-__all__ = ['SharedHistory', 'SharedKite']
+def own_book(kite) -> SharedKite:
+    """The same one-second memory for one caller alone: it never waits behind another algo's read."""
+    return SharedKite(_Book(kite))
+
+
+__all__ = ['SharedHistory', 'SharedKite', 'own_book']

@@ -40,7 +40,7 @@ from trading_app.algo.st_bb_rsi.st_bb_rsi_algo import (   # noqa: F401 — the r
     StBbRsiAlgo, accounts, get_instance, load_history, mode, paper_lots, _flag, _hhmm, _now, _num, _uvar)
 from trading_app.app.utils.logger import logger
 from trading_app.service import simple_trader_live_engine as sim
-from trading_app.service.shared_market_reads import SharedHistory, SharedKite
+from trading_app.service.shared_market_reads import SharedHistory, SharedKite, own_book
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
 from trading_app.service import triple_supertrend_live_engine as tsl
@@ -50,12 +50,41 @@ _NEAR_PCT = 0.1                    # ST Touch Break: within this % of the touch-
 # ...and within this % of an open trade's premium stop so is the option. On stored 1-second prices (14,554 stops hit,
 # 2024-26) the price read on the 5 s poll was 0.81 % past the stop on average, 0.48 % with this; 5 % or 8 % adds nothing.
 _PREMIUM_NEAR_PCT = 3.0
+_LADDER_MARGIN = 5                 # strikes quoted past the ladder on each side: the signal's close is not the index now
 _MINUTE_TRIES = 10                # ST Touch Break: polls spent waiting for a closed minute the feed has not served yet
 _OPTION_MINUTES_SECS = 20        # how often an open trade re-reads its option's 1-minute candles
 _BACKSTOP_TRIES = 3               # moves of the resting SL-M onto the backtest's stop before it alerts and leaves it
 # The intrabar kinds that arm a level and read every closed minute while it waits / a trade is open:
 # Hull Suite (16-18) and 3 SuperTrend Touch (54-60). Same hooks, each its own engine module.
 _INTRA = {'hs': hsl, 'tst': tsl}
+
+
+_warmed: Dict[Any, Any] = {}
+_warm_lock, _warm_run = threading.Lock(), threading.Lock()
+
+
+def _warm(algo) -> None:
+    """What an order needs and the first one of the day would otherwise download while it waits (the contract
+    list, the strike step, the lot size), read once per index and day, off the algo's thread."""
+    key, today = (algo.username, algo.p.symbol), _now().date()
+    with _warm_lock:
+        if _warmed.get(key) == today:
+            return
+        _warmed[key] = today
+
+    def run():
+        with _warm_run:                             # one download, not one per index
+            try:
+                from trading_app.app.routes.api import resolve_standard_lot
+                from trading_app.service.kite_order_services import KiteService
+                kite = base.StBbRsiAlgo._kite(algo)
+                if kite:
+                    KiteService(kite_instance=kite)
+                algo._chain_step()
+                resolve_standard_lot(algo.p.symbol)
+            except Exception as e:
+                logger.info(f'[{algo.p.tag}] warm-up skipped: {e}')
+    threading.Thread(target=run, daemon=True, name='StWarm').start()
 
 
 def _minute_before(hhmm) -> Optional[str]:
@@ -195,6 +224,8 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         """...and one read of the same prices. Orders never go through this session. Simple Trader 1-7 read for
         themselves until they hold something: from then on the prices watched every second near the stop are the
         shared ones too, because Kite answers one quote request a second for everybody."""
+        if getattr(self, '_entry_kite', None) is not None:
+            return self._entry_kite                     # an entry's prices, already read in one request
         kite = super()._kite()
         return SharedKite.of(kite) if kite and (self.spec.portfolio or self._holding()) else kite
 
@@ -265,6 +296,10 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         f = self.spec.fixed                 # the Mine rows carry their own entry window
         return {'entry_start': self.spec.entry_start, 'entry_end': f.get('entry_end', '15:14'),
                 'exit_cutoff': f.get('exit_cutoff', '15:14')}
+
+    def _loop(self) -> None:
+        _warm(self)
+        super()._loop()
 
     def tick(self, now) -> None:
         self._tick_now = now                 # the clock _decide reads (the tick's own, not a second wall-clock read)
@@ -667,6 +702,13 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         and live bought it while the backtest bought 76000. So the live pick and its neighbour across
         the target are settled on those same minute closes. An intrabar entry (ST Touch Break with
         no close confirmation) is priced on the forming minute and keeps the live pick."""
+        try:
+            return self._settled_strike(t, opt_type, s)
+        finally:
+            self._entry_kite = None                 # from the order on every price is read afresh
+            self._picked_at = _now()
+
+    def _settled_strike(self, t, opt_type, s):
         pick = super()._pick_strike(t, opt_type, s)
         if not pick or self.spec.kind in _INTRA or (self.spec.kind == 'tb' and not t.get('confirm')):
             return pick
@@ -727,15 +769,49 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             logger.debug(f'[{self.p.tag}] option minute closes unavailable: {e}')
             return {}
 
+    def _entry_prices(self, t) -> Any:
+        """The index and the whole strike ladder in ONE Kite request, as a session that answers the entry's own
+        reads from it for a second. The entry asked three times in a row (index, ladder, the two nearest strikes)
+        and Kite allows about one quote request a second, so the order could wait on the limit. The ladder is drawn
+        around the signal's own close with a margin; a strike or index outside it is simply asked for as before.
+        None (read as before) when anything here fails: this only saves time, it decides nothing."""
+        try:
+            from trading_app.service.kite_order_services import KiteService
+            from trading_app.service.live_strike import ladder_width
+            from trading_app.service.strategy_signal_service import SYMBOL_CONFIG
+            near = float((t.get('signal') or {}).get('close') or t.get('level') or 0)
+            index = (SYMBOL_CONFIG.get(self.p.symbol) or {}).get('kite_key')
+            kite = self._kite()
+            if not (near and index and kite):
+                return None
+            step, opt_type = self._chain_step(), sim.option_type(t)
+            atm, width = int(round(near / step) * step), ladder_width(near, step) + _LADDER_MARGIN
+            svc = KiteService(kite_instance=kite)
+            ex = 'BFO' if self.p.symbol == 'SENSEX' else 'NFO'
+            syms = [svc.get_option_symbol(self.p.symbol, atm + i * step, opt_type) for i in range(-width, width + 1)]
+            session = kite if isinstance(kite, SharedKite) else own_book(kite)
+            session.ltp([index] + [f'{ex}:{x}' for x in syms if x])
+            return session
+        except Exception as e:
+            logger.info(f'[{self.p.tag}] entry prices not read in one go ({e}) — one by one')
+            return None
+
     def _enter(self, t, now, s) -> None:
-        super()._enter(t, now, s)
+        self._picked_at = None
+        self._entry_kite = self._entry_prices(t)
+        try:
+            super()._enter(t, now, s)
+        finally:
+            self._entry_kite = None
         closed = getattr(self, '_closed_at', None)
         if closed and closed[0] == t.get('n') and t['status'] == 'open' and not t.get('pending_entry'):
             # The backtest buys at that candle's close, so these seconds are most of a "Fill differs" in ⚖ Compare.
             self._closed_at = None
             late = (_now().replace(tzinfo=None) - closed[1]).total_seconds()
             if late < base._STALE_SECS:
-                self._note(f"#{t['n']}: bought {late:.1f} s after the {closed[1]:%H:%M} close (decided at {closed[2]:.1f} s)")
+                self._note(f"#{t['n']}: bought {late:.1f} s after the {closed[1]:%H:%M} close (decided at {closed[2]:.1f} s"
+                           + (f", strike at {(self._picked_at.replace(tzinfo=None) - closed[1]).total_seconds():.1f} s)"
+                              if self._picked_at else ')'))
         # 4-5 decide on the NIFTY FUTURE, and the backtest's "Entry Price" is the future's (the signal
         # candle's close); the strike was picked off the index above, which is what the option prices on.
         if self.spec.data == 'fut' and t.get('index_entry') is not None:

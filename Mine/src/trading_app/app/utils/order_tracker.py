@@ -1,9 +1,11 @@
 import json
 import os
 import logging
+import threading
 from typing import List, Set
 
 logger = logging.getLogger(__name__)
+_lock = threading.RLock()        # accounts of one entry order together since 2026-12-16: read, change and write as one
 
 class BotOrderTracker:
     """Tracks symbols traded by the application to distinguish from manual trades.
@@ -34,15 +36,16 @@ class BotOrderTracker:
     @staticmethod
     def add_symbol(username: str, symbol: str):
         """Register a symbol as being traded by the bot (User-wide)."""
-        data = BotOrderTracker._load_data()
-        key = username
-        if key not in data:
-            data[key] = []
+        with _lock:
+            data = BotOrderTracker._load_data()
+            key = username
+            if key not in data:
+                data[key] = []
         
-        if symbol not in data[key]:
-            data[key].append(symbol)
-            BotOrderTracker._save_data(data)
-            logger.info(f"[BotOrderTracker] Added {symbol} for user {key}")
+            if symbol not in data[key]:
+                data[key].append(symbol)
+                BotOrderTracker._save_data(data)
+                logger.info(f"[BotOrderTracker] Added {symbol} for user {key}")
 
     @staticmethod
     def get_symbols(username: str) -> List[str]:
@@ -54,12 +57,13 @@ class BotOrderTracker:
     @staticmethod
     def clear_symbol(username: str, symbol: str):
         """Remove a symbol from tracking."""
-        data = BotOrderTracker._load_data()
-        key = username
-        if key in data and symbol in data[key]:
-            data[key].remove(symbol)
-            BotOrderTracker._save_data(data)
-            logger.info(f"[BotOrderTracker] Removed {symbol} for user {key}")
+        with _lock:
+            data = BotOrderTracker._load_data()
+            key = username
+            if key in data and symbol in data[key]:
+                data[key].remove(symbol)
+                BotOrderTracker._save_data(data)
+                logger.info(f"[BotOrderTracker] Removed {symbol} for user {key}")
 
     @staticmethod
     def clear_all_symbols(username: str):

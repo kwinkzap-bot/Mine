@@ -267,7 +267,7 @@ def _live_delays(algo_dir: Path, day: date) -> Dict[int, List[Dict[str, float]]]
             if (d.get('day') or {}).get('date') != day.isoformat():
                 continue
             for line in d.get('log') or []:
-                got = re.search(r'bought ([\d.]+) s after .* \(decided at ([\d.]+) s\)', line.get('text', ''))
+                got = re.search(r'bought ([\d.]+) s after .* \(decided at ([\d.]+) s', line.get('text', ''))
                 if got:
                     out.setdefault(int(f.name.split('_')[2]), []).append(
                         {'decided': float(got.group(2)), 'bought': float(got.group(1))})

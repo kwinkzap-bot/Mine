@@ -843,12 +843,10 @@ class StBbRsiAlgo:
         if not accts:
             t['error'] = f'no account has BROKER_N_{self.p.bpfx}_ACTIVE=true'
             self._alert('stbb_order_failed', f'{self.p.label} — no account to trade', t['error'], t)
-        for a in accts:
-            key = str(a['instance'])
+        def buy_at(a) -> Dict[str, Any]:
             if not a['stoppable'] or not a['lots']:
-                legs[key] = {'name': a['name'], 'instance': a['instance'], 'open': False,
-                             'error': 'not zerodha/fyers' if not a['stoppable'] else f'BROKER_N_{self.p.bpfx}_LOTS unset'}
-                continue
+                return {'name': a['name'], 'instance': a['instance'], 'open': False,
+                        'error': 'not zerodha/fyers' if not a['stoppable'] else f'BROKER_N_{self.p.bpfx}_LOTS unset'}
             lots = a['lots']            # BROKER_N_STBB_LOTS — the account's own flag, nothing computed
             summary, qty, prices = [], 0, []
             for chunk in lot_chunks(lots):
@@ -899,7 +897,28 @@ class StBbRsiAlgo:
             else:
                 leg['error'] = next(((b.get('result') or {}).get('error') for b in summary
                                      if not (b.get('result') or {}).get('success')), 'refused')
-            legs[key] = leg
+            return leg
+
+        def guarded(a) -> Dict[str, Any]:
+            """One account's failure must not lose the others' legs, nor be tried again: an order may have gone out."""
+            try:
+                return buy_at(a)
+            except Exception as e:
+                logger.error(f"[{self.p.tag}] entry at {a['name']} broke off: {e}", exc_info=True)
+                self._alert('stbb_order_failed', f"{self.p.label} — CHECK {a['name']} BY HAND",
+                            f'the entry broke off ({e}); an order may have reached the broker', t)
+                return {'name': a['name'], 'instance': a['instance'], 'open': False, 'qty': 1, 'lots': 0,
+                        'error': f'entry broke off: {e}'}
+
+        # Every account at once (2026-12-16): one after the other, the second bought about a second after the first.
+        if len(accts) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(accts), thread_name_prefix='StEntry') as pool:
+                got = list(pool.map(guarded, accts))
+        else:
+            got = [buy_at(a) for a in accts]
+        for a, leg in zip(accts, got):
+            legs[str(a['instance'])] = leg
         return legs
 
     def _backstop_trigger(self, t, entry, s) -> Optional[float]:
@@ -910,16 +929,41 @@ class StBbRsiAlgo:
     def _leave(self, t: Dict[str, Any], ev: Dict[str, Any], now: datetime) -> None:
         opt = t.get('option')
         legs = t.get('legs') or {}
-        t.update(status='closed', result=ev['reason'], exit_time=_hhmm(now),
-                 index_exit=self._spot() or ev.get('index_close'))
-        exit_px = self._premium(opt['strike'], opt['type']) if opt else None
+        # Real holdings are sold first, every account at once; the index and the premium are only for the record,
+        # and until 2026-12-16 the sale waited for both reads (and the second account for the first).
+        live = [(k, l) for k, l in legs.items() if l.get('open') and k != 'paper']
+        pool, sold = None, {}
+        if live:
+            from concurrent.futures import ThreadPoolExecutor
+            pool = ThreadPoolExecutor(max_workers=len(live), thread_name_prefix='StExit')
+            sold = {k: pool.submit(lambda l=l: dict(self._exit_live(t, l, None), exit_time=_hhmmss(_now()))) for k, l in live}
+        try:
+            index_exit = self._spot() or ev.get('index_close')
+            exit_px = self._premium(opt['strike'], opt['type']) if opt else None
+        except Exception as e:
+            if not live:
+                raise
+            logger.warning(f'[{self.p.tag}] exit prices unavailable: {e}')      # the sale is what matters
+            index_exit, exit_px = ev.get('index_close'), None
+        t.update(status='closed', result=ev['reason'], exit_time=_hhmm(now), index_exit=index_exit)
+        if pool:
+            pool.shutdown(wait=True)
         for key, leg in legs.items():
             if not leg.get('open'):
                 continue
             if key == 'paper':
                 leg.update(exit=exit_px, open=False, exit_time=_hhmmss(now))
             else:
-                leg.update(self._exit_live(t, leg, exit_px), exit_time=_hhmmss(_now()))
+                try:
+                    got = sold[key].result()
+                except Exception as e:
+                    logger.error(f"[{self.p.tag}] exit at {leg['name']} broke off: {e}", exc_info=True)
+                    self._alert('stbb_order_failed', f"{self.p.label} — EXIT FAILED at {leg['name']}",
+                                f'{e} — square it off by hand', t)
+                    got = {'exit_error': str(e), 'exit_time': _hhmmss(_now())}
+                if got.get('open') is False and got.get('exit') is None:
+                    got['exit'] = exit_px                # the price at the sale, until the fill is read back
+                leg.update(got)
             leg['pnl'] = (round((leg['exit'] - leg['entry']) * self._qty(leg), 2)
                           if leg.get('exit') is not None and leg.get('entry') is not None else None)
         pnl = sum(float(l.get('pnl') or 0) for l in legs.values())

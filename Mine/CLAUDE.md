@@ -1452,6 +1452,14 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   `KITE_STREAM_WATCH=false`. Kite's stream needs the morning login; a minute cut by a restart or gap is `partial` and the live feed's stands in.
   Plan: 3-5 sessions, then the paper tabs, real money only on the user's yes. Tests: `tests/test_kite_stream_watch.py`.
 
+* **Entry prices in one request, accounts together, sell first (2026-12-16 night; every chassis spec, real orders included)**: an entry asked Kite
+  three times in a row (index, strike ladder, the two nearest strikes for their tokens) and Kite allows about one quote request a second.
+  `SimpleTraderAlgo._entry_prices` reads index + ladder (± `_LADDER_MARGIN` 5 strikes) once and answers the entry's own reads from it until the strike is
+  chosen; anything missing is asked for as before. **The strike rule is unchanged** (the minute BEFORE the entry still settles it, so it cannot be fixed
+  before the close). `_enter_live` / `_leave` run one thread per account; one account breaking off keeps the others' legs and is not re-bought. `_leave` sells
+  BEFORE reading the index and premium, which are only for the record. `_warm` loads the contract list, step and lot size when a thread starts.
+  The log line gained `strike at Z s`. Not measured live. Tests: `tests/test_simple_trader_fast_orders.py` (fake brokers).
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
