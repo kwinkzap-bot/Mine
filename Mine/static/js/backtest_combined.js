@@ -867,6 +867,10 @@ window.BtCache = window.BtCache || (function () {
         const net3Of = cand.map(c => w3 ? c.trades.reduce((t, x) => String(x[0]).slice(0, 10) >= w3[0] && String(x[0]).slice(0, 10) <= w3[1] ? t + x[1] : t, 0) : 0);
         optFront.forEach(c => { c.net3 = c.idx.reduce((t, j) => t + net3Of[j], 0); });
         // A merged book's worst trade is the worst of its rows' worst trades.
+        if (cfg.optRows) {          // how many of the set's trades have a real option price, not an estimate
+            const realOf = cand.map(c => counted.get(c.d.id).filter(r => !r.est).length);
+            optFront.forEach(c => { c.real = c.idx.reduce((t, j) => t + realOf[j], 0); });
+        }
         const worstOf = cand.map(c => Math.min(...c.trades.map(x => x[1])));
         optFront.forEach(c => { c.worst = Math.min(...c.idx.map(j => worstOf[j])); });
         allRound = met ? pickAllRound(from, to) : { rows: [], all: true, pool: 0 };
@@ -889,13 +893,14 @@ window.BtCache = window.BtCache || (function () {
         if (cfg.cache) {
             let h1 = 0x811c9dc5, h2 = 5381;
             rows.forEach((r, j) => r.trades.forEach(x => { const s = j + '|' + x.join('|') + ';'; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } }));
-            k = `optret|v1|${key}|${rows.length}|${h1 >>> 0}|${h2 >>> 0}`;
+            k = `optret|v2|${key}|${rows.length}|${h1 >>> 0}|${h2 >>> 0}`;
             const hit = await window.BtCache.get(k);
             if (hit) return hit.v;
         }
-        const top = (await window.BtCombSearch(rows, { minWin: 0, minRet: 1e9, yrs, onProgress: (i, of) => {
+        const found = (await window.BtCombSearch(rows, { minWin: 0, minRet: 1e9, yrs, onProgress: (i, of) => {
             $(P + 'Note').textContent = `⚡ ${tag}Searching the highest return a year… ${Math.round(i / of * 100)} %`;
         } })).top;
+        const top = await window.BtRetPolish(rows, yrs, found);
         if (k) await window.BtCache.put(k, top);
         return top;
     }
@@ -990,22 +995,22 @@ window.BtCache = window.BtCache || (function () {
         const row = (c, i) => `<tr${same(c) ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
             <td>#${i + 1}${same(c) ? ' ✔' : ''}</td>
             <td title="${esc(c.list.map(d => d.name).join('\n'))}" style="cursor:help">${c.list.length}</td>
-            <td>${c.n}</td><td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
+            <td>${c.n}</td>${cfg.optRows ? `<td title="${c.real} of ${c.n} trades have a real option price; the others are estimated">${(c.real / c.n * 100).toFixed(0)} %</td>` : ''}<td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
             <td class="bc-neg">${inr0(c.worst)}</td><td>${inr0(capOf(c))}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
             <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
             <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers && cfg.deploy !== false
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}${cfg.cache
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-copyset="${optFront.indexOf(c)}" title="Copy every strategy of this set with its full BACKTEST settings, trades and net ₹, as text to paste">📋 Copy settings</button>` : ''}</td></tr>`;
         box.innerHTML = tabs + `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
-            <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
+            <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th>${cfg.optRows ? '<th title="Share of the trades with a real option price. The rest are estimated, so the lower this is the less sure the row">Real price</th>' : ''}<th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
             <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th title="Net ÷ the years From → To = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th>
             <th title="Net ÷ max DD × win % ÷ 50">Score</th><th title="Months with a positive net, of the months the book traded in">Months +</th>
             <th title="Net, max DD, win % and months positive each scaled 0-1 across the combinations, averaged">Balance</th><th></th></tr></thead>
-            <tbody>${allRound.rows.length ? `<tr><td colspan="15" style="font-weight:700;padding-top:10px" title="Every month positive first, then net ↑, capital ↓, max DD ↓, avg return a year ↑, worst trade ↓, win % ↑ and trades at or under the median — each a rank among the candidates, equal weight">🏆 All-round
+            <tbody>${allRound.rows.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="Every month positive first, then net ↑, capital ↓, max DD ↓, avg return a year ↑, worst trade ↓, win % ↑ and trades at or under the median — each a rank among the candidates, equal weight">🏆 All-round
                 <span style="font-weight:400;opacity:.65">— best 5 of ${allRound.pool} set${allRound.pool > 1 ? 's' : ''} with ${allRound.all ? 'EVERY month positive'
                 : 'the most months positive (none has every month positive)'}: high net, low capital, low DD, high return a year, small worst trade, high win %, fewer trades</span></td></tr>`
-                + allRound.rows.map(row).join('') : ''}${optTop.length ? `<tr><td colspan="15" style="font-weight:700;padding-top:10px">📈 Highest return a year
-                <span style="font-weight:400;opacity:.65">— best 5 by net a year ÷ Capital ₹${yrOf(optTop[0]) >= optRet - 1e-6 ? '' : ` (none reaches ${optRet}×)`}</span></td></tr>` + optTop.map(row).join('') : ''}${(optRet && !(optTop.length && yrOf(optTop[0]) >= optRet - 1e-6) ? [] : OPT_PICKS).map(([name, how, cmp]) => `<tr><td colspan="15" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
+                + allRound.rows.map(row).join('') : ''}${optTop.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px">📈 Highest return a year
+                <span style="font-weight:400;opacity:.65">— best 5 by net a year ÷ Capital ₹${yrOf(optTop[0]) >= optRet - 1e-6 ? '' : ` (none reaches ${optRet}×)`}</span></td></tr>` + optTop.map(row).join('') : ''}${(optRet && !(optTop.length && yrOf(optTop[0]) >= optRet - 1e-6) ? [] : OPT_PICKS).map(([name, how, cmp]) => `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
                 <span style="font-weight:400;opacity:.65">— best 5 by ${esc(how)}</span></td></tr>`
                 + (best5(optFront, cmp).map(row).join(''))).join('')}</tbody></table></div>`;
     }
@@ -2394,6 +2399,71 @@ window.BtCombPool = function (data) {
             return out;
         } catch (e) { console.warn('⚡ Optimize workers unavailable, searching in the page:', e); end(); spare = here(); return spare.map(list, msg); }
     } };
+};
+// The highest-return sets BtCombSearch found, improved until no strategy added, dropped or swapped for another raises the best
+// (2026-12-16: on 399 strategies two swaps still took 1,474 % a year to 1,487 %). Every set met on the way can join the 25
+// returned, each with its full figures. rows = [{ trades: [[entry, pnl, exit, premium ₹], …] }], yrs = From → To in years.
+window.BtRetPolish = async function (rows, yrs, top, maxMs = 20000) {
+    const m = rows.length, ev = [], pe = [], KEEP = 25, t0 = performance.now();
+    if (!top.length || !(yrs > 0)) return top;
+    rows.forEach((r, i) => r.trades.forEach(([t, v, x, c]) => { ev.push([t, i, Number(v) || 0]); if (c > 0 && t) pe.push([t, i, c], [x || t, i, -c]); }));
+    ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
+    pe.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[2] > 0) - (b[2] > 0));
+    const ei = Uint16Array.from(ev, x => x[1]), e = Float64Array.from(ev, x => x[2]), pi = Uint16Array.from(pe, x => x[1]), p = Float64Array.from(pe, x => x[2]);
+    const s = new Uint8Array(m), best = new Map();
+    let floor = -Infinity;
+    const ids = () => { const o = []; for (let i = 0; i < m; i++) if (s[i]) o.push(i); return o; };
+    const ret = () => {
+        let c = 0, hi = 0, dd = 0, open = 0, pk = 0;
+        for (let k = 0; k < e.length; k++) if (s[ei[k]]) { c += e[k]; if (c > hi) hi = c; else if (hi - c > dd) dd = hi - c; }
+        if (!(c > 0)) return 0;
+        for (let k = 0; k < p.length; k++) if (s[pi[k]]) { open += p[k]; if (open > pk) pk = open; }
+        const v = pk + dd > 0 ? c / yrs / (pk + dd) : 0;
+        if (v > floor) {
+            const idx = ids();
+            best.set(idx.join(), { idx, ret: v });
+            if (best.size > KEEP * 3) {
+                const l = [...best].sort((a, b) => b[1].ret - a[1].ret).slice(0, KEEP);
+                best.clear(); l.forEach(([q, x]) => best.set(q, x)); floor = l[l.length - 1][1].ret;
+            }
+        }
+        return v;
+    };
+    for (const from of top.slice(0, 5)) {
+        s.fill(0); from.idx.forEach(i => { s[i] = 1; });
+        let b = ret(), better = true;
+        while (better && performance.now() - t0 < maxMs) {
+            better = false;
+            for (let i = 0; i < m; i++) { s[i] ^= 1; const v = ret(); if (v > b + 1e-9) { b = v; better = true; } else s[i] ^= 1; }
+            for (let i = 0; i < m && !better; i++) {
+                if (!s[i]) continue;
+                s[i] = 0;
+                for (let j = 0; j < m; j++) {
+                    if (s[j] || j === i) continue;
+                    s[j] = 1;
+                    const v = ret();
+                    if (v > b + 1e-9) { b = v; better = true; break; }
+                    s[j] = 0;
+                }
+                if (!better) s[i] = 1;
+                if ((i & 7) === 0) await new Promise(r => setTimeout(r, 0));
+            }
+        }
+    }
+    top.forEach(x => best.set(x.idx.join(), x));
+    return [...best.values()].sort((a, b) => b.ret - a.ret).slice(0, KEEP).map(x => {
+        s.fill(0); x.idx.forEach(i => { s[i] = 1; });
+        const months = new Map();
+        let c = 0, hi = 0, dd = 0, n = 0, wins = 0;
+        ev.forEach(([t, i, v]) => {
+            if (!s[i]) return;
+            n++; if (v > 0) wins++;
+            c += v; if (c > hi) hi = c; else if (hi - c > dd) dd = hi - c;
+            const k = String(t).slice(0, 7); months.set(k, (months.get(k) || 0) + v);
+        });
+        const mo = months.size, up = [...months.values()].filter(v => v > 1e-9).length;
+        return { idx: x.idx, ret: x.ret, net: c, dd, up, mo, n, wins, upPct: mo ? up / mo * 100 : 0 };
+    });
 };
 window.BtCombSearch = async function (rows, opts = {}) {
     const minWin = Number(opts.minWin) || 0, W = opts.beam || 150;

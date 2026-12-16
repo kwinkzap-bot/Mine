@@ -92,20 +92,23 @@
         };
         const slipNow = (r) => { const v = slipOn(r); return v == null ? window.BtSlip() : v; };
         const slipKey = () => (byGap ? 'gap' + spreads.at : '') + '|' + window.BtSlip();
-        // "Max gap %" (2026-12-16, the user; shown while the gap is charged, 0 = off): strategies whose gap, as the column shows
-        // it, is above this are unticked and left out of Optimize. Raising it or 0 ticks back only the ones it unticked itself.
-        let maxGap = 0, cut = new Set(), cutAt = '';
+        // "Max gap %" (2026-12-16, the user; shown while the gap is charged) and "Min trades" (same day), 0 = off: strategies whose
+        // gap, as the column shows it, is above the one or whose Trades are under the other are unticked and left out of Optimize.
+        // Loosening a limit ticks back only the ones the limits unticked themselves.
+        let maxGap = 0, minTrades = 0, cut = new Set(), cutAt = '';
         const tooWide = (symbol) => { const g = byGap && maxGap > 0 && gapOf(symbol); return !!g && Number(g.pct.toFixed(1)) > maxGap; };
+        const tooFew = (id) => minTrades > 0 && lastCtx.status(id) === 'done' && lastCtx.rows(id).length < minTrades;
+        const barred = (id) => tooWide(of.get(id).symbol) || tooFew(id);
         const onNow = () => ids.filter(lastCtx.on);
-        function limitGap(v) {
+        function limit(change) {
             const on = new Set(onNow());
             if (cutAt !== [...on].join()) cut = new Set();              // ticked otherwise since (Optimize): those ticks stand
-            maxGap = v;
+            change();
+            popup.refilter();                                           // the last Optimize searched other strategies
             const want = ids.filter(id => on.has(id) || cut.has(id));
-            cut = new Set(want.filter(id => tooWide(of.get(id).symbol)));
+            cut = new Set(want.filter(barred));
             const keep = want.filter(id => !cut.has(id));
             cutAt = keep.join();
-            popup.refilter();                                           // the last Optimize searched other strategies
             popup.openOn(keep);
         }
         const inFrame = (f) => defs.filter(d => d.frame === f).map(d => d.id);
@@ -155,7 +158,8 @@
                     <small>${on && on < all.length ? `${num(on)} of ` : ''}${num(all.length)}</small></label>`; }).join('')}
                 <label class="bsc-real" title="On: count only the trades bought at a real option price. Off: the other trades are counted too, at an estimated price (≈)."><input type="checkbox" data-real${onlyReal ? ' checked' : ''}> Only option trades</label>
                 ${spreads ? `<label title="On: each trade pays the gap between the bid and the offer of its own stock's option. Off: every trade pays the ₹ in the Slippage box."><input type="checkbox" data-gap${byGap ? ' checked' : ''}> Bid–offer slippage</label>` : ''}
-                ${byGap ? `<label class="bsc-max" title="Untick every strategy whose Bid–offer % is above this, and leave it out of Optimize. 0 = no limit. Raise it or set 0 to tick them again.">Max gap % <input type="number" data-maxgap min="0" step="0.5" value="${maxGap}">${cut.size ? ` <small>${num(cut.size)} unticked</small>` : ''}</label>` : ''}</span>
+                ${byGap ? `<label class="bsc-max" title="Untick every strategy whose Bid–offer % is above this, and leave it out of Optimize. 0 = no limit. Raise it or set 0 to tick them again.">Max gap % <input type="number" data-maxgap min="0" step="0.5" value="${maxGap}"></label>` : ''}
+                <label class="bsc-max" title="Untick every strategy with fewer trades than this, and leave it out of Optimize: a few winning trades can be luck. Counts the Trades column, so only real-priced trades while “Only option trades” is on. 0 = no limit.">Min trades <input type="number" data-mintrades min="0" step="1" value="${minTrades}"></label>${cut.size ? `<small>${num(cut.size)} unticked by these limits</small>` : ''}</span>
               <span>${ctx.to < today() ? `<button type="button" class="bc-pick" data-today title="These results end on ${ctx.to}. Run every ticked strategy up to today.">Results end ${ctx.to} · update to today</button>` : ''}</span></div>`;
         }
 
@@ -191,17 +195,17 @@
         }
 
         const COLS = [['symbol', 'Symbol'], ['frame', 'TF'], ['label', 'Settings'], ['n', 'Trades'], ['win', 'Win %'], ['net', 'Net P&amp;L'], ['dd', 'Max DD'],
-                      ['priced', 'Option priced'], ['entry', 'Option entry ₹', 'The dearest option entry price of its trades'], ['lot', 'Lot'], ['gap', 'Bid–offer ₹', 'What the gap between bid and offer costs on one lot now, entry and exit together'], ['cap', 'Capital ₹', 'That entry price × lot: the most one trade of it costs']];
+                      ['priced', 'Option priced'], ['entry', 'Option entry ₹', 'The dearest option entry price of its trades'], ['lot', 'Lot'], ['gap', 'Bid–offer %', 'The gap between bid and offer as a share of the premium, and what it costs on one lot now, entry and exit together'], ['cap', 'Capital ₹', 'That entry price × lot: the most one trade of it costs']];
         const TEXT = ['symbol', 'frame', 'label'];
         function table(ctx) {
-            const rows = defs.map(d => ({ d, symbol: d.symbol, frame: d.frame, label: d.label, gap: (gapOf(d.symbol) || {}).rupees || 0, st: statusOf(ctx, d.id), f: statusOf(ctx, d.id) === 'done' ? figures(ctx.rows(d.id)) : null })).filter(x => !(onlyReal && x.f && !x.f.n));
+            const rows = defs.map(d => ({ d, symbol: d.symbol, frame: d.frame, label: d.label, gap: (gapOf(d.symbol) || {}).pct || 0, st: statusOf(ctx, d.id), f: statusOf(ctx, d.id) === 'done' ? figures(ctx.rows(d.id)) : null })).filter(x => !(onlyReal && x.f && !x.f.n));
             rows.sort((a, b) => {
                 if (TEXT.includes(sort)) return (a[sort].localeCompare(b[sort]) || a.symbol.localeCompare(b.symbol) || a.frame.localeCompare(b.frame)) * (desc ? -1 : 1);
                 if (sort === 'gap') return (a.gap - b.gap) * (desc ? -1 : 1);
                 return (!a.f) - (!b.f) || (a.f ? (a.f[sort] - b.f[sort]) * (desc ? -1 : 1) : 0);          // not run → last either way
             });
             const wait = { running: 'running…', error: 'failed', idle: 'not run' }, on = ids.filter(ctx.on).length;
-            const gapCell = (d) => { const g = gapOf(d.symbol), bad = g && g.use < g.pct; return g ? `<td class="r" title="Bid–offer gap ₹${g.gap.toFixed(2)} on a ₹${g.premium.toFixed(2)} premium (${g.pct.toFixed(1)} %) × ${num(g.lot)} lot · ${esc(g.expiry)} expiry · ${g.n} readings${bad ? `. Hardly anyone quotes this option now, so it cannot really be traded at this price; its trades are charged ${g.use.toFixed(1)} %, the widest gap of the quoted stocks` : ''}"${bad ? ' style="color:#dc2626"' : ''}>${bad ? '⚠ ' : ''}${inr(g.rupees)} <small>${g.pct.toFixed(1)}%</small></td>` : '<td class="r">—</td>'; };
+            const gapCell = (d) => { const g = gapOf(d.symbol), bad = g && g.use < g.pct; return g ? `<td class="r" title="Bid–offer gap ₹${g.gap.toFixed(2)} on a ₹${g.premium.toFixed(2)} premium (${g.pct.toFixed(1)} %) × ${num(g.lot)} lot · ${esc(g.expiry)} expiry · ${g.n} readings${bad ? `. Hardly anyone quotes this option now, so it cannot really be traded at this price; its trades are charged ${g.use.toFixed(1)} %, the widest gap of the quoted stocks` : ''}"${bad ? ' style="color:#dc2626"' : ''}>${bad ? '⚠ ' : ''}${g.pct.toFixed(1)}% <small>${inr(g.rupees)}</small></td>` : '<td class="r">—</td>'; };
             const cells = (f, d) => `<td class="r">${num(f.n)}</td>` + (f.n ? `<td class="r">${f.win.toFixed(0)}%</td><td class="r ${tone(f.net)}">${inr(f.net)}</td><td class="r">${inr(f.dd)}</td>
                 <td class="r${f.priced < f.n ? ' bc-neg' : ''}">${f.priced} / ${f.n}</td><td class="r">${f.estCap ? '≈ ' : ''}${f.entry.toFixed(2)}</td><td class="r">${num(f.lot)}</td>${gapCell(d)}<td class="r"><b>${f.estCap ? '≈ ' : ''}${inr(f.cap)}</b></td>`
                 : '<td colspan="8" class="r acap-dim">no trades on these dates</td>');
@@ -229,9 +233,9 @@
             if (cutAt === was) { want.forEach(id => cut.delete(id)); cutAt = keep.join(); }
             popup.openOn(keep);
         };
-        // a whole timeframe: ticking it leaves the strategies over Max gap % unticked
+        // a whole timeframe: ticking it leaves the strategies outside Max gap % / Min trades unticked
         const tickFrame = (f, yes) => {
-            const all = inFrame(f), wide = all.filter(id => tooWide(of.get(id).symbol));
+            const all = inFrame(f), wide = all.filter(barred);
             tick(yes ? all.filter(id => !wide.includes(id)) : all, yes);
             if (yes && wide.length) { wide.filter(id => !lastCtx.on(id)).forEach(id => cut.add(id)); cutAt = onNow().join(); draw(lastEl, lastCtx); }
         };
@@ -239,23 +243,26 @@
             el.dataset.wired = '1';
             el.addEventListener('change', (e) => {
                 const { frame, one } = e.target.dataset;
-                if ('maxgap' in e.target.dataset) {
-                    const here = document.activeElement === e.target;
-                    limitGap(Math.max(0, parseFloat(e.target.value) || 0));
-                    if (here) el.querySelector('[data-maxgap]')?.focus();
+                const which = 'maxgap' in e.target.dataset ? 'data-maxgap' : 'mintrades' in e.target.dataset ? 'data-mintrades' : '';
+                if (which) {
+                    const here = document.activeElement === e.target, v = Math.max(0, parseFloat(e.target.value) || 0);
+                    limit(() => { if (which === 'data-maxgap') maxGap = v; else minTrades = Math.round(v); });
+                    if (here) el.querySelector(`[${which}]`)?.focus();
                     return;
                 }
                 if ('gap' in e.target.dataset) {
-                    if (!e.target.checked && maxGap) limitGap(0);       // its box goes with it
-                    byGap = e.target.checked;
+                    const yes = e.target.checked;
+                    if (!yes && maxGap) limit(() => { maxGap = 0; });    // its box goes with it
+                    byGap = yes;
                     try { localStorage.setItem(GAP, byGap ? '1' : '0'); } catch (err) { /* private mode */ }
                     popup.refilter();
                     return;
                 }
                 if ('real' in e.target.dataset) {
-                    onlyReal = e.target.checked;
-                    try { localStorage.setItem(REAL, onlyReal ? '1' : '0'); } catch (err) { /* private mode */ }
-                    popup.refilter();
+                    const yes = e.target.checked;
+                    try { localStorage.setItem(REAL, yes ? '1' : '0'); } catch (err) { /* private mode */ }
+                    if (minTrades) limit(() => { onlyReal = yes; });     // the trades it counts have changed
+                    else { onlyReal = yes; popup.refilter(); }
                     return;
                 }
                 if (frame) tickFrame(frame, e.target.checked); else if (one) tick([one], e.target.checked);
@@ -281,12 +288,13 @@
             redoNow: (s) => s.all.some(r => !(Number(r.prem) > 0)) || !marketHours() && (marketHours(s.at) || Date.now() - s.at > 6 * 3600000),
             slip: slipOn, slipKey,
             keep: (r) => !onlyReal || isReal(r),
-            // three searches (2026-12-16, the user). Only strategies with real option prices for 90 % of their
-            // trades are searched: a set is not worth picking on estimated profits.
+            // three searches (2026-12-16, the user), over the very trades the total above counts: every strategy, the estimated (≈)
+            // trades with it. With only ~50 of 400 searched at first, ticking nearly all of them beat Optimize's best. "Only option
+            // trades" searches the strategies with real prices for 90 % of their trades: one priced on 1 trade of 29 says nothing.
             optGroups: [...FRAMES.map(([f, l]) => ({ label: l, ids: inFrame(f) })), { label: '5 Min + 1H', ids }],
             bestReturn: true,
-            optRows: (rows, all) => { if (all.length && tooWide(all[0].symbol)) return null; return all.filter(isReal).length >= all.length * 0.9 ? afterSlip(rows) : null; },
-            get optSkip() { return 'under 90 % of their trades have a real option price yet' + (byGap && maxGap ? `, or their bid–offer gap is above ${maxGap} %` : ''); },
+            optRows: (rows, all) => { if (all.length && tooWide(all[0].symbol) || rows.length < minTrades) return null; return !onlyReal || all.filter(isReal).length >= all.length * 0.9 ? afterSlip(rows) : null; },
+            get optSkip() { return [onlyReal && 'under 90 % of their trades have a real option price yet', byGap && maxGap && `their bid–offer gap is above ${maxGap} %`, minTrades && `they have under ${minTrades} trades`].filter(Boolean).join(', or '); },
             runLabel: '▶ Run', runTitle: 'Run the ticked strategies on these dates. What has already run is read back.',
             csvName: 'combined_cpr_stack.csv', top: draw,
         });

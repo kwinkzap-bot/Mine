@@ -1691,6 +1691,13 @@ popup". The header's 🧩 Combined shows on CPR Stack too → `static/js/backtes
   % on the top card. A search of its own (`retTop`: `BtCombSearch` with a minimum nothing reaches, so it climbs on the return alone), cached as `optret|v1`;
   its sets join no other pick and do not move Balance. 🏆 All-round #1 is still the one ticked. First run: 5 Min 366 %, 1H 465 %, both 683 % (33 strategies,
   ₹87,456). In-sample, and the most picked-over number on the page. Also fixed: a cached search under a Min return (🔎 All Best Params) lost top sets.
+* **Optimize searches what the total counts (later that day; replaces the 90 % rule above)**: the user ticked 388 strategies by hand and read 911 % a year where
+  Optimize's best was 683 %. It had searched ~50 of 400. Now every strategy is searched, estimated (≈) trades included; with "Only option trades" on, the 90 % rule
+  still holds. A **Real price** column says how much of a set is not estimated. `BtRetPolish` then improves the highest-return sets until no single add, drop or
+  swap helps (cache key `optret|v2`). 5 Min 838 %, 1H 1,132 %, both 1,487 % (51 strategies, ₹50,508, 22 % real prices), ~20 s for all three. **Weak point**: with
+  estimates in, 🏆 All-round / Balanced / Score pick 1H strategies of 4-11 trades that never lost (23 rows, 138 trades, 8 % real): luck, not evidence.
+* **Min trades** (same day, the user; box beside Max gap %, 0 = off, not remembered): the same for strategies whose Trades column is under it (real-priced trades
+  only while "Only option trades" is on, re-read when that is toggled). `limit()` serves both boxes; one `cut` set, so loosening either ticks back its own.
 * **`retain=False`** (`_sbr_load_bars` / `_sbr_load_minutes`, the CPR Stack run and sweep, stocks only): each stock's whole minute history was
   kept in the live process — 7.8 GB of files for these 203. Any new route that walks many stocks needs it.
 * Checking a page with `route_app`: the first request starts `mine_order_monitor` (`before_app_request`), which EXECUTES pending Mine orders —
