@@ -1647,6 +1647,57 @@ overwritten. With the server not answering the row stays in the browser, says so
 
 Tests: `tests/test_saved_strategies.py` (the page's own code runs under node).
 
+## 🧩 Combined — CPR Stack popup (/backtest, 2026-12-16)
+
+The user: "add a Combined button, list all saved strategy, two check box for timeframe 5 Min and 1H, default both … fetch all the
+backtest data … mention total capital (using option entry price) … copy all strategy list to some other place only specific to this
+popup". The header's 🧩 Combined shows on CPR Stack too → `static/js/backtest_saved_combined.js` (`BtSavedCombined`), the shared
+`BtGroupCombined` with its own panel (`cfg.top`, styles in `algo_capital.css`).
+
+* **Its own list**: `service/combined_strategies.py` → `app/utils/bt_combined_strategies.json` (**to be tracked**), `GET
+  /api/backtest/combined-list` (+1 rule, api 646, inventory 736). Made on the first read and fixed since: 🔖 Saved changes
+  do not reach it (the 📋 Copy from Saved button was removed the same day at the user's ask; delete the user's entry in the file to re-copy). CPR Stack rows only. Entry window / square-off are not in a saved row: the page's defaults (09:20-14:30, 15:15) are sent.
+* Opens on every row and runs them one after another (406 rows ≈ 8 min on saved candles); results in `BtCache`, dates remembered
+  (`bt_saved_combined_dates_v1`; "update to today" moves To). Unticking a timeframe mid-run skips its rows (`cfg.dropUnticked`).
+* **Total capital = ① most option premium open at once + ② drawdown after slippage, over EVERY trade.** A trade with no option candles
+  (6,689 of 9,800 in market hours, 109 symbols with none) is booked on stock price × lot by BACKTEST; first left out, i.e. ₹0 premium, so the
+  total read ₹3.4-4.4 L (the user: "Capital looks wrong"). `estimate()` (the def's `adapt`) now turns it into an estimated option trade, `est`,
+  shown ≈: premium = price × 0.00534 × √(days to the monthly expiry + 0.5) (index 250 / 500), P&L = half the stock's points, never below
+  −premium. On the 3,104 stock trades with a real price, each stock left out: middle ratio 1.00, peak +13 %, DD +20 %, profit −34 %. All 406 rows
+  2023-01-01 → 2026-12-16: ≈ ₹7,26,105 (peak ₹6,70,698), 5 Min ₹4,91,231, 1H ₹6,06,057; equal to a recount in Python. Rows with estimates
+  re-run once per evening (`redoOf` / `redoNow`) against Breeze's 5,000 requests a day. In-sample: each row is its symbol's own best setting.
+* **Only option trades** (same day, the user; tick box, off by default, remembered in localStorage): drops every estimated trade from the total,
+  table, merged book, CSV and ⚡ Optimize (`cfg.keep(row)` + `popup.refilter()`; `state[id].all` keeps them), and unlists strategies with no real
+  option trade (234 of 406). On, 2026-12-16 at ₹300 slippage: 3,111 of 9,800 trades, ₹3,40,312. Toggling clears the last Optimize.
+* **⚡ Optimize = three searches (same day, the user)**: 5 Min, 1H and 5 Min + 1H, one tab each (`cfg.optGroups`; a tab shows its sets and ticks
+  its #1). Only strategies with real option prices on 90 % of their
+  trades are searched (`cfg.optRows`): the first version read an unpriced strategy as needing ₹0 and picked those. On 2026-12-16 that is 34 + 27 of
+  203 + 203; more join as the evening runs fetch prices. Other Combined popups pass neither option: one search, as before.
+* **Bid–offer slippage** (same day, the user; tick box, on by default, localStorage `bt_saved_combined_gap_v1`): each trade pays its own symbol's
+  measured gap in place of the Slippage ₹ box (`cfg.slip(row)` / `cfg.slipKey()`; other Combined popups pass neither). `scripts/option_spreads.py
+  [samples] [minutes apart]` reads Kite's depth for the ATM CE + PE of the nearest expiry (read only, market hours, ~3 requests a sample) → medians in
+  `static/data/option_spreads.json` (**to be tracked**), raw readings in `.cache/option_spread_samples.json`; runs add up. NOT scheduled: run it by hand to
+  refresh, then reload the page. Cost = one lot walked through the five lines, as a % of premium, × the average of entry and exit premium (half the gap
+  each way), min ₹0.05 a share. Over 20 % (`NOBODY`) = nobody quoting: that symbol is charged the widest quoted gap (`use`) and marked ⚠
+  (AMBUJACEM, KAYNES, MANAPPURAM). First readings, 2026-12-16 11:38-11:56: median ₹190 a lot (1.4 %), 80 % between ₹105 and ₹394; NIFTY ₹26, SENSEX ₹14.
+  All trades ₹235 average → capital ≈ ₹7,27,960. Today's gap on old trades is an assumption; 09:20 and stop exits are probably wider.
+  NIFTY / BANKNIFTY / SENSEX trade the ≈₹250 / ≈₹500 strike, not the ATM one measured.
+* **Illiquid stocks removed (same day, the user)**: the 6 rows of AMBUJACEM, KAYNES and MANAPPURAM (gap 58-116 % of premium over 17-34 readings) were
+  deleted from `bt_combined_strategies.json`: 400 rows, 200 symbols. 🔖 Saved still has them. By hand, not a rule: a symbol that turns ⚠ later stays listed.
+* **Max gap %** (same day, the user; box beside Bid–offer slippage, only while that is on; 0 = off, not remembered across a reload): unticks every
+  strategy whose Bid–offer % as shown (1 decimal) is above it and keeps them out of ⚡ Optimize. Raising it or 0 ticks back only what it unticked itself
+  (`cut` / `cutAt`); ticks set by hand or by Optimize stand. At 1 / 1.5 / 2 %: 108 / 250 / 328 of 400 stay.
+* **📈 Highest return a year in ⚡ Optimize** (same day, the user; `cfg.bestReturn`, this popup only): best 5 sets by net profit a year ÷ total capital, the
+  % on the top card. A search of its own (`retTop`: `BtCombSearch` with a minimum nothing reaches, so it climbs on the return alone), cached as `optret|v1`;
+  its sets join no other pick and do not move Balance. 🏆 All-round #1 is still the one ticked. First run: 5 Min 366 %, 1H 465 %, both 683 % (33 strategies,
+  ₹87,456). In-sample, and the most picked-over number on the page. Also fixed: a cached search under a Min return (🔎 All Best Params) lost top sets.
+* **`retain=False`** (`_sbr_load_bars` / `_sbr_load_minutes`, the CPR Stack run and sweep, stocks only): each stock's whole minute history was
+  kept in the live process — 7.8 GB of files for these 203. Any new route that walks many stocks needs it.
+* Checking a page with `route_app`: the first request starts `mine_order_monitor` (`before_app_request`), which EXECUTES pending Mine orders —
+  stub `start_monitor` as well as the brokers.
+
+Tests: `tests/test_combined_strategies.py`.
+
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 
 From two Tamil videos (Prabhakaran Sir, Helping Tamil Traders; youtube NANLVfu6cgo / KcgrBH8bni4 — auto-captions

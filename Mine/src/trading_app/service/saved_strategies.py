@@ -16,7 +16,7 @@ import os
 import tempfile
 import threading
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'utils', 'bt_saved_strategies.json')
 MAX_ROWS = 5000
@@ -34,26 +34,28 @@ def _when(v: Any) -> datetime:
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
-def _read() -> Dict[str, Any]:
+def _read(path: Optional[str] = None) -> Dict[str, Any]:
+    path = path or PATH
     try:
-        with open(PATH, encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             data = json.load(f)
     except FileNotFoundError:
         return {}
     if not isinstance(data, dict):
-        raise RuntimeError(f'{PATH} is not a saved-strategies file')
+        raise RuntimeError(f'{path} is not a saved-strategies file')
     return data
 
 
-def _write(data: Dict[str, Any]) -> None:
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(PATH), prefix='.bt_saved.', suffix='.tmp')
+def _write(data: Dict[str, Any], path: Optional[str] = None) -> None:
+    path = path or PATH
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.bt_saved.', suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=1, ensure_ascii=False)
             f.write('\n')
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, PATH)
+        os.replace(tmp, path)
     except Exception:
         try:
             os.unlink(tmp)

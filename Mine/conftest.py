@@ -75,5 +75,7 @@ def _block_outbound_side_effects(monkeypatch):
         import tempfile
         from trading_app.service import saved_strategies as ss
         monkeypatch.setattr(ss, "PATH", os.path.join(tempfile.mkdtemp(), "bt_saved_strategies.json"))
+        from trading_app.service import combined_strategies as cst      # the Combined popup's copy of it
+        monkeypatch.setattr(cst, "PATH", os.path.join(tempfile.mkdtemp(), "bt_combined_strategies.json"))
     except Exception:
         pass

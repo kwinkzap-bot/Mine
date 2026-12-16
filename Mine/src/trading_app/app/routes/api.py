@@ -5465,21 +5465,22 @@ def _sp_instrument_token(provider, symbol: str):
     return kite_indices.get(symbol, symbol)
 
 
-def _sbr_load_bars(provider, token, symbol, start_date_str, end_date_str, interval, warmup_days=45):
+def _sbr_load_bars(provider, token, symbol, start_date_str, end_date_str, interval, warmup_days=45, retain=True):
     """(minutes, bars_df, junk_dropped, bars_from_start) for the ST + BB + RSI backtest.
 
     Shared by the run and the Find Best Params sweep so both read the same candles.
     Returns (None, None, 0, 0) when the store has nothing."""
-    minutes, n_junk = _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, warmup_days)
+    minutes, n_junk = _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, warmup_days, retain)
     if minutes is None:
         return None, None, 0, 0
     candles_df, n_bars = _sbr_bars(minutes, interval, start_date_str)
     return minutes, candles_df, n_junk, n_bars
 
 
-def _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, warmup_days=45):
+def _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, warmup_days=45, retain=True):
     """(minutes, junk_dropped): the stored 1-minute candles `_sbr_load_bars` resamples, from
-    `warmup_days` before the start. (None, 0) when the store has nothing."""
+    `warmup_days` before the start. (None, 0) when the store has nothing. `retain` False does not keep
+    the symbol's whole history in this process afterwards (~40 MB a stock: see get_minute_history)."""
     import pandas as pd
     from trading_app.Backtest.minute_candle_store import get_minute_history
     # Minutes come from the local store, not a fresh provider pull. A closed
@@ -5504,7 +5505,7 @@ def _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str, war
             return self._chain.historical_data(instrument_token, from_date, to_date, interval, **kw)
 
     minutes = get_minute_history(_TailChain(provider), token, symbol, warm_from,
-                                 end_date_str, provider_tag=_provider_tag(provider))
+                                 end_date_str, provider_tag=_provider_tag(provider), retain=retain)
     if minutes is None or minutes.empty:
         return None, 0
     # Closing-minute junk (see above) that the store's tail refresh can still
@@ -11712,7 +11713,8 @@ def run_cpr_stack_backtest_api():
     bar_minutes = cse.INTERVALS[timeframe]
     token = _sp_instrument_token(fyers, symbol)
     # A weekly CPR needs four earlier weeks of sessions, the SuperTrend its run-in: 60 days.
-    minutes, candles_df, _junk, _n = _sbr_load_bars(fyers, token, symbol, start, end, timeframe, warmup_days=60)
+    minutes, candles_df, _junk, _n = _sbr_load_bars(fyers, token, symbol, start, end, timeframe, warmup_days=60,
+                                                         retain=symbol in _INDEX_SYMBOLS_CS)    # 🧩 Combined runs 200 stocks in turn
     if minutes is None:
         return jsonify({'success': False, 'error': 'No 1-minute candles stored for that range.'}), 404
     bars = candles_df.set_index('date').sort_index()
@@ -11843,6 +11845,21 @@ def backtest_saved_api() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+@api_bp.route('/backtest/combined-list', methods=['GET'])
+@limiter.exempt
+@require_user_auth
+def backtest_combined_list_api() -> EndpointResponse:
+    """The 🧩 Combined — CPR Stack popup's own strategy list (service/combined_strategies.py): copied from
+    🔖 Saved the first time it is read."""
+    from trading_app.service import combined_strategies as cst
+    user = session['username']
+    try:
+        return jsonify({'success': True, **cst.get(user)})
+    except Exception as e:
+        logger.error(f'[backtest combined list] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 @api_bp.route('/backtest/cpr-stack/optimise', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
@@ -11895,7 +11912,8 @@ def optimise_cpr_stack_api():
         from trading_app.Backtest.st_bb_rsi_engine import MAX_OPTION_LEGS, attach_option_legs, brokerage_for
         try:
             token = _sp_instrument_token(fyers, symbol)
-            minutes, _df, _j, _n = _sbr_load_bars(fyers, token, symbol, start, end, '5minute', warmup_days=60)
+            minutes, _df, _j, _n = _sbr_load_bars(fyers, token, symbol, start, end, '5minute', warmup_days=60,
+                                                         retain=symbol in _INDEX_SYMBOLS_CS)
             if minutes is None:
                 raise ValueError('No 1-minute candles stored for that range.')
             now = datetime.now()

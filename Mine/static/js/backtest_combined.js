@@ -576,6 +576,10 @@ window.BtCache = window.BtCache || (function () {
     // · deploy false = no 🚀 in ⚡ Optimize · top = (el, ctx) => void draws the popup's own panel above everything, in place of the
     // chips (algo_capital.js); ctx: paintTop below. A def may carry sizes = [lots at each account] (its 1-lot run is booked at them) or adapt(trade) => trade | null (null = not counted), native
     // (its trades are option trades whatever the answer says) and warnOf(answer) => a data note.
+    // /backtest's 🧩 Combined — CPR Stack (backtest_saved_combined.js): def.redoOf(answer) true = run again when cfg.redoNow(state)
+    // says so (a run that found no option candles for some trades) · optGroups = [{label, ids}]: ⚡ Optimize searches each on its
+    // own, one tab each, the last shown first · optRows(trades, all) => the trades Optimize counts, null = leave the row out (optSkip
+    // says why) · dropUnticked = a run skips rows unticked since it began.
     function groupCombined(cfg) {
     const P = cfg.prefix, DEFS = cfg.defs;
     DEFS.forEach((d, i) => { d.color = d.color || COLORS[i % COLORS.length]; });
@@ -594,10 +598,11 @@ window.BtCache = window.BtCache || (function () {
 
     const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
-    const slipOf = (def) => window.BtSlip() * (def.sizes ? def.sizes.length : 1);       // each account's own trade slips
+    // ₹ of slippage on one trade: cfg.slip(row)'s own figure, else the Slippage box's (each account's own trade slips)
+    const slipOf = (def, r) => { const own = cfg.slip && cfg.slip(r); return own != null ? own : window.BtSlip() * (def.sizes ? def.sizes.length : 1); };
     // ── Normalise one server trade into the combined book's row ──────────────────────────────
     function norm(def, t) {
-        const lv = def.lot * (t.lots || lots());
+        const lot = def.lot || Number(t.lot_size) || 1, lv = lot * (t.lots || lots());       // no def.lot: each stock's own, off its trades
         let gross = t.gross_pnl_rupees != null ? Number(t.gross_pnl_rupees) : Number(t.pnl || 0) * lv;
         let net = t.pnl_rupees != null ? Number(t.pnl_rupees) : gross;
         let n = t.lots || lots();
@@ -606,17 +611,19 @@ window.BtCache = window.BtCache || (function () {
             n = def.sizes.reduce((a, x) => a + x, 0);
             gross = one * n; net = gross - def.sizes.reduce((a, x) => a + window.BtBrokerage(x), 0);
         }
-        return {
+        const row = {
             sid: def.id, sname: def.name, color: def.color, symbol: def.symbol,
             side: t.option_type || def.side || (t.side === 'SELL' || t.direction === 'SELL' ? 'PE' : 'CE'),
             strike: t.strike, entry: String(t.entry_time || ''), exit: String(t.exit_time || ''),
-            ep: t.entry_premium, xp: t.exit_premium, lots: n, prem: t.entry_premium, lotSize: def.lot,
-            gross, brok: gross - net, nb: net, slip: slipOf(def), net: (basis === 'gross' ? gross : net) - slipOf(def), reason: t.exit_reason || '',
+            ep: t.entry_premium, xp: t.exit_premium, lots: n, prem: t.entry_premium, lotSize: lot,
+            gross, brok: gross - net, nb: net, slip: 0, net: 0, reason: t.exit_reason || '', est: !!t.est,      // est: the option prices are the popup's estimate (def.adapt)
         };
+        row.slip = slipOf(def, row); row.net = (basis === 'gross' ? gross : net) - row.slip;
+        return row;
     }
 
     function applyBasis() {
-        DEFS.forEach(d => { const sl = slipOf(d); state[d.id].trades.forEach(r => { r.slip = sl; r.net = (basis === 'gross' ? r.gross : r.nb) - sl; }); });
+        DEFS.forEach(d => { state[d.id].trades.forEach(r => { r.slip = slipOf(d, r); r.net = (basis === 'gross' ? r.gross : r.nb) - r.slip; }); });
     }
 
     function book() {
@@ -645,16 +652,27 @@ window.BtCache = window.BtCache || (function () {
         start_date: def.minStart && from < def.minStart ? def.minStart : from, end_date: to, ...def.build() });
     const cacheKey = (def, from, to) => `bt|v1|${def.ep}|${JSON.stringify(payloadOf(def, from, to))}`;
     const TRADE_KEYS = ['entry_time', 'exit_time', 'option_type', 'side', 'direction', 'strike', 'entry_premium', 'exit_premium',
-                        'lots', 'exit_reason', 'gross_pnl_rupees', 'pnl_rupees', 'pnl'];       // what norm() reads
+                        'lots', 'lot_size', 'exit_reason', 'gross_pnl_rupees', 'pnl_rupees', 'pnl', 'est'];       // what norm() reads
     const slim = (t) => { const o = {}; TRADE_KEYS.forEach(k => { if (t[k] != null) o[k] = t[k]; }); return o; };
+    // cfg.slip(row) => ₹ is that trade's own slippage in place of the Slippage box (null = the box; cfg.slipKey names the rule in use).
+    // cfg.keep(row) => false leaves a trade out of every figure, table and search; `all` still holds it, for refilter().
+    const kept = (all) => ({ all, trades: cfg.keep ? all.filter(cfg.keep) : all });
+    function refilter() {           // cfg.keep or cfg.slip answers differently now: the last search was on other trades, so it goes
+        DEFS.forEach(d => { if (state[d.id].all) Object.assign(state[d.id], kept(state[d.id].all)); });
+        applyBasis();
+        optSets = []; optFront = []; optTop = []; optScale = null; optPick = null; bestNote = '';
+        allRound = { rows: [], all: true, pool: 0 };
+        if (modal) { report.resetPage(); paintStatus(); paintResults(); paintOpt(); }
+    }
     function fill(def, r, from, to, at) {
         Object.assign(state[def.id], {
-            status: 'done', src: 'run', at, msg: '', progress: null, trades: r.trades.map(t => norm(def, t)),
+            status: 'done', src: 'run', at, msg: '', progress: null, ...kept(r.trades.map(t => norm(def, t))),
             excluded: r.excluded.map(t => ({ ...t, strategy: def.name, color: def.color })),
-            warning: r.warning, unpriced: r.unpriced, from: r.from, range: from + '|' + to,
+            warning: r.warning, unpriced: r.unpriced, redo: !!r.redo, from: r.from, range: from + '|' + to,
         });
     }
-    const isRun = (d, key) => { const s = state[d.id]; return s.status === 'done' && s.src === 'run' && s.range === key; };
+    const again = (d) => !!(state[d.id].redo && cfg.redoNow && cfg.redoNow(state[d.id]));
+    const isRun = (d, key) => { const s = state[d.id]; return s.status === 'done' && s.src === 'run' && s.range === key && !again(d); };
     async function hydrate(defs, from, to) {
         const want = defs.filter(d => !isRun(d, from + '|' + to));
         const got = await window.BtCache.getMany(want.map(d => cacheKey(d, from, to)));
@@ -672,8 +690,9 @@ window.BtCache = window.BtCache || (function () {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
             let data = await res.json();
             if (data.success && data.task_id) {
+                let wait = cfg.poll || 2000;        // cfg.poll: a first wait for runs that take under a second, doubling up to 2 s
                 while (!cancelled) {
-                    await new Promise(r => setTimeout(r, 2000));
+                    await new Promise(r => setTimeout(r, wait)); wait = Math.min(2000, wait * 2);
                     const p = await (await fetch('/api/backtest/' + (def.statusEp || 'st-bb-rsi/status') + '/' + data.task_id)).json();
                     if (p.status === 'running') {
                         st.progress = p.progress || null; paintStatus();
@@ -692,6 +711,7 @@ window.BtCache = window.BtCache || (function () {
                 trades: (data.trades || []).filter(t => t.pnl != null).map(t => def.adapt ? def.adapt(t) : t).filter(Boolean).map(t => cfg.cache ? slim(t) : t),
                 // 📅 trades the RBI-day windows left out of this strategy's backtest (Backtest/event_blackout_filter.py)
                 excluded: data.event_excluded || [], warning: data.warning || (def.warnOf && def.warnOf(data)) || '', from: payload.start_date,
+                ...(def.redoOf && def.redoOf(data) ? { redo: true } : {}),
                 unpriced: !(def.native || data.option || (data.summary && data.summary.pnl_basis === 'option')),
             };
             fill(def, r, from, to, Date.now());
@@ -728,7 +748,7 @@ window.BtCache = window.BtCache || (function () {
         if (cfg.cache) {
             if (!force) {       // cached rows first, then only what is missing is run
                 await hydrate(DEFS, from, to);
-                todo = todo.filter(d => list ? !(state[d.id].status === 'done' && state[d.id].range === key) : !isRun(d, key));
+                todo = todo.filter(d => list ? !(state[d.id].status === 'done' && state[d.id].range === key && !again(d)) : !isRun(d, key));
                 if (todo.length) { paintStatus(); paintResults(); }     // else the paint below is enough
             }
         } else if (!list && cfg.lazy) {
@@ -738,6 +758,7 @@ window.BtCache = window.BtCache || (function () {
         queued = new Set(todo.map(d => d.id)); through = 0;
         for (const d of todo) {
             if (cancelled) break;
+            if (cfg.dropUnticked && !selected.has(d.id)) { queued.delete(d.id); continue; }
             // the same strategy can be on several tabs (cfg.twins): what this run has just worked out for one is read back for the next
             if (cfg.twins && !force) await hydrate([d], from, to);
             if (!(cfg.twins && !force && isRun(d, key))) await runOne(d, from, to);
@@ -760,7 +781,7 @@ window.BtCache = window.BtCache || (function () {
     let bestNote = '', optFront = [], notesOpen = false;
     // The last search's Balance scale, for the 💰 panel's card: good only for the dates, P&L basis and slippage it ran on.
     let optScale = null;
-    const optStamp = () => [$(P + 'From').value, $(P + 'To').value, basis, window.BtSlip()].join('|');
+    const optStamp = () => [$(P + 'From').value, $(P + 'To').value, basis, window.BtSlip(), cfg.slipKey ? cfg.slipKey() : ''].join('|');
     const ticksAre = (c) => c.list.length === selected.size && c.list.every(d => selected.has(d.id));
     function balanceNow(s) {
         if (!optScale || !optFront.length || optScale.at !== optStamp()) return null;
@@ -770,28 +791,51 @@ window.BtCache = window.BtCache || (function () {
     // cfg.minReturn (🔎 All Find Best Params only; 2026-12-10, the user: "Return a year should be more than 2.5"): the Min
     // return a year box. Every set ⚡ Optimize lists must earn that many times its Capital ₹ a year (Avg return a year);
     // when none does, only the highest-return sets are listed, and the note says so. 0 = no minimum.
+    // cfg.bestReturn (🧩 Combined — CPR Stack; 2026-12-16, the user: "Highest percentage of Net profit a year"): no minimum, but a
+    // search of its own that grows sets on that return alone, listed as the 📈 Highest return a year pick (retTop).
     const MINRET_KEY = 'bt_all_bestparams_minret_v1';
     let optRet = 0, optTop = [];            // the last search's minimum, and its highest-return sets
     const minRetNow = () => { if (!cfg.minReturn) return 0; const v = parseFloat($(P + 'MinRet').value); return v > 0 ? v : 0; };
     const yrOf = (c) => { const r = window.BtYearReturn(c.net, capOf(c), $(P + 'From').value, $(P + 'To').value); return r ? r.x : 0; };
     const retOk = (c) => !optRet || yrOf(c) >= optRet - 1e-6;
     // the best 5 of a pick; under a minimum, each one's return is checked on the very Capital ₹ shown
-    const best5 = (list, cmp) => { const out = []; for (const c of [...list].sort(cmp)) { if (retOk(c)) out.push(c); if (out.length === 5) break; } return out; };
+    const best5 = (list, cmp) => { const out = []; for (const c of [...list].sort(cmp)) { if (retOk(c) && (optRet || !c.extra)) out.push(c); if (out.length === 5) break; } return out; };
+    // cfg.optGroups: one finished search each; the shown one's figures are in the variables above (optShow).
+    let optSets = [], optTab = 0, optPick = null;
+    const optKeep = () => ({ optFront, optScale, optTop, optRet, allRound, capLists, capNeed, bestNote, optPick, cap: optPick ? capOf(optPick) : 0 });
+    function optShow(i, tick) {
+        optTab = i;
+        ({ optFront, optScale, optTop, optRet, allRound, capLists, capNeed, bestNote, optPick } = optSets[i]);
+        if (tick && optPick) { selected.clear(); optPick.list.forEach(d => selected.add(d.id)); }
+        report.resetPage(); paintStatus(); paintResults(); paintOpt();
+    }
     async function findBest() {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         const key = from + '|' + to;
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
         applyBasis();
-        const done = DEFS.filter(d => state[d.id].status === 'done' && state[d.id].trades.length);
-        const minRet = minRetNow(), yrs = minRet ? (window.BtYearReturn(1, 1, from, to) || { yrs: 0 }).yrs : 0;
-        const cand = done.map(d => ({ d, trades: state[d.id].trades.map(r => minRet
-            ? [r.entry, Number(r.net) || 0, r.exit, (Number(r.prem) || 0) * Math.max(1, Number(r.lots) || 1) * (r.lotSize || 1)]
-            : [r.entry, Number(r.net) || 0]) }))
+        const groups = cfg.optGroups || [{ label: '', ids: DEFS.map(d => d.id) }], found = [];
+        optSets = [];
+        $(P + 'Best').disabled = true;
+        try { for (const g of groups) { await searchSets(g, from, to, key); found.push(optKeep()); } }
+        finally { $(P + 'Best').disabled = false; }
+        optSets = found; optTab = found.length - 1;
+        optShow(optTab, true);
+        if (cfg.optGroups) $(P + 'Opt').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    async function searchSets(group, from, to, key) {
+        const inG = new Set(group.ids), ran = DEFS.filter(d => inG.has(d.id) && state[d.id].status === 'done' && state[d.id].trades.length);
+        const counted = new Map(ran.map(d => [d.id, cfg.optRows ? cfg.optRows(state[d.id].trades, state[d.id].all) : state[d.id].trades]));
+        const done = ran.filter(d => counted.get(d.id)), skip = ran.length - done.length;
+        const skipNote = skip ? ` ${skip} of ${ran.length} strategies not searched: ${cfg.optSkip}.` : '', tag = group.label ? `${group.label}: ` : '';
+        const minRet = minRetNow(), yrs = minRet || cfg.bestReturn ? (window.BtYearReturn(1, 1, from, to) || { yrs: 0 }).yrs : 0;
+        const withCost = (r) => [r.entry, Number(r.net) || 0, r.exit, (Number(r.prem) || 0) * Math.max(1, Number(r.lots) || 1) * (r.lotSize || 1)];
+        const cand = done.map(d => ({ d, trades: counted.get(d.id).map(r => minRet ? withCost(r) : [r.entry, Number(r.net) || 0]) }))
             .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
         const stamp = optStamp();
-        optFront = []; optScale = null; optTop = []; optRet = minRet; capIds = cand.map(c => c.d.id); capNeed = null;
-        if (!cand.length) { bestNote = 'No strategy made a profit — nothing to combine.'; paintStatus(); paintOpt(); return; }
-        $(P + 'Best').disabled = true;
+        optFront = []; optScale = null; optTop = []; optRet = minRet; capLists = cand.map(c => counted.get(c.d.id)); capNeed = null;
+        allRound = { rows: [], all: true, pool: 0 }; optPick = null;
+        if (!cand.length) { bestNote = `${tag}${done.length ? 'No strategy made a profit' : 'No strategy to search'} — nothing to combine.${skipNote}`; return; }
         // The search over hundreds of rows is slow, so its answer is kept too — on every candidate's every trade (a
         // hash), hence never stale: other trades, slippage or P&L basis are another key.
         let optKey = '', res = null, optAt = 0;
@@ -803,21 +847,20 @@ window.BtCache = window.BtCache || (function () {
             const hit = await window.BtCache.get(optKey);
             if (hit) { res = hit.v; optAt = hit.at; }
         }
-        try {
-            if (!res) res = await window.BtCombSearch(cand, { minWin: 0, minRet, yrs, onProgress: (k, of) => {
-                $(P + 'Note').textContent = `⚡ Searching ${cand.length} strategies… ${Math.round(k / of * 100)} %`;
-            } });
-        } finally { $(P + 'Best').disabled = false; }
+        if (!res) res = await window.BtCombSearch(cand, { minWin: 0, minRet, yrs, onProgress: (k, of) => {
+            $(P + 'Note').textContent = `⚡ ${tag}Searching ${cand.length} strategies… ${Math.round(k / of * 100)} %`;
+        } });
+        if (cfg.bestReturn && !minRet) res = { ...res, top: await retTop(cand.map(c => ({ trades: counted.get(c.d.id).map(withCost) })), yrs, key, tag) };
         const score = (c) => (c.dd > 0 ? c.net / c.dd : 1e9) * (c.wins / c.n * 100) / 50;
         const full = (c) => ({ ...c, list: c.idx.map(j => cand[j].d), win: c.wins / c.n * 100, sc: score(c) });
         const nFront = res.front.length, seen = new Set(res.front.map(c => c.idx.join()));
         // res.top (the highest returns met) holds the front's own best too, so only those sets' capital is worked out here
         const high = new Set((res.top || []).map(c => c.idx.join()));
         optFront = res.front.map(full).concat((res.top || []).filter(c => !seen.has(c.idx.join())).map(c => ({ ...full(c), extra: true })));
-        optTop = minRet ? optFront.filter(c => high.has(c.idx.join())).sort((a, b) => yrOf(b) - yrOf(a)).slice(0, 5) : [];
+        optTop = minRet || cfg.bestReturn ? optFront.filter(c => high.has(c.idx.join())).sort((a, b) => yrOf(b) - yrOf(a)).slice(0, 5) : [];
         const met = !minRet || (nFront > 0 && optTop.length > 0 && yrOf(optTop[0]) >= minRet - 1e-6);
-        const balOf = window.BtBalance(optFront);
-        optFront.forEach(c => { c.bal = balOf(c); });
+        const balOf = window.BtBalance(minRet ? optFront : optFront.slice(0, nFront));
+        optFront.forEach(c => { c.bal = balOf(c, !minRet && c.extra); });
         optScale = { at: stamp, of: balOf };
         // Net of the last 3 years (entries inside BtLast3Years) — each row's, summed over the set.
         const w3 = window.BtLast3Years(from, to);
@@ -829,22 +872,37 @@ window.BtCache = window.BtCache || (function () {
         allRound = met ? pickAllRound(from, to) : { rows: [], all: true, pool: 0 };
         const slimC = (c) => ({ idx: c.idx, net: c.net, dd: c.dd, up: c.up, mo: c.mo, upPct: c.upPct, n: c.n, wins: c.wins, cap: c.cap });
         if (optKey && !optAt) await window.BtCache.put(optKey, { exhaustive: res.exhaustive, combos: res.combos, evals: res.evals,
-            front: optFront.slice(0, nFront).map(slimC), top: optFront.slice(nFront).map(slimC) });
+            front: optFront.slice(0, nFront).map(slimC), top: minRet ? optFront.filter(c => high.has(c.idx.join())).map(slimC) : [] });
         const top = !met ? optTop[0] : allRound.rows[0] || best5(optFront, (a, b) => b.bal - a.bal)[0];
-        selected.clear(); top.list.forEach(d => selected.add(d.id));
-        bestNote = `⚡ Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
+        optPick = top;
+        bestNote = `⚡ ${tag}Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
                 : `searched (beam) ${res.evals.toLocaleString('en-IN')} combinations of`} ${cand.length} profitable strategies`
             + ` (${done.length - cand.length} losing left out): ` + (met
                 ? `${nFront} ${minRet ? `earning ${minRet}× or more a year ` : ''}are not beaten on net, drawdown, win % and positive months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'}`
                 : `NO set found earns ${minRet}× its capital a year — the highest is ${yrOf(optTop[0]).toFixed(2)}×. Only the 5 highest are below (lower Min return a year for the other picks); ticked: 📈 Highest return`)
             + ` #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`
-            + (optAt ? ` 💾 Search cached ${window.BtCache.stamp(optAt)}.` : '');
-        report.resetPage(); paintStatus(); paintResults(); paintOpt();
+            + skipNote + (optAt ? ` 💾 Search cached ${window.BtCache.stamp(optAt)}.` : '');
     }
-    let capIds = [], capNeed = null;        // the last search's candidate rows; their capital reader, built when first asked
+    // The sets with the highest net a year ÷ capital: a minimum nothing can reach makes BtCombSearch climb on the return alone.
+    async function retTop(rows, yrs, key, tag) {
+        let k = '';
+        if (cfg.cache) {
+            let h1 = 0x811c9dc5, h2 = 5381;
+            rows.forEach((r, j) => r.trades.forEach(x => { const s = j + '|' + x.join('|') + ';'; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } }));
+            k = `optret|v1|${key}|${rows.length}|${h1 >>> 0}|${h2 >>> 0}`;
+            const hit = await window.BtCache.get(k);
+            if (hit) return hit.v;
+        }
+        const top = (await window.BtCombSearch(rows, { minWin: 0, minRet: 1e9, yrs, onProgress: (i, of) => {
+            $(P + 'Note').textContent = `⚡ ${tag}Searching the highest return a year… ${Math.round(i / of * 100)} %`;
+        } })).top;
+        if (k) await window.BtCache.put(k, top);
+        return top;
+    }
+    let capLists = [], capNeed = null;      // the last search's candidates' trades; their capital reader, built when first asked
     const capOf = (c) => {
         if (c.cap === undefined) {
-            if (!capNeed) capNeed = window.BtCapitalNeeder(capIds.map(id => state[id].trades));
+            if (!capNeed) capNeed = window.BtCapitalNeeder(capLists);
             c.cap = capNeed(c.idx);
         }
         return c.cap;
@@ -911,8 +969,13 @@ window.BtCache = window.BtCache || (function () {
     function paintOpt() {
         const box = modal && $(P + 'Opt');
         if (!box) return;
-        if (!optFront.length) { box.innerHTML = ''; return; }
         const inr0 = (v) => (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
+        const tabs = !cfg.optGroups || !optSets.length ? '' : `<div class="bc-optabs" role="tablist">${cfg.optGroups.map((g, i) => {
+            const c = optSets[i].optPick;
+            return `<button type="button" role="tab" aria-selected="${i === optTab}" class="${i === optTab ? 'on' : ''}" data-optab="${i}" title="Show the best ${esc(g.label)} sets and tick the first"><b>${esc(g.label)}</b>${
+                c ? `<span>${c.list.length} strateg${c.list.length > 1 ? 'ies' : 'y'} · capital ${inr0(optSets[i].cap)}</span><span>net ${inr0(c.net)} · max DD ${inr0(c.dd)}</span>` : '<span>nothing to combine yet</span>'}</button>`;
+        }).join('')}</div>`;
+        if (!optFront.length) { box.innerHTML = tabs; return; }
         const same = ticksAre;
         const from = $(P + 'From').value, to = $(P + 'To').value;
         const yrCell = (c) => {
@@ -933,7 +996,7 @@ window.BtCache = window.BtCache || (function () {
             <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers && cfg.deploy !== false
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}${cfg.cache
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-copyset="${optFront.indexOf(c)}" title="Copy every strategy of this set with its full BACKTEST settings, trades and net ₹, as text to paste">📋 Copy settings</button>` : ''}</td></tr>`;
-        box.innerHTML = `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
+        box.innerHTML = tabs + `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
             <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
             <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th title="Net ÷ the years From → To = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th>
             <th title="Net ÷ max DD × win % ÷ 50">Score</th><th title="Months with a positive net, of the months the book traded in">Months +</th>
@@ -1038,6 +1101,8 @@ window.BtCache = window.BtCache || (function () {
         });
         $(P + 'Note').addEventListener('toggle', (e) => { if (e.target.classList.contains('bc-datanotes')) notesOpen = e.target.open; }, true);
         $(P + 'Opt').addEventListener('click', (e) => {
+            const tab = e.target.closest('[data-optab]');
+            if (tab) { optShow(+tab.dataset.optab, true); return; }
             const cpy = e.target.closest('[data-copyset]'), cc = cpy && optFront[+cpy.dataset.copyset];
             if (cc) { copySet(cc); return; }
             const dep = e.target.closest('[data-deploy]'), dc = dep && optFront[+dep.dataset.deploy];
@@ -1085,7 +1150,7 @@ window.BtCache = window.BtCache || (function () {
         cfg.top($(P + 'Top'), {
             from, to, running, on: (id) => selected.has(id),
             status: (id) => state[id].status === 'done' && !ran(id) ? 'idle' : state[id].status,
-            rows: (id) => ran(id) ? state[id].trades : [], since: (id) => state[id].from || from,
+            rows: (id) => ran(id) ? state[id].trades : [], all: (id) => ran(id) ? state[id].all || state[id].trades : [], since: (id) => state[id].from || from,
             unpriced: (id) => !!state[id].unpriced, msg: (id) => state[id].msg || '',
         });
     }
@@ -1119,7 +1184,7 @@ window.BtCache = window.BtCache || (function () {
             while (running) await new Promise(r => setTimeout(r, 200));
         }
         const key = ($(P + 'From').value || cfg.from) + '|' + ($(P + 'To').value || todayIso());
-        const todo = DEFS.filter(d => selected.has(d.id) && !(state[d.id].status === 'done' && state[d.id].range === key));
+        const todo = DEFS.filter(d => selected.has(d.id) && !(state[d.id].status === 'done' && state[d.id].range === key && !again(d)));
         if (!todo.length) return;
         const run = runAll(todo);
         paintResults();         // "Running the strategies…", not the last empty message
@@ -1153,7 +1218,7 @@ window.BtCache = window.BtCache || (function () {
 
     // cfg.loading: the spinner line of a run in progress — which strategy, how many are through, and its option pricing
     function paintLoading() {
-        const el = $(P + 'Load'), rows = DEFS.filter(d => queued.has(d.id));
+        const el = $(P + 'Load'), rows = DEFS.filter(d => queued.has(d.id) && (!cfg.dropUnticked || selected.has(d.id) || state[d.id].status === 'done' || state[d.id].status === 'error'));
         el.style.display = running && rows.length ? '' : 'none';
         if (!running || !rows.length) return;
         const past = through;
@@ -1209,7 +1274,8 @@ window.BtCache = window.BtCache || (function () {
                 return `<div class="bc-sub${g == null ? ' bc-sub-top' : ''}">${head(ss, `${g == null ? '' : `data-grp="${esc(g)}" `}data-sym="${esc(sym)}"`, sym, 'bc-sub-h')}
                     <div class="bc-strats">${ss.map(chip).join('')}</div></div>`;
             }).join('');
-        if (!cfg.grouped) $(P + 'Strats').innerHTML = bySymbol(DEFS);
+        if (cfg.top) { /* its panel lists the rows */ }
+        else if (!cfg.grouped) $(P + 'Strats').innerHTML = bySymbol(DEFS);
         else {
             const groups = [...new Set(DEFS.map(d => d.group))];
             $(P + 'Strats').innerHTML = groups.map(g => {
@@ -1275,7 +1341,7 @@ window.BtCache = window.BtCache || (function () {
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
-    return { open, openOn, remove, isOpen, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
+    return { open, openOn, tickOnly, refilter, remove, isOpen, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
     }
     window.BtGroupCombined = groupCombined;
     if (!btn) return;       // /algo's Backtest buttons (algo_backtest_popup.js): the rest is the Backtest page's own popups
@@ -1467,13 +1533,15 @@ window.BtCache = window.BtCache || (function () {
     // ── Header button: Simple Trader, ST Touch Break, Hull Suite ★, 3 SuperTrend ★, and Candle Breakout (its Best Params rows) ──
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
     const isSc = () => !!strat && strat.value === 'second_candle';
+    const isCs = () => !!strat && strat.value === 'cpr_stack';          // its own copy of the 🔖 Saved rows (backtest_saved_combined.js)
     const isStb = () => !!stb && !!group && group.value === 'mine' && !!strat && strat.value === 'st_touch_break';   // its rows sit in ⛏️ Mine since 2026-12-09
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
     const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() ? '' : 'none';
+        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
+                  : isCs() ? 'List every saved CPR Stack strategy, backtest them all (5 min and 1 hour) and see the total capital they need'
                   : isStb() ? 'Run every ST Touch Break row and see them merged into one book'
                   : isHs() ? 'Run every Hull Suite ★ row and see them merged into one book'
                   : isTst() ? 'Run every 3 SuperTrend ★ row and see them merged into one book'
@@ -1485,6 +1553,7 @@ window.BtCache = window.BtCache || (function () {
     if (strat) strat.addEventListener('change', () => setTimeout(syncVisibility, 0));
     syncVisibility();
     btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
+        : isCs() && window.BtSavedCombined ? window.BtSavedCombined.open()
         : pfId() ? pfGroup(pfId()).open() : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
 })();
 
