@@ -498,10 +498,17 @@ class StBbRsiAlgo:
                     # whole catch-up and the 12:24 touch the backtest trades at 12:30 was never seen.
                     events = self._drop_round_trips(events)
         events += self._clock_exits(day, _hhmm(now), self._window()['exit_cutoff'])
-        events += self._price_events(day, now, dict(s, **self._window()))
-
+        # What the closed candle (or the clock) decided goes out BEFORE the next broker read. 16 Dec 2026, 14:10:
+        # decided at 1.6 s, bought at 5.0 s, because the 1-minute read in _price_events lost its connection and
+        # slept through its retry while the order waited. Saved at once: that read may raise.
         for ev in events:
             self._act(ev, now, s)
+        if events:
+            self._save_state()
+        priced = self._price_events(day, now, dict(s, **self._window()))
+        for ev in priced:
+            self._act(ev, now, s)
+        events += priced
         if self._retry_entries(now, s):
             events.append({'event': 'retry'})
         synced = self._sync_live_legs(now)

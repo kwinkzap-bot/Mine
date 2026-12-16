@@ -1114,7 +1114,11 @@ class FyersDataServiceAdapter:
                         break
                     
                     err_msg = str(response.get('message', '')).lower()
-                    if 'limit' in err_msg or response.get('code') in (429, -99):
+                    if response.get('code') == -99 and 'limit' not in err_msg and attempt == 0:
+                        # -99 is the SDK's "no answer at all": a dropped connection, not a refusal. One quick
+                        # try (after the limiter) before the rate-limit waits below; a live algo may be waiting.
+                        logger.warning(f"[FyersAdapter] Connection lost for {instrument_token}. Trying again at once...")
+                    elif 'limit' in err_msg or response.get('code') in (429, -99):
                         retry_wait = 1.0 * (attempt + 1) + random.uniform(0.5, 1.5)
                         logger.warning(f"[FyersAdapter] Rate limit hit for {instrument_token}. Retrying in {retry_wait:.2f}s...")
                         time.sleep(retry_wait)

@@ -1431,6 +1431,12 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   5 / 8 % no better. Kite answers about one quote request a second, so Simple Trader 1-7 read prices through `SharedKite` while they HOLD a
   leg (`_holding`); their entries still read for themselves. Candle-close entries that day: 2.1-3.9 s paper, 4.8 s for Simple Trader 6
   (real; it includes placing the broker stop).
+* **2026-12-16: 2 match, 7 fill, 0 logic; ₹1,433 worse over 9 (paper).** Candle-close orders left 2.2-5.0 s after the close. The 14:10 one was
+  decided at 1.6 s and bought at 5.0 s: `StBbRsiAlgo.tick` read the 1-minute bars (`_price_events`) before acting on what the candle had decided,
+  and that Fyers read lost its connection and slept 2.5 s as if rate-limited. Now decided orders go out (and the state is saved) BEFORE any
+  further read, and the Fyers adapter tries a dropped connection (code −99) once at once before the rate-limit waits. The rest is the feed
+  (SENSEX decided at 2.8-4.0 s) and the option moving after the close. The app was restarted five times inside that session; after
+  the 13:34 one the threads first read a candle at 13:36:54 (cold caches, four positions open).
 
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).

@@ -110,3 +110,16 @@ def test_chart_endpoints_opt_into_the_cache(endpoint):
         'use_cache=False disables the adapter stale-cache rescue and its '
         'single-flight collapsing — pass a short cache_ttl instead')
     assert re.search(r'cache_ttl\s*=', src), 'expected an explicit short cache_ttl' 
+
+
+def test_a_dropped_connection_is_tried_again_at_once_and_a_refusal_still_waits(monkeypatch):
+    """16 Dec 2026, 14:10: one reset connection was read as a rate limit and cost a live algo's order 2.5 s."""
+    slept = []
+    monkeypatch.setattr(fds.time, 'sleep', slept.append)
+    lost = {'s': 'error', 'code': -99, 'message': ''}
+    assert len(_fetch(FyersDataServiceAdapter(FakeFyers(lost, _ok(3))), use_cache=False)) == 3
+    assert all(x <= 0.3 for x in slept)
+    for refused in ([{'s': 'error', 'code': 429, 'message': 'request limit reached'}], [lost, lost]):
+        slept.clear()
+        assert len(_fetch(FyersDataServiceAdapter(FakeFyers(*refused, _ok(3))), use_cache=False)) == 3
+        assert any(x >= 1.5 for x in slept)

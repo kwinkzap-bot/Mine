@@ -865,3 +865,28 @@ def test_a_catch_up_reads_the_newest_open_trade():
     day['trades'] += [{'n': 1, 'type': 'Short', 'status': 'open', 'entry_bar_start': 0},
                       {'n': 2, 'type': 'Long', 'status': 'open', 'entry_bar_start': 0}]
     assert tb.on_bar(day, _bars(rows), S) == []                     # the long is held, so no exit and nothing armed
+
+
+def test_the_order_decided_at_a_close_goes_out_before_the_next_broker_read(paper8):
+    """16 Dec 2026, 14:10, 🏆 14 / ⭐ 10: decided 1.6 s after the close, bought at 5.0 s. In between the thread read the
+    1-minute bars for the stop it was about to have, and that read lost its connection and waited out a retry."""
+    rng = np.random.default_rng(3)
+    rows, price = [], 22000.0
+    for _ in range(115):
+        o = price
+        price += rng.normal(0, 9)
+        rows.append((o, max(o, price) + abs(rng.normal(0, 4)), min(o, price) - abs(rng.normal(0, 4)), price))
+    df = _bars(rows)
+    paper8.update(ST8_MIN_BODY_PCT='0', ST8_MIN_WICK_PCT='0')
+    a = _FakeAlgo('u', _prof(8), df)
+    seen = []
+
+    def today_minutes(today):
+        held = [t for t in a.state['day']['trades'] if t['status'] == 'open']
+        seen.extend(bool(t.get('legs')) for t in held)
+        raise ConnectionError('reset by peer')
+    a._today_minutes = today_minutes
+    for k in range(12, len(df)):
+        a.spot = float(df['close'].iloc[k])
+        a.tick((df.index[k] + pd.Timedelta(minutes=3, seconds=10)).to_pydatetime().replace(tzinfo=IST))
+    assert len(seen) >= 3 and all(seen)             # every read found the trade already bought
