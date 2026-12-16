@@ -1235,6 +1235,13 @@ class MarketScheduler:
             tas.start_watch()
         except Exception as e:
             logger.error(f"[Startup Catchup] Tape watch failed to start: {e}", exc_info=True)
+        # Zerodha's price stream, watch only: records candles beside the live ones and compares the
+        # signals after the close. No algo reads it and it sends no order.
+        try:
+            from trading_app.service import kite_stream_watch
+            kite_stream_watch.start(self._algo_username())
+        except Exception as e:
+            logger.error(f"[Startup Catchup] Stream watch failed to start: {e}", exc_info=True)
         try:
             self._run_historic_oi_catchup()
         except Exception as e:

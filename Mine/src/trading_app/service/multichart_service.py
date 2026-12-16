@@ -249,7 +249,17 @@ class FlagChainHistory:
                 return getattr(ad, name)
         raise ProviderUnavailable('Fyers or ICICI login required - no symbol-based data provider is available.')
 
-    def historical_data(self, symbol, from_date, to_date, interval, **kw):
+    def _fyers_lane(self) -> int:
+        """The Fyers queue this algo's candles wait in. The Simple Trader chassis (ST1-7 and the portfolio
+        tabs, 'algo_st<n>') goes first. Until 2026-12-16 it shared the charts' lane: on 8 Dec, with that lane
+        full at 10:18, Simple Trader 1 bought at 10:19:03 what Simple Trader 3 had bought at 10:18:02.
+        Stock Option ('algo_so') stays with the charts: one read per stock could use up the algos' share."""
+        from trading_app.service.fyers_data_service import PRIORITY_CHART, PRIORITY_CRITICAL
+        return PRIORITY_CRITICAL if str(self.context).startswith('algo_st') else PRIORITY_CHART
+
+    def historical_data(self, symbol, from_date, to_date, interval, priority=None, **kw):
+        """`priority` overrides the Fyers lane: a page replaying an algo's feed must not queue as the algo."""
+        lane = self._fyers_lane() if priority is None else priority
         tried = []
         for b in algo_chain(self.user, self.context):
             try:
@@ -257,7 +267,8 @@ class FlagChainHistory:
                     rows = ZerodhaFirstHistory._from_kite(symbol, from_date, to_date, interval)
                 else:
                     ad = self._adapter(b)
-                    rows = ad.historical_data(symbol, from_date, to_date, interval, **kw) if ad else None
+                    extra = dict(kw, priority=lane) if b == 'FYERS' else kw
+                    rows = ad.historical_data(symbol, from_date, to_date, interval, **extra) if ad else None
             except Exception as exc:
                 logger.warning(f'[{self.context}] {b} history failed for {symbol} {interval}: {exc}')
                 rows = None

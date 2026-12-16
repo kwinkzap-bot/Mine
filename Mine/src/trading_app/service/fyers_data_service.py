@@ -15,8 +15,9 @@ import threading
 
 # Priority lanes for _rate_limiter.wait(). LOWER IS MORE IMPORTANT.
 #
-#   CRITICAL — orders, positions, an algo's own quote. Only ever waits behind
-#              the per-second pace.
+#   CRITICAL — orders, positions, an algo's own quote, and (since 2026-12-16) the
+#              candles the Simple Trader algos decide on. Only ever waits behind
+#              the per-second pace, and goes ahead of the other lanes in it.
 #   CHART    — the pages' live polls: the history and quotes behind
 #              /multichart/live and /oi-profile/round-strike.
 #   BULK     — whole-universe background sweeps (the OI Crossover scan) and the
@@ -123,7 +124,13 @@ class FyersRateLimiter:
                 now = time.time()
                 self._prune(now)
 
-                if self._may_go(lane):
+                turn_in = self.next_call - now
+                if self._may_go(lane) and lane != PRIORITY_CRITICAL and turn_in > 0:
+                    # Not this second's turn yet. A chart or a sweep waits WITHOUT booking its
+                    # place, so a CRITICAL call arriving meanwhile goes next instead of behind
+                    # everything already queued. Pacing, not a refusal: max_wait does not apply.
+                    wait_for = None
+                elif self._may_go(lane):
                     # A slot in the minute: take it, then smooth to the
                     # per-second pace exactly as this class always did.
                     if now < self.next_call:
@@ -136,19 +143,23 @@ class FyersRateLimiter:
                     self._lane_counts[lane] += 1
                     break
 
-                # Nothing available for this lane. The oldest call aging out of
-                # the window is the earliest moment that can change.
-                wait_for = max(0.01, (self._window[0][0] + 60.0) - now)
-                self._deferred += 1
-                if now - self._last_warn > 10.0:
-                    self._last_warn = now
-                    logger.warning(
-                        "[FyersLimiter] lane %d held: %d calls in the last 60s "
-                        "(lane %d/%d, borrow ceiling %d, broker cap %d) — waiting %.1fs",
-                        lane, len(self._window), self._lane_counts.get(lane, 0),
-                        self.SHARE.get(lane, 0), self.BORROW_CEIL.get(lane, 0),
-                        self.PER_MIN_CAP, wait_for)
+                else:
+                    # Nothing available for this lane. The oldest call aging out of
+                    # the window is the earliest moment that can change.
+                    wait_for = max(0.01, (self._window[0][0] + 60.0) - now)
+                    self._deferred += 1
+                    if now - self._last_warn > 10.0:
+                        self._last_warn = now
+                        logger.warning(
+                            "[FyersLimiter] lane %d held: %d calls in the last 60s "
+                            "(lane %d/%d, borrow ceiling %d, broker cap %d) — waiting %.1fs",
+                            lane, len(self._window), self._lane_counts.get(lane, 0),
+                            self.SHARE.get(lane, 0), self.BORROW_CEIL.get(lane, 0),
+                            self.PER_MIN_CAP, wait_for)
 
+            if wait_for is None:
+                time.sleep(turn_in)
+                continue
             if deadline is not None and time.time() + wait_for > deadline:
                 with self.lock:
                     self._refused += 1
@@ -267,6 +278,8 @@ _GLOBAL_FYERS_QUOTE_LOCK = threading.Lock()
 # several round-trips overlap so _rate_limiter's pacing is what actually
 # governs throughput.
 _GLOBAL_FYERS_HIST_LOCK = threading.Semaphore(4)
+# ...and the algos' own places, so four slow chart or backtest reads cannot hold up a live candle.
+_ALGO_FYERS_HIST_LOCK = threading.Semaphore(4)
 
 # Single-flight for identical concurrent history calls: request signature -> Lock.
 #
@@ -867,7 +880,8 @@ class FyersDataServiceAdapter:
         oi: bool = False,
         use_cache: bool = True,
         allow_synthetic: bool = False,
-        cache_ttl: Optional[float] = None
+        cache_ttl: Optional[float] = None,
+        priority: int = PRIORITY_CHART
     ) -> List[Dict[str, Any]]:
         """Fetch history, collapsing identical concurrent calls into one.
 
@@ -876,8 +890,17 @@ class FyersDataServiceAdapter:
         the same symbol/range/resolution at the same moment cost one request
         instead of two. The waiter's own call then hits the cache the winner
         just filled.
+
+        priority: the limiter lane. CRITICAL is for a live algo's candles
+        (FlagChainHistory asks for it); a page or a backtest keeps CHART.
         """
-        sig = f"{instrument_token}|{from_date}|{to_date}|{interval}|{oi}"
+        if priority == PRIORITY_CRITICAL and not use_cache:
+            # It will not read the cache the winner fills, so waiting would only put its own
+            # request behind someone else's: two algos on one index went out one after the other.
+            return self._historical_data_impl(
+                instrument_token, from_date, to_date, interval, oi=oi, use_cache=False,
+                allow_synthetic=allow_synthetic, cache_ttl=cache_ttl, priority=priority)
+        sig = f"{instrument_token}|{from_date}|{to_date}|{interval}|{oi}|{priority}"
         with _FYERS_HIST_INFLIGHT_LOCK:
             gate = _FYERS_HIST_INFLIGHT.get(sig)
             if gate is None:
@@ -895,7 +918,7 @@ class FyersDataServiceAdapter:
             return self._historical_data_impl(
                 instrument_token, from_date, to_date, interval,
                 oi=oi, use_cache=use_cache, allow_synthetic=allow_synthetic,
-                cache_ttl=cache_ttl)
+                cache_ttl=cache_ttl, priority=priority)
         finally:
             if acquired:
                 gate.release()
@@ -909,7 +932,8 @@ class FyersDataServiceAdapter:
         oi: bool = False,
         use_cache: bool = True,
         allow_synthetic: bool = False,
-        cache_ttl: Optional[float] = None
+        cache_ttl: Optional[float] = None,
+        priority: int = PRIORITY_CHART
     ) -> List[Dict[str, Any]]:
         """
         allow_synthetic: when Fyers' history API holds no candles for *today*
@@ -1077,10 +1101,10 @@ class FyersDataServiceAdapter:
                 # previously an extra wait() fired here too, silently halving
                 # real throughput to ~4 req/s against the configured 8 req/s cap.
                 for attempt in range(5):
-                    _rate_limiter.wait(priority=1)
+                    _rate_limiter.wait(priority=priority)
                     
                     response = None
-                    with _GLOBAL_FYERS_HIST_LOCK:
+                    with (_ALGO_FYERS_HIST_LOCK if priority == PRIORITY_CRITICAL else _GLOBAL_FYERS_HIST_LOCK):
                         try:
                             if attempt > 0:
                                 time.sleep(0.2)

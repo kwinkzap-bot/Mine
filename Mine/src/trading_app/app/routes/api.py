@@ -16886,7 +16886,9 @@ def _compare_live_feed_today(context, symbol, date_str):
     try:
         adapter = mc.algo_provider(context, username)
         sym = mc.resolve_symbol(symbol)
-        rows = adapter.historical_data(sym, date_str, date_str, 'minute', use_cache=False) if sym else None
+        # the charts' Fyers lane: Compare is a page, and the algos may be reading the same candles live
+        rows = adapter.historical_data(sym, date_str, date_str, 'minute', use_cache=False,
+                                       priority=1) if sym else None
     except Exception as e:
         logger.warning(f'[compare] {context}: live feed unreadable ({e}); the stored minutes stand')
         return None

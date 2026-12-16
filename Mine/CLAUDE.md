@@ -1438,6 +1438,20 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   (SENSEX decided at 2.8-4.0 s) and the option moving after the close. The app was restarted five times inside that session; after
   the 13:34 one the threads first read a candle at 13:36:54 (cold caches, four positions open).
 
+* **The algos' candles go first in the Fyers queue (2026-12-16 evening).** `historical_data` hard-coded the charts' lane, so a busy chart or backtest
+  minute held up live decisions (8 Dec: Simple Trader 1 bought at 10:19:03 what Simple Trader 3 bought at 10:18:02, the lane full). `FlagChainHistory` now asks
+  for `PRIORITY_CRITICAL` for every `algo_st<n>` (not `algo_so`: one read per stock would use up the algos' 20 a minute), with its own 4 request places and no
+  single-flight wait on a `use_cache=False` read. In the limiter a chart / sweep call no longer books its turn ahead, so an algo's call goes next. ⚖ Compare
+  passes `priority=1` (it is a page). Not measured live. Tests: `tests/test_algo_fyers_priority.py`.
+
+* **Zerodha's price stream, WATCH ONLY (2026-12-16 night)**: `service/kite_stream_watch.py`, one daemon thread started from `_run_startup_catchup`. 09:00-15:31 it
+  keeps its own Kite socket (slot 1's key; Kite allows 3) on the three indices + the front NIFTY future, builds 1-minute candles in
+  `data/kite_stream/<date>.jsonl` (gitignored) with `ready` = seconds after the close at which the next tick proved it complete. After 15:50 every distinct
+  chassis strategy's own engine runs on the candles live reads and again with the stream's (`report_<date>.json`, ~8 s CPU, no option priced).
+  Read: `PYTHONPATH=src ../.venv/bin/python scripts/stream_watch_report.py [date]`. **No algo reads it, it sends no order** (a test holds both). Off:
+  `KITE_STREAM_WATCH=false`. Kite's stream needs the morning login; a minute cut by a restart or gap is `partial` and the live feed's stands in.
+  Plan: 3-5 sessions, then the paper tabs, real money only on the user's yes. Tests: `tests/test_kite_stream_watch.py`.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
