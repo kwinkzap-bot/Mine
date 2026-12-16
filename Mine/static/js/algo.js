@@ -773,7 +773,7 @@ function agxRunSw(id, on) {
 function _algoSyncGroupUi() {
     _ALGO_GROUPS.forEach(g => {
         const b = document.getElementById('algo-grp-' + g);
-        if (b) b.classList.toggle('active', g === _algoGroup);
+        if (b) { b.classList.toggle('active', g === _algoGroup); b.setAttribute('aria-pressed', g === _algoGroup ? 'true' : 'false'); }
     });
     document.querySelectorAll('.ag-tab-bar .ag-tab[data-grp]').forEach(b =>
         b.classList.toggle('ag-grp-hidden', b.dataset.grp !== _algoGroup));

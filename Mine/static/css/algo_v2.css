@@ -29,24 +29,25 @@
 }
 .ag-tab.active .agx-cnt { background: var(--ag-accent-dim); color: var(--ag-accent); }
 
-/* ── 1b. The one-row tab bar (2026-12-08) ─────────────────────────── */
-.ag-tab-bar.agx-tabbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; gap: 2px; padding: 6px 8px; background: var(--ag-surface); border: 1px solid var(--ag-border);
+/* ── 1b. The tab bar: groups on top, the chosen group's tabs below (2026-12-16) ── */
+.ag-tab-bar.agx-tabbar { display: block; overflow: hidden; padding: 0; background: var(--ag-surface); border: 1px solid var(--ag-border);
     border-radius: 12px; box-shadow: var(--ag-shadow-card); }
-.agx-seg { display: inline-flex; flex: none; padding: 3px; gap: 2px; border-radius: 9px; background: var(--ag-bg);
-    border: 1px solid var(--ag-border); }
-.agx-seg .ag-grp { border: 0; border-radius: 7px; padding: 5px 10px; font-size: 11.5px; white-space: nowrap; }
-.agx-seg .ag-grp.active { box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
-.agx-seg .ag-grp.active .agx-cnt { background: rgba(255, 255, 255, .25); color: #fff; }
-.agx-tabsep { width: 1px; height: 22px; background: var(--ag-border); margin: 0 3px; flex: none; }
-.agx-tabbar .ag-tab { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 11.5px; }
+.agx-row1, .agx-row2 { display: flex; flex-wrap: wrap; align-items: center; }
+.agx-row1 { padding: 0 8px; }
+.agx-groups { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.agx-groups .ag-grp { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none;
+    padding: 11px 14px 8px; font-size: 13px; font-weight: 600; color: var(--ag-text-2); white-space: nowrap; }
+.agx-groups .ag-grp:hover { color: var(--ag-text); }
+.agx-groups .ag-grp.active { background: none; color: var(--ag-accent); border-bottom-color: var(--ag-accent); }
+.agx-groups .ag-grp.active .agx-cnt { background: var(--ag-accent-dim); color: var(--ag-accent); }
+.agx-row2 { gap: 4px; padding: 6px 8px; background: var(--ag-bg); border-top: 1px solid var(--ag-border); }
+.agx-tabbar .ag-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px;
+    border: 1px solid transparent; border-radius: 8px; background: none; }
 .agx-tabbar .ag-tab.ag-grp-hidden { display: none; }
-.agx-tabbar .ag-tab.active { color: #fff; background: var(--ag-accent); border-color: var(--ag-accent); }
-.agx-tabbar .ag-tab.active .agx-cnt { background: rgba(255, 255, 255, .25); color: #fff; }
-.agx-tabbar .ag-tab.active .agx-tpnl { color: #fff; }
+.agx-tabbar .ag-tab.active { color: var(--ag-accent); background: var(--ag-surface); border-color: var(--ag-accent); }
 .agx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ag-text-3); flex: none; text-decoration: none; }
 .agx-dot.run  { background: #3b82f6; }
 .agx-dot.live { background: var(--ag-pos); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-pos) 30%, transparent); }
-.ag-tab.active .agx-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
 .agx-tpnl { font-style: normal; font-weight: 700; font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .agx-tpnl:empty { display: none; }
 .agx-tpnl.pos { color: var(--ag-pos); }
@@ -56,8 +57,11 @@
 .agx-tabbar-r { margin-left: auto; display: inline-flex; gap: 4px; flex: none; padding-left: 4px; }
 .agx-tabbar-r .ag-btn { padding: 5px 9px; font-size: 11px; }
 @media (max-width: 768px) {
-    .agx-tabsep { display: none; }
-    .agx-tabbar .ag-tab { padding: 6px 9px; }
+    /* each row is one line that slides sideways, so the sticky bar stays short */
+    .agx-groups, .agx-row2 { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+    .agx-groups .ag-grp, .agx-row2 .ag-tab { flex: none; }
+    .agx-tabbar-r { margin: 0; padding: 6px 4px; }
+    .agx-groups .ag-grp { padding: 10px 9px 7px; font-size: 12px; }
 }
 
 /* ── 2. The chassis tabs ───────────────────────────────────────── */
@@ -72,9 +76,9 @@
 
 /* list */
 .agx-rail {
-    position: sticky; top: 52px;
+    position: sticky; top: 92px;   /* the two-row tab bar is 84px */
     display: flex; flex-direction: column;
-    max-height: calc(100vh - 140px);
+    max-height: calc(100vh - 180px);
     background: var(--ag-surface);
     border: 1px solid var(--ag-border);
     border-radius: 12px;

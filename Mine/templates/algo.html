@@ -22,25 +22,18 @@
     <!-- ── Tab bar ────────────────────────────────────────────── -->
     <!-- Option / Stock / Option Selling: each algo tab below belongs to one group (data-grp); Active Trade is in
          both and reads only its group's algos. algo.js: algoSetGroup / _ALGO_STOCK_TABS / _ALGO_SELLING_TABS. -->
-    <!-- One row (2026-12-08): the Option / Stock / Selling switch, the group's tabs with a status dot (green = live
-         at a broker, blue = running on paper, grey = idle) and today's ₹, 💰 Capital, 📅 Events and 🧾 Brokers at the right end.
+    <!-- Two rows (2026-12-16): the groups as underlined tabs with 💰 Capital, 📅 Events and 🧾 Brokers at the right end; below,
+         on a tinted strip, the chosen group's Active trades and its algos, each with a status dot (green = live at a broker,
+         blue = running on paper, grey = idle) and today's ₹.
          algo_tabbar.js fills the dots, ₹ and counts; algo.js: algoSetGroup / _algoSyncGroupUi. -->
     <div class="ag-tab-bar agx-tabbar">
-        <div class="agx-seg" role="tablist" aria-label="Algo group">
+        <div class="agx-row1">
+        <div class="agx-groups" role="group" aria-label="Algo group">
             <button class="ag-grp active" id="algo-grp-option" onclick="algoSetGroup('option')">Option <span class="agx-cnt" data-grp-cnt="option"></span></button>
             <button class="ag-grp"        id="algo-grp-stock"  onclick="algoSetGroup('stock')">Stock <span class="agx-cnt" data-grp-cnt="stock"></span></button>
             <button class="ag-grp"        id="algo-grp-selling" onclick="algoSetGroup('selling')">Selling <span class="agx-cnt" data-grp-cnt="selling"></span></button>
             <button class="ag-grp"        id="algo-grp-sopt" onclick="algoSetGroup('sopt')">Stock Option <span class="agx-cnt" data-grp-cnt="sopt"></span></button>
         </div>
-        <span class="agx-tabsep"></span>
-        <button class="ag-tab active" id="algo-tab-active"           onclick="algoSwitch('active')" title="Open trades of this group's algos">Active Trade <span class="agx-cnt agx-cnt-open" id="algoActiveCnt" hidden></span></button>
-        <button class="ag-tab"        id="algo-tab-tmf" data-grp="stock" data-tb="tmf"             onclick="algoSwitch('tmf')"><s class="agx-dot"></s>30-Min Fakeout<em class="agx-tpnl"></em></button>
-        <button class="ag-tab"        id="algo-tab-straddle" data-grp="selling" data-tb="straddle"        onclick="algoSwitch('straddle')"><s class="agx-dot"></s>ATM Straddle<em class="agx-tpnl"></em></button>
-        <span id="soTabs" style="display:contents">{% for s in so_sets or [] %}<button class="ag-tab" data-so-set="{{ s.id }}" data-grp="sopt" data-tb="so:{{ s.id }}" onclick="soOpenSet('{{ s.id }}')" title="{{ s.count }} CPR Stack strategies sent from the Backtest page's 🧩 Combined popup, each on its stock's own option"><s class="agx-dot"></s>📈 {{ s.name }}<em class="agx-tpnl"></em></button>{% endfor %}</span>
-        <button class="ag-tab"        id="algo-tab-simple" data-grp="option" data-tb="set:simple"          onclick="algoSwitch('simple-1')"><s class="agx-dot"></s>Simple Trader <span class="agx-cnt">7</span><em class="agx-tpnl"></em></button>
-        {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option" data-tb="set:{{ s.id }}"             onclick="algoSwitch('{{ s.tabs[0].key }}')" title="{% if s.id == 'hr1' %}/backtest → 🔎 All Best Params → Combined, the ⚡ Optimize Highest return a year #1 set (10 Dec 2026): {{ s.tabs|length }} strategies with their own books and brokers{% else %}The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers{% endif %}"><s class="agx-dot"></s>{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span><em class="agx-tpnl"></em></button>{% endfor %}
-        <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock" data-tb="ema"  onclick="algoSwitch('ema-confluence')"><s class="agx-dot"></s>EMA Confluence<em class="agx-tpnl"></em></button>
-        <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')"><s class="agx-dot"></s>Swing Momentum</button>
         <span class="agx-tabbar-r">
             <button class="ag-btn ag-btn-strikes" id="acapOpenBtn" onclick="algoCapitalOpen()"
                     title="How much money the live strategies need, per broker account: every strategy backtested on its live settings and lots">💰 Capital</button>
@@ -49,6 +42,17 @@
             <button class="ag-btn ag-btn-strikes" id="sbkOpenBtn" onclick="StratBrokers.open()"
                     title="Which broker account runs which strategy — none = paper, one or more = live there">🧾 Brokers</button>
         </span>
+        </div>
+        <div class="agx-row2">
+        <button class="ag-tab active" id="algo-tab-active"           onclick="algoSwitch('active')" title="Open trades of this group's algos">☰ Active trades <span class="agx-cnt agx-cnt-open" id="algoActiveCnt" hidden></span></button>
+        <button class="ag-tab"        id="algo-tab-tmf" data-grp="stock" data-tb="tmf"             onclick="algoSwitch('tmf')"><s class="agx-dot"></s>30-Min Fakeout<em class="agx-tpnl"></em></button>
+        <button class="ag-tab"        id="algo-tab-straddle" data-grp="selling" data-tb="straddle"        onclick="algoSwitch('straddle')"><s class="agx-dot"></s>ATM Straddle<em class="agx-tpnl"></em></button>
+        <span id="soTabs" style="display:contents">{% for s in so_sets or [] %}<button class="ag-tab" data-so-set="{{ s.id }}" data-grp="sopt" data-tb="so:{{ s.id }}" onclick="soOpenSet('{{ s.id }}')" title="{{ s.count }} CPR Stack strategies sent from the Backtest page's 🧩 Combined popup, each on its stock's own option"><s class="agx-dot"></s>📈 {{ s.name }}<em class="agx-tpnl"></em></button>{% endfor %}</span>
+        <button class="ag-tab"        id="algo-tab-simple" data-grp="option" data-tb="set:simple"          onclick="algoSwitch('simple-1')"><s class="agx-dot"></s>Simple Trader <span class="agx-cnt">7</span><em class="agx-tpnl"></em></button>
+        {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option" data-tb="set:{{ s.id }}"             onclick="algoSwitch('{{ s.tabs[0].key }}')" title="{% if s.id == 'hr1' %}/backtest → 🔎 All Best Params → Combined, the ⚡ Optimize Highest return a year #1 set (10 Dec 2026): {{ s.tabs|length }} strategies with their own books and brokers{% else %}The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers{% endif %}"><s class="agx-dot"></s>{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span><em class="agx-tpnl"></em></button>{% endfor %}
+        <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock" data-tb="ema"  onclick="algoSwitch('ema-confluence')"><s class="agx-dot"></s>EMA Confluence<em class="agx-tpnl"></em></button>
+        <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')"><s class="agx-dot"></s>Swing Momentum</button>
+        </div>
     </div>
 
     <!-- ════════════════════════════════════════════════════════ -->
