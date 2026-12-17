@@ -366,12 +366,13 @@ class StBbRsiAlgo:
         got no quote at all)."""
         try:
             from trading_app.app.routes.api import get_kite
+            from trading_app.service.price_kite import PriceKite        # reads only; every order takes its own session
             for a in _accts(self.username, self.p):
                 if a.get('stoppable'):
                     k = get_kite(user=self.username, instance=a['instance'])
                     if k:
-                        return k
-            return get_kite(user=self.username, instance=1)
+                        return PriceKite.of(k)
+            return PriceKite.of(get_kite(user=self.username, instance=1))
         except Exception as e:
             logger.debug(f'[{self.p.tag}] no Kite session: {e}')
             return None

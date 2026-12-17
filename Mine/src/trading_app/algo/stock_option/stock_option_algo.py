@@ -338,9 +338,10 @@ class StockOptionAlgo:
         svc = self._quote_svc()
         if svc is None or not keys:
             return {}
+        from trading_app.service.price_kite import PriceKite
         from trading_app.service.shared_market_reads import SharedKite
         try:
-            got = SharedKite.of(svc.kite).ltp(keys) or {}
+            got = SharedKite.of(PriceKite.of(svc.kite)).ltp(keys) or {}
         except Exception as e:
             logger.warning(f'[StockOption] prices unavailable: {e}')
             return {}
@@ -348,12 +349,13 @@ class StockOptionAlgo:
 
     def _quote(self, key: str) -> Dict[str, Any]:
         """One contract's full quote with its depth, {} without one. Kite refuses a quote now and then: asked again."""
+        from trading_app.service.price_kite import PriceKite
         svc = self._quote_svc()
         for attempt in range(3):
             if svc is None:
                 return {}
             try:
-                return (svc.kite.quote([key]) or {}).get(key) or {}
+                return (PriceKite.of(svc.kite).quote([key]) or {}).get(key) or {}
             except Exception as e:
                 logger.warning(f'[StockOption] quote {key} failed ({attempt + 1}/3): {e}')
                 self._wait(0.6)

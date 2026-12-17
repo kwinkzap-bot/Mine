@@ -1467,6 +1467,12 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   BEFORE reading the index and premium, which are only for the record. `_warm` loads the contract list, step and lot size when a thread starts.
   The log line gained `strike at Z s`. Not measured live. Tests: `tests/test_simple_trader_fast_orders.py` (fake brokers).
 
+* **Algo prices go straight to Zerodha, orders stay on the static-IP proxy (2026-12-17 evening; the user: "Yes, prices only")**: `service/price_kite.py`.
+  Prices went through the proxy with the 30 s wait an order needs: that day one read held ST121's entry ~8 s (cause not proven) and the proxy dropped nine
+  others. `PriceKite.of(login)` in `StBbRsiAlgo._kite` and Stock Option's `_ltps` / `_quote`: direct with 1.5 s + 2.5 s, else once through the proxy (3 + 5 s),
+  which is then asked first for 30 s. It refuses every order call; orders use `get_kite`'s sessions, untouched. Reads ≥ 1.5 s and failures are logged as
+  `[PriceKite]`. Off: `ALGO_PRICE_DIRECT=false` + restart. Not measured in market hours. Tests: `tests/test_price_kite.py`.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
