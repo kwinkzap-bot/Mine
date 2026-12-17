@@ -1473,6 +1473,13 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   which is then asked first for 30 s. It refuses every order call; orders use `get_kite`'s sessions, untouched. Reads ≥ 1.5 s and failures are logged as
   `[PriceKite]`. Off: `ALGO_PRICE_DIRECT=false` + restart. Not measured in market hours. Tests: `tests/test_price_kite.py`.
 
+* **Evening check (2026-12-17, the user: "Build it")**: `service/evening_check.py`, job `evening_check` at 16:05 on trading days (17:05-20:05 only when that one was
+  missed or could not read some algos). Runs ⚖ Compare for every algo that has a replay (`api._compare_today`, now shared by the route and the check; no
+  request context) and sends ONE message, bell + Telegram: one-sided trades, differing entries / exits, refused orders, orders ≥ 8 s after the close (Stock
+  Option ≥ 20 s), an algo switched on that never ran; real money first. `fill` rows are fine. ₹ = 1 lot, before charges. Saved in `data/evening_check/`. Off:
+  `EVENING_CHECK=false`. Not covered: ATM Straddle, EMA Confluence, Swing Momentum, Telegram calls, Option Selling. First run on 17 Dec, 41 s, found the same 6
+  trades as the check by hand. Tests: `tests/test_evening_check.py`.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 

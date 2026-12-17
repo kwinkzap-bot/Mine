@@ -431,6 +431,17 @@ class MarketScheduler:
             misfire_grace_time=3600,
         )
 
+        # The evening check: today's algo trades beside their backtests, one message. Once a day at 16:05; the
+        # later hours only run when that one was missed (a restart) or could not read something (a login).
+        self.scheduler.add_job(
+            self._run_evening_check,
+            CronTrigger(day_of_week='mon-fri', hour='16-20', minute=5, second=0, timezone='Asia/Kolkata'),
+            id='evening_check',
+            name='Evening Check (live vs backtest)',
+            replace_existing=True,
+            misfire_grace_time=1800,
+        )
+
         self.scheduler.start()
         jobs = {j.id: str(j.next_run_time) for j in self.scheduler.get_jobs()}
         logger.info(f"Market scheduler started — jobs registered: {list(jobs.keys())}")
@@ -836,6 +847,15 @@ class MarketScheduler:
 
     def _watchdog_straddle(self) -> None:
         self._ensure_straddle_running(source='Watchdog')
+
+    def _run_evening_check(self) -> None:
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.service import evening_check
+            evening_check.run_once(self._algo_username())
+        except Exception as e:
+            logger.error(f"[EveningCheck] {e}", exc_info=True)
 
     # ── Stock Option ─────────────────────────────────────────────────────────
 

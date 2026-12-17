@@ -16841,7 +16841,7 @@ for _n in _ST_SPECS:        # Simple Trader 1-7 and 8-15 = ST Touch Break (Mine)
     _register_stbb_routes(f'simple-trader-{_n}', 'NIFTY', f'st{_n}', simple=_n)
 
 
-def _compare_simple_minutes(spec, date_str, context=None):
+def _compare_simple_minutes(spec, date_str, context=None, username=None):
     """(minutes, candles_df, source) of today for a Simple Trader spec, read the way its /backtest
     run reads them: the stored Fyers 1-minute index (tail through Zerodha-first), or the
     continuous ICICI NIFTY future for the futures specs. With `context` (the live algo's, e.g.
@@ -16865,7 +16865,7 @@ def _compare_simple_minutes(spec, date_str, context=None):
         raise LookupError('no candles for today')
     source = _provider_tag(fyers)
     if context:
-        live_today = _compare_live_feed_today(context, spec.symbol, date_str)
+        live_today = _compare_live_feed_today(context, spec.symbol, date_str, username)
         if live_today is not None:
             minutes = _compare_splice_today(minutes, live_today, date_str)
             candles_df = _sbr_bars(minutes, f'{spec.bar}minute', date_str)[0]
@@ -16873,7 +16873,7 @@ def _compare_simple_minutes(spec, date_str, context=None):
     return minutes, candles_df, source
 
 
-def _compare_live_feed_today(context, symbol, date_str):
+def _compare_live_feed_today(context, symbol, date_str, username=None):
     """Today's 1-minute index bars read the way the live algo `context` (e.g. 'algo_st8') reads them —
     its own ALGO_<KEY>_DATA_PROVIDER chain, 09:15-15:29 — or None when that feed has nothing.
 
@@ -16884,7 +16884,7 @@ def _compare_live_feed_today(context, symbol, date_str):
     replay (Kite) showed it as "live only". The replay must read the candles live decided on."""
     import pandas as pd
     from trading_app.service import multichart_service as mc
-    username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
+    username = username or session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
     try:
         adapter = mc.algo_provider(context, username)
         sym = mc.resolve_symbol(symbol)
@@ -16965,7 +16965,8 @@ def _compare_tmf(lvb, username, date_str):
                            workers=15 if tag == 'fyers' else 8)
     rows = lvb.match(live, lvb.bt_rows_tmf(got['trades']))
     return {'success': True, 'key': 'tmf', 'date': date_str, 'rows': rows, 'summary': lvb.summary(rows),
-            'basis': 'equity', 'warning': got['warning'],
+            'basis': 'equity', 'warning': got['warning'], 'ran': state.get('date') == date_str,
+            'enabled': _v('TMF_ALGO_ENABLED', 'true').lower() != 'false',
             'source': (f"ThirtyMinFakeoutEngine on {tag} 1-minute candles, {got['scanned']} stocks, each on its own "
                        f"combo, out {exit_hour:02d}:{exit_minute:02d}, live's target (session extreme up to the entry)")}
 
@@ -17024,13 +17025,46 @@ def _compare_stock_option(username, sid, price=True):
     with _compare_so_lock:
         for k in [k for k in _compare_so_stacked if k[1] != date_str]:
             _compare_so_stacked.pop(k, None)
-        got = soc.compare(rows, live, now, load_base, lambda s: _compare_live_feed_today('algo_so', s, date_str),
+        got = soc.compare(rows, live, now, load_base, lambda s: _compare_live_feed_today('algo_so', s, date_str, username),
                           price=price_fn if price else None, event_for=None if _eb.allowed().get('so') else _ebf.event_for,
                           sent_at=one.get('sent_at'), enabled=so.settings(username, one['id'])['enabled'],
                           live_why=dict(algo._why) if algo else None, stacked=_compare_so_stacked.setdefault((username, date_str), {}))
     return {'success': True, 'key': f'so{sid}', 'date': date_str, 'rows': got['rows'], 'summary': lvb.summary(got['rows']),
             'basis': 'option' if price else 'index', 'warning': got['warning'],
+            'enabled': so.settings(username, one['id'])['enabled'], 'ran': (state.get('day') or {}).get('date') == date_str,
             'source': f"cpr_stack_engine on the algo's own candles, {got['scanned']} stocks, {got['stacked']} of {len(rows)} strategies with CPRs stacked today"}
+
+
+def _compare_today(key, username, price=True):
+    """One live algo's trades today beside its backtest, as the ⚖ Compare page and the evening check both read it.
+    None = there is no such replay; LookupError = it cannot be read now (a login, candles). No request needed."""
+    from trading_app.service import live_vs_backtest as lvb
+    date_str = datetime.now().strftime('%Y-%m-%d')
+    if key.startswith('st') and key[2:].isdigit() and int(key[2:]) in _ST_SPECS:
+        from trading_app.algo.simple_trader import simple_trader_algo as sb
+        pr = sb.PROFILES[int(key[2:])]
+        spec = pr.spec
+        s = sb.settings(username, pr)
+        state = _compare_read_json(pr.state_file(), {})
+        live = lvb.live_simple(state, date_str)
+        minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}", username=username)
+        got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
+        lvb.attach_minute_ranges(live, minutes, date_str)
+        rows = lvb.before_start(lvb.match(live, lvb.bt_rows_simple(got['trades'])), state)
+        ran = lvb.ran_today(state, date_str)
+        if not ran:
+            rows = lvb.not_running(rows)
+        from trading_app.service.cpr_option_service import lot_size as _lot_size
+        return {'success': True, 'key': key, 'date': date_str, 'rows': rows,
+                'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
+                'symbol': spec.symbol, 'lot': _lot_size(spec.symbol), 'ran': ran, 'enabled': bool(s.get('enabled', True)),
+                'mode': s.get('mode'),
+                'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"}
+    if key == 'tmf':
+        return _compare_tmf(lvb, username, date_str)
+    if key.startswith('so') and key[2:].isdigit():
+        return _compare_stock_option(username, key[2:], price)
+    return None
 
 
 @api_bp.route('/algo/compare-today/<key>', methods=['GET'])
@@ -17042,38 +17076,12 @@ def algo_compare_today(key) -> EndpointResponse:
     logic run on today's candles with that algo's settings (service/live_vs_backtest.py).
     `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18), tmf (30-Min Fakeout) or so<set> (Stock Option).
     `?price=0` skips the option legs (index only, no Breeze request)."""
-    from trading_app.service import live_vs_backtest as lvb
     username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
-    date_str = datetime.now().strftime('%Y-%m-%d')
-    price = request.args.get('price', '1') != '0'
     try:
-        if key.startswith('st') and key[2:].isdigit() and int(key[2:]) in _ST_SPECS:
-            from trading_app.algo.simple_trader import simple_trader_algo as sb
-            pr = sb.PROFILES[int(key[2:])]
-            spec = pr.spec
-            s = sb.settings(username, pr)
-            try:
-                with open(pr.state_file()) as _f:
-                    state = json.load(_f)
-            except Exception:
-                state = {}
-            live = lvb.live_simple(state, date_str)
-            minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}")
-            got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
-            lvb.attach_minute_ranges(live, minutes, date_str)
-            rows = lvb.before_start(lvb.match(live, lvb.bt_rows_simple(got['trades'])), state)
-            if not lvb.ran_today(state, date_str):
-                rows = lvb.not_running(rows)
-            from trading_app.service.cpr_option_service import lot_size as _lot_size
-            return jsonify({'success': True, 'key': key, 'date': date_str, 'rows': rows,
-                            'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
-                            'symbol': spec.symbol, 'lot': _lot_size(spec.symbol),
-                            'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"})
-        if key == 'tmf':
-            return jsonify(_compare_tmf(lvb, username, date_str))
-        if key.startswith('so') and key[2:].isdigit():
-            return jsonify(_compare_stock_option(username, key[2:], price))
-        return jsonify({'success': False, 'error': f'no backtest replay for {key}'}), 404
+        got = _compare_today(key, username, request.args.get('price', '1') != '0')
+        if got is None:
+            return jsonify({'success': False, 'error': f'no backtest replay for {key}'}), 404
+        return jsonify(got)
     except LookupError as e:
         return jsonify({'success': False, 'error': str(e)}), 503
     except Exception as e:

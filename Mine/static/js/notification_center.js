@@ -217,6 +217,8 @@
                 html = renderBigPrint(payload);
             } else if (String(n.category || '').startsWith('tg_call')) {
                 html = renderTgCall(payload);
+            } else if (n.category === 'evening_check') {
+                html = `<pre class="notif-pre">${escapeHtml(payload.text || '')}</pre>`;
             } else {
                 html += renderSignalTable('BUY signals', payload.buy);
                 html += renderSignalTable('SELL signals', payload.sell);
