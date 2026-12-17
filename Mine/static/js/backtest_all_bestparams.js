@@ -329,7 +329,7 @@
             prefix: 'bcf' + combinedN, defs, title: 'Combined — All Find Best Params', basis: 'net', from, to,
             lazy: true, grouped: true, compact: true, cache: true, minReturn: 2.5, runLabel: '▶ Backtest all rows',
             runTitle: 'BACKTEST every ticked row on these dates, each with its own index, timeframe and numbers — a row already backtested on them is read from the cache (the others open with the trades their Find Best Params board priced)',
-            subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ⛏️ Mine: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows runs each as BACKTEST (kept in this browser; 🔄 Recalculate runs them again). ₹ = premium points × lots × lot size.',
+            subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ✅ Success: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows runs each as BACKTEST (kept in this browser; 🔄 Recalculate runs them again). ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_find_best_params.csv',
         });
         combined.open();
@@ -367,7 +367,7 @@
                 ${SIMPLE.length ? `<div id="bafSubsWrap"><b style="font-size:12px;opacity:.7">🎓 SIMPLE TRADER</b><div id="bafSubs" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
                   <label class="bc-chip done" title="Every ticked Simple Trader strategy below"><input type="checkbox" data-g="st" checked><b>All</b></label>
                   ${SIMPLE.map(d => `<label class="bc-chip done" title="${esc(d.name)} — its own Find Best Params on each ticked index"><input type="checkbox" data-sub="${d.id}" checked><b>${esc(d.name.split('.')[0])}</b></label>`).join('')}</div></div>` : ''}
-                <div><b style="font-size:12px;opacity:.7" title="The strategies of the ⛏️ Mine group on the page">⛏️ MINE</b><div id="bafGroups" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+                <div><b style="font-size:12px;opacity:.7" title="The strategies of the ✅ Success group on the page">✅ SUCCESS</b><div id="bafGroups" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
                   ${GROUPS.filter(g => g.key !== 'st').map(g => `<label class="bc-chip done"><input type="checkbox" data-g="${g.key}" checked><b>${esc(g.name)}</b></label>`).join('')}</div></div>
                 <div><b style="font-size:12px;opacity:.7">INDEX</b><div id="bafSyms" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
                   ${SYMBOLS.map(s => `<label class="bc-chip done"><input type="checkbox" data-s="${s}" checked><b>${s}</b></label>`).join('')}</div></div>
@@ -555,7 +555,7 @@
     const btn = anchor.cloneNode(false);
     btn.id = 'btAllBestParamsBtn';
     btn.textContent = '🔎 All Best Params';
-    btn.title = 'Find Best Params for 🎓 Simple Trader 1-7 and ⛏️ Mine (ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators) on NIFTY, BANKNIFTY and SENSEX — then backtest and ⚡ Optimize the rows together';
+    btn.title = 'Find Best Params for 🎓 Simple Trader 1-7 and ✅ Success (ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators) on NIFTY, BANKNIFTY and SENSEX — then backtest and ⚡ Optimize the rows together';
     btn.style.display = '';
     anchor.after(btn);
     btn.addEventListener('click', open);

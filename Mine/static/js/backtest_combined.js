@@ -1539,7 +1539,7 @@ window.BtCache = window.BtCache || (function () {
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
     const isSc = () => !!strat && strat.value === 'second_candle';
     const isCs = () => !!strat && strat.value === 'cpr_stack';          // its own copy of the 🔖 Saved rows (backtest_saved_combined.js)
-    const isStb = () => !!stb && !!group && group.value === 'mine' && !!strat && strat.value === 'st_touch_break';   // its rows sit in ⛏️ Mine since 2026-12-09
+    const isStb = () => !!stb && !!group && group.value === 'success' && !!strat && strat.value === 'st_touch_break';   // listed in ✅ Success since 2026-12-17
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
     const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1

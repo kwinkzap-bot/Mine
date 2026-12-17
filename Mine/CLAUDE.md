@@ -418,6 +418,10 @@ and the Combined popups (All groups, 🔎 All Best Params, 🏆 / ⭐) read `HS_
 BANKNIFTY · SENSEX, from `MINE_LIVE_TABS`) picks the row → `stbApplyRow`. The per-row options are still built unlisted (🏆 / ⭐
 clone them; a cloned row hides the Row box). Saved USE points the merged option at the saved row.
 
+**Moved from ⛏️ Mine to ✅ Success (2026-12-17, the user)**: CPR Stack Reversal, ALL Indicators, ST Touch Break, 3 SuperTrend Touch, Hull
+Suite (`STRATEGY_STATUS` in `backtest.js`; `STB_GROUP` is the group that lists the one ST Touch Break entry, and `isStb` in `backtest_combined.js` must
+name the same one). ⛏️ Mine keeps Candle Breakout, OI Momentum, Index Contribution, RSI VWAP. The page still opens on CPR Stack, so on ✅ Success.
+
 ## 📈 Highest return #1 tab (2026-12-10)
 
 The 18 rows the user ticked on /backtest → 🔎 All Best Params → Combined (2020-01-01 → 2026-12-09, 1 lot, net of brokerage, 4,020

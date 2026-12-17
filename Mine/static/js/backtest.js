@@ -1388,10 +1388,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // strategy, told apart by data-stb-row. It has no plain entry (removed from Mine 2026-11-06).
     // 2026-12-09, the user: "remove the 3 SuperTrend, Hull Suite, All Indicators group and its strategy. ST Touch Break group
     // all option keep it as a strategy inside the Mine group … remove this group too". So no row group is in the box any
-    // more: the 🧲 rows are listed in ⛏️ Mine (after its plain entries), the 🌀 / 🟢 / 🎓 ★ rows in none. Their options are
+    // more: ST Touch Break is one entry in ✅ Success (⛏️ Mine until 2026-12-17), the 🌀 / 🟢 / 🎓 ★ rows in none. Their options are
     // still built — the 🏆 / ⭐ groups clone the 🟢 / 🎓 / 🧲 ones and the Combined popups read the row lists.
     const ROW_GROUP_KEY = {};
     const MINE_GROUP = 'mine';
+    const STB_GROUP = 'success';          // the group that lists 🧲 ST Touch Break (its option is a row option, so it is let through by name)
     const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow || opt.dataset.pf));
     // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "create a backtest group for All-round #1 and Best Score #1
     // and list all the strategy"): the /algo portfolio tabs' sets, in their serial order. Each row is the backtest entry its
@@ -1422,9 +1423,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'triple_st', 'hull_suite', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // st_touch_break = its 🧲 rows
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
-        success: ['option_breakout', 'expiry_breakout'],
+        success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
     };
     // Keep every <option> node around — filtering re-appends from this list, so
@@ -1436,7 +1437,7 @@ document.addEventListener('DOMContentLoaded', function() {
             opt.dataset.stbRow = t.n;
             strategySelect.appendChild(opt);
         });
-        // ⛏️ Mine lists ST Touch Break ONCE (2026-12-09, the user: "ST Touch Break as a strategy name and merge it all into
+        // Its group (STB_GROUP) lists ST Touch Break ONCE (2026-12-09, the user: "ST Touch Break as a strategy name and merge it all into
         // single with options"): this option, whose data-stb-row is the row picked in the form's Row box (#stbRowPick).
         // The per-row options above stay built, unlisted — 🏆 / ⭐ clone them.
         const stbRows = window.MINE_LIVE_TABS || [];
@@ -1561,7 +1562,7 @@ document.addEventListener('DOMContentLoaded', function() {
         _allStrategyOptions
             .filter(opt => pf ? opt.dataset.pf === pf
                 : rowKey ? !!opt.dataset[rowKey] && !opt.dataset.pf
-                : (!isRowOption(opt) || (strategyStatusSelect.value === MINE_GROUP && opt.dataset.stbOne))
+                : (!isRowOption(opt) || (strategyStatusSelect.value === STB_GROUP && opt.dataset.stbOne))
                   && allowed.includes(opt.value))
             .forEach(opt => strategySelect.appendChild(opt));
 
@@ -8398,7 +8399,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (sel && x.strategy && sel.value !== x.strategy) {
                 // Filed under another group: go there first (the 🧲 group, for a Touch Break row).
                 const groups = Object.keys(STRATEGY_STATUS).filter(g => STRATEGY_STATUS[g].includes(x.strategy));
-                const group = groups[0];                       // st_touch_break and hull_suite → ⛏️ Mine
+                const group = groups[0];                       // st_touch_break and hull_suite → ✅ Success
                 if (group && strategyStatusSelect && ![...sel.options].some(o => o.value === x.strategy)) {
                     strategyStatusSelect.value = group;
                     strategyStatusSelect.dispatchEvent(new Event('change', { bubbles: true }));
