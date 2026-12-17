@@ -1351,6 +1351,13 @@ The Active Trade tab on /algo reads every intraday algo: 30-Min Fakeout,
 Simple Trader 1-7 and the portfolio tabs, each through its own `open` / `done` reader in `static/js/algo.js`
 (`_ACTIVE_SOURCES`). The All / Live / Paper filter and the ⚖ Compare button are added from JS, not the template.
 
+**Capital and grouping (2026-12-17)**: a Capital column there and on Stock Option's Open positions, the cards **Capital Needed Now** and **Highest
+Capital Today** (`_capPeak`: most open at one moment, carried-in positions from the start of the day), and both tables grouped by sub-tab (`row.tab`,
+DataGrid's `group`). Entry price × quantity for bought options, share value ÷ 5 for 30-Min Fakeout, **≈ 20 % of the contract for EMA Confluence
+futures (a guess, not the broker's margin)**. They follow All / Live / Paper. Each Stock Option
+tab has its own strip above Open positions: capital now, highest today, highest on any day and **Day by day** (`_soCapDays`, open positions + trade history,
+the tab's own book only; a day with no buy or sell is not listed). Page only. Test: `tests/test_algo_active_capital.py`.
+
 **⚖ Compare** calls `GET /api/algo/compare-today/<key>` (`tmf`, `st<n>`)
 per algo, four at a time. **30-Min Fakeout is replayed on the feed live reads** (`ALGO_TMF_DATA_PROVIDER`, context
 `('algo_tmf', 'backtest')`, since 2026-11-26): on ICICI candles HDFCAMC's 09:15 low read 2,662.3 vs Fyers' 2,657.4 and

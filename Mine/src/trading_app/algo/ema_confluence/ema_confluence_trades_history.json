@@ -1,21 +1,21 @@
 [
   {
-    "symbol": "JINDALSTEL",
-    "direction": "BUY",
+    "symbol": "SUPREMEIND",
+    "direction": "SELL",
     "mode": "paper",
-    "qty": 625,
-    "lot_size": 625,
-    "entry_price": 1127.9,
-    "exit_price": 1090.1,
-    "spot_entry_price": 1121.7,
-    "spot_exit_price": 1087.7,
-    "sl_price": 1089.2,
-    "target_price": 1289.95,
-    "pnl": -23625.0,
-    "reason": "SL",
-    "signal_date": "2026-12-07",
-    "entry_time": "2026-12-08T09:15:53.697227",
-    "exit_time": "2026-12-15T09:34:47.362484",
-    "date": "2026-12-15"
+    "qty": 175,
+    "lot_size": 175,
+    "entry_price": 3197.5,
+    "exit_price": 2952.2,
+    "spot_entry_price": 3466.3,
+    "spot_exit_price": 2945.8,
+    "sl_price": 3581.8,
+    "target_price": 2946.36,
+    "pnl": 42927.5,
+    "reason": "TARGET",
+    "signal_date": "2026-10-22",
+    "entry_time": "2026-11-18T12:00:05.652716",
+    "exit_time": "2026-12-17T09:50:21.215402",
+    "date": "2026-12-17"
   }
 ]

@@ -296,3 +296,30 @@
 
 /* the 🏆 / ⭐ tab bar is hidden (2026-12-08); its Start all / Stop all sit in the strategy header */
 .sbk-setbar[hidden] { display: none !important; }
+
+/* Stock Option tabs: the capital strip under Open positions, and Accounts and limits (2026-12-17) */
+.so-cap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 9px 16px; border-bottom: 1px solid var(--ag-border-sub); }
+.so-cap:empty { display: none; }
+.so-cap-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; font-size: 12px; color: var(--ag-text-2); }
+.so-cap-t b { font-size: 15px; font-weight: 800; color: var(--ag-text); font-variant-numeric: tabular-nums; }
+.so-cap-t small { font-size: 11px; color: var(--ag-text-3); }
+.so-cap > .ag-btn { margin-left: auto; padding: 3px 10px; font-size: 11px; }
+.so-cap-days { flex-basis: 100%; max-height: 260px; overflow: auto; }
+
+.so-set { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: center; padding: 10px 16px; }
+.so-set-k { font-size: 11px; font-weight: 700; color: var(--ag-text-3); }
+.so-set-v { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.so-box { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; padding: 3px 10px; font-size: 12px;
+    color: var(--ag-text-2); background: var(--ag-bg); border: 1px solid var(--ag-border); border-radius: 8px; }
+.so-box label { display: inline-flex; align-items: center; gap: 6px; }
+.so-box b { color: var(--ag-text); font-weight: 600; }
+.so-box small { font-size: 11px; }
+.so-box input[type=number] { width: 50px; height: 24px; box-sizing: border-box; padding: 0 4px; font: inherit; font-weight: 600; text-align: center;
+    color: var(--ag-text); background: var(--ag-surface); border: 1px solid var(--ag-border); border-radius: 6px; }
+.so-box input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--ag-accent); cursor: pointer; }
+.so-tick label, label.so-tick { cursor: pointer; }
+.so-box.on { border-color: var(--ag-accent); background: var(--ag-accent-dim); }
+.so-box.bad { border-color: var(--ag-neg); }
+.so-box.bad small { color: var(--ag-neg); }
+.so-none { font-size: 12px; color: var(--ag-text-3); }
+@media (max-width: 600px) { .so-set { grid-template-columns: minmax(0, 1fr); gap: 4px; } .so-set-v { margin-bottom: 6px; } .so-cap > .ag-btn { margin-left: 0; } }

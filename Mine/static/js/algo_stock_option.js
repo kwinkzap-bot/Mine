@@ -3,7 +3,7 @@
    Reads /api/algo/stock-option/status every 5 s while open. Also gives algo.js its Active Trade readers. */
 'use strict';
 
-let _soTimer = null, _soData = null, _soTrades = [], _soBookSel = 'all', _soFilterSel = 'all';
+let _soTimer = null, _soData = null, _soTrades = [], _soHistSet = null, _soBookSel = 'all', _soFilterSel = 'all';
 const _soEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _soN = v => v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const _soTf = v => v === '60minute' ? '1H' : '5 Min';
@@ -30,7 +30,8 @@ function _soBlank() {           // nothing of the last set stays up while the ne
     const x = (window.SO_SETS || []).find(s => s.id === soCurrentSet());
     _soNameAll(x ? x.name : '…');
     ['soPositions', 'soHistory', 'soAccounts'].forEach(i => { _soEl(i).innerHTML = '<div class="ag-empty">…</div>'; });
-    ['soPosSum', 'soHistSum'].forEach(i => { _soEl(i).textContent = ''; });
+    _soHistSet = null;
+    ['soPosSum', 'soHistSum', 'soCapNow'].forEach(i => { _soEl(i).textContent = ''; });
     _soEl('soModeBadge').textContent = '…';
 }
 /* A set sent, renamed or removed elsewhere: the sub-tabs follow. */
@@ -78,6 +79,7 @@ function _soRender(d) {
     _soEl('soLastUpd').textContent = d.updated ? 'updated ' + d.updated : '';
     _soBox('soLots', s.lots); _soBox('soMaxGap', s.max_gap_pct); _soBox('soRollBefore', s.roll_before);
     _soRenderPositions(d.positions);
+    _soRenderCapNow();
     _soRenderAccounts(d);
     _soRenderRows();
     _soEl('soLog').innerHTML = d.log.slice().reverse().map(l => `<div><b>${_soEsc(l.t)}</b> ${_soEsc(l.text)}</div>`).join('') || '<div>Nothing yet</div>';
@@ -98,6 +100,8 @@ function _soRenderPositions(ps) {
         { key: 'line', label: 'Stop line', format: (v, p) => _soN(v ?? p.sl), tone: () => 'warn' },
         { key: 'target', label: 'Target', format: _soN },
         { key: 'entry_premium', label: 'Entry ₹', format: _soN },
+        { key: 'legs', label: 'Capital', strong: true, title: () => 'Entry price × quantity held, all accounts',
+          format: (v, p) => _capInr(_capOf(p.entry_premium, v.reduce((a, l) => a + l.held, 0))) },
         { key: 'mark', label: 'Now ₹', format: _soN },
         { key: 'legs', label: 'Held', format: v => v.map(a => `${a.name} ${a.held}${a.unconfirmed ? ' ⚠' : ''}`).join(', ') },
         { key: 'pnl', label: 'P&L', strong: true, format: v => v == null ? '…' : DataGrid.inr(v), tone: DataGrid.sign },
@@ -106,13 +110,46 @@ function _soRenderPositions(ps) {
     ] });
 }
 
+// ── Capital: now, and the most open at one moment on each day (open positions + trade history) ──
+// Only the tab's own book: paper money is never added to real money. A position held overnight counts on every day it was open.
+function _soCapDays() {
+    const book = _soData.mode, today = _activeTodayStr(), iso = v => String(v).replace(' ', 'T'), day = v => v.slice(0, 10);
+    const held = [
+        ..._soData.positions.filter(p => p.mode === book).map(p => ({ cap: _capOf(p.entry_premium, p.legs.reduce((a, l) => a + l.held, 0)), from: iso(p.entry_time) })),
+        ..._soTrades.filter(t => t.mode === book).flatMap(t => Object.values(t.legs).map(l => ({ cap: _capOf(l.entry, l.qty), from: iso(l.entry_time), to: iso(l.exit_time) }))),
+    ];
+    const days = [...new Set([today, ...held.flatMap(h => [day(h.from), ...(h.to ? [day(h.to)] : [])])])].sort().reverse();
+    return days.map(d => ({ day: d, ..._capPeak([], held.filter(h => day(h.from) <= d && (!h.to || day(h.to) >= d)).map(h => ({
+        capital: h.cap, entryTime: day(h.from) < d ? d + 'T00:00' : h.from, exitTime: h.to && day(h.to) === d ? h.to : '' }))) }));
+}
+const _soDay = d => new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', weekday: 'short' });
+const _soCapAt = c => !c.peak ? 'no trade' : `${c.open} open ${c.at.endsWith('T00:00') ? 'from the open' : 'at ' + _activeClock(c.at)}`;
+let _soCapOpen = false;
+
+function _soRenderCapNow() {
+    const box = _soEl('soCapNow');
+    if (!_soData || _soHistSet !== soCurrentSet()) { box.innerHTML = ''; return; }
+    const days = _soCapDays(), today = days.find(c => c.day === _activeTodayStr()), top = days.reduce((a, c) => c.peak > a.peak ? c : a);
+    const mine = _soData.positions.filter(p => p.mode === _soData.mode);
+    const now = mine.reduce((a, p) => a + (_capOf(p.entry_premium, p.legs.reduce((x, l) => x + l.held, 0)) || 0), 0);
+    const tile = (l, v, s) => `<div class="so-cap-t"><span>${l}</span><b>${_capInr(v)}</b><small>${s}</small></div>`;
+    box.innerHTML = tile('Capital needed now', now, `${mine.length} open`) + tile('Highest today', today.peak, _soCapAt(today))
+        + tile('Highest on any day', top.peak, top.peak ? `${_soDay(top.day)}, ${_soCapAt(top)}` : 'no trade yet')
+        + `<button type="button" class="ag-btn ag-btn-strikes" aria-expanded="${_soCapOpen}" onclick="_soCapOpen = !_soCapOpen; _soRenderCapNow()">${_soCapOpen ? 'Hide days' : 'Day by day'}</button>`
+        + (_soCapOpen ? `<div class="so-cap-days">${DataGrid.render({ rows: days, columns: [
+            { key: 'day', label: 'Day', strong: true, format: _soDay },
+            { key: 'peak', label: 'Highest capital', strong: true, format: v => _capInr(v) },
+            { key: 'at', label: 'When', format: (_, c) => _soCapAt(c) },
+        ] })}</div>` : '');
+}
+
 function _soRenderAccounts(d) {
     if (_soEl('soAccounts').contains(document.activeElement)) return;       // a lots box being typed in
-    _soEl('soAccounts').innerHTML = d.accounts.length ? d.accounts.map(a => `<div style="display:flex;align-items:center;gap:10px;font-size:12px;padding:4px 0">
-        <label style="display:flex;gap:6px;align-items:center;min-width:220px"><input type="checkbox" ${a.active ? 'checked' : ''} ${!a.active && a.why ? 'disabled' : ''} onchange="_soAccount(${a.instance}, this.checked)"> <b>${_soEsc(a.name)}</b></label>
-        <label>Lots each <input type="number" id="soAcct${a.instance}" min="1" max="10" step="1" value="${a.lots || 1}" style="width:60px" onchange="_soAccountLots(${a.instance}, ${a.active}, this.value)"></label>
-        <span class="${a.why ? 'ag-neg' : ''}" style="color:${a.why ? '' : 'var(--ag-text-3)'}">${a.why ? _soEsc(a.why) : a.active ? (d.mode === 'live' ? 'real orders go here' : 'ready; switch to Live to send orders') : ''}</span></div>`).join('')
-        : '<div class="ag-empty">No Zerodha account is set up</div>';
+    _soEl('soAccounts').innerHTML = d.accounts.length ? d.accounts.map(a => `<div class="so-box so-tick${a.why ? ' bad' : a.active ? ' on' : ''}">
+        <label><input type="checkbox" ${a.active ? 'checked' : ''} ${!a.active && a.why ? 'disabled' : ''} onchange="_soAccount(${a.instance}, this.checked)"> <b>${_soEsc(a.name)}</b></label>
+        <label title="Lots in each trade at this account"><input type="number" id="soAcct${a.instance}" min="1" max="10" step="1" value="${a.lots || 1}" onchange="_soAccountLots(${a.instance}, ${a.active}, this.value)"> lots</label>
+        ${a.why || a.active ? `<small>${a.why ? _soEsc(a.why) : d.mode === 'live' ? 'real orders' : 'ready, not live'}</small>` : ''}</div>`).join('')
+        : '<span class="so-none">No Zerodha account is set up</span>';
 }
 
 const _soRule = p => [`near ${p.near_pct}`, `narrow ${p.narrow_pct}`, `ST ${p.st_period}/${p.st_mult}`, p.rr ? `target ${p.rr} R` : 'no target',
@@ -211,7 +248,7 @@ function _soSetFilter(f) {
 
 function _soFetchHistory() {
     const id = soCurrentSet();
-    return fetch('/api/algo/stock-option/history?set=' + id).then(r => r.json()).then(d => { if (d.success && id === soCurrentSet()) { _soTrades = d.trades; _soRenderHistory(); if (_soData) _soRenderRows(); } }).catch(() => {});
+    return fetch('/api/algo/stock-option/history?set=' + id).then(r => r.json()).then(d => { if (d.success && id === soCurrentSet()) { _soTrades = d.trades; _soHistSet = id; _soRenderHistory(); _soRenderCapNow(); if (_soData) _soRenderRows(); } }).catch(() => {});
 }
 
 function _soSetBook(b) {
@@ -291,6 +328,7 @@ function _soOpen(src, data) {
         label: `${p.set_name} · ${p.symbol} ${_soTf(p.timeframe)}`, mode: p.mode, direction: p.side, instrument: `${p.tsym} × ${a.held}`, account: a.name,
         entrySpot: p.px, liveSpot: p.spot ?? undefined, sl: p.line ?? p.sl, target: p.target, entryPx: p.entry_premium, ltp: p.mark ?? undefined,
         pnl: p.mark ? a.cash + a.held * p.mark : undefined, entryTime: p.entry_time.slice(5, 16),
+        tab: p.set_name, startIso: p.entry_time.replace(' ', 'T'), capital: _capOf(p.entry_premium, a.held),
     })));
 }
 function _soDone(src, t) {
@@ -298,5 +336,6 @@ function _soDone(src, t) {
         label: `${t.set_name} · ${t.symbol} ${_soTf(t.timeframe)}`, mode: t.mode, direction: t.side, instrument: t.tsym, account: a.name,
         entryTime: String(a.entry_time).replace(' ', 'T'), exitTime: String(a.exit_time).replace(' ', 'T'), entryPx: a.entry, exitPx: a.exit,
         pts: a.entry != null && a.exit != null ? +(a.exit - a.entry).toFixed(2) : null, gross: a.pnl, charges: a.charges, reason: t.result,
+        tab: t.set_name, capital: _capOf(a.entry, a.qty),
     }));
 }

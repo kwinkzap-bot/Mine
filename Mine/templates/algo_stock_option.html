@@ -29,20 +29,21 @@
 
     <div class="ag-card">
         <div class="ag-card-hdr"><span class="ag-card-title">Open positions</span><span id="soPosSum" style="margin-left:auto;font-size:12px;font-weight:700"></span></div>
+        <div class="so-cap" id="soCapNow"></div>
         <div id="soPositions"><div class="ag-empty">No open position</div></div>
     </div>
 
     <div class="ag-card">
         <div class="ag-card-hdr"><span class="ag-card-title">Accounts and limits</span>
-            <span style="margin-left:12px;font-size:11px;color:var(--ag-text-3)">Read at every entry, so no restart. Open positions are not changed.</span></div>
-        <div class="ag-card-body">
-            <div id="soAccounts"></div>
-            <div class="str-form" style="margin-top:10px;max-width:640px">
-                <label title="Size of each paper trade">Paper lots <input type="number" id="soLots" min="1" max="10" step="1" onchange="_soSave({lots:+this.value})"></label>
-                <label title="An entry whose option has a wider gap between bid and offer than this is not taken">Max bid–offer gap % <input type="number" id="soMaxGap" min="0.5" max="50" step="0.5" onchange="_soSave({max_gap_pct:+this.value})"></label>
-                <label title="1-hour trades still on near expiry are moved to the next month this many sessions before it. 0 = on expiry day, as the backtest. Brokers ask for delivery margin on stock options in the last sessions before expiry.">Move to next expiry, sessions early <input type="number" id="soRollBefore" min="0" max="5" step="1" onchange="_soSave({roll_before:+this.value})"></label>
+            <span style="margin-left:12px;font-size:11px;color:var(--ag-text-3)">Used from the next entry. Open positions are not changed.</span></div>
+        <div class="so-set">
+            <span class="so-set-k">Accounts</span><div class="so-set-v" id="soAccounts"></div>
+            <span class="so-set-k">Limits</span><div class="so-set-v">
+                <label class="so-box" title="Size of each paper trade">Paper lots <input type="number" id="soLots" min="1" max="10" step="1" onchange="_soSave({lots:+this.value})"></label>
+                <label class="so-box" title="An entry whose option has a wider gap between bid and offer than this is not taken">Max bid–offer gap <input type="number" id="soMaxGap" min="0.5" max="50" step="0.5" onchange="_soSave({max_gap_pct:+this.value})"> %</label>
+                <label class="so-box" title="1-hour trades still on near expiry are moved to the next month this many sessions before it. 0 = on expiry day, as the backtest. Brokers ask for delivery margin on stock options in the last sessions before expiry.">Move to next expiry <input type="number" id="soRollBefore" min="0" max="5" step="1" onchange="_soSave({roll_before:+this.value})"> sessions early</label>
+                <label class="so-box so-tick" title="Skip a stock that another Stock Option tab is already holding. Only positions in the same book count: paper against paper, live against live"><input type="checkbox" id="soSkipHeld" onchange="_soSave({skip_held:this.checked})"> Skip stocks held by another tab</label>
             </div>
-            <label style="display:inline-flex;gap:6px;align-items:center;margin-top:10px;font-size:12px" title="Only positions in the same book count: paper against paper, live against live"><input type="checkbox" id="soSkipHeld" onchange="_soSave({skip_held:this.checked})"> Skip a stock that another Stock Option tab is already holding</label>
         </div>
     </div>
 

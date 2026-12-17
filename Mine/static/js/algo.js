@@ -37,11 +37,44 @@ const _NIFTY_LOT_SIZE = 65;
 // draws. Everything below them reads only those shapes.
 //
 //   open row: {label, mode, direction, instrument, entrySpot, liveSpot, sl,
-//              target, entryPx, ltp, pnl, entryTime}
+//              target, entryPx, ltp, pnl, entryTime, startIso, capital, endIso}
 //   done row: {label, mode, direction, instrument, entryTime, exitTime, sortKey,
-//              entryPx, exitPx, pts, gross, charges, net, tip, reason}
+//              entryPx, exitPx, pts, gross, charges, net, tip, reason, capital}
+//   Both also carry `tab`, the sub-tab they belong to (else the source's own).
 
 const _ACTIVE_LOT = _NIFTY_LOT_SIZE;
+
+// ── Capital: the money a trade ties up while it is open, at its entry price ──
+//   bought option       premium × quantity
+//   30-Min Fakeout      share value ÷ 5, the leverage it sizes with (TMF_EQUITY_LEVERAGE)
+//   EMA Confluence      a future's margin is the broker's and changes daily: ≈ 20 % of the contract, shown with ≈
+const _CAP_LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+const _CAP_MIS_LEVERAGE = 5;
+const _CAP_FUT_MARGIN = 0.20;
+const _capOf = (price, qty, share = 1) => Number(price) > 0 && Number(qty) > 0 ? Number(price) * Number(qty) * share : null;
+// A paper leg has lots and no quantity, so its index's lot size is needed; unknown = no figure rather than a wrong one.
+const _capLeg = (src, l) => _capOf(l.entry, Number(l.qty) || (Number(l.lots) || 1) * (_CAP_LOT[src.symbol] || 0));
+const _capInr = (v, about) => v == null ? '—' : (about ? '≈ ' : '') + '₹' + Math.round(v).toLocaleString('en-IN');
+
+// The most capital open at one moment today. Money a sale gives back can pay for the next buy, so at the same
+// second the exit is counted first. A position carried in from an earlier day counts from the start of today.
+function _capPeak(rows, trades) {
+    const ev = [];
+    const add = (cap, from, to) => {
+        if (!cap || (to && from && to <= from)) return;
+        ev.push([from || '', 1, cap]);
+        if (to) ev.push([to, 0, -cap]);
+    };
+    rows.forEach(r => add(r.capital, r.startIso, r.endIso));
+    trades.forEach(t => add(t.capital, _activeIso(t.entryTime), _activeIso(t.exitTime)));
+    ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
+    let now = 0, n = 0, peak = 0, at = '', open = 0;
+    ev.forEach(([t, isIn, cap]) => {
+        now += cap; n += isIn ? 1 : -1;
+        if (now > peak + 0.005) { peak = now; at = t; open = n; }
+    });
+    return { peak, at, open };
+}
 
 // "12:39" (Simple Trader) or an ISO stamp (TMF) → a sortable
 // local ISO string for today's trades.
@@ -106,7 +139,8 @@ function _tmfOpen(src, data) {
             label: src.label, mode: s.mode || (data && data.mode) || 'live', direction: _activeDir(s.direction),
             instrument: `${sym} × ${s.qty ?? '—'}`, sl: s.sl_level, target: s.target_level,
             entryPx: s.entry_price, ltp: s.ltp, pnl,
-            entryTime: s.entry_time ? _fmtTimeOnly(s.entry_time) : '—',
+            entryTime: s.entry_time ? _fmtTimeOnly(s.entry_time) : '—', startIso: _activeIso(s.entry_time),
+            capital: _capOf(s.entry_price, s.qty, 1 / _CAP_MIS_LEVERAGE),
         };
     });
 }
@@ -122,6 +156,7 @@ function _tmfDone(src, t) {
         pts: t.entry_price != null && t.exit_price != null
             ? +((t.exit_price - t.entry_price) * (short ? -1 : 1)).toFixed(2) : null,
         gross: t.pnl != null ? Number(t.pnl) : null, charges: parts ? parts.total : 0, reason: t.reason,
+        capital: _capOf(t.entry_price, t.qty, 1 / _CAP_MIS_LEVERAGE),
     });
 }
 
@@ -154,7 +189,10 @@ function _legsOpen(src, data) {
                 account: l.name || '—',
                 entryPx: L.entry, ltp: l.open === false ? (l.exit ?? undefined) : (L.ltp ?? undefined),
                 pnl: L.mtm ?? undefined,
-                entryTime: _activeClock(l.entry_time || t.entry_time),
+                entryTime: _activeClock(l.entry_time || t.entry_time), startIso: _activeIso(l.entry_time || t.entry_time),
+                capital: _capLeg(src, l),
+                // sold at this account while another still holds: its money is back
+                endIso: l.open === false ? _activeIso(l.exit_time || t.entry_time) : undefined,
             });
         });
     });
@@ -174,7 +212,7 @@ function _legsDone(src, t) {
             entryTime: l.entry_time || tradeTime, exitTime: l.exit_time || t.exit_time,
             entryPx: L.entry, exitPx: L.exit,
             pts: L.entry != null && L.exit != null ? +(L.exit - L.entry).toFixed(2) : null,
-            gross: t.pnl != null ? Number(t.pnl) : null, charges,
+            gross: t.pnl != null ? Number(t.pnl) : null, charges, capital: _capLeg(src, l),
         }))];
     }
     // The row's own charges when it carries them; else the trade's split by each leg's lots
@@ -190,7 +228,7 @@ function _legsDone(src, t) {
             entryTime: l.entry_time || tradeTime, exitTime: l.exit_time || t.exit_time,
             entryPx: L.entry, exitPx: L.exit,
             pts: L.entry != null && L.exit != null ? +(L.exit - L.entry).toFixed(2) : null,
-            gross: l.pnl != null ? Number(l.pnl) : (L.mtm ?? null), charges,
+            gross: l.pnl != null ? Number(l.pnl) : (L.mtm ?? null), charges, capital: _capLeg(src, l),
         }));
     });
 }
@@ -212,7 +250,8 @@ function _emacOpen(src, data) {
         sl: s.sl_level, target: s.target_level,
         entryPx: s.entry_price, ltp: s.ltp ?? null,
         pnl: s.unrealized_pnl != null ? Number(s.unrealized_pnl) : undefined,
-        entryTime: when(s.entry_time),
+        entryTime: when(s.entry_time), startIso: _activeIso(s.entry_time),
+        capital: _capOf(s.entry_price, s.qty, _CAP_FUT_MARGIN), capAbout: true,
     }));
 }
 
@@ -227,10 +266,12 @@ function _emacDone(src, t) {
         pts: t.entry_price != null && t.exit_price != null
             ? +((t.exit_price - t.entry_price) * (short ? -1 : 1)).toFixed(2) : null,
         gross: t.pnl != null ? Number(t.pnl) : null, charges: parts ? parts.total : 0, reason: t.reason,
+        capital: _capOf(t.entry_price, t.qty, _CAP_FUT_MARGIN), capAbout: true,
     });
 }
 
-// `group` is the Option / Stock group whose Active Trade tab reads the source (default option).
+// `group` is the Option / Stock group whose Active Trade tab reads the source (default option); `tab` the top tab
+// its trades are listed under there (default: its label).
 const _ACTIVE_SOURCES = [
     { label: '30-Min Fakeout', group: 'stock', url: '/api/algo/thirty-min-fakeout/status',
       histUrl: '/api/algo/thirty-min-fakeout/history', open: _tmfOpen, done: _tmfDone },
@@ -239,7 +280,7 @@ const _ACTIVE_SOURCES = [
     { label: 'Stock Option', group: 'sopt', url: '/api/algo/stock-option/status',
       histUrl: '/api/algo/stock-option/history', open: (s, d) => _soOpen(s, d), done: (s, t) => _soDone(s, t) },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
-        label: `Simple Trader ${n}`, url: `/api/algo/simple-trader-${n}/status`,
+        label: `Simple Trader ${n}`, tab: 'Simple Trader', url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
     // ST Touch Break shows the same serial (each index's own, 1-8 / 1-13) and tab name as its /algo sub-tab and its alerts.
     ...(window.MINE_TABS || []).map((m, i) => ({
@@ -254,7 +295,7 @@ const _ACTIVE_SOURCES = [
         label: `ALL Indicators · ${i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
         histUrl: `/api/algo/simple-trader-${m.n}/history`, open: _legsOpen, done: _legsDone })),
     ...(window.PF_SETS || []).flatMap(s => s.tabs.map(m => Object.assign({ pf: s.id, pfTitle: s.title }, m))).map(m => ({
-        label: `${m.pfTitle} · ${m.serial}. ${m.family} · ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
+        label: `${m.pfTitle} · ${m.serial}. ${m.family} · ${m.tab || ''}`.trim(), tab: m.pfTitle, url: `/api/algo/simple-trader-${m.n}/status`,
         histUrl: `/api/algo/simple-trader-${m.n}/history`, open: _legsOpen, done: _legsDone })),
 ];
 
@@ -329,13 +370,14 @@ function _activeFetchAll(btn) {
         const rows = [], todayTrades = [];
         results.forEach(({ src, data, hist }) => {
             // A Simple Trader tab is named for its strategy (status `strategy`).
-            const s = src.simple && data && data.strategy
-                ? Object.assign({}, src, { label: `Simple Trader ${src.simple} · ${data.strategy}` }) : src;
-            try { rows.push(...s.open(s, data)); } catch (e) { console.warn('[active]', s.label, e); }
+            const s = Object.assign({}, src, { symbol: data && data.symbol },
+                src.simple && data && data.strategy ? { label: `Simple Trader ${src.simple} · ${data.strategy}` } : {});
+            const inTab = r => Object.assign({ tab: s.tab || s.label }, r);
+            try { rows.push(...s.open(s, data).map(inTab)); } catch (e) { console.warn('[active]', s.label, e); }
             ((hist && hist.trades) || []).forEach(t => {
                 const d = t.date || (t.entry_time ? String(t.entry_time).slice(0, 10) : '');
                 if (d !== today) return;
-                try { todayTrades.push(...[].concat(s.done(s, t))); } catch (e) { console.warn('[active]', s.label, e); }
+                try { todayTrades.push(...[].concat(s.done(s, t)).map(inTab)); } catch (e) { console.warn('[active]', s.label, e); }
             });
         });
         // Newest exit first.
@@ -363,6 +405,20 @@ const _activeModeCol = {
 };
 const _activeDirCol = { key: 'direction', label: 'Direction', strong: true, tone: d => d === 'BUY' ? 'pos' : 'neg' };
 
+// ── Grouped by sub-tab, in the tab bar's order ──
+function _activeByTab(rows) {
+    const order = [...(window.SO_SETS || []).map(x => x.name), ..._ACTIVE_SOURCES.map(s => s.tab || s.label)];
+    const at = r => { const i = order.indexOf(r.tab); return i < 0 ? order.length : i; };
+    return rows.slice().sort((a, b) => at(a) - at(b) || (a.tab === b.tab ? 0 : String(a.tab).localeCompare(String(b.tab))));
+}
+// The heading says which tab, so the row does not repeat it.
+const _activeNameCol = {
+    key: 'label', label: 'Logic Type', strong: true,
+    format: (v, r) => r.tab && v.startsWith(r.tab + ' · ') ? v.slice(r.tab.length + 3) : v,
+};
+const _activePnlSpan = (name, v) => `<span>${name} <span class="dg-${DataGrid.sign(v)}">${DataGrid.inr(v)}</span></span>`;
+const _capSum = rows => rows.reduce((a, r) => a + (r.endIso ? 0 : r.capital || 0), 0);
+
 function _activeRender(rows) {
     const badge    = document.getElementById('activeBadge');
     const badgeTxt = document.getElementById('activeBadgeText');
@@ -379,10 +435,13 @@ function _activeRender(rows) {
     const ltp = v => v === undefined ? '…' : px(v);
 
     body.innerHTML = DataGrid.render({
-        rows,
+        rows: _activeByTab(rows),
         empty: 'No active trades',
+        group: { by: r => r.tab, head: (tab, g) => `<b>${DataGrid.escape(tab)}</b><span>${g.length} open</span>`
+            + `<span>Capital ${_capInr(_capSum(g), g.some(r => r.capAbout))}</span>`
+            + (g.some(r => r.pnl != null) ? _activePnlSpan('P&amp;L', g.reduce((a, r) => a + (r.pnl || 0), 0)) : '') },
         columns: [
-            { key: 'label', label: 'Logic Type', strong: true },
+            _activeNameCol,
             _activeModeCol,
             _activeDirCol,
             { key: 'instrument', label: 'Instrument' },
@@ -392,6 +451,8 @@ function _activeRender(rows) {
             { label: 'SL Level', tone: 'warn', format: (_, r) => px(r.sl) },
             { label: 'Target',   tone: 'pos',  format: (_, r) => px(r.target) },
             { label: 'Entry ₹',  format: (_, r) => px(r.entryPx) },
+            { label: 'Capital',  strong: true, format: (_, r) => r.endIso ? '—' : _capInr(r.capital, r.capAbout),
+              title: (_, r) => r.capAbout ? 'Estimated: 20 % of the contract value. The broker sets the real margin' : '' },
             { label: 'LTP ₹',    format: (_, r) => ltp(r.ltp) },
             { label: 'P&L (₹)', strong: true,
               format: (_, r) => r.pnl == null ? '…' : DataGrid.inr(r.pnl),
@@ -422,6 +483,8 @@ function _activeRenderPnl(rows, todayTrades) {
     const total  = realised + unrealised;
     const inrFmt = v => (v >= 0 ? '+₹' : '-₹') + Math.abs(Math.round(v)).toLocaleString('en-IN');
 
+    const pk = _capPeak(rows, todayTrades), all = [...rows, ...todayTrades];
+    const unknown = list => { const n = list.filter(r => r.capital == null).length; return n ? `. ${n} trade${n > 1 ? 's' : ''} without a known size not counted` : ''; };
     const tiles = [
         { label: 'Total P&L (₹)',      value: inrFmt(total),      cls: _algoPnlCls(total) },
         { label: 'Realised (₹)',       value: inrFmt(realised),   cls: _algoPnlCls(realised) },
@@ -431,10 +494,15 @@ function _activeRenderPnl(rows, todayTrades) {
         { label: 'Losses',             value: losses, cls: 'ag-neg' },
         { label: 'Open Trades',        value: rows.length },
         { label: 'Charges (₹)',        value: done.length ? '-₹' + Math.round(charges).toLocaleString('en-IN') : '—', cls: done.length ? 'ag-neg' : '' },
+        { label: 'Capital Needed Now', value: _capInr(_capSum(rows), rows.some(r => r.capAbout)),
+          tip: `Money in the ${rows.length} open trade${rows.length === 1 ? '' : 's'}, at entry price${unknown(rows)}` },
+        { label: 'Highest Capital Today', value: _capInr(pk.peak, all.some(r => r.capAbout)),
+          tip: (pk.peak ? `Most money in trades at the same time today: ${pk.open} open ${pk.at.slice(0, 10) === _activeTodayStr() ? 'at ' + _activeClock(pk.at) : 'from the start of the day'}`
+              : 'No trade today') + unknown(all) },
     ];
 
     statsEl.innerHTML = tiles.map(t =>
-        `<div class="ag-stat">
+        `<div class="ag-stat"${t.tip ? ` title="${DataGrid.escape(t.tip)}"` : ''}>
             <span class="ag-stat-label">${t.label}</span>
             <span class="ag-stat-value ${t.cls || ''}">${t.value}</span>
         </div>`
@@ -459,10 +527,13 @@ function _activeRenderHistory(trades) {
         ? trades.length + ' trade' + (trades.length > 1 ? 's' : '') : '';
 
     body.innerHTML = DataGrid.render({
-        rows:  trades,
+        rows:  _activeByTab(trades),
         empty: 'No trades executed today',
+        group: { by: r => r.tab, head: (tab, g) => `<b>${DataGrid.escape(tab)}</b><span>${g.length} trade${g.length > 1 ? 's' : ''}</span>`
+            + `<span>${g.filter(t => t.net != null && t.net >= 0).length} won</span>`
+            + _activePnlSpan('Net P&amp;L', g.reduce((a, t) => a + (t.net || 0), 0)) },
         columns: [
-            { key: 'label',     label: 'Logic Type', strong: true },
+            _activeNameCol,
             _activeModeCol,
             _activeDirCol,
             { key: 'instrument', label: 'Instrument' },

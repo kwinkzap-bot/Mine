@@ -235,6 +235,21 @@ body {
     border-top: 4.5px solid currentColor;
 }
 
+/* Group heading — one full-width row above the rows it names. */
+.dg-table .dg-group-td {
+    padding: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dg-text-2);
+    background: var(--dg-bg);
+    border-bottom: 1px solid var(--dg-border);
+    white-space: nowrap;
+}
+.dg-group-td b { color: var(--dg-text); font-weight: 800; margin-right: 10px; }
+.dg-group-td span { margin-right: 14px; }
+.dg-group-td .dg-pos { color: var(--dg-pos); }
+.dg-group-td .dg-neg { color: var(--dg-neg); }
+
 /* Footer totals row — a sticky-to-bottom summary line. */
 .dg-table .dg-foot-td {
     font-size: 11px;

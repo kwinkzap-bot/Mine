@@ -61,6 +61,11 @@
      foot     Array of {label, colspan?, align?, tone?, cellClass?} — a single
               totals row rendered in <tfoot>. `label` is raw HTML (not
               escaped): callers must escape their own interpolations.
+     group    {by: (row) => key, head: (key, rows) => HTML string} — a full-width
+              heading row above each run of rows with the same key. Pass rows
+              already in group order; `head` is raw HTML, escape your own
+              interpolations. For `render`/`mount`: a click-to-sort would
+              scatter the groups.
      detail   (row, index) => HTML string, or falsy for rows that have none.
               Renders a full-width row directly beneath its own row, hidden
               until that row is clicked — for a breakdown that is too big for
@@ -279,6 +284,14 @@
             return `<th class="${cls.join(' ')}"${attrs}>${escape(c.label ?? '')}</th>`;
         }).join('');
 
+        const groupHead = (row, i) => {
+            if (!opts.group) return '';
+            const key = opts.group.by(row);
+            if (i && opts.group.by(rows[i - 1]) === key) return '';
+            return `<tr class="dg-group-tr"><td class="dg-group-td" colspan="${columns.length}">` +
+                   opts.group.head(key, rows.filter(r => opts.group.by(r) === key)) + `</td></tr>`;
+        };
+
         const body = rows.map((row, i) => {
             const cls   = opts.rowClass ? opts.rowClass(row, i) : '';
             const attrs = opts.rowAttrs ? opts.rowAttrs(row, i) : '';
@@ -290,7 +303,7 @@
                 classes.push('dg-tr--expandable');
                 rowAttrs += ` data-dg-detail="${i}" role="button" tabindex="0" aria-expanded="false"`;
             }
-            const tr = `<tr${classes.length ? ` class="${classes.join(' ')}"` : ''}${rowAttrs}>` +
+            const tr = groupHead(row, i) + `<tr${classes.length ? ` class="${classes.join(' ')}"` : ''}${rowAttrs}>` +
                        columns.map(c => cell(c, row, i)).join('') +
                        `</tr>`;
             if (!detail) return tr;

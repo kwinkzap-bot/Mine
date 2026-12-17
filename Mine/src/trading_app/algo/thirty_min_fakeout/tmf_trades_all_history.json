@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "RVNL",
+    "direction": "BUY",
+    "qty": 2781,
+    "entry_price": 179.82,
+    "exit_price": 181.43,
+    "sl_price": 178.64,
+    "target_price": 181.43,
+    "pnl": 4477.41,
+    "reason": "Target Hit",
+    "entry_time": "2026-12-17T10:48:21.259458",
+    "exit_time": "2026-12-17T11:13:09.088672",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-17"
+  },
+  {
     "symbol": "TORNTPHARM",
     "direction": "SELL",
     "qty": 96,
