@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "minute_candles")
 _TAIL_REFRESH_TTL_SEC = 900   # only re-hit the provider for "today" once per 15 min
+_DAY_SETTLED = pd.Timedelta(hours=15, minutes=45)     # a day read after this is whole (stocks trade to 15:40)
 
 _mem: Dict[str, Dict] = {}
 _mem_lock = threading.Lock()
@@ -186,14 +187,21 @@ def get_minute_history(provider, token, symbol: str, start_date: str, end_date: 
             # `end >= today` half of this condition is what actually lets
             # a same-day request keep re-checking staleness all day.
             last_bar_date = entry["df"].index[-1].normalize() if not entry["df"].empty else None
-            if last_bar_date is None or last_bar_date < end or end >= today:
+            # A newest day saved before its own close is a half day: whoever read it mid-session froze it there, and
+            # the next morning asked only up to that day, so it passed for settled. 17 Dec 2026: the Stock Option algo
+            # read 16 Dec as it stood near noon (a Combined backtest had), and took ZYDUSLIFE, NMDC and KEI trades
+            # its own backtest does not have.
+            half_day = (last_bar_date is not None and last_bar_date < today and end >= last_bar_date
+                        and entry["updated_at"] < last_bar_date + _DAY_SETTLED)
+            if last_bar_date is None or last_bar_date < end or end >= today or half_day:
                 need_tail = True
                 if last_bar_date is not None and last_bar_date >= today:
                     need_tail = (now - entry["updated_at"]).total_seconds() > _TAIL_REFRESH_TTL_SEC
                 if need_tail:
                     tail_start = (last_bar_date - pd.Timedelta(days=1)) if last_bar_date is not None else start
                     fetched = _fetch(provider, token, tail_start.strftime('%Y-%m-%d'), end_date)
-                    entry["updated_at"] = now
+                    if fetched is not None or not half_day:
+                        entry["updated_at"] = now          # a failed read must not mark the half day as whole
                     if fetched is not None:
                         entry["df"] = _merge(entry["df"], fetched)
                     changed = True

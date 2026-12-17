@@ -377,6 +377,8 @@ class StockOptionAlgo:
             raise RuntimeError('no candles stored')
         if minutes.index[-1].date().isoformat() < last:
             raise RuntimeError(f'candles end on {minutes.index[-1].date()}, not {last}')
+        if minutes.index[-1].strftime('%H:%M') < '15:14':          # Zerodha's stock minutes end there, Fyers' later
+            raise RuntimeError(f'candles of {last} stop at {minutes.index[-1]:%H:%M}')
         return eng.frame(minutes)
 
     def _send_order(self, instance: int, symbol: str, tsym: str, action: str, qty: int, price: float, tag: str) -> Dict[str, Any]:

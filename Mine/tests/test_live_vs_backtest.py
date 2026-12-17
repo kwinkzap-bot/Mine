@@ -347,3 +347,14 @@ def test_a_close_decided_entry_says_how_late_its_order_was():
     assert lag(break_start=840) is None                               # a level can be crossed at any second
     assert lag(late=True) is None                                     # found after a restart
     assert lag(legs={'0': {'qty': 30, 'entry': 515.05}}) is None      # an old leg without the order's seconds
+
+
+def test_future_candles_without_volume_still_make_bars():
+    """2026-12-17: Compare said "Column(s) ['volume'] do not exist" for every strategy on the NIFTY future."""
+    import pandas as pd
+    from trading_app.app.routes import api
+    idx = pd.date_range('2026-12-17 09:15', periods=6, freq='min')
+    m = pd.DataFrame({'open': range(6), 'high': range(1, 7), 'low': range(6), 'close': range(1, 7)}, index=idx, dtype=float)
+    bars, n = api._sbr_bars(m, '3minute', '2026-12-17')
+    assert n == 2 and list(bars.columns) == ['date', 'open', 'high', 'low', 'close'] and list(bars['close']) == [3, 6]
+    assert list(api._sbr_bars(m.assign(volume=2.0), '3minute', '2026-12-17')[0]['volume']) == [6, 6]

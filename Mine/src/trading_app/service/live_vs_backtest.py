@@ -14,6 +14,7 @@ Backtest-page run uses, built the way the live thread builds it —
   ``TMF_SYMBOL_DEFAULTS`` combo and the live cutoff, on its 1-minute bars — with
   ``target_rule='to_entry'``, the live target (the session extreme up to the entry), since the
   Backtest page's full-session target is hindsight and would differ on every trade by design.
+* **Stock Option sets**: ``service/stock_option_compare.py``, which pairs through ``match`` here.
 
 The data loaders are the caller's (the route hands in the /backtest loaders), so this module
 runs on whatever the Backtest page would read and is tested without a broker.
@@ -274,8 +275,8 @@ def _norm_reason(r: Any) -> str:
     return s
 
 
-def _in_range(px: Any, rng: Optional[List[float]]) -> bool:
-    return bool(rng) and rng[0] - INDEX_TOL <= float(px) <= rng[1] + INDEX_TOL
+def _in_range(px: Any, rng: Optional[List[float]], tol: float = INDEX_TOL) -> bool:
+    return bool(rng) and rng[0] - tol <= float(px) <= rng[1] + tol
 
 
 def _unwatched(lv: Dict[str, Any]) -> bool:
@@ -288,6 +289,8 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     # A stock row carries its own tolerance (a share of its price) and reads 'Price', not 'Index'.
     px_tol = lv.get('px_tol') or bt.get('px_tol')
+    # ... and a stock option's premium its own (Stock Option: ₹1 to ₹640 a share), else the index options' 2 points.
+    prem_tol = lv.get('prem_tol') or bt.get('prem_tol') or PREMIUM_TOL
     for key, label, kind in _FIELDS:
         if px_tol and kind == 'index':
             label = label.replace('Index', 'Price')
@@ -300,9 +303,10 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
                 out.append({'field': label, 'live': a, 'backtest': b, 'gap': f'{gap} min'})
         elif kind in ('index', 'premium'):
             gap = float(a) - float(b)
-            if abs(gap) > ((px_tol or INDEX_TOL) if kind == 'index' else PREMIUM_TOL):
+            if abs(gap) > ((px_tol or INDEX_TOL) if kind == 'index' else prem_tol):
                 d = {'field': label, 'live': a, 'backtest': b, 'gap': round(gap, 2)}
-                if kind == 'index' and not px_tol:
+                # A stock row only when its minutes were read (Stock Option; 30-Min Fakeout's carry none).
+                if kind == 'index' and (not px_tol or lv.get('entry_range' if key == 'index_entry' else 'exit_range')):
                     t_key = 'entry_time' if key == 'index_entry' else 'exit_time'
                     ta, tb = _mins(_hhmm(lv.get(t_key)) or lv.get(t_key)), _mins(_hhmm(bt.get(t_key)) or bt.get(t_key))
                     same_min = ta is not None and tb is not None and abs(ta - tb) <= TIME_TOL_MIN
@@ -312,7 +316,7 @@ def _diffs(lv: Dict[str, Any], bt: Dict[str, Any]) -> List[Dict[str, Any]]:
                     # minute: the same decision, seconds into a fast minute. 10 Dec 2026, Simple Trader 6
                     # (SENSEX): the backtest buys the 09:29 close, 84,732; the 09:30 minute ran 84,732 ->
                     # 84,805 and live's order went out 6 s into it at 84,774 (the CE 523.75 -> 564.6).
-                    elif same_min and _in_range(a, lv.get('entry_range' if key == 'index_entry' else 'exit_range')):
+                    elif same_min and _in_range(a, lv.get('entry_range' if key == 'index_entry' else 'exit_range'), px_tol or INDEX_TOL):
                         d['fill'] = True
                     # A premium stop ('Stop Loss') is decided on the option, not the index: hit at the same
                     # minute on both sides, where the index stood is incidental — 3 Dec 2026, Simple Trader

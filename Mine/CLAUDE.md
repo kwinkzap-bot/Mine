@@ -1773,9 +1773,19 @@ of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the
   ① + ②, `capitalOf` / `totalOf` in backtest_saved_combined.js, × the lots in use), sent with the set and kept in its JSON; a set sent without it is worked
   out on /algo from this browser's `BtCache` (`BtSavedCombined.capital`, only strategies whose trades still match, net within 10 %) and, when all do, saved (`action: 'capital'`).
 * The sub-tab reads **📈 CPR Stack · HR #1** (HR = highest return; was "Highest return #1", renamed the same day).
-* Not covered: ⚖ Compare, 💰 Capital, 🧾 Brokers (the tab has its own accounts card). Most of a 📈 set's backtest prices are estimates (≈).
+* Not covered: 💰 Capital, 🧾 Brokers (the tab has its own accounts card). Most of a 📈 set's backtest prices are estimates (≈).
 
-Tests: `tests/test_stock_option_algo.py`.
+* **Half days in the candle store (2026-12-17)**: `get_minute_history` treated a day last read mid-session as settled, so at 08:45 the algo read 16 Dec as it
+  stood near noon (a Combined backtest had read 40 stocks then) and took ZYDUSLIFE, NMDC and KEI, which its backtest does not have, and left INDIGO a candle
+  late. A newest day saved before its own 15:45 is now read again (`half_day`; a failed read leaves it marked), and `_load_base` refuses a day ending before
+  15:14. Every backtest ending on such a day had the same fault. Tests: `tests/test_minute_store_half_day.py`.
+
+* **⚖ Compare (2026-12-17)**: the button had no Stock Option key, so it opened an empty "0 algos" card. Now key `so<set id>` → `service/stock_option_compare.py`:
+  `cpr_stack_engine.run` per strategy on the algo's own feed through the live `eng.View`; a carried position is replayed from its entry day; paired per strategy
+  and entry day; price tolerance 0.1 %, premium 1 %; ₹ at the stock's own lot. 8-13 s a set. First run, 17 Dec: 11 match, 2 fill, 3 logic, 3 live only; all six
+  mismatches are reproduced by cutting 16 Dec's candles short (the half-day store fault above). Tabs with nothing to compare (Option Selling) now say so.
+
+Tests: `tests/test_stock_option_algo.py`, `tests/test_stock_option_compare.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)
 

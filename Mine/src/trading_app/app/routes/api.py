@@ -5532,7 +5532,9 @@ def _sbr_bars(minutes, interval, start_date_str, warmup_days=None):
     key = (minutes.index - anchor).floor(f'{mins}min') + anchor
     bars = minutes.groupby(key).agg(open=('open', 'first'), high=('high', 'max'),
                                     low=('low', 'min'), close=('close', 'last'),
-                                    volume=('volume', 'sum')).dropna(subset=['open', 'close'])
+                                    # the continuous NIFTY future (Simple Trader 4 / 5 in ⚖ Compare) carries no volume
+                                    **({'volume': ('volume', 'sum')} if 'volume' in minutes.columns else {})
+                                    ).dropna(subset=['open', 'close'])
     bars.index.name = 'date'
     candles_df = bars.reset_index()
     n_bars = int((bars.index >= pd.Timestamp(start_date_str)).sum())
@@ -16968,6 +16970,69 @@ def _compare_tmf(lvb, username, date_str):
                        f"combo, out {exit_hour:02d}:{exit_minute:02d}, live's target (session extreme up to the entry)")}
 
 
+_compare_so_stacked: dict = {}                     # (user, day) → {strategy: None when its CPRs are stacked, else why not}
+_compare_so_lock = threading.Lock()
+
+
+def _compare_stock_option(username, sid, price=True):
+    """One Stock Option sub-tab (a CPR Stack set): service/stock_option_compare.py on the candles that algo reads. One set at a
+    time: each looks at up to 200 stocks' stored minutes the first time in a day, after that only at the stacked ones."""
+    from trading_app.algo.stock_option import stock_option_algo as so
+    from trading_app.app.utils import event_blackout as _eb
+    from trading_app.app.utils.trading_calendar import previous_trading_day
+    from trading_app.service import live_vs_backtest as lvb, stock_option_compare as soc, stock_option_set as sos
+    cse, eng = so.eng.cse, so.eng
+    one = sos.get(username, sid)
+    now = so._now().replace(tzinfo=None)
+    today, date_str = now.date(), now.strftime('%Y-%m-%d')
+    if get_fyers_adapter() is None:
+        raise LookupError('Fyers is not logged in — the backtest reads its candles')
+    algo = so.get_instance(username)
+    state = algo.state if algo else so.load_state()
+    rows = [r for r in sos.rows(username) if r['set'] == one['id']]
+    live = soc.live_rows(list((state.get('positions') or {}).values()), so.load_history(), state.get('day') or {}, rows, one['id'], date_str)
+    reader = so.StockOptionAlgo(username)          # never started: only its candle reader is used
+    last = previous_trading_day(today).isoformat()
+
+    def load_base(symbol, since):
+        if since >= date_str:
+            return reader._load_base(symbol, today)
+        fy = get_fyers_adapter()
+        m, _junk = _sbr_load_minutes(fy, _sp_instrument_token(fy, symbol), symbol, since, last, eng.WARMUP_DAYS, False)
+        if m is None or m.empty:
+            raise LookupError('no candles stored')
+        return eng.frame(m)
+
+    ahead = soc.future_sessions(today)
+
+    def price_fn(symbol, timeframe, trades, minutes):
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+        legs, cal = [dict(t, _k=n) for n, t in enumerate(trades)], sorted(set(minutes.index.date) | set(ahead))
+        # A trade still held is priced at the last candle closed, only to learn its entry premium.
+        for t in legs:
+            if t['open']:
+                t['exit_time'] = min(t['exit_time'], now.strftime('%Y-%m-%d %H:%M:00'))
+        if timeframe in cse.POSITIONAL_TF:
+            from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
+            got, info = attach_positional_legs(symbol, legs, _tst_premium(symbol), calendar=cal, min_sessions=cse.POSITIONAL_MIN_SESSIONS)
+        else:
+            got, info = attach_option_legs(symbol, legs, _tst_premium(symbol), cse.INTERVALS[timeframe], calendar=cal,
+                                           index_minutes=minutes)
+        by = {t['_k']: t for t in got}
+        return [by.get(n, t) for n, t in enumerate(trades)], int(info.get('lot') or _cs_lot(symbol))
+
+    with _compare_so_lock:
+        for k in [k for k in _compare_so_stacked if k[1] != date_str]:
+            _compare_so_stacked.pop(k, None)
+        got = soc.compare(rows, live, now, load_base, lambda s: _compare_live_feed_today('algo_so', s, date_str),
+                          price=price_fn if price else None, event_for=None if _eb.allowed().get('so') else _ebf.event_for,
+                          sent_at=one.get('sent_at'), enabled=so.settings(username, one['id'])['enabled'],
+                          live_why=dict(algo._why) if algo else None, stacked=_compare_so_stacked.setdefault((username, date_str), {}))
+    return {'success': True, 'key': f'so{sid}', 'date': date_str, 'rows': got['rows'], 'summary': lvb.summary(got['rows']),
+            'basis': 'option' if price else 'index', 'warning': got['warning'],
+            'source': f"cpr_stack_engine on the algo's own candles, {got['scanned']} stocks, {got['stacked']} of {len(rows)} strategies with CPRs stacked today"}
+
+
 @api_bp.route('/algo/compare-today/<key>', methods=['GET'])
 @csrf.exempt
 @limiter.exempt
@@ -16975,7 +17040,7 @@ def _compare_tmf(lvb, username, date_str):
 def algo_compare_today(key) -> EndpointResponse:
     """The Active Trade tab's ⚖ Compare: one live algo's trades today beside the Backtest page's
     logic run on today's candles with that algo's settings (service/live_vs_backtest.py).
-    `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18) or tmf (30-Min Fakeout).
+    `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18), tmf (30-Min Fakeout) or so<set> (Stock Option).
     `?price=0` skips the option legs (index only, no Breeze request)."""
     from trading_app.service import live_vs_backtest as lvb
     username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
@@ -17006,6 +17071,8 @@ def algo_compare_today(key) -> EndpointResponse:
                             'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"})
         if key == 'tmf':
             return jsonify(_compare_tmf(lvb, username, date_str))
+        if key.startswith('so') and key[2:].isdigit():
+            return jsonify(_compare_stock_option(username, key[2:], price))
         return jsonify({'success': False, 'error': f'no backtest replay for {key}'}), 404
     except LookupError as e:
         return jsonify({'success': False, 'error': str(e)}), 503

@@ -560,9 +560,10 @@ function _activeRenderHistory(trades) {
 // GET /api/algo/compare-today/<key> per algo (service/live_vs_backtest.py): the algo's own
 // backtest engine, built with the live settings, run on today's candles, paired with what live
 // did. 30-Min Fakeout is per stock (basis 'equity': ₹ = points × the leg's own qty).
-const _CMP_KEYS = () => _CMP_ALL_KEYS().filter(k => (k.key === 'tmf' ? 'stock' : algoGroupOf(k.key)) === _algoGroup);
+const _CMP_KEYS = () => _CMP_ALL_KEYS().filter(k => (k.key === 'tmf' ? 'stock' : k.so ? 'sopt' : algoGroupOf(k.key)) === _algoGroup);
 const _CMP_ALL_KEYS = () => [
     { key: 'tmf', label: '30-Min Fakeout' },
+    ...(window.SO_SETS || []).map(x => ({ key: 'so' + x.id, label: x.name, so: 1 })),
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ key: 'st' + n, label: `Simple Trader ${n}` })),
     ...(window.MINE_TABS || []).map((m, i) =>
         ({ key: 'st' + m.n, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
@@ -629,7 +630,8 @@ async function activeCompare(btn) {
             + `<span style="margin-left:14px;font-size:12px" title="1 lot per trade, before charges">${_cmpPnlHtml(tot, true)}</span>`
             + ((tot.live.ch || tot.bt.ch) ? `<span style="margin-left:10px;font-size:12px" title="Net of round-trip Zerodha charges on the same lot — the Executed Trades table's Net P&amp;L (Bro) basis">· after charges ${_cmpPnlHtml(_cmpNet(tot), true)}</span>` : '')
             + (pts && (pts.live.v || pts.bt.v) ? `<span style="font-size:12px;opacity:.85"> · index ${_cmpPnlHtml(pts, true)}</span>` : '');
-        body.innerHTML = _cmpRender(keys, results);
+        body.innerHTML = keys.length ? _cmpRender(keys, results)
+            : '<div style="padding:6px 0;font-size:13px">No algo on this tab can be compared with its backtest yet.</div>';
     };
     draw();
     // Four at a time: each one runs an engine and may price option legs through Breeze.
@@ -665,6 +667,8 @@ function _cmpPnl(k, r) {
         if (!t) return null;
         if (eq) return t.index_entry != null && t.index_exit != null && t.qty
             ? (t.index_exit - t.index_entry) * (t.side === 'SELL' ? -1 : 1) * t.qty : null;
+        // A stock option names its own lot, and its points over every contract it was rolled through.
+        if (opt && t.lot) return t.points != null ? t.points * t.lot : null;
         if (opt) return t.entry_premium != null && t.exit_premium != null
             ? (t.exit_premium - t.entry_premium) * lot : null;
         if (t.index_entry == null || t.index_exit == null) return null;
@@ -739,7 +743,7 @@ function _cmpRender(keys, results) {
     return `<div style="margin:4px 0 10px">${Object.entries(tally).filter(([s, n]) => n || s !== 'not_running').map(([s, n]) => chip(n, s)).join('')}</div>`
         + blocks.join('')
         + (errors.length ? `<div style="color:var(--ag-neg);font-size:12px;padding:4px 0">Could not compare — ${errors.join(' · ')}</div>` : '')
-        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, exit reason), only the prices apart: the backtest books the candle's close, live's market order fills seconds into the next minute. <b>Not running</b> = the algo was started after that setup; left out of the header totals. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts counts as the same.</div>`;
+        + `<div style="font-size:11px;opacity:.7;padding-top:6px">Each cell reads live, then <span style="opacity:.55">/ backtest</span> where the two differ. <b>Fill differs</b> = same trade (side, minutes, exit reason), only the prices apart: the backtest books the candle's close, live's market order fills seconds into the next minute. <b>Not running</b> = the algo was started after that setup; left out of the header totals. Each algo's P&L (right) is 1 lot per trade after charges — the Executed Trades table's Net P&L (Bro), on each algo's own charge rule (gross and charges on hover); the header shows the total before and after charges. 30-Min Fakeout is per stock at each leg's own quantity, on live's target (the session high/low up to the entry — the Backtest page's full-session target is hindsight); a price under 0.1 % apart counts as the same. A difference under 1 min, 3 index pts or 2 premium pts (Stock Option: 1 % of the premium) counts as the same.</div>`;
 }
 
 function _cmpBlock(k, r) {
@@ -758,20 +762,23 @@ function _cmpBlock(k, r) {
         ? 'Live was not running at this setup (started or restarted later) — not a mismatch'
         : x.diffs.length
         ? lag(x) + x.diffs.map(d => `${d.field}: ${d.live} vs ${d.backtest}${d.gap != null ? ` (${d.gap})` : ''}`).join('; ')
+        : x.note ? x.note
         : x.status === 'match' ? '—'
         : x.status === 'live_only' ? 'Backtest took no trade near this entry'
         : x.status === 'backtest_only' ? 'Live took no trade here'
         : x.status === 'not_running' ? 'The live algo was not running then (started later, or off)' : '';
-    const eq = r.basis === 'equity';
+    const eq = r.basis === 'equity', stock = eq || k.so;
+    // A position carried in from an earlier day says which.
+    const when = (day, at) => day && day !== r.date ? `${day.slice(8)}/${day.slice(5, 7)} ${at}` : at;
     const head = [
         { key: 'status', label: 'Status', format: v => _CMP_STATUS[v][0], badge: v => _CMP_STATUS[v][1] },
-        ...(eq ? [{ label: 'Stock', strong: true, format: (_, x) => (x.live || x.backtest).symbol }] : []),
+        ...(stock ? [{ label: 'Stock', strong: true, format: (_, x) => (x.live || x.backtest).symbol }] : []),
         { label: 'Side', strong: true, format: (_, x) => (x.live || x.backtest).side,
           tone: (_, x) => (x.live || x.backtest).side === 'BUY' ? 'pos' : 'neg' },
-        { label: 'Entry',     render: pair(t => t && t.entry_time) },
-        { label: 'Exit',      render: pair(t => t && t.exit_time) },
-        { label: eq ? 'Price In' : 'Index In',   render: pair(t => t && t.index_entry, n2) },
-        { label: eq ? 'Price Out' : 'Index Out', render: pair(t => t && t.index_exit, n2) },
+        { label: 'Entry',     render: pair(t => t && t.entry_time && when(t.day, t.entry_time)) },
+        { label: 'Exit',      render: pair(t => t && t.exit_time && when(t.exit_day, t.exit_time)) },
+        { label: stock ? 'Price In' : 'Index In',   render: pair(t => t && t.index_entry, n2) },
+        { label: stock ? 'Price Out' : 'Index Out', render: pair(t => t && t.index_exit, n2) },
     ];
     const tail = eq ? [
         { label: 'SL',     render: pair(t => t && t.sl, n2) },
