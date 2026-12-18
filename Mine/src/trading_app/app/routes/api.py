@@ -11856,7 +11856,13 @@ def backtest_combined_list_api() -> EndpointResponse:
     from trading_app.service import combined_strategies as cst
     user = session['username']
     try:
-        return jsonify({'success': True, **cst.get(user)})
+        data = cst.get(user)
+        try:
+            live = cst.live_sets(user, data.get('items') or [])
+        except Exception as e:      # noqa: BLE001 — the list still opens, without the Live algo picker
+            logger.warning(f'[backtest combined list] live sets: {e}')
+            live = []
+        return jsonify({'success': True, **data, 'live_sets': live})
     except Exception as e:
         logger.error(f'[backtest combined list] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500

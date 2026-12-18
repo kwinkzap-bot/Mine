@@ -70,3 +70,28 @@ def test_a_stock_run_does_not_keep_its_candles_in_memory(monkeypatch):
     assert len(api._sbr_load_bars(*args, retain=False)[0]) == 375 and mcs._mem == {}
     api._sbr_load_bars(*args)
     assert list(mcs._mem) == ['fyers_SBIN']
+
+
+def test_live_sets_name_the_rows_each_stock_option_sub_tab_runs(monkeypatch):
+    """The Live algo picker (2026-12-18): a set's rows are found by the settings the popup would send for them."""
+    from trading_app.service import stock_option_set as sos
+
+    def item(key, symbol, tf, near):
+        return {'key': key, 'symbol': symbol, 'params': {'timeframe': tf, 'entry_rule': 'break', 'near_pct': near,
+                'narrow_pct': 0.5, 'exclude_more': False, 'tol_pct': 0, 'direction': 'sell', 'st_agree': True,
+                'st_period': 10, 'st_mult': 3, 'rr': 1.5, 'max_trades': 1, 'net': 123, 'lots': 1}}
+
+    items = [item('a', 'SBIN', '5minute', 0.1), item('b', 'SBIN', '60minute', 0.1), item('c', 'TCS', '5minute', 0.25)]
+
+    def sent(x):        # what 🚀 Send to live algo posts for a row
+        p = {k: x['params'][k] for k in cst.SENT_PARAMS}
+        return sos.clean({'symbol': x['symbol'], 'timeframe': p['timeframe'], 'params': {**p, **cst.SENT_WINDOW}})
+
+    other = sos.clean({'symbol': 'INFY', 'timeframe': '5minute', 'params': {}})
+    monkeypatch.setattr(sos, 'sets', lambda user: [
+        {'id': '1', 'name': 'CPR Stack · HR #1', 'rows': [sent(items[0]), sent(items[2]), other]},
+        {'id': '2', 'name': 'CPR Stack · HN #1', 'rows': [sent(items[1])]},
+        {'id': '3', 'name': 'empty', 'rows': []}])
+    got = cst.live_sets('Mine', items)
+    assert [(s['name'], s['keys'], s['count']) for s in got] == [
+        ('CPR Stack · HR #1', ['a', 'c'], 3), ('CPR Stack · HN #1', ['b'], 1)]

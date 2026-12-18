@@ -53,7 +53,7 @@ across days, as on a chart.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date as _date
+from datetime import date as _date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -443,6 +443,7 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
     days = sorted({_date.fromisoformat(t['entry_time'][:10]) for t in work}
                   | {_date.fromisoformat(t['exit_time'][:10]) for t in work})
     cal = sorted(set(calendar)) if calendar else cos._trading_days(symbol, days[0], days[-1])
+    last_session = max(cal)
     from trading_app.Backtest.st_bb_rsi_engine import _listed_expiries
     cal = sorted(set(cal) | set(_listed_expiries(symbol, max(cal))))
 
@@ -450,8 +451,16 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
         d_in = _date.fromisoformat(t['entry_time'][:10])
         d_out = _date.fromisoformat(t['exit_time'][:10])
         side = 'SELL' if t.get('type') == 'Short' else 'BUY'
-        ahead = [d for d in cal if d >= d_in]
-        anchor = ahead[min(min_sessions, len(ahead) - 1)] if ahead else d_in
+        ahead = [d for d in cal if d >= d_in and d <= last_session]
+        # Past the last known session the calendar holds only the listed expiries, so counting sessions there
+        # counted EXPIRIES: an entry on the data's last day (2026-12-18) skipped Dec and Jan and bought the
+        # untraded Feb contract. Count weekdays beyond it instead.
+        nxt = last_session
+        while len(ahead) <= min_sessions:
+            nxt += timedelta(days=1)
+            if nxt.weekday() < 5:
+                ahead.append(nxt)
+        anchor = ahead[min_sessions] if ahead else d_in
         con = cos.contract(symbol, anchor, side, t['entry_price'], cal)
         if con is None:
             return None

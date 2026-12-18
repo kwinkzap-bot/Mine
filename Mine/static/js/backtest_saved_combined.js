@@ -168,6 +168,16 @@
             popup.openOn(keep);
         }
         const inFrame = (f) => defs.filter(d => d.frame === f).map(d => d.id);
+        // "Live algo" (2026-12-18, the user: "All, CPR Stack HR #1 and CPR Stack HN #1"): ticks exactly the strategies one
+        // /algo → Stock Option sub-tab runs. The server matches them (combined_strategies.live_sets); re-read on every open.
+        let liveSets = data.live_sets || [];
+        const liveIds = (s) => s.keys.filter(k => of.has(k));
+        function livePick() {
+            const on = onNow();
+            if (on.length === ids.length) return 'all';
+            const now = on.join(), hit = liveSets.find(s => [...liveIds(s)].sort((a, b) => ids.indexOf(a) - ids.indexOf(b)).join() === now);
+            return hit ? hit.id : '';
+        }
 
         // ── The figures ──────────────────────────────────────────────────────────────────────────────
         const perRow = new WeakMap();           // a strategy's trades → its own figures
@@ -198,6 +208,9 @@
                 const all = inFrame(f), on = all.filter(ctx.on).length;
                 return `<label title="${t}"><input type="checkbox" data-frame="${f}"${on ? ' checked' : ''}${on && on < all.length ? ' data-mixed="1"' : ''}${all.length ? '' : ' disabled'}> ${l}
                     <small>${on && on < all.length ? `${num(on)} of ` : ''}${num(all.length)}</small></label>`; }).join('')}
+                ${liveSets.length ? (() => { const pick = livePick(); return `<label class="bsc-live" title="Tick exactly the strategies one /algo → Stock Option sub-tab runs. All = every strategy in this list.">Live algo <select data-liveset>
+                    ${pick ? '' : '<option value="" selected>— ticked by hand —</option>'}<option value="all"${pick === 'all' ? ' selected' : ''}>All · ${num(ids.length)}</option>
+                    ${liveSets.map(x => `<option value="${esc(x.id)}"${pick === x.id ? ' selected' : ''}>${esc(x.name)} · ${num(liveIds(x).length)}${liveIds(x).length < x.count ? ` of ${num(x.count)}` : ''}</option>`).join('')}</select></label>`; })() : ''}
                 <label class="bsc-real" title="On: count only the trades bought at a real option price. Off: the other trades are counted too, at an estimated price (≈)."><input type="checkbox" data-real${onlyReal ? ' checked' : ''}> Only option trades</label>
                 ${spreads ? `<label title="On: each trade pays the gap between the bid and the offer of its own stock's option. Off: every trade pays the ₹ in the Slippage box."><input type="checkbox" data-gap${byGap ? ' checked' : ''}> Bid–offer slippage</label>` : ''}
                 ${byGap ? `<label class="bsc-max" title="Untick every strategy whose Bid–offer % is above this, and leave it out of Optimize. 0 = no limit. Raise it or set 0 to tick them again.">Max gap % <input type="number" data-maxgap min="0" step="0.5" value="${maxGap}"></label>` : ''}
@@ -349,6 +362,13 @@
             el.dataset.wired = '1';
             el.addEventListener('change', (e) => {
                 const { frame, one } = e.target.dataset;
+                if ('liveset' in e.target.dataset) {
+                    const v = e.target.value, x = liveSets.find(s => s.id === v);
+                    if (!v) return;
+                    cut = new Set(); cutAt = '';                 // a picked set is ticked as it is, whatever Max gap % / Min trades say
+                    popup.openOn(v === 'all' ? ids : ids.filter(id => liveIds(x).includes(id)));
+                    return;
+                }
                 const which = 'maxgap' in e.target.dataset ? 'data-maxgap' : 'mintrades' in e.target.dataset ? 'data-mintrades' : '';
                 if (which) {
                     const here = document.activeElement === e.target, v = Math.max(0, parseFloat(e.target.value) || 0);
@@ -406,7 +426,8 @@
             runLabel: '▶ Run', runTitle: 'Run the ticked strategies on these dates. What has already run is read back.',
             csvName: 'combined_cpr_stack.csv', top: draw,
         });
-        return { sig: JSON.stringify(data.items.map(x => x.key)), open: () => popup.openOn(lastCtx ? ids.filter(lastCtx.on) : ids), remove: popup.remove };
+        return { sig: JSON.stringify(data.items.map(x => x.key)), open: () => popup.openOn(lastCtx ? ids.filter(lastCtx.on) : ids), remove: popup.remove,
+                 setLive: (sets) => { liveSets = sets || []; } };
     }
 
     async function ask() {
@@ -425,6 +446,7 @@
             if (!data.items.length) { window.showNotification?.('No saved CPR Stack strategy yet: press ☆ on a Find Best Params row first', 'warning'); return; }
             if (box && box.sig !== JSON.stringify(data.items.map(x => x.key))) { await box.remove(); box = null; }
             if (!box) box = make(data, spreads);
+            else box.setLive(data.live_sets);
         } catch (e) {
             window.showNotification?.(`Combined could not open: ${e.message || e}`, 'error');
             return;

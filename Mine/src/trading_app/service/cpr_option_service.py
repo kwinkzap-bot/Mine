@@ -219,7 +219,10 @@ def contract(symbol: str, day: date, trade: str, entry: float,
         # expiry and the real one was Mon 19 Oct, so the leg looked up a contract that
         # does not exist.
         expiry = _live_expiry(symbol, day) or expiry
-    return {'strike': int(round(entry / step) * step),
+    strike = round(round(entry / step) * step, 2)
+    # int() alone cut a 2.5-step stock's 167.5 to 167 — a strike no exchange lists (MOTHERSON, 2026-12-18).
+    strike = int(strike) if float(strike).is_integer() else strike
+    return {'strike': strike,
             'option_type': 'CE' if trade == 'BUY' else 'PE',
             'expiry': expiry.isoformat()}
 
@@ -604,6 +607,11 @@ def _option_minutes_fetcher(symbol: str) -> Callable[[Dict[str, Any], date], Lis
         return _cached_option_minutes_fetcher(symbol, exchange)
 
     def read(con: Dict[str, Any], day: date) -> Tuple[List[Dict[str, Any]], bool]:
+        if date.fromisoformat(con['expiry']) >= date.today():
+            # Still listed (the current month): Breeze serves no contract until it has expired, so asking it
+            # first only spent a request of its daily 5,000 on an empty answer. Zerodha, then Fyers.
+            bars = _kite_option_minutes(symbol, con, day, exchange) or _fyers_option_minutes(symbol, con, day, exchange)
+            return bars, bool(bars)
         raw = adapter.historical_option_minutes(
             symbol, date.fromisoformat(con['expiry']), con['strike'], con['option_type'],
             day, exchange_code=exchange)

@@ -90,3 +90,42 @@ def test_threads_on_one_contract_session_share_one_request(monkeypatch):
     ask(dict(con, strike=24100))
     assert asked.count(24100) == 4                           # a failed request is not: each leg asks again
     assert not cos._shared_locks
+
+
+# ── Current-month contracts: Zerodha / Fyers, never Breeze (2026-12-18) ─────────────────────────
+
+class _Breeze:
+    """An ICICI adapter that records every request it is asked for."""
+    def __init__(self):
+        self.asked = []
+
+    def historical_option_minutes(self, *a, **k):
+        self.asked.append(a)
+        return []
+
+
+def test_a_listed_contract_goes_to_kite_then_fyers_and_never_to_breeze(monkeypatch):
+    breeze = _Breeze()
+    monkeypatch.setattr(provider_logic, 'get_icici_adapter', lambda *a, **k: breeze)
+    day = date.today()
+    monkeypatch.setattr(cos, '_kite_option_minutes', lambda s, c, d, x: [])
+    monkeypatch.setattr(cos, '_fyers_option_minutes', lambda s, c, d, x: _bars(3.69))
+    con = {'expiry': (day + timedelta(days=10)).isoformat(), 'strike': 167.5, 'option_type': 'PE'}
+    bars = cos._option_minutes_fetcher('MOTHERSON')(con, day)
+    assert bars and bars[0]['close'] == 3.69 and breeze.asked == []
+    monkeypatch.setattr(cos, '_kite_option_minutes', lambda s, c, d, x: _bars(4.0))
+    assert cos._option_minutes_fetcher('MOTHERSON')(con, day - timedelta(days=1))[0]['close'] == 4.0
+    # an expired one is still Breeze's
+    old = {'expiry': (day - timedelta(days=3)).isoformat(), 'strike': 167.5, 'option_type': 'PE'}
+    cos._option_minutes_fetcher('MOTHERSON')(old, day - timedelta(days=5))
+    assert len(breeze.asked) == 1
+
+
+def test_a_half_step_strike_is_kept_whole(monkeypatch):
+    monkeypatch.setattr(cos, 'strike_step', lambda s: 2.5 if s == 'MOTHERSON' else 50)
+    day = date(2026, 12, 18)
+    cal = [day - timedelta(days=k) for k in range(5)]
+    monkeypatch.setattr(cos, '_live_expiry', lambda s, d: date(2026, 12, 29))
+    assert cos.contract('MOTHERSON', day, 'SELL', 167.6, cal)['strike'] == 167.5      # was int() → 167, not listed
+    assert cos.contract('MOTHERSON', day, 'SELL', 169.0, cal)['strike'] == 170
+    assert isinstance(cos.contract('NIFTY', day, 'BUY', 25012.0, cal)['strike'], int)

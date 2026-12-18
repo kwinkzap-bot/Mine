@@ -1750,6 +1750,13 @@ popup". The header's 🧩 Combined shows on CPR Stack too → `static/js/backtes
   estimates in, 🏆 All-round / Balanced / Score pick 1H strategies of 4-11 trades that never lost (23 rows, 138 trades, 8 % real): luck, not evidence.
 * **Min trades** (same day, the user; box beside Max gap %, 0 = off, not remembered): the same for strategies whose Trades column is under it (real-priced trades
   only while "Only option trades" is on, re-read when that is toggled). `limit()` serves both boxes; one `cut` set, so loosening either ticks back its own.
+* **The current month is priced from Zerodha, then Fyers (2026-12-18, the user: 7 of 17 trades that day were ≈)**. Three faults: (1)
+  `_option_minutes_fetcher` asked Breeze first for a contract still listed — always empty, a request of its 5,000 a day spent — it now goes
+  straight to `_kite_option_minutes` / `_fyers_option_minutes` (every backtest pricing through it); (2) `contract()` cut a 2.5-step stock's
+  strike with `int()` (MOTHERSON 167.5 → 167, listed nowhere) — a half strike is kept (Breeze still files it as `int`, so expired half
+  strikes stay unpriced, as before); (3) `attach_positional_legs` counted its 5 sessions through the calendar's LISTED EXPIRIES past the
+  data's last day, so a 1H entry on the last session bought the untraded far month (Feb 2027) — it now counts weekdays there. All 7 of
+  that day's trades then price on the Dec contract. Tests in `test_option_cache_only.py`, `test_hilega_milega_engine.py`.
 * **`retain=False`** (`_sbr_load_bars` / `_sbr_load_minutes`, the CPR Stack run and sweep, stocks only): each stock's whole minute history was
   kept in the live process — 7.8 GB of files for these 203. Any new route that walks many stocks needs it.
 * Checking a page with `route_app`: the first request starts `mine_order_monitor` (`before_app_request`), which EXECUTES pending Mine orders —

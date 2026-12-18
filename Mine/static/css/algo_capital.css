@@ -44,3 +44,6 @@
 .bsc-gap { margin: 0 0 12px; font-size: 12px; color: var(--oip-text-muted, #6b7280); }
 .bsc-gap b { color: var(--oip-text, #111827); }
 .bsc-frames .bsc-max input { width: 62px; height: 26px; padding: 2px 6px; font: inherit; cursor: text; color: inherit; background: transparent; border: 1px solid var(--oip-border, #d1d5db); border-radius: 6px; }
+.bsc-frames .bsc-live { padding-left: 16px; border-left: 1px solid var(--oip-border, #d1d5db); }
+.bsc-frames .bsc-live select { height: 28px; padding: 2px 6px; font: inherit; font-weight: 500; cursor: pointer; color: inherit; background: transparent; border: 1px solid var(--oip-border, #d1d5db); border-radius: 6px; }
+.bsc-frames .bsc-live select option { color: #111827; background: #fff; }

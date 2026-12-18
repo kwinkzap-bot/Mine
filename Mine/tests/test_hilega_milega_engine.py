@@ -248,3 +248,28 @@ def test_an_intrabar_stop_is_stamped_at_its_1_minute_touch():
         seg = m[(m.index >= end - pd.Timedelta(minutes=60)) & (m.index < end)]
         hit = seg[seg['low'] <= t['sl_price']] if t['type'] == 'Long' else seg[seg['high'] >= t['sl_price']]
         assert pd.Timestamp(t['exit_time']) == hit.index[0] + pd.Timedelta(minutes=1) <= end
+
+
+def test_a_positional_entry_on_the_datas_last_day_buys_the_near_month_not_the_far(monkeypatch):
+    """2026-12-18: the calendar ended that day and held only the listed expiries after it, so '5 sessions
+    ahead' counted Dec 29, Jan 25, Feb 23 and bought the untraded February contract."""
+    from datetime import date
+    from trading_app.Backtest import hilega_milega_engine as hm, st_bb_rsi_engine as sb
+    from trading_app.service import cpr_option_service as cos
+
+    bought = []
+
+    def fetch(con, day):
+        bought.append(con['expiry'])
+        return [{'time': f'{h:02d}:{m:02d}', 'close': 40.0} for h in range(9, 16) for m in range(60)]
+
+    monkeypatch.setattr(cos, '_option_minutes_fetcher', lambda symbol: fetch)
+    monkeypatch.setattr(cos, '_live_expiry', lambda s, d: None)
+    monkeypatch.setattr(sb, '_listed_expiries',
+                        lambda symbol, after: [date(2026, 12, 29), date(2027, 1, 25), date(2027, 2, 23)])
+    cal = [date(2026, 12, d) for d in (10, 11, 14, 15, 16, 17, 18)]
+    trade = {'entry_time': '2026-12-18 13:15:00', 'exit_time': '2026-12-18 15:15:00', 'type': 'Short',
+             'entry_price': 4800.0, 'pnl': 0.0}
+    priced, info = hm.attach_positional_legs('BRITANNIA', [trade], None, calendar=cal, min_sessions=5)
+    assert info['unpriced'] == 0 and priced[0]['legs'][0]['expiry'] == '2026-12-29'
+    assert set(bought) == {'2026-12-29'}
