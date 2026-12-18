@@ -790,5 +790,797 @@
   "pnl": 551.25,
   "charges": 103.0,
   "net": 448.25
+ },
+ {
+  "id": "2-eb6b578848-20261218092506",
+  "sid": "2-eb6b578848",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 245,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "MOTHERSON",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.5 \u00b7 sell \u00b7 ST 10/2 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 167.5,
+  "expiry": "2026-12-29",
+  "tsym": "MOTHERSON26DEC167.5PE",
+  "contracts": [
+   "MOTHERSON26DEC167.5PE"
+  ],
+  "rolls": 0,
+  "lot_size": 6150,
+  "signal_candle": "2026-12-18 09:20",
+  "entry_time": "2026-12-18 09:25:06",
+  "exit_time": "2026-12-18 10:30:02",
+  "result": "ST stop",
+  "index_entry": 167.21,
+  "index_exit": 168.72,
+  "sl": 168.75,
+  "target": 164.13,
+  "entry_premium": 3.77,
+  "exit_premium": 2.9,
+  "gap_pct": 1.07,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 6150,
+    "entry": 3.77,
+    "exit": 2.9,
+    "entry_time": "2026-12-18 09:25:06",
+    "exit_time": "2026-12-18 10:30:05",
+    "pnl": -5350.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 09:25:06",
+      "tsym": "MOTHERSON26DEC167.5PE",
+      "action": "BUY",
+      "qty": 6150,
+      "price": 3.77
+     },
+     {
+      "t": "2026-12-18 10:30:05",
+      "tsym": "MOTHERSON26DEC167.5PE",
+      "action": "SELL",
+      "qty": 6150,
+      "price": 2.9
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -5350.5,
+  "charges": 103.0,
+  "net": -5453.5
+ },
+ {
+  "id": "2-70cfcdc967-20261218094006",
+  "sid": "2-70cfcdc967",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 301,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "PNBHOUSING",
+  "timeframe": "5minute",
+  "label": "near 0.25 \u00b7 narrow <0.3 \u00b7 both \u00b7 ST side \u00b7 ST 10/2 \u00b7 1.5 R \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1120.0,
+  "expiry": "2026-12-29",
+  "tsym": "PNBHOUSING26DEC1120PE",
+  "contracts": [
+   "PNBHOUSING26DEC1120PE"
+  ],
+  "rolls": 0,
+  "lot_size": 650,
+  "signal_candle": "2026-12-18 09:35",
+  "entry_time": "2026-12-18 09:40:06",
+  "exit_time": "2026-12-18 11:40:03",
+  "result": "ST stop",
+  "index_entry": 1110.1,
+  "index_exit": 1106.6,
+  "sl": 1120.11,
+  "target": 1095.08,
+  "entry_premium": 25.6,
+  "exit_premium": 26.1,
+  "gap_pct": 1.38,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 650,
+    "entry": 25.6,
+    "exit": 26.1,
+    "entry_time": "2026-12-18 09:40:06",
+    "exit_time": "2026-12-18 11:40:07",
+    "pnl": 325.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 09:40:06",
+      "tsym": "PNBHOUSING26DEC1120PE",
+      "action": "BUY",
+      "qty": 650,
+      "price": 25.6
+     },
+     {
+      "t": "2026-12-18 11:40:07",
+      "tsym": "PNBHOUSING26DEC1120PE",
+      "action": "SELL",
+      "qty": 650,
+      "price": 26.1
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 325.0,
+  "charges": 103.0,
+  "net": 222.0
+ },
+ {
+  "id": "2-c9005bcdab-20261218092010",
+  "sid": "2-c9005bcdab",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 181,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "INDUSTOWER",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.2 \u00b7 sell \u00b7 ST side \u00b7 ST 10/3 \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 375.0,
+  "expiry": "2026-12-29",
+  "tsym": "INDUSTOWER26DEC375PE",
+  "contracts": [
+   "INDUSTOWER26DEC375PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1700,
+  "signal_candle": "2026-12-18 09:15",
+  "entry_time": "2026-12-18 09:20:10",
+  "exit_time": "2026-12-18 13:15:05",
+  "result": "ST stop",
+  "index_entry": 374.5,
+  "index_exit": 370.7,
+  "sl": 378.16,
+  "target": null,
+  "entry_premium": 6.2,
+  "exit_premium": 8.6,
+  "gap_pct": 9.28,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1700,
+    "entry": 6.2,
+    "exit": 8.6,
+    "entry_time": "2026-12-18 09:20:10",
+    "exit_time": "2026-12-18 13:15:11",
+    "pnl": 4080.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 09:20:10",
+      "tsym": "INDUSTOWER26DEC375PE",
+      "action": "BUY",
+      "qty": 1700,
+      "price": 6.2
+     },
+     {
+      "t": "2026-12-18 13:15:11",
+      "tsym": "INDUSTOWER26DEC375PE",
+      "action": "SELL",
+      "qty": 1700,
+      "price": 8.6
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 4080.0,
+  "charges": 103.0,
+  "net": 3977.0
+ },
+ {
+  "id": "2-1edb3e484f-20261218110008",
+  "sid": "2-1edb3e484f",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 209,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "KOTAKBANK",
+  "timeframe": "5minute",
+  "label": "near 0.25 \u00b7 narrow <0.3 \u00b7 buy \u00b7 ST 10/2 \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 525.0,
+  "expiry": "2026-12-29",
+  "tsym": "KOTAKBANK26DEC525CE",
+  "contracts": [
+   "KOTAKBANK26DEC525CE"
+  ],
+  "rolls": 0,
+  "lot_size": 2000,
+  "signal_candle": "2026-12-18 10:55",
+  "entry_time": "2026-12-18 11:00:08",
+  "exit_time": "2026-12-18 13:30:05",
+  "result": "ST stop",
+  "index_entry": 523.0,
+  "index_exit": 523.95,
+  "sl": 520.71,
+  "target": null,
+  "entry_premium": 5.85,
+  "exit_premium": 5.8,
+  "gap_pct": 1.72,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 2000,
+    "entry": 5.85,
+    "exit": 5.8,
+    "entry_time": "2026-12-18 11:00:08",
+    "exit_time": "2026-12-18 13:30:08",
+    "pnl": -100.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 11:00:08",
+      "tsym": "KOTAKBANK26DEC525CE",
+      "action": "BUY",
+      "qty": 2000,
+      "price": 5.85
+     },
+     {
+      "t": "2026-12-18 13:30:08",
+      "tsym": "KOTAKBANK26DEC525CE",
+      "action": "SELL",
+      "qty": 2000,
+      "price": 5.8
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -100.0,
+  "charges": 103.0,
+  "net": -203.0
+ },
+ {
+  "id": "2-0b7a5b58c2-20261218130010",
+  "sid": "2-0b7a5b58c2",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 217,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "LICI",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.5 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 410.0,
+  "expiry": "2026-12-29",
+  "tsym": "LICI26DEC410PE",
+  "contracts": [
+   "LICI26DEC410PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1400,
+  "signal_candle": "2026-12-18 12:55",
+  "entry_time": "2026-12-18 13:00:10",
+  "exit_time": "2026-12-18 13:40:04",
+  "result": "ST stop",
+  "index_entry": 410.2,
+  "index_exit": 411.6,
+  "sl": 411.96,
+  "target": null,
+  "entry_premium": 4.2,
+  "exit_premium": 3.7,
+  "gap_pct": 3.64,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1400,
+    "entry": 4.2,
+    "exit": 3.7,
+    "entry_time": "2026-12-18 13:00:10",
+    "exit_time": "2026-12-18 13:40:08",
+    "pnl": -700.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 13:00:10",
+      "tsym": "LICI26DEC410PE",
+      "action": "BUY",
+      "qty": 1400,
+      "price": 4.2
+     },
+     {
+      "t": "2026-12-18 13:40:08",
+      "tsym": "LICI26DEC410PE",
+      "action": "SELL",
+      "qty": 1400,
+      "price": 3.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -700.0,
+  "charges": 103.0,
+  "net": -803.0
+ },
+ {
+  "id": "2-dea9872a0b-20261218092506",
+  "sid": "2-dea9872a0b",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 53,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "BDL",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.2 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1120.0,
+  "expiry": "2026-12-29",
+  "tsym": "BDL26DEC1120PE",
+  "contracts": [
+   "BDL26DEC1120PE"
+  ],
+  "rolls": 0,
+  "lot_size": 425,
+  "signal_candle": "2026-12-18 09:20",
+  "entry_time": "2026-12-18 09:25:06",
+  "exit_time": "2026-12-18 13:55:06",
+  "result": "ST stop",
+  "index_entry": 1121.8,
+  "index_exit": 1124.3,
+  "sl": 1136.16,
+  "target": 1093.07,
+  "entry_premium": 24.65,
+  "exit_premium": 19.55,
+  "gap_pct": 1.43,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 425,
+    "entry": 24.65,
+    "exit": 19.55,
+    "entry_time": "2026-12-18 09:25:06",
+    "exit_time": "2026-12-18 13:55:09",
+    "pnl": -2167.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 09:25:06",
+      "tsym": "BDL26DEC1120PE",
+      "action": "BUY",
+      "qty": 425,
+      "price": 24.65
+     },
+     {
+      "t": "2026-12-18 13:55:09",
+      "tsym": "BDL26DEC1120PE",
+      "action": "SELL",
+      "qty": 425,
+      "price": 19.55
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2167.5,
+  "charges": 103.0,
+  "net": -2270.5
+ },
+ {
+  "id": "2-eafbf63e3a-20261218113508",
+  "sid": "2-eafbf63e3a",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 351,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "TATACONSUM",
+  "timeframe": "5minute",
+  "label": "near 0.25 \u00b7 narrow <0.3 \u00b7 both \u00b7 ST 10/2 \u00b7 2/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1160.0,
+  "expiry": "2026-12-29",
+  "tsym": "TATACONSUM26DEC1160CE",
+  "contracts": [
+   "TATACONSUM26DEC1160CE"
+  ],
+  "rolls": 0,
+  "lot_size": 550,
+  "signal_candle": "2026-12-18 11:30",
+  "entry_time": "2026-12-18 11:35:08",
+  "exit_time": "2026-12-18 15:00:02",
+  "result": "ST stop",
+  "index_entry": 1159.1,
+  "index_exit": 1164.4,
+  "sl": 1151.26,
+  "target": null,
+  "entry_premium": 17.3,
+  "exit_premium": 18.45,
+  "gap_pct": 1.16,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 550,
+    "entry": 17.3,
+    "exit": 18.45,
+    "entry_time": "2026-12-18 11:35:08",
+    "exit_time": "2026-12-18 15:00:05",
+    "pnl": 632.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 11:35:08",
+      "tsym": "TATACONSUM26DEC1160CE",
+      "action": "BUY",
+      "qty": 550,
+      "price": 17.3
+     },
+     {
+      "t": "2026-12-18 15:00:05",
+      "tsym": "TATACONSUM26DEC1160CE",
+      "action": "SELL",
+      "qty": 550,
+      "price": 18.45
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 632.5,
+  "charges": 103.0,
+  "net": 529.5
+ },
+ {
+  "id": "2-bd4eaef273-20261218115510",
+  "sid": "2-bd4eaef273",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 303,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "POLYCAB",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.2 \u00b7 both \u00b7 ST 7/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 7400.0,
+  "expiry": "2026-12-29",
+  "tsym": "POLYCAB26DEC7400PE",
+  "contracts": [
+   "POLYCAB26DEC7400PE"
+  ],
+  "rolls": 0,
+  "lot_size": 125,
+  "signal_candle": "2026-12-18 11:50",
+  "entry_time": "2026-12-18 11:55:10",
+  "exit_time": "2026-12-18 15:15:04",
+  "result": "Square-off 15:15",
+  "index_entry": 7406.5,
+  "index_exit": 7386.5,
+  "sl": 7464.51,
+  "target": 7290.48,
+  "entry_premium": 118.9,
+  "exit_premium": 118.5,
+  "gap_pct": 1.4,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 125,
+    "entry": 118.9,
+    "exit": 118.5,
+    "entry_time": "2026-12-18 11:55:10",
+    "exit_time": "2026-12-18 15:15:04",
+    "pnl": -50.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 11:55:10",
+      "tsym": "POLYCAB26DEC7400PE",
+      "action": "BUY",
+      "qty": 125,
+      "price": 118.9
+     },
+     {
+      "t": "2026-12-18 15:15:04",
+      "tsym": "POLYCAB26DEC7400PE",
+      "action": "SELL",
+      "qty": 125,
+      "price": 118.5
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -50.0,
+  "charges": 103.0,
+  "net": -153.0
+ },
+ {
+  "id": "2-7d7a144219-20261218123006",
+  "sid": "2-7d7a144219",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 283,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "PAYTM",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.5 \u00b7 both \u00b7 ST 10/3 \u00b7 1.5 R \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1660.0,
+  "expiry": "2026-12-29",
+  "tsym": "PAYTM26DEC1660CE",
+  "contracts": [
+   "PAYTM26DEC1660CE"
+  ],
+  "rolls": 0,
+  "lot_size": 725,
+  "signal_candle": "2026-12-18 12:25",
+  "entry_time": "2026-12-18 12:30:06",
+  "exit_time": "2026-12-18 15:15:04",
+  "result": "Square-off 15:15",
+  "index_entry": 1668.9,
+  "index_exit": 1668.5,
+  "sl": 1654.56,
+  "target": 1690.41,
+  "entry_premium": 40.7,
+  "exit_premium": 37.05,
+  "gap_pct": 1.24,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 725,
+    "entry": 40.7,
+    "exit": 37.05,
+    "entry_time": "2026-12-18 12:30:06",
+    "exit_time": "2026-12-18 15:15:04",
+    "pnl": -2646.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 12:30:06",
+      "tsym": "PAYTM26DEC1660CE",
+      "action": "BUY",
+      "qty": 725,
+      "price": 40.7
+     },
+     {
+      "t": "2026-12-18 15:15:04",
+      "tsym": "PAYTM26DEC1660CE",
+      "action": "SELL",
+      "qty": 725,
+      "price": 37.05
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2646.25,
+  "charges": 103.0,
+  "net": -2749.25
+ },
+ {
+  "id": "2-938ae9a3b4-20261218130010",
+  "sid": "2-938ae9a3b4",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 25,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "APOLLOHOSP",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.15 \u00b7 excl >3 \u00b7 buy \u00b7 ST side \u00b7 ST 10/3 \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 9700.0,
+  "expiry": "2026-12-29",
+  "tsym": "APOLLOHOSP26DEC9700CE",
+  "contracts": [
+   "APOLLOHOSP26DEC9700CE"
+  ],
+  "rolls": 0,
+  "lot_size": 125,
+  "signal_candle": "2026-12-18 12:55",
+  "entry_time": "2026-12-18 13:00:10",
+  "exit_time": "2026-12-18 15:15:04",
+  "result": "Square-off 15:15",
+  "index_entry": 9674.0,
+  "index_exit": 9682.0,
+  "sl": 9625.03,
+  "target": null,
+  "entry_premium": 144.7,
+  "exit_premium": 145.0,
+  "gap_pct": 0.76,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 125,
+    "entry": 144.7,
+    "exit": 145.0,
+    "entry_time": "2026-12-18 13:00:10",
+    "exit_time": "2026-12-18 15:15:04",
+    "pnl": 37.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 13:00:10",
+      "tsym": "APOLLOHOSP26DEC9700CE",
+      "action": "BUY",
+      "qty": 125,
+      "price": 144.7
+     },
+     {
+      "t": "2026-12-18 15:15:04",
+      "tsym": "APOLLOHOSP26DEC9700CE",
+      "action": "SELL",
+      "qty": 125,
+      "price": 145.0
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 37.5,
+  "charges": 103.0,
+  "net": -65.5
+ },
+ {
+  "id": "1-e1e061af54-20261217121511",
+  "sid": "1-e1e061af54",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 49,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "OFSS",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <1.5 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 9250.0,
+  "expiry": "2026-12-29",
+  "tsym": "OFSS26DEC9250PE",
+  "contracts": [
+   "OFSS26DEC9250PE"
+  ],
+  "rolls": 0,
+  "lot_size": 50,
+  "signal_candle": "2026-12-17 11:15",
+  "entry_time": "2026-12-17 12:15:11",
+  "exit_time": "2026-12-18 15:15:04",
+  "result": "ST stop",
+  "index_entry": 9300.0,
+  "index_exit": 9442.0,
+  "sl": 9540.68,
+  "target": 8577.95,
+  "entry_premium": 172.8,
+  "exit_premium": 93.4,
+  "gap_pct": 1.08,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 50,
+    "entry": 172.8,
+    "exit": 93.4,
+    "entry_time": "2026-12-17 12:15:11",
+    "exit_time": "2026-12-18 15:15:10",
+    "pnl": -3970.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 12:15:11",
+      "tsym": "OFSS26DEC9250PE",
+      "action": "BUY",
+      "qty": 50,
+      "price": 172.8
+     },
+     {
+      "t": "2026-12-18 15:15:10",
+      "tsym": "OFSS26DEC9250PE",
+      "action": "SELL",
+      "qty": 50,
+      "price": 93.4
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3970.0,
+  "charges": 103.0,
+  "net": -4073.0
+ },
+ {
+  "id": "2-e1e061af54-20261217121511",
+  "sid": "2-e1e061af54",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 274,
+  "date": "2026-12-18",
+  "mode": "paper",
+  "symbol": "OFSS",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <1.5 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 9250.0,
+  "expiry": "2026-12-29",
+  "tsym": "OFSS26DEC9250PE",
+  "contracts": [
+   "OFSS26DEC9250PE"
+  ],
+  "rolls": 0,
+  "lot_size": 50,
+  "signal_candle": "2026-12-17 11:15",
+  "entry_time": "2026-12-17 12:15:11",
+  "exit_time": "2026-12-18 15:15:04",
+  "result": "ST stop",
+  "index_entry": 9300.0,
+  "index_exit": 9442.0,
+  "sl": 9540.68,
+  "target": 8577.95,
+  "entry_premium": 172.8,
+  "exit_premium": 93.4,
+  "gap_pct": 1.28,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 50,
+    "entry": 172.8,
+    "exit": 93.4,
+    "entry_time": "2026-12-17 12:15:11",
+    "exit_time": "2026-12-18 15:15:10",
+    "pnl": -3970.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 12:15:11",
+      "tsym": "OFSS26DEC9250PE",
+      "action": "BUY",
+      "qty": 50,
+      "price": 172.8
+     },
+     {
+      "t": "2026-12-18 15:15:10",
+      "tsym": "OFSS26DEC9250PE",
+      "action": "SELL",
+      "qty": 50,
+      "price": 93.4
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3970.0,
+  "charges": 103.0,
+  "net": -4073.0
  }
 ]
