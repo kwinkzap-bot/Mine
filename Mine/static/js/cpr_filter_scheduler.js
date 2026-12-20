@@ -35,14 +35,7 @@ const CPRFilterScheduler = (function() {
         
         return isWeekday && (currentTime >= openTime && currentTime <= closeTime);
     }
-    
-    /**
-     * Check if current time matches the target execution minute
-     */
-    function shouldExecuteNow() {
-        const now = new Date();
-        return now.getMinutes() === EXECUTE_AT_MINUTE;
-    }
+
     
     /**
      * Execute CPR filter API call

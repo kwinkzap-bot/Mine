@@ -31,6 +31,7 @@ import pandas as pd
 from trading_app.Backtest.st_bb_rsi_engine import (
     MIN_BOARD_TRADES, MIN_TRADES, attach_option_legs, rank_quality, rupee_card, score_of, summarise)
 from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine, _parse_hhmm
+from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
 ST_PERIOD = (7, 10, 14)
 ST_MULT = (1.5, 2.0, 2.5, 3.0)
@@ -105,11 +106,6 @@ def walk_size() -> int:
     return (SEEDS + 1) * PASSES * sum(len(v) for v in EXTRA_AXES.values())
 
 
-def _f(data: Dict[str, Any], key: str, default: float) -> float:
-    v = data.get(key)
-    return float(v) if v not in (None, '') else default
-
-
 def build(df: pd.DataFrame, data: Dict[str, Any], minutes: Optional[pd.DataFrame] = None,
           bar_minutes: int = 3) -> StTouchBreakEngine:
     """The engine from the same fields the run route takes."""
@@ -127,10 +123,6 @@ def build(df: pd.DataFrame, data: Dict[str, Any], minutes: Optional[pd.DataFrame
         breakeven_rr=_f(data, 'breakeven_rr', 0), lock_to_rr=_f(data, 'lock_to_rr', 0),
         trail_atr=_f(data, 'trail_atr', 0),
         minutes=minutes, bar_minutes=bar_minutes)
-
-
-def _hhmm(minutes: int) -> str:
-    return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 
 def _apply(eng: StTouchBreakEngine, row: Dict[str, Any]) -> None:

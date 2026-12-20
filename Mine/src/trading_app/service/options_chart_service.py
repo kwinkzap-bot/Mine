@@ -104,39 +104,6 @@ class OptionsChartService:
                 time.sleep(sleep_s)
                 attempt += 1
 
-    def _quote_with_retry(self, tokens: List[Union[int, str]], max_retries: int = 5):
-        """Call quote with backoff and jitter."""
-        try:
-            from kiteconnect.exceptions import NetworkException
-        except ImportError:
-            NetworkException = Exception
-        attempt = 0
-        while True:
-            try:
-                self._respect_rate_limit()
-                return self.kite_service.kite.quote(tokens)
-            except NetworkException as e:
-                if attempt >= max_retries:
-                    raise
-                base = 0.5 * (2 ** attempt)
-                sleep_s = min(8.0, base + random.uniform(0, 0.4))
-                logging.warning(f"NetworkException on quote (attempt {attempt+1}/{max_retries}) for tokens {tokens}. Backing off {sleep_s:.2f}s: {e}")
-                time.sleep(sleep_s)
-                attempt += 1
-            except Exception as e:
-                msg = str(e)
-                is_rate = 'Too many requests' in msg or '429' in msg
-                if not is_rate and attempt >= max_retries:
-                    raise
-                if attempt >= max_retries:
-                    logging.error(f"quote failed after {attempt} retries for tokens {tokens}: {e}")
-                    raise
-                base = 0.5 * (2 ** attempt)
-                sleep_s = min(8.0, base + random.uniform(0, 0.4))
-                logging.warning(f"Exception on quote (attempt {attempt+1}/{max_retries}) for tokens {tokens}: {msg}. Backing off {sleep_s:.2f}s")
-                time.sleep(sleep_s)
-                attempt += 1
-    
     def _calculate_default_strikes(self, base_price: Union[float, int], symbol: str) -> Tuple[float, float]:
         """Calculate default CE and PE strikes based on symbol-specific logic."""
         
@@ -665,59 +632,6 @@ class OptionsChartService:
             logging.error(f"Error converting candle: {candle}, Error: {e}")
             raise
 
-    def _extract_ohlc_from_quote(self, quote: Dict[str, Any]) -> Dict[str, Optional[float]]:
-        """Extract OHLC values from a kite.quote() response."""
-        default_ohlc: Dict[str, Optional[float]] = {'high': None, 'low': None, 'open': None, 'close': None}
-        
-        if not quote or 'ohlc' not in quote:
-            return default_ohlc
-        
-        ohlc = quote.get('ohlc', {})
-        if not ohlc:
-            return default_ohlc
-        
-        return {
-            'high': float(ohlc.get('high')) if ohlc.get('high') is not None else None,
-            'low': float(ohlc.get('low')) if ohlc.get('low') is not None else None,
-            'open': float(ohlc.get('open')) if ohlc.get('open') is not None else None,
-            'close': float(ohlc.get('close')) if ohlc.get('close') is not None else None
-        }
-
-    def _fetch_quote_safe(self, tokens: list) -> Dict[str, Optional[float]]:
-        """Safely fetch quotes and extract PDH/PDL for both CE and PE tokens."""
-        pdh_pdl_dict: Dict[str, Optional[float]] = {
-            'ce_pdh': None, 'ce_pdl': None,
-            'pe_pdh': None, 'pe_pdl': None
-        }
-        
-        try:
-            ce_token_val, pe_token_val = tokens[0], tokens[1]
-            self._respect_rate_limit(min_gap_seconds=0.35)
-            quotes = self._quote_with_retry([ce_token_val, pe_token_val])
-            
-            if not quotes or not isinstance(quotes, dict):
-                return pdh_pdl_dict
-            
-            # Try both raw token and stringified token for cross-provider compatibility
-            ce_quote: Dict[str, Any] = quotes.get(ce_token_val) or quotes.get(str(ce_token_val)) or {}  # type: ignore
-            pe_quote: Dict[str, Any] = quotes.get(pe_token_val) or quotes.get(str(pe_token_val)) or {}  # type: ignore
-            
-            ce_ohlc = self._extract_ohlc_from_quote(ce_quote)
-            pe_ohlc = self._extract_ohlc_from_quote(pe_quote)
-            
-            pdh_pdl_dict = {
-                'ce_pdh': ce_ohlc.get('high'),
-                'ce_pdl': ce_ohlc.get('low'),
-                'pe_pdh': pe_ohlc.get('high'),
-                'pe_pdl': pe_ohlc.get('low')
-            }
-            
-            logging.info(f"✓ Fetched PDH/PDL for tokens {ce_token_val}, {pe_token_val}")
-        except Exception as e:
-            logging.error(f"Error fetching quotes: {e}", exc_info=True)
-        
-        return pdh_pdl_dict
-
     def get_chart_data(self, ce_token: Union[int, str], pe_token: Union[int, str], timeframe: str, use_cache: bool = True) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """Get historical data for CE and PE strikes using smart incremental caching.
         
@@ -736,7 +650,6 @@ class OptionsChartService:
         Returns: (ce_data, pe_data) - formatted candlestick data for CE and PE
         """
         import time as time_module
-        from datetime import time as dt_time
         
         # Normalize timeframe for KiteConnect API
         # Handle 2m aggregation by fetching 1m

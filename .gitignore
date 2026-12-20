@@ -92,6 +92,7 @@ npm-debug.log
 
 # Logs
 *.log
+*.log.*
 logs/
 
 # Environment

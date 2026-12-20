@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.hull_suite_engine import HullSuiteEngine, atr
+from trading_app.service.live_engine_common import hm as _hm, new_day, num as _r, option_type, taken as _taken
 
 MAX_CHASE_RISK_FRAC = 0.5
 
@@ -56,34 +57,9 @@ def warmup_days(s: Dict[str, Any], bar_minutes: int) -> int:
     return int(bars * bar_minutes / 375 * 1.6) + 4
 
 
-def new_day(date_str: str) -> Dict[str, Any]:
-    return {'date': date_str, 'trades': [], 'last_bar': None}
-
-
-def option_type(t: Dict[str, Any]) -> str:
-    return 'CE' if t['type'] == 'Long' else 'PE'
-
-
-def _hm(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
-
-
-def _r(v, nd=2):
-    try:
-        v = float(v)
-        return round(v, nd) if np.isfinite(v) else None
-    except (TypeError, ValueError):
-        return None
-
-
 def engine_for(bars: pd.DataFrame, s: Dict[str, Any], bar_minutes: int) -> HullSuiteEngine:
     kw = {k: s[k] for k in ENGINE_KEYS if k in s}
     return HullSuiteEngine(bars, max_trades_per_day=int(s.get('max_trades', 2)), bar_minutes=bar_minutes, **kw)
-
-
-def _taken(day: Dict[str, Any]) -> int:
-    """Trades that reached an order (or tried to) — what ``max_trades`` counts (the backtest's per-day fills)."""
-    return sum(1 for t in day['trades'] if t['status'] in ('open', 'closed', 'failed'))
 
 
 def _enter(day, t, px: float, fill: float, how: str, events, now_min: int) -> None:

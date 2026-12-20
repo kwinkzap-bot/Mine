@@ -2,7 +2,7 @@ import json
 import os
 import logging
 import threading
-from typing import List, Set
+from typing import List
 
 logger = logging.getLogger(__name__)
 _lock = threading.RLock()        # accounts of one entry order together since 2026-12-16: read, change and write as one
@@ -53,24 +53,3 @@ class BotOrderTracker:
         data = BotOrderTracker._load_data()
         key = username
         return data.get(key, [])
-
-    @staticmethod
-    def clear_symbol(username: str, symbol: str):
-        """Remove a symbol from tracking."""
-        with _lock:
-            data = BotOrderTracker._load_data()
-            key = username
-            if key in data and symbol in data[key]:
-                data[key].remove(symbol)
-                BotOrderTracker._save_data(data)
-                logger.info(f"[BotOrderTracker] Removed {symbol} for user {key}")
-
-    @staticmethod
-    def clear_all_symbols(username: str):
-        """Clear all tracking for this user."""
-        data = BotOrderTracker._load_data()
-        key = username
-        if key in data:
-            data[key] = []
-            BotOrderTracker._save_data(data)
-            logger.info(f"[BotOrderTracker] Cleared all symbols for user {key}")

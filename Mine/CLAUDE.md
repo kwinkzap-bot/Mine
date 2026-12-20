@@ -87,6 +87,17 @@ endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
 
+## Shared helpers (2026-12-20 cleanup)
+
+Use these before writing another copy:
+
+* `app/routes/api.py`, before `_sbr_opt_tasks`: `_sbr_route`, `_sbr_form`, `_sbr_read`, `_sbr_price_legs`, `_sbr_reply` … the one path
+  behind the 12 ST + BB + RSI-style backtest routes; a new one of that family is a form, an engine and a reply. `_start_strategy_sweep` is the
+  same for a Find Best Params that runs one `optimise` + `verify_on_option` module (Hilega Milega, MA + HTF, Hull Suite).
+* Scanner routes: `_scan_date`, `_scan_cached`, `_no_token_reply`, `_error_reply`, `_job_progress`.
+* `service/live_engine_common.py` (live rule engines), `algo/common.py` (algo threads), `Backtest/optimise_common.py` (sweeps). Each module
+  imports them under its old private name (`_uvar`, `_now`, `_r`), which is what the tests patch, so keep the alias.
+
 ## Event blackouts — RBI policy days (2026-12-04)
 
 `app/utils/event_blackout.py` + **tracked** `app/utils/event_blackouts.json`, edited from the /algo Active Trade
@@ -2080,8 +2091,7 @@ Tests: `tests/test_hull_suite_engine.py`.
 Added 2026-11-15 (Mine group, NIFTY 50 put → future + covered call, from a Kundan Prajapati / Upsurge video) and removed
 2026-11-27 at the user's request: `Backtest/smart_wheel_engine.py`, the four `/api/backtest/smart-wheel{,/status,/optimise,/optimise/status}`
 routes, its option, params row, Best Params panel, JS and `tests/test_smart_wheel_engine.py`. Model premiums made CAGR 6.2 %
-(2015-26); Breeze-priced boards read ~5 % CAGR on 2020-26. Kept: `IciciAdapter.historical_cash_daily` (added for it, now
-uncalled) and the `[]` caching of an empty expired-strike answer in `historical_option_range`, which every option path uses.
+(2015-26); Breeze-priced boards read ~5 % CAGR on 2020-26. Kept: the `[]` caching of an empty expired-strike answer in `historical_option_range`, which every option path uses.
 
 ## RSI 60-65 Breakout backtest — removed
 

@@ -1073,23 +1073,6 @@ function oipCalculateFixedEMA(data, period) {
     return ema;
 }
 
-// Computes EMA9/20/50/100/200 in a single pass — 5x fewer iterations than calling oipCalculateFixedEMA five times.
-function oipCalculateAllEMAs(data) {
-    if (!data || data.length === 0) return { ema9: [], ema20: [], ema50: [], ema100: [], ema200: [] };
-    const periods = [9, 20, 50, 100, 200];
-    const k = periods.map(p => 2 / (p + 1));
-    const emas = periods.map(() => []);
-    let prev = periods.map(() => data[0].close);
-    data.forEach(d => {
-        if (d.close == null || isNaN(d.close)) return;
-        for (let i = 0; i < 5; i++) {
-            const val = d.close * k[i] + prev[i] * (1 - k[i]);
-            if (!isNaN(val)) { emas[i].push({ time: d.time, value: val }); prev[i] = val; }
-        }
-    });
-    return { ema9: emas[0], ema20: emas[1], ema50: emas[2], ema100: emas[3], ema200: emas[4] };
-}
-
 // Computes EMA9/20/50 in a single pass for CE/PE option charts.
 function oipCalculate3EMAs(data) {
     if (!data || data.length === 0) return { ema9: [], ema20: [], ema50: [] };
@@ -1299,88 +1282,6 @@ function _oipGroupCandlesByDay(candles) {
         map[key].push(c);
     });
     return { map, order };
-}
-
-// Previous day's (High + Low) / 2 for a single option leg, drawn as a flat
-// line across the current session.
-function oipCalculatePrevDayHL2(candles) {
-    if (!candles || !candles.length) return [];
-    const { map, order } = _oipGroupCandlesByDay(candles);
-
-    const dayVal = {};
-    order.forEach(day => {
-        const dc = map[day];
-        const high = Math.max(...dc.map(c => c.high));
-        const low  = Math.min(...dc.map(c => c.low));
-        if (!isNaN(high) && !isNaN(low)) dayVal[day] = (high + low) / 2;
-    });
-
-    const prevVal = {};
-    for (let i = 1; i < order.length; i++) {
-        if (dayVal[order[i - 1]] != null) prevVal[order[i]] = dayVal[order[i - 1]];
-    }
-
-    const result = [];
-    candles.forEach(c => {
-        const d = new Date(c.time * 1000);
-        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-        const v = prevVal[key];
-        if (v != null && !isNaN(v)) result.push({ time: c.time, value: v });
-    });
-    return result;
-}
-
-// Previous day's (CE close + PE close) / 2, drawn as a flat line across the
-// current session. ceCandles/peCandles are expected to share the same
-// trading-day boundaries (both come from the same fetch).
-function oipCalculatePrevDayCloseAvg(ceCandles, peCandles) {
-    if (!ceCandles?.length || !peCandles?.length) return [];
-    const ce = _oipGroupCandlesByDay(ceCandles);
-    const pe = _oipGroupCandlesByDay(peCandles);
-
-    const dayVal = {};
-    ce.order.forEach(day => {
-        const peDay = pe.map[day];
-        if (!peDay || !peDay.length) return;
-        const ceClose = ce.map[day][ce.map[day].length - 1].close;
-        const peClose = peDay[peDay.length - 1].close;
-        if (!isNaN(ceClose) && !isNaN(peClose)) dayVal[day] = (ceClose + peClose) / 2;
-    });
-
-    const prevVal = {};
-    for (let i = 1; i < ce.order.length; i++) {
-        if (dayVal[ce.order[i - 1]] != null) prevVal[ce.order[i]] = dayVal[ce.order[i - 1]];
-    }
-
-    const result = [];
-    ceCandles.forEach(c => {
-        const d = new Date(c.time * 1000);
-        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-        const v = prevVal[key];
-        if (v != null && !isNaN(v)) result.push({ time: c.time, value: v });
-    });
-    return result;
-}
-
-function oipCalculateDynamicEMA(candles, interval) {
-    if (!candles || !candles.length) return [];
-    let len = null;
-    if (interval === 'minute') len = 60;
-    else if (interval === '2minute') len = 187;
-    else if (interval === '3minute') len = 125;
-    else if (interval === '5minute') len = 75;
-    else if (interval === '15minute') len = 125;
-    else if (interval === '30minute') len = 125;
-    else if (interval === '60minute') len = 137;
-    else len = 88;
-    if (len === null) return [];
-    const k = 2 / (len + 1);
-    let ema = null;
-    return candles.map(c => {
-        if (ema === null) ema = c.close;
-        else ema = (c.close - ema) * k + ema;
-        return { time: c.time, value: ema };
-    });
 }
 
 /* ── Anchor period ────────────────────────────────────────────────────────
@@ -1816,83 +1717,6 @@ function oipRenderCprLevels(daysData, maxTime = Infinity) {
     _oipCprState = { sig, liveIdx, maxTime, boxCount, boxFill, extending, fill, bandOn };
     // Ordering only matters when the series stack itself changed.
     if (created) oipApplyZOrder();
-}
-
-/* Replay step. Extends the period under the playhead — and, when the playhead
-   crosses into the next one, closes the old period off and opens the new one —
-   without touching any finished period. Returns false when the caller has to
-   fall back to a full redraw (new dataset, a jump backwards, or a jump of more
-   than one period). */
-function oipAdvanceCprLevels(daysData, maxTime) {
-    if (!oipOIChart || !daysData || !daysData.length) return false;
-    if (!oipElems.showCpr?.checked) return false;
-    const st = _oipCprState;
-    if (st.sig !== _oipCprSignature(daysData) || st.liveIdx < 0 || maxTime <= st.maxTime) return false;
-
-    const visible = k => _oipCprSubChecked(_OIP_CPR_CHECKBOX[k]);
-    let idx = st.liveIdx;
-    const live = daysData[idx];
-    if (!live) return false;
-
-    let created = false;
-    if (maxTime > live.times[live.times.length - 1]) {
-        const next = daysData[idx + 1];
-        // Only a step INTO the next period is cheap; anything further redraws.
-        if (!next || maxTime < next.times[0] || maxTime > next.times[next.times.length - 1]) return false;
-        // Whitespace on the finished period's closing bar breaks its line before
-        // the new period's level starts (update() with an existing timestamp
-        // replaces that point).
-        const lastBar = live.times[live.times.length - 1];
-        _OIP_CPR_LEVEL_KEYS.forEach(k => {
-            if (!visible(k) || live.levels[k] == null) return;
-            try { _oipCprLineSeries(k).update({ time: lastBar }); } catch (e) {}
-        });
-        idx += 1;
-        if (!oipCprSeriesMap[`box_${idx}`]) created = true;
-    }
-
-    const day = daysData[idx];
-    _OIP_CPR_LEVEL_KEYS.forEach(k => {
-        const v = day.levels[k];
-        if (v == null || isNaN(v) || !visible(k)) return;
-        try { _oipCprLineSeries(k).update({ time: maxTime, value: v }); } catch (e) {}
-    });
-
-    const normalFill = st.fill || _oipCprFade(oipGetLineColor('cprBand'), 0.14);
-    const band = _oipCprBandFor(day, maxTime, normalFill);
-    if (band && _oipCprSubChecked('oipCprShowBand')) {
-        // A band that just stopped being virgin has to change colour, and
-        // dropping its extension shortens it — neither is an append, so hand
-        // those steps back to the full renderer. Happens once per band at most.
-        if (st.boxFill?.[idx] && st.boxFill[idx] !== band.fill) return false;
-        const bn = _oipVisibleCount(band.times, maxTime);
-        const s = _oipCprBoxSeries(idx, band.fill);
-        try {
-            if (created) {
-                s.applyOptions({ baseValue: { type: 'price', price: band.box.min } });
-                s.setData(band.times.slice(0, bn).map(t => ({ time: t, value: band.box.max })));
-            } else {
-                s.update({ time: maxTime, value: band.box.max });
-            }
-        } catch (e) { return false; }
-        st.boxCount[idx] = bn;
-        st.boxFill[idx] = band.fill;
-
-        // Untested bands from earlier sessions are still growing to the right.
-        for (const di of (st.extending || [])) {
-            if (di === idx) continue;
-            const eb = _oipCprBandFor(daysData[di], maxTime, normalFill);
-            if (!eb || eb.fill !== st.boxFill?.[di]) return false;   // stopped being virgin
-            if (eb.times[eb.times.length - 1] < maxTime) continue;   // finished extending
-            try { _oipCprBoxSeries(di, eb.fill).update({ time: maxTime, value: eb.box.max }); } catch (e) { return false; }
-            st.boxCount[di] = _oipVisibleCount(eb.times, maxTime);
-        }
-    }
-
-    st.liveIdx = idx;
-    st.maxTime = maxTime;
-    if (created) oipApplyZOrder();
-    return true;
 }
 
 function oipDrawCpr(candles) {

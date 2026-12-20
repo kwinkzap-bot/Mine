@@ -9,7 +9,6 @@ import re
 import time
 import threading
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 import time
 import threading
 
@@ -1296,7 +1295,6 @@ class FyersDataServiceAdapter:
         Fetch and parse the Fyers Symbol Master CSV.
         """
         import csv
-        import io
         now = datetime.now()
         
         with _csv_fetch_lock:

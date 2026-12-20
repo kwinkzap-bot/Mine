@@ -51,18 +51,6 @@
     };
 
     /**
-     * Clear cache for a specific URL or all cache
-     * @param {string} url - Optional URL to clear, or clear all if omitted
-     */
-    window.clearFetchCache = function(url) {
-        if (url) {
-            _responseCache.delete(url);
-        } else {
-            _responseCache.clear();
-        }
-    };
-
-    /**
      * Global utility function to fetch data and handle common API concerns:
      * session expiration (401/403), error messages, and JSON parsing.
      * OPTIMIZED: Added request deduplication and optional caching.
@@ -564,21 +552,6 @@
         // Redirect to Fyers OAuth endpoint (like Kite)
         // The backend will handle the OAuth URL generation and redirect
         window.location.href = '/auth/login/fyers';
-    };
-
-    /**
-     * Close the Fyers login modal (not used in simplified flow)
-     */
-    window.closeFyersLoginModal = function () {
-        // No-op in simplified flow
-    };
-
-    /**
-     * Submit Fyers authentication (not used in simplified flow)
-     */
-    window.submitFyersLogin = function () {
-        // Redirect to OAuth instead
-        window.showFyersLoginModal();
     };
 
     // ===================== DYNAMIC CUSTOM TOOLTIP SYSTEM =====================

@@ -8,7 +8,7 @@ import pandas as pd
 import numpy as np
 import logging
 from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Tuple, Union
+from typing import Optional, List, Dict, Union
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 
@@ -1175,20 +1175,6 @@ class EmaRsiFilterService:
     # ------------------------------------------------------------------
     # Price fetch helper
     # ------------------------------------------------------------------
-
-    def _get_current_price(self, symbol: str) -> float:
-        try:
-            quote = self.kite.quote(f"NSE:{symbol}")
-            return float(quote.get(f"NSE:{symbol}", {}).get("last_price", 0))
-        except Exception:
-            # Fallback: use last close from daily data if quote fails
-            try:
-                df = self._fetch_hist(symbol, days=10)
-                if df is not None and not df.empty:
-                    return float(df["close"].iloc[-1])
-            except Exception:
-                pass
-            return 0.0
 
     # ------------------------------------------------------------------
     # Main entry point

@@ -363,15 +363,6 @@ class FIISectorService:
         return dates
 
     @staticmethod
-    def build_report_url(d: date, ext: str = 'html') -> str:
-        """Build the CDSL URL for a given date using the primary (comma+space) pattern."""
-        month = d.strftime('%B')
-        day   = str(d.day)
-        year  = str(d.year)
-        filename = quote(f'{month} {day}, {year}.{ext}', safe=',')
-        return _CDSL_BASE + filename
-
-    @staticmethod
     def _cdsl_url_candidates(d: date) -> List[str]:
         """Return all URL candidates to try for a given date (6 total: 3 patterns × 2 exts).
 

@@ -38,6 +38,7 @@ from trading_app.app.utils.logger import logger
 from trading_app.app.utils.trading_calendar import is_trading_day, previous_trading_day, trading_days_before
 from trading_app.service import cpr_stack_live_engine as eng
 from trading_app.service import stock_option_set as sos
+from trading_app.algo.common import ist_now as _now, truthy as _truthy, user_var as _uvar
 
 _DIR = os.path.dirname(__file__)
 STATE_FILE = os.path.join(_DIR, 'stock_option_state.json')
@@ -83,24 +84,11 @@ def get_instance(username: str) -> Optional['StockOptionAlgo']:
     return _instances.get(username)
 
 
-def _now() -> datetime:
-    return datetime.now(_IST)
-
-
 def _stamp(dt: datetime) -> str:
     return dt.strftime('%Y-%m-%d %H:%M:%S')
 
 
 # ── settings (read where used, never cached) ──────────────────────────────
-
-def _uvar(username, name, default=''):
-    from trading_app.app.utils.user_env import UserEnvManager
-    v = UserEnvManager.get_user_var(username, name, default)
-    return default if v in (None, '') else str(v).strip()
-
-
-def _truthy(v) -> bool:
-    return str(v).strip().lower() in ('true', '1', 'yes', 'on')
 
 
 def prefix(sid: str) -> str:

@@ -2,15 +2,11 @@ import logging
 import os
 import json as json_lib
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, List, TYPE_CHECKING
+from typing import Dict, Any, Optional, List
 from datetime import datetime, date
 import requests
 import pyotp
 from neo_api_client import NeoAPI
-
-if TYPE_CHECKING:
-    # Hint Pylance for import resolution during type checking
-    from trading_app.app.utils.kite_helper import get_kite  # type: ignore
 
 load_dotenv()
 
@@ -258,7 +254,6 @@ class KotakOrderService:
             # Extract view_token and sid from response
             resp_data = login_data.get('data', {})
             if isinstance(resp_data, str):
-                import json
                 try:
                     resp_data = json_lib.loads(resp_data)
                 except Exception:
@@ -783,48 +778,6 @@ class KotakOrderService:
         except Exception as e:
             logging.debug(f"Could not get Kite symbol: {e}")
             return None
-    
-    def _search_kotak_scrip(self, symbol: str, expiry: Optional[date], strike: int, option_type: str) -> Optional[str]:
-        """Search Kotak scrip master for the exact trading symbol (pTrdSymbol)."""
-        try:
-            if not self.client:
-                logging.warning("[KotakOrderService] No NeoAPI client; skipping scrip search")
-                return None
-            
-            exp_date_str = expiry.strftime('%d%b%y').upper() if expiry else None
-            logging.info(f"[KotakOrderService] Searching Kotak scrip master for {symbol} {exp_date_str} {strike} {option_type}")
-            
-            # Try to search using Kotak's search_scrip API
-            try:
-                result = self.client.search_scrip(
-                    exchange_segment='nse_fo',
-                    symbol=symbol.upper(),
-                    expiry=exp_date_str,
-                    option_type=option_type.upper(),
-                    strike_price=str(strike)
-                )
-                logging.info(f"[KotakOrderService] Scrip search result type: {type(result)}, value: {result}")
-            except AttributeError as attr_e:
-                logging.warning(f"[KotakOrderService] search_scrip method not available: {attr_e}. Client type: {type(self.client)}")
-                return None
-            except Exception as api_e:
-                logging.warning(f"[KotakOrderService] Scrip search API error: {api_e}")
-                return None
-            
-            if isinstance(result, list) and len(result) > 0:
-                found_symbol = result[0].get('pTrdSymbol') or result[0].get('tradingSymbol')
-                if found_symbol:
-                    logging.info(f"[KotakOrderService] ✅ Found Kotak scrip: {found_symbol}")
-                    return str(found_symbol)
-            elif isinstance(result, dict) and 'pTrdSymbol' in result:
-                logging.info(f"[KotakOrderService] ✅ Found Kotak scrip: {result['pTrdSymbol']}")
-                return str(result['pTrdSymbol'])
-            else:
-                logging.warning(f"[KotakOrderService] No valid scrip found in result: {result}")
-        except Exception as scrip_e:
-            logging.warning(f"[KotakOrderService] Scrip search exception: {scrip_e}", exc_info=True)
-        
-        return None
 
     def _candidate_symbols(self, default_ts: str, symbol: str, expiry: Optional[date], strike: int, option_type: str) -> List[str]:
         """Build a list of symbol candidates to try for Kotak order placement.
@@ -1353,10 +1306,6 @@ class KotakOrderService:
         except Exception as e:
             logging.error(f"Error building symbol: {e}")
             return ""
-            
-    def _get_option_price(self, symbol: str) -> float:
-        """Mock/stub for price fetching - not critical for Market orders"""
-        return 0.0
 
     def place_stoploss_order(self, symbol: str, trigger_price: float, 
                             quantity: int, product_type: str = 'MIS', transaction_type: str = 'SELL') -> Dict[str, Any]:
@@ -1383,62 +1332,6 @@ class KotakOrderService:
             
         except Exception as e:
             logging.error(f"[Kotak] Place SL Error: {e}")
-            return {'success': False, 'error': str(e)}
-            
-    def place_option_stoploss_order(self, symbol: str, strike: int, option_type: str,
-                                   trigger_price: float, quantity: int,
-                                   transaction_type: str = 'S',
-                                   product_type: str = 'NRML') -> Dict[str, Any]:
-        """
-        Helper to place SL-M for an option contract by constructing symbol.
-        """
-        try:
-            resolved_expiry: Optional[date] = None
-            resolver_service = None
-
-            # Resolve nearest valid expiry (same strategy as place_option_order)
-            try:
-                from trading_app.service.kite_order_services import KiteService
-                resolver_service = KiteService()
-                resolved_expiry = resolver_service.get_nearest_option_expiry(symbol, strike, option_type)
-            except Exception:
-                resolved_expiry = None
-
-            tradingsymbol = self._build_option_symbol(symbol, strike, option_type, target_expiry=resolved_expiry)
-            candidates = self._candidate_symbols(tradingsymbol, symbol, resolved_expiry, strike, option_type)
-
-            # Also try exact Kite symbol as an extra fallback
-            try:
-                if resolver_service:
-                    kite_symbol = resolver_service.get_option_symbol(symbol, strike, option_type)
-                    if kite_symbol and kite_symbol not in candidates:
-                        candidates.append(kite_symbol)
-            except Exception:
-                pass
-
-            last_result: Dict[str, Any] = {}
-            for candidate_ts in candidates:
-                last_result = self.place_order(
-                    tradingsymbol=candidate_ts,
-                    transaction_type=transaction_type,
-                    price=0.0,
-                    quantity=quantity,
-                    order_type='SL-M',
-                    product_type=product_type,
-                    trigger_price=trigger_price,
-                    exchange_segment=self.EXCHANGE_NFO
-                )
-                if isinstance(last_result, dict) and last_result.get('success'):
-                    last_result['successful_symbol'] = candidate_ts
-                    last_result['tried_symbols'] = candidates
-                    return last_result
-
-            if isinstance(last_result, dict):
-                last_result.setdefault('tried_symbols', candidates)
-                return last_result
-
-            return {'success': False, 'error': 'SL-M order failed for all symbol formats', 'tried_symbols': candidates}
-        except Exception as e:
             return {'success': False, 'error': str(e)}
 
     def get_positions(self) -> Dict[str, Any]:

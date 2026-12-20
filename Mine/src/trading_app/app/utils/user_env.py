@@ -17,7 +17,7 @@ Broker Configuration Format (BROKER_{N}_{FIELD}):
 import os
 import threading
 import time
-from typing import Optional, Dict, Tuple
+from typing import Optional, Dict
 from dotenv import load_dotenv
 from trading_app.app.utils.logger import logger
 
@@ -332,60 +332,7 @@ class UserEnvManager:
         except Exception as e:
             logger.error(f"Error getting user var {var_name} for {username}: {e}")
             return default
-    
-    @staticmethod
-    def get_broker_credentials(username: str, broker_type: str) -> Dict[str, str]:
-        """Get all credentials for a specific broker type.
-        
-        Finds the broker instance of the given type and returns all its credentials.
-        
-        Args:
-            username: Username
-            broker_type: Broker type (zerodha, kotak, dhan, fyers)
-            
-        Returns:
-            Dictionary of credential_name: value pairs
-        """
-        try:
-            # Ensure cache is populated
-            UserEnvManager.get_user_var(username, 'BROKER_1_TYPE')
-            
-            cached = UserEnvManager._user_env_cache.get(username, {})
-            instance_num = UserEnvManager._find_broker_instance(cached, broker_type)
-            
-            if not instance_num:
-                return {}
-            
-            # Collect all BROKER_{instance_num}_{field} entries
-            prefix = f'BROKER_{instance_num}_'
-            credentials = {}
-            for key, value in cached.items():
-                if key.startswith(prefix):
-                    field_name = key[len(prefix):]
-                    credentials[field_name] = value
-            
-            return credentials
-            
-        except Exception as e:
-            logger.error(f"Error getting broker credentials for {broker_type}: {e}")
-            return {}
-    
-    @staticmethod
-    def get_user_vars(username: str, var_names: list) -> Dict[str, str]:
-        """Get multiple user-specific environment variables.
-        
-        Args:
-            username: Username
-            var_names: List of variable names
-            
-        Returns:
-            Dictionary of var_name: value pairs
-        """
-        return {
-            name: UserEnvManager.get_user_var(username, name)
-            for name in var_names
-        }
-    
+
     @staticmethod
     def save_user_var(username: str, var_name: str, value: str) -> bool:
         """Save a variable to user's .env file.

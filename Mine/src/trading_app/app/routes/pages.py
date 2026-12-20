@@ -47,7 +47,6 @@ def index():
 @require_user_auth
 def debug_status():
     """Debug status endpoint - requires user auth."""
-    from trading_app.app.utils.logger import logger
     
     access_token = session.get('access_token') or os.getenv('ACCESS_TOKEN')
     env_token = os.getenv('ACCESS_TOKEN')

@@ -114,20 +114,6 @@ class OpeningOICache:
         """Check if opening OI is already cached for today"""
         today = self._get_today_key()
         return bool(self._cache.get(symbol, {}).get(today))
-    
-    def clear_old_caches(self, days_to_keep: int = 5):
-        """Remove cache entries older than N days"""
-        from datetime import datetime, timedelta
-        
-        cutoff_date = (datetime.now() - timedelta(days=days_to_keep)).strftime('%Y-%m-%d')
-        
-        for symbol in list(self._cache.keys()):
-            dates_to_remove = [d for d in self._cache[symbol].keys() if d < cutoff_date]
-            for date in dates_to_remove:
-                del self._cache[symbol][date]
-                logger.info(f"Cleared old cache for {symbol} on {date}")
-        
-        self._save_cache()
 
 # Global instance
 _opening_oi_cache = None

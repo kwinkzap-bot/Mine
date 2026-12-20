@@ -30,6 +30,7 @@ from trading_app.Backtest.ma_htf_engine import MaHtfEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
     MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card,
     summarise)
+from trading_app.Backtest.optimise_common import hhmm as _hhmm
 
 HTF_CHOICES = (15, 30, 60, 120)     # the page's HTF dropdown, less 5 min; the grid takes the 3 above the chart's
 GRID = [
@@ -187,10 +188,6 @@ def apply_row(eng: MaHtfEngine, row: Dict[str, Any]) -> None:
     if eng.partial_points <= 0:
         eng.partial_pct = 0.0
     eng.trail_start = getattr(eng, '_page_trail_start', 0.0) or eng.trail_points
-
-
-def _hhmm(minutes: int) -> str:
-    return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 
 def _row_params(eng: MaHtfEngine, axes) -> Dict[str, Any]:

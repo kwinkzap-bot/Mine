@@ -16,18 +16,14 @@ tested without a broker.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine, brokerage_for
+from trading_app.service.live_engine_common import new_day, option_type, time_exits
 
 BAR_MINUTES = 3
-
-
-def new_day(date_str: str) -> Dict[str, Any]:
-    return {'date': date_str, 'trades': [], 'last_bar': None}
 
 
 def engine_kwargs(s: Dict[str, Any]) -> Dict[str, Any]:
@@ -37,11 +33,6 @@ def engine_kwargs(s: Dict[str, Any]) -> Dict[str, Any]:
                 entry_start=s.get('entry_start', '09:15'), entry_end=s.get('entry_end', '15:14'),
                 exit_cutoff=s.get('exit_cutoff', '15:14'), max_trades_per_day=s['max_trades'],
                 require_green=bool(s.get('require_green', False)), direction=s['direction'])
-
-
-def option_type(t: Dict[str, Any]) -> str:
-    """A long signal buys a CALL, a short signal buys a PUT."""
-    return 'CE' if t['type'] == 'Long' else 'PE'
 
 
 def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -90,14 +81,6 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
         day['trades'].append(t)
         events.append({'event': 'entry', 'trade': t, 'bar': ts})
     return events
-
-
-def time_exits(day: Dict[str, Any], hhmm: str, cutoff: str) -> List[Dict[str, Any]]:
-    """Square off whatever is open once the clock reaches the cutoff minute."""
-    if hhmm < cutoff:
-        return []
-    return [{'event': 'exit', 'trade': t, 'reason': 'Time Exit', 'bar': None, 'index_close': None}
-            for t in day['trades'] if t['status'] == 'open']
 
 
 __all__ = ['new_day', 'engine_kwargs', 'option_type', 'on_bar', 'time_exits', 'brokerage_for', 'BAR_MINUTES']

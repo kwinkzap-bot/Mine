@@ -306,17 +306,6 @@ function _stbbSave(key, body) {
     }).catch(e => alert('Request failed: ' + e));
 }
 
-function _stbbStart(key) {
-    fetch(_STBB[key].api + '/start', { method: 'POST' }).then(r => r.json())
-        .then(d => { if (!d.success) alert('Start failed: ' + (d.error || '')); _stbbFetchStatus(key); });
-}
-
-function _stbbStop(key) {
-    if (!confirm(`Stop ${_stbbLabel(_STBB[key], key)}? It stays stopped (also after a restart) until Start. A live position is NOT squared off — close it from the Order Placement strip.`)) return;
-    fetch(_STBB[key].api + '/stop', { method: 'POST' }).then(r => r.json())
-        .then(d => { if (!d.success) alert('Stop failed: ' + (d.error || '')); _stbbFetchStatus(key); });
-}
-
 // Rule & Accounts fields start locked; the button unlocks them (Simple Trader tabs).
 function _stbbToggleEdit(key) {
     const c = _STBB[key];

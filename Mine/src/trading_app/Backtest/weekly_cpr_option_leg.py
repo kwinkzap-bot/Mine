@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Dict, Iterable, List, Optional, Set
 
 import pandas as pd

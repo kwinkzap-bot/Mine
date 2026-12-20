@@ -170,11 +170,6 @@ def closes_trade_way(row: Dict, side: str) -> bool:
     return row['close'] > row['open'] if side == 'up' else row['close'] < row['open']
 
 
-def colour_ok(row: Dict, side: str, color: str) -> bool:
-    """`match`: the candle closed the trade's way (green BUY / red SELL)."""
-    return color != 'match' or closes_trade_way(row, side)
-
-
 def strong_candle(row: Dict, side: str, min_wick_pct: float, color: str) -> bool:
     """A signal candle: closes the trade's way, or (unless `color='match'`)
     rejects the line with a wick ≥ `min_wick_pct` % of its range."""

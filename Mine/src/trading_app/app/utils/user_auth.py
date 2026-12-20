@@ -5,7 +5,7 @@ Handles username/password authentication for application access.
 import os
 import hashlib
 import json
-from typing import Optional, Dict
+from typing import Dict
 from functools import wraps
 from flask import session, redirect, url_for, jsonify, request
 from trading_app.app.utils.logger import logger

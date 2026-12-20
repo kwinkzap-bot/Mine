@@ -604,36 +604,6 @@ const OptionsChartApp = (function () {
     */
 
     /**
-     * Creates a time formatter for the chart's x-axis based on the current timeframe
-     * Note: Lightweight Charts uses this internally for displaying labels
-     */
-    function createChartTimeFormatter() {
-        return (timestamp) => {
-            // timestamp is Unix timestamp in seconds
-            const date = new Date(timestamp * 1000);
-
-            // Format based on timeframe for better readability using IST timezone
-            if (currentTimeframe === '60minute') {
-                // For hourly: show time (HH:MM)
-                return new Intl.DateTimeFormat('en-IN', {
-                    timeZone: 'Asia/Kolkata',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false
-                }).format(date);
-            } else {
-                // For intraday (1m, 3m, 5m, 15m): show time (HH:MM)
-                return new Intl.DateTimeFormat('en-IN', {
-                    timeZone: 'Asia/Kolkata',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false
-                }).format(date);
-            }
-        };
-    }
-
-    /**
      * Initializes the Lightweight Charts objects with proper IST time formatting
      */
     /**

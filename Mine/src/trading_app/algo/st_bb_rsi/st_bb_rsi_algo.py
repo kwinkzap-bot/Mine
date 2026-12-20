@@ -51,6 +51,7 @@ import pandas as pd
 
 from trading_app.app.utils.logger import logger
 from trading_app.service import st_bb_rsi_live_engine as eng
+from trading_app.algo.common import ist_now as _now, user_var as _uvar
 
 _DIR = os.path.dirname(__file__)
 STATE_FILE = os.path.join(_DIR, 'st_bb_rsi_state.json')
@@ -104,10 +105,6 @@ def get_instance(username: str, p: Profile = NIFTY) -> Optional['StBbRsiAlgo']:
     return _instances.get(f'{p.key}:{username}')
 
 
-def _now() -> datetime:
-    return datetime.now(_IST)
-
-
 def _hhmm(dt: datetime) -> str:
     return dt.strftime('%H:%M')
 
@@ -118,11 +115,6 @@ def _hhmmss(dt: datetime) -> str:
 
 
 # ── settings (read where used, never cached) ──────────────────────────────
-
-def _uvar(username, name, default=''):
-    from trading_app.app.utils.user_env import UserEnvManager
-    v = UserEnvManager.get_user_var(username, name, default)
-    return default if v in (None, '') else str(v).strip()
 
 
 def _flag(username, name, default='false') -> bool:

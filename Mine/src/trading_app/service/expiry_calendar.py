@@ -128,12 +128,6 @@ def past_expiries(trading_days: Iterable[date], cadence: str = 'weekly',
     return out
 
 
-# Kept as the weekly-only name the first version shipped with.
-def past_weekly_expiries(trading_days: Iterable[date], today: Optional[date] = None,
-                         limit: Optional[int] = None) -> List[date]:
-    return past_expiries(trading_days, 'weekly', None, today, limit)
-
-
 # How far forward expiry_on_or_after will look for a contract. A weekly is at
 # most 7 days out and a monthly at most ~31, so anything past this means the
 # generated dates are not landing on sessions at all and walking further would

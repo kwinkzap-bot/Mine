@@ -930,11 +930,6 @@ function _algoPnlCls(val) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function _setText(id, val) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-}
-
 function _num(v) {
     return Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
@@ -943,18 +938,6 @@ function _fmtTimeOnly(iso) {
     try {
         return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
     } catch { return iso; }
-}
-
-function _showMsg(type, text) {
-    const el = document.getElementById('algoMsg');
-    el.className = 'ag-msg ' + type;
-    el.textContent = text;
-    el.style.display = 'block';
-}
-
-function _hideMsg() {
-    const el = document.getElementById('algoMsg');
-    el.style.display = 'none';
 }
 
 function _setBusy(btn, label) {
@@ -2331,36 +2314,6 @@ function _smRenderValueChart(points) {
         }
     });
 }
-
-function _smToggleEditInv(id, currentVal) {
-    const form  = document.getElementById(`sm-inv-edit-form-${id}`);
-    const input = document.getElementById(`sm-inv-input-${id}`);
-    if (!form) return;
-    const isOpen = form.style.display !== 'none';
-    form.style.display = isOpen ? 'none' : 'flex';
-    if (!isOpen && currentVal != null && input) input.value = currentVal;
-}
-
-function _smSaveInv(id) {
-    const input = document.getElementById(`sm-inv-input-${id}`);
-    const val   = parseFloat(input?.value);
-    if (!val || val <= 0) return;
-    fetch(`/api/algo/swing-momentum/configs/${id}`, {
-        method:  'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ investment: val }),
-    }).then(r => r.json()).then(d => {
-        if (!d.success) return;
-        const chip = document.getElementById(`sm-cfg-inv-${id}`);
-        if (chip) chip.textContent = _smFmtInr(val);
-        // also update header chip
-        const hdrChip = document.querySelector(`#sm-card-${id} .sm-live-inv-chip`);
-        if (hdrChip) hdrChip.textContent = '₹' + Math.round(val).toLocaleString('en-IN', { maximumFractionDigits: 0 });
-        _smToggleEditInv(id, null);
-        _smLiveFetchConfigs();
-    });
-}
-
 
 // id → { holdings: [...], broker: {...}|null } captured at render time
 const _smHoldingsData = {};

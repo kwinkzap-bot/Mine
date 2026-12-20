@@ -286,43 +286,6 @@ function setEmaStatus(msg) {
 }
 
 // ─── Nearest Weekly (shown when 0 matches) ───────────────────────────────────
-function renderNearestWeekly(nearest, show) {
-    const container = document.getElementById('nearestWeeklySection');
-    if (!container) return;
-
-    if (!show || nearest.length === 0) {
-        container.classList.add('ema-hidden');
-        return;
-    }
-
-    container.classList.remove('ema-hidden');
-    const tbody = container.querySelector('tbody');
-    const countEl = container.querySelector('.nearest-count');
-    if (!tbody) return;
-
-    tbody.innerHTML = '';
-    if (countEl) countEl.textContent = `(top ${nearest.length})`;
-
-    nearest.forEach(stock => {
-        const tvUrl   = `https://in.tradingview.com/chart/?symbol=NSE:${stock.symbol}`;
-        const symCell = `<a href="${tvUrl}" target="_blank" rel="noopener noreferrer" class="symbol-link">${stock.symbol}</a>`;
-        const price   = stock.current_price != null ? Number(stock.current_price).toFixed(2) : '—';
-        const close   = stock.close         != null ? Number(stock.close).toFixed(2)         : '—';
-        const ema     = stock.ema           != null ? Number(stock.ema).toFixed(2)           : '—';
-        const rsi     = stock.rsi           != null ? Number(stock.rsi).toFixed(2)           : '—';
-        const dist    = stock.ema_pct_diff  != null ? Number(stock.ema_pct_diff).toFixed(1) + '%' : '—';
-        const row = document.createElement('tr');
-        row.innerHTML = `
-            <td>${symCell}</td>
-            <td>${price}</td>
-            <td>${close}</td>
-            <td>${ema}</td>
-            <td>${rsi}</td>
-            <td class="dist-pct">${dist} away</td>
-        `;
-        tbody.appendChild(row);
-    });
-}
 
 // ─── Update UI Labels ────────────────────────────────────────────────────────
 function updateTimeframeLabels(timeframe) {

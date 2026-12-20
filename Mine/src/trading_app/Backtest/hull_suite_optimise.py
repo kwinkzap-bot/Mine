@@ -29,6 +29,7 @@ import pandas as pd
 from trading_app.Backtest.hull_suite_engine import STOP_MODES, HullSuiteEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
     MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, return_dd, rupee_card, summarise)
+from trading_app.Backtest.optimise_common import hhmm as _hhmm
 
 GRID = [
     ('slow_len', (100, 200, 300)),
@@ -205,10 +206,6 @@ def apply_row(eng: HullSuiteEngine, row: Dict[str, Any]) -> None:
             setattr(eng, k, max(0.0, float(v)))
     if eng.stop_mode not in STOP_MODES:
         eng.stop_mode = 'signal'
-
-
-def _hhmm(minutes: int) -> str:
-    return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 
 def _row_params(eng: HullSuiteEngine) -> Dict[str, Any]:

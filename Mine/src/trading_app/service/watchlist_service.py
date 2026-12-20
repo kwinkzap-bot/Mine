@@ -38,7 +38,6 @@ re-rating.
 
 import csv
 import io
-import math
 import os
 import sqlite3
 import threading
@@ -51,6 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from trading_app.app.utils.logger import logger
+from trading_app.service.value_screen import _finite
 
 _BASEDIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
 DB_PATH = os.path.join(_BASEDIR, 'oi_data.db')
@@ -740,19 +740,6 @@ def move_item(username: str, item_id: int, target_tab_id: int) -> Dict[str, Any]
 
 
 # ── fundamentals ─────────────────────────────────────────────────────────
-
-def _finite(v: Any) -> Optional[float]:
-    """None for anything that isn't a real number.
-
-    Yahoo returns NaN as readily as it returns a value, and a NaN reaching
-    jsonify becomes a literal `NaN` token that JSON.parse rejects — the whole
-    grid goes blank over one missing P/E.
-    """
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return None
-    return f if math.isfinite(f) else None
 
 
 def _fetch_fundamentals(yf_symbol: str) -> Optional[Dict[str, Any]]:

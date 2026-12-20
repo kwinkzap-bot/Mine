@@ -20,11 +20,6 @@ def start_monitor():
     logger.info("[MineOrderMonitor] Started")
 
 
-def stop_monitor():
-    _stop_event.set()
-    logger.info("[MineOrderMonitor] Stopped")
-
-
 def _is_market_hours() -> bool:
     now = datetime.now(_IST)
     if now.weekday() >= 5:

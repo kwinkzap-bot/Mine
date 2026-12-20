@@ -478,11 +478,6 @@
         }
     }
 
-    /** The active button's value in one of the pad's segments. */
-    function segValue(hostId) {
-        return $(hostId).querySelector('button.active')?.dataset.value || '';
-    }
-
     // ── Telegram calls ───────────────────────────────────────────────
     // The automatic trades, above the strip rather than inside it: a call's
     // legs are ordinary orders and still appear below, but which orders

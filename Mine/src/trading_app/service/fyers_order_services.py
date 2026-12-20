@@ -1,7 +1,7 @@
 import logging
 import os
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 from datetime import datetime
 import requests
 import hashlib
@@ -558,70 +558,7 @@ class FyersOrderService:
                 'symbol': symbol,
                 'exception': type(e).__name__
             }
-    
-    def place_basket_orders(self, orders: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """
-        Place multiple orders in a basket (max 10 orders).
-        
-        Args:
-            orders: List of order dictionaries (same format as place_order)
-            
-        Returns:
-            Dict with basket order status
-        """
-        try:
-            if not self.access_token:
-                logging.error("[place_basket_orders] Not authenticated.")
-                return {
-                    'success': False,
-                    'error': 'Not authenticated - missing access_token'
-                }
-            
-            if len(orders) > 10:
-                return {
-                    'success': False,
-                    'error': 'Maximum 10 orders allowed in basket'
-                }
-            
-            url = f"{self.base_url}/orders/multi"
-            headers = {
-                "Authorization": self.access_token,
-                "Content-Type": "application/json"
-            }
-            
-            logging.info(f"[place_basket_orders] Placing {len(orders)} orders")
-            
-            response = requests.post(url, headers=headers, json=orders, timeout=30)
-            
-            logging.info(f"[place_basket_orders] Response status: {response.status_code}")
-            logging.debug(f"[place_basket_orders] Response body: {response.text}")
-            
-            data = self._parse_response(response, "place_basket_orders")
-            
-            logging.info(f"[place_basket_orders] Parsed response: {data}")
-            
-            if response.status_code == 200 and data.get('s') == 'ok':
-                logging.info(f"✅ Basket orders placed successfully")
-                return {
-                    'success': True,
-                    'response': data
-                }
-            else:
-                error_msg = data.get('message') or 'Unknown error'
-                logging.error(f"❌ Basket order failed: {error_msg}")
-                return {
-                    'success': False,
-                    'error': error_msg,
-                    'response': data
-                }
-                
-        except Exception as e:
-            logging.error(f"❌ Exception placing basket orders: {e}", exc_info=True)
-            return {
-                'success': False,
-                'error': str(e)
-            }
-    
+
     def modify_order(self, order_id: str, order_type: Optional[int] = None,
                     limit_price: Optional[float] = None, quantity: Optional[int] = None,
                     stop_price: Optional[float] = None) -> Dict[str, Any]:

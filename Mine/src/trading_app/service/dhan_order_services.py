@@ -1,11 +1,10 @@
 import logging
 import os
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 from datetime import datetime
 import requests
 import csv
-from io import StringIO
 import tempfile
 from pathlib import Path
 import threading
@@ -1094,7 +1093,6 @@ class DhanOrderService:
         """
         try:
             from datetime import datetime, timedelta
-            import pandas as pd
             
             # Try to use Kite API if available
             try:
@@ -1196,100 +1194,7 @@ class DhanOrderService:
             logging.error(f"[get_nearest_weekly_expiry] Error: {e}. Using today as fallback.")
             from datetime import datetime
             return datetime.now()
-    
-    def get_option_security_id(self, symbol: str, strike: int, option_type: str, expiry_date=None) -> str:
-        """
-        Get the numeric security ID for an option on Dhan.
 
-        Looks up the Dhan scrip master CSV (downloaded at init) using the
-        Dhan trading symbol format: SYMBOL-MonthYEAR-STRIKE-TYPE
-        (e.g., NIFTY-Mar2026-25500-CE) and returns the numeric SEM_SMST_SECURITY_ID.
-
-        Falls back to search_symbol() which also queries the CSV, then last-resort
-        returns an empty string so the caller can log the failure cleanly.
-        """
-        try:
-            from datetime import datetime
-
-            # ---- Step 1: determine the target expiry date ----
-            if expiry_date is None:
-                expiry_date = self.get_nearest_weekly_expiry(symbol)
-
-            if expiry_date is None:
-                logging.warning("[get_option_security_id] Could not determine expiry, giving up.")
-                return ""
-
-            # ---- Step 2: build Dhan CSV trading symbol format ----
-            # Weekly format:  NIFTY-11Mar26-23950-PE
-            # Monthly format: NIFTY-Mar2026-23950-PE
-            day_str    = expiry_date.strftime('%d')          # '10'
-            month_name = expiry_date.strftime('%b')          # 'Mar'
-            year_full  = expiry_date.strftime('%Y')          # '2026'
-            year_short = expiry_date.strftime('%y')          # '26'
-            strike_str = str(int(strike))                    # '25500'
-            
-            # Construct all possible formats used by Dhan in their CSV masters
-            # 1. SYMBOL-DDMMMYY-STRIKE-TYPE (Weekly Hyphenated)
-            dhan_sym_weekly  = f"{symbol}-{day_str}{month_name}{year_short}-{strike_str}-{option_type}"
-            # 2. SYMBOL-MMMYYYY-STRIKE-TYPE (Monthly Hyphenated)
-            dhan_sym_monthly = f"{symbol}-{month_name}{year_full}-{strike_str}-{option_type}"
-            # 3. SYMBOL DDMMMYY STRIKE OPTION (Standard Spaced)
-            dhan_sym_spaced = f"{symbol} {day_str}{month_name.upper()}{year_short} {strike_str} {option_type}"
-            # 4. SYMBOL MMMYY STRIKE OPTION (Monthly Spaced)
-            dhan_sym_monthly_spaced = f"{symbol} {month_name.upper()}{year_short} {strike_str} {option_type}"
-            # 5. SYMBOL DD-MMM-YY STRIKE OPTION (Alternative Spaced)
-            dhan_sym_alt = f"{symbol} {day_str}-{month_name}-{year_short} {strike_str} {option_type}"
-
-            logging.info(f"[get_option_security_id] Looking up: {dhan_sym_weekly} or {dhan_sym_monthly}")
-
-            # ---- Step 3: direct lookup in master dict ----
-            if self._symbol_master_data:
-                # Try all common formats
-                sec_id = (self._symbol_master_data.get(dhan_sym_weekly) or 
-                         self._symbol_master_data.get(dhan_sym_monthly) or
-                         self._symbol_master_data.get(dhan_sym_spaced) or
-                         self._symbol_master_data.get(dhan_sym_monthly_spaced) or
-                         self._symbol_master_data.get(dhan_sym_alt))
-                
-                if sec_id:
-                    logging.info(f"[get_option_security_id] Match found in master dict: {sec_id}")
-                    return sec_id
-
-                # Brute-force search on key fields in case format slightly differs
-                # MUST include day check to avoid matching wrong weekly/monthly contract
-                for key, val in self._symbol_master_data.items():
-                    # Check if all components match
-                    if (key.startswith(symbol) and
-                            str(int(strike)) in key and
-                            option_type in key and
-                            month_name in key and
-                            day_str in key):
-                        logging.info(f"[get_option_security_id] Fallback match: {key} -> {val}")
-                        return val
-
-            # ---- Step 4: try search_symbol() which also does CSV lookup ----
-            # Build a Kite-format symbol to pass to search_symbol
-            year_yy     = expiry_date.strftime('%y')
-            month_upper = month_name.upper()
-            kite_sym    = f"{symbol}{year_yy}{month_upper}{strike_str}{option_type}"
-            result = self.search_symbol(kite_sym)
-            if result.get('success') and result.get('security_id', '').isdigit():
-                sec_id = result['security_id']
-                logging.info(f"[get_option_security_id] search_symbol found: {kite_sym} -> {sec_id}")
-                return sec_id
-
-            logging.error(
-                f"[get_option_security_id] Could not find security_id for "
-                f"{symbol} {strike} {option_type} expiry={expiry_date}. "
-                f"Master size={len(self._symbol_master_data) if self._symbol_master_data else 0}"
-            )
-            return ""
-
-        except Exception as e:
-            logging.error(f"[get_option_security_id] Error: {e}", exc_info=True)
-            return ""
-
-    
     def search_symbol(self, symbol: str) -> Dict[str, Any]:
         """
         Convert Kite symbol to Dhan format.
@@ -1400,32 +1305,7 @@ class DhanOrderService:
         except Exception as e:
             logging.error(f"[search_symbol] Error: {e}", exc_info=True)
             return {'success': False, 'error': str(e), 'symbol': symbol}
-    
-    def _symbols_match(self, symbol1: str, symbol2: str) -> bool:
-        """
-        Check if two trading symbols represent the same instrument.
-        Handles different formatting variations (NIFTY26FEB25600CE vs NIFTY-26-FEB-25600CE).
-        """
-        # Normalize both symbols by removing common separators
-        norm1 = symbol1.replace('-', '').replace('_', '').upper()
-        norm2 = symbol2.replace('-', '').replace('_', '').upper()
-        
-        # Exact match after normalization
-        if norm1 == norm2:
-            return True
-        
-        # Partial match for base components
-        # Extract: underlying (NIFTY/BANKNIFTY), expiry (26FEB), strike (25600), type (CE/PE)
-        import re
-        match1 = re.match(r'([A-Z]+?)(\d{2}[A-Z]{3})(\d+)([CP]E)', norm1)
-        match2 = re.match(r'([A-Z]+?)(\d{2}[A-Z]{3})(\d+)([CP]E)', norm2)
-        
-        if match1 and match2:
-            # Compare all components (underlying, expiry, strike, type)
-            return match1.groups() == match2.groups()
-        
-        return False
-    
+
     def get_option_symbol(self, symbol: str, strike: int, option_type: str) -> str:
         """
         Get the trading symbol for an option (legacy method).
@@ -1453,18 +1333,7 @@ class DhanOrderService:
         except Exception as e:
             logging.error(f"Error getting option symbol: {e}")
             return ""
-    
-    def _get_lot_size_fallback(self) -> Dict[str, int]:
-        """Fallback lot sizes"""
-        return {
-            'NIFTY': 65,
-            'BANKNIFTY': 25,
-            'FINNIFTY': 40,
-            'MIDCPNIFTY': 50,
-            'SENSEX': 10,
-            'BANKEX': 15
-        }
-    
+
     def _save_token(self):
         """Save access token to .env file"""
         try:

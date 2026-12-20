@@ -465,16 +465,7 @@ async function _fiiIDBGetAll() {
         });
     } catch { return []; }
 }
-async function _fiiIDBGetKeys() {
-    try {
-        const db = await _fiiOpenDB();
-        return new Promise(res => {
-            const r = db.transaction('periods','readonly').objectStore('periods').getAllKeys();
-            r.onsuccess = () => res(r.result || []);
-            r.onerror   = () => res([]);
-        });
-    } catch { return []; }
-}
+
 async function _fiiIDBDelete(date) {
     try {
         const db = await _fiiOpenDB();

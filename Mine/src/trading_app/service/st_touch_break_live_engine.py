@@ -59,32 +59,12 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
+from trading_app.service.live_engine_common import hm as _hm, new_day, num as _r, option_type, taken as _taken
 
 # An order is not sent if the index is already this far past the level, in units of the setup's
 # risk (level to the SuperTrend line): the trade the backtest takes is AT the level, and chasing a
 # run is a different — worse — trade. A gap open is a first-poll event and stays inside it.
 MAX_CHASE_RISK_FRAC = 0.5
-
-
-def new_day(date_str: str) -> Dict[str, Any]:
-    return {'date': date_str, 'trades': [], 'last_bar': None}
-
-
-def option_type(t: Dict[str, Any]) -> str:
-    """A long setup buys a CALL, a short setup buys a PUT."""
-    return 'CE' if t['type'] == 'Long' else 'PE'
-
-
-def _hm(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
-
-
-def _r(v, nd=2):
-    try:
-        v = float(v)
-        return round(v, nd) if np.isfinite(v) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def engine_for(bars: pd.DataFrame, s: Dict[str, Any], bar_minutes: int) -> StTouchBreakEngine:
@@ -167,11 +147,6 @@ def _confirm(t: Dict[str, Any], eng: StTouchBreakEngine, df: pd.DataFrame, i: in
     if int(trend[i]) == (-1 if long else 1):
         return 'the SuperTrend turned against it on the break candle'
     return None
-
-
-def _taken(day: Dict[str, Any]) -> int:
-    """Trades that reached an order (or tried to) — what ``max_trades`` counts."""
-    return sum(1 for t in day['trades'] if t['status'] in ('open', 'closed', 'failed'))
 
 
 def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minutes: int = 3) -> List[Dict[str, Any]]:

@@ -2485,13 +2485,6 @@ function _oipGroupByDay(candles) {
     return dayMap;
 }
 
-// Group candles by Fake-IST date and return today's sorted candles.
-function _oipTodayCandles(candles) {
-    const map = _oipGroupByDay(candles);
-    const key = Object.keys(map).sort().pop();
-    return key ? map[key] : [];
-}
-
 // Normalise high/low from either { high, low } or { h, l } candle shapes.
 function _oipH(c) { return parseFloat(c.high ?? c.h); }
 function _oipL(c) { return parseFloat(c.low  ?? c.l); }

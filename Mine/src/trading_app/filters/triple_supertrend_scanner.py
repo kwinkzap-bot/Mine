@@ -43,6 +43,7 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import supertrend
+from trading_app.filters.weekly_cpr_open_scanner import _frame
 
 if TYPE_CHECKING:
     from trading_app.filters.cpr_filter import CPRFilterService
@@ -223,17 +224,6 @@ def select_matches(rows: List[Dict], mode: str = DEFAULT_MODE, side: str = DEFAU
     return sorted(out, key=lambda r: (not r.get('is_index'),
                                       r['streak'] if r['streak'] is not None else 999,
                                       abs(r['gap_pct'] or 0), r['symbol']))
-
-
-def _frame(data) -> Optional[pd.DataFrame]:
-    """Kite-shaped candles -> an OHLC frame on naive IST timestamps."""
-    if not data:
-        return None
-    df = pd.DataFrame(data).set_index('date')[['open', 'high', 'low', 'close']].astype(float)
-    df.index = pd.to_datetime(df.index)
-    if getattr(df.index, 'tz', None) is not None:
-        df.index = df.index.tz_localize(None)
-    return df.sort_index()
 
 
 def get_row(cpr_service: "CPRFilterService", symbol: str, root_date: datetime,

@@ -1074,7 +1074,3 @@ def _collector_time() -> str:
     if collector_fresh():
         return datetime.fromtimestamp(_collector['at']).strftime('%H:%M:%S')
     return _now().strftime('%H:%M:%S')
-
-
-def index_list() -> List[Dict[str, str]]:
-    return [{'key': i.key, 'label': i.label} for i in INDICES]

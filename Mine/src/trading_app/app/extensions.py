@@ -6,7 +6,6 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
 from flask_cors import CORS
-from flask import request
 
 # Initialize extensions (without app binding)
 # Note: For localhost development, we use a permissive key function that treats all localhost as same

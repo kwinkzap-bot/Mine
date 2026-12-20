@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -36,6 +36,7 @@ from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
 from trading_app.service import triple_supertrend_live_engine as tsl
+from trading_app.service.live_engine_common import new_day, num as _r, option_type, time_exits
 
 
 class Spec:
@@ -553,9 +554,9 @@ BS1_ROWS = (2, 3, 5, 7,                              # Simple Trader 2 3 5 7
             70, 71, 'c2', 'c3',                     # ALL Indicators NIFTY 1m #1 #2, 3m #2 #3 · SL 12
             'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1',   # BANKNIFTY 1m #1 #3, 2m #1, 3m #2 #3 #4, 15m #1
             's2', 's3', 's5', 's6')                 # SENSEX 1m #2 #3 #5 #6
-for _i, _r in enumerate(BS1_ROWS):
-    SPECS[BS1_FIRST + _i] = (_pf_copy(BS1_FIRST + _i, SPECS[_r], 'bs1', _r) if isinstance(_r, int)
-                             else _pf_copy(BS1_FIRST + _i, _SAI_ROWS[_r], 'bs1', None))
+for _i, _row in enumerate(BS1_ROWS):
+    SPECS[BS1_FIRST + _i] = (_pf_copy(BS1_FIRST + _i, SPECS[_row], 'bs1', _row) if isinstance(_row, int)
+                             else _pf_copy(BS1_FIRST + _i, _SAI_ROWS[_row], 'bs1', None))
 BS1_TABS = [(n, f'bs1-{n}', f'bs{n}') for n, sp in SPECS.items() if sp.portfolio == 'bs1']
 
 
@@ -678,10 +679,6 @@ def ar1_serial(n: int) -> int:
     return [m for m, _k, _p in AR1_TABS].index(n) + 1
 
 
-def new_day(date_str: str) -> Dict[str, Any]:
-    return {'date': date_str, 'trades': [], 'last_bar': None}
-
-
 def tick_up(v: float) -> float:
     """Quantman's stop prices sit on the 0.05 tick, rounded UP (cpr_option_service._premium_stop)."""
     return math.ceil(round(v / 0.05, 6)) * 0.05
@@ -708,14 +705,6 @@ def engine_kwargs(spec: Spec, s: Dict[str, Any]) -> Dict[str, Any]:
               exit_cutoff=s.get('exit_cutoff', spec.fixed.get('exit_cutoff', '15:14')), max_trades_per_day=int(s.get('max_trades', spec.max_trades)),
               direction=spec.side)
     return kw
-
-
-def _r(v, nd=2):
-    try:
-        v = float(v)
-        return round(v, nd) if np.isfinite(v) else None
-    except (TypeError, ValueError):
-        return None
 
 
 class _Read:
@@ -843,18 +832,6 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
 def touch_stop(spec: Spec) -> bool:
     """A candle-signal row ('st' kind) whose SuperTrend exit is the touch, not the close (ALL Indicators' stop_mode)."""
     return spec.kind == 'st' and spec.fixed.get('stop_mode') == 'touch'
-
-
-def time_exits(day: Dict[str, Any], hhmm: str, cutoff: str) -> List[Dict[str, Any]]:
-    """Square off whatever is open once the clock reaches the cutoff minute."""
-    if hhmm < cutoff:
-        return []
-    return [{'event': 'exit', 'trade': t, 'reason': 'Time Exit', 'bar': None, 'index_close': None}
-            for t in day['trades'] if t['status'] == 'open']
-
-
-def option_type(t: Dict[str, Any]) -> str:
-    return 'CE' if t['type'] == 'Long' else 'PE'
 
 
 __all__ = ['SPECS', 'RETIRED', 'SETS', 'set_of', 'broker_key', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'BS1_TABS', 'PF_TABS', 'pf_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',

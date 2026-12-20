@@ -51,8 +51,9 @@ Only one setup (and one trade) per day. No new entries at/after the
 cutoff time.
 """
 import pandas as pd
-import numpy as np
 import logging
+
+from trading_app.Backtest.second_candle_engine import _summary
 
 logger = logging.getLogger(__name__)
 
@@ -363,44 +364,3 @@ def _make_trade(setup, exit_ts, exit_price, pnl, exit_reason):
         'c3_high': round(float(setup['c3']['high']), 2), 'c3_low': round(float(setup['c3']['low']), 2),
     }
 
-
-def _summary(trades):
-    if not trades:
-        return {
-            'total_trades': 0, 'wins': 0, 'losses': 0,
-            'win_rate': 0.0, 'total_pnl': 0.0,
-            'avg_win': 0.0, 'avg_loss': 0.0,
-            'profit_factor': 0.0, 'max_drawdown': 0.0,
-        }
-
-    wins   = [t for t in trades if t['result'] == 'WIN']
-    losses = [t for t in trades if t['result'] == 'LOSS']
-
-    total_pnl    = sum(t['pnl'] for t in trades)
-    gross_profit = sum(t['pnl'] for t in wins)
-    gross_loss   = abs(sum(t['pnl'] for t in losses))
-
-    avg_win  = gross_profit / len(wins)   if wins   else 0.0
-    avg_loss = gross_loss   / len(losses) if losses else 0.0
-    pf       = gross_profit / gross_loss  if gross_loss > 0 else (999.0 if gross_profit > 0 else 0.0)
-
-    running, peak, max_dd = 0.0, 0.0, 0.0
-    for t in trades:
-        running += t['pnl']
-        if running > peak:
-            peak = running
-        dd = peak - running
-        if dd > max_dd:
-            max_dd = dd
-
-    return {
-        'total_trades':  len(trades),
-        'wins':          len(wins),
-        'losses':        len(losses),
-        'win_rate':      round(len(wins) / len(trades) * 100, 1),
-        'total_pnl':     round(total_pnl, 2),
-        'avg_win':       round(avg_win, 2),
-        'avg_loss':      round(avg_loss, 2),
-        'profit_factor': round(pf, 2),
-        'max_drawdown':  round(max_dd, 2),
-    }

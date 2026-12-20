@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card, summarise
+from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
 _ST_PERIOD = (7, 10, 14)
 _ST_MULT = (1.5, 2.0, 2.5, 3.0)
@@ -36,11 +37,6 @@ def _thresholds(eng) -> Tuple[int, int]:
     """(rows kept in the sweep, trades a row needs to pass the board) for this engine."""
     return (POSITIONAL_MIN_TRADES, POSITIONAL_MIN_BOARD) if getattr(eng, 'positional', False) \
         else (MIN_TRADES, MIN_BOARD_TRADES)
-
-
-def _f(data: Dict[str, Any], key: str, default: float) -> float:
-    v = data.get(key)
-    return float(v) if v not in (None, '') else default
 
 
 def _common(data: Dict[str, Any], default_start: str = '09:15') -> Dict[str, Any]:
@@ -209,10 +205,6 @@ def _set_gates(eng, on, data: Dict[str, Any], cpr_narrow: float) -> None:
     eng.use_cpr_narrow = 'cpr' in on
     eng.cpr_narrow = float(cpr_narrow)
     eng.rsi_cap = _f(data, 'rsi_cap', 85) if 'rsi' in on else 1e9      # RSI off = no band either
-
-
-def _hhmm(minutes: int) -> str:
-    return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 
 def _session(eng) -> Dict[str, Any]:

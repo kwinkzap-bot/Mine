@@ -5,7 +5,6 @@ import os
 import time
 from typing import Optional
 from trading_app.app.utils.logger import logger
-from trading_app.app.config import current_config
 from trading_app.app.utils.token_manager import save_access_token, clear_access_token
 from trading_app.app.utils.user_auth import (
     verify_user, is_user_authenticated, login_user, logout_user
@@ -285,7 +284,6 @@ def callback():
     Uses api_key from callback URL to identify which broker instance is returning.
     Saves tokens to user-specific .env file
     """
-    from trading_app.app.utils.user_env import UserEnvManager
     
     request_token = request.args.get('request_token')
     # Zerodha callback includes api_key in the status parameter or we can extract from session
@@ -485,27 +483,6 @@ def _update_user_env_tokens(username: str, access_token: str, broker_id: str = '
     except Exception as e:
         logger.error(f"❌ Error updating tokens in {username}.env: {e}", exc_info=True)
         return False
-
-
-def _update_env_tokens(access_token: str, broker_id: str = 'zerodha_1', instance_num: int = 1, username: Optional[str] = None) -> bool:
-    """Update ACCESS_TOKEN in .env file using BROKER_{N}_{FIELD} format.
-    
-    Wrapper function - always uses user-specific .env files with new format.
-    
-    Args:
-        access_token: New access token from broker
-        broker_id: Broker identifier (e.g., 'zerodha_1', 'zerodha_2')
-        instance_num: Instance number (1 for primary, 2+ for additional)
-        username: Username (required for user-specific .env)
-        
-    Returns:
-        True if successful, False otherwise
-    """
-    if username:
-        return _update_user_env_tokens(username, access_token, broker_id, instance_num)
-    
-    logger.warning("No username provided for token update - skipping .env update")
-    return False
 
 
 @auth_bp.route('/login/kotak', methods=['GET', 'POST'])

@@ -5,7 +5,7 @@ OPTIMIZED: Added LRU eviction, cache stats, and better memory management.
 """
 import threading
 import time
-from typing import Dict, Tuple, Any, Optional
+from typing import Tuple, Any, Optional
 from collections import OrderedDict
 import logging
 
@@ -80,38 +80,7 @@ class CacheManager:
             self._cache.clear()
             self._hits = 0
             self._misses = 0
-    
-    def cleanup_expired(self) -> int:
-        """Remove expired entries from cache. Returns count of removed entries."""
-        with self._lock:
-            current_time = time.time()
-            expired_keys = []
-            for key, entry in self._cache.items():
-                if len(entry) == 2:
-                    _, timestamp = entry
-                    entry_ttl = self._ttl
-                else:
-                    _, timestamp, entry_ttl = entry
-                if current_time - timestamp > entry_ttl:
-                    expired_keys.append(key)
-            for key in expired_keys:
-                del self._cache[key]
-            return len(expired_keys)
-    
-    def get_stats(self) -> Dict[str, Any]:
-        """Get cache statistics."""
-        with self._lock:
-            total = self._hits + self._misses
-            hit_rate = (self._hits / total * 100) if total > 0 else 0
-            return {
-                'size': len(self._cache),
-                'max_size': self._max_size,
-                'ttl': self._ttl,
-                'hits': self._hits,
-                'misses': self._misses,
-                'hit_rate': f'{hit_rate:.1f}%'
-            }
-    
+
     def __len__(self) -> int:
         """Return current cache size."""
         return len(self._cache)
@@ -162,13 +131,6 @@ class SmartCache:
         
     def clear(self) -> None:
         self._cache.clear()
-    
-    def get_stats(self) -> Dict[str, Any]:
-        stats = self._cache.get_stats()
-        stats['market_hours'] = self._is_market_hours()
-        stats['current_ttl'] = self._market_ttl if self._is_market_hours() else self._after_hours_ttl
-        return stats
-
 
 # Global cache instances - OPTIMIZED with appropriate TTLs and sizes
 options_chart_cache = SmartCache(market_ttl=30, after_hours_ttl=300, max_size=200)

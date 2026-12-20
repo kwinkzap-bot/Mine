@@ -14,7 +14,6 @@ _socket.getaddrinfo = _ipv4_only
 
 import os
 import sys
-import threading
 
 # Add src directory to Python path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
@@ -55,25 +54,6 @@ def ensure_ssh_tunnel():
     else:
         logger.warning('[Proxy] SSH tunnel could not be started — orders requiring proxy will fail')
 
-
-def start_live_monitoring():
-    """Initialize and start the live signal monitoring in a separate thread."""
-    try:
-        # Only start live monitoring if ACCESS_TOKEN is set
-        if not os.getenv('ACCESS_TOKEN'):
-            logger.info("⚠️  ACCESS_TOKEN not set - skipping live monitoring")
-            return
-        
-        logger.info("Initializing legacy live signal monitoring...")
-        from trading_app.strategy.Live.HighLowLiveSignal import HighLowLiveSignal
-        
-        # Get username from environment (loaded by UserEnvManager during login)
-        username = os.getenv('USERNAME', 'default')
-        
-        live_signal = HighLowLiveSignal(symbol='NIFTY', username=username)
-        live_signal.start_live_monitoring()
-    except Exception as e:
-        logger.error(f"Error in live monitoring thread: {e}")
 
 def main():
     """Run the Flask application and live monitoring."""    

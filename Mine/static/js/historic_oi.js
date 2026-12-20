@@ -12,10 +12,6 @@ function _hoiFmt(n) {
     return Number(n).toLocaleString('en-IN');
 }
 
-function _hoiChngCls(v) {
-    return v > 0 ? 'hoi-up' : v < 0 ? 'hoi-down' : 'hoi-flat';
-}
-
 // Shared grid (DataGrid). Deliberately NOT sortable: "FII Chng Fut OI" is a
 // day-over-day delta computed against the NEXT array row (the list arrives
 // newest-first), so reordering rows would silently change its values.

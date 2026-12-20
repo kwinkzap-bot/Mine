@@ -33,10 +33,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-import numpy as np
 import pandas as pd
 
 from trading_app.Backtest import triple_supertrend_engine as tse
+from trading_app.service.live_engine_common import hm as _hm, new_day, num as _r, option_type, taken as _taken
 
 MAX_CHASE_RISK_FRAC = 0.5
 _OPEN = 9 * 60 + 15                       # candles are anchored at 09:15
@@ -47,28 +47,8 @@ ENGINE_KEYS = ('tol_pct', 'min_wick_pct', 'color', 'confirm_days', 'break_days',
 _DIRECTION = {'both': 'both', 'long': 'buy', 'short': 'sell', 'buy': 'buy', 'sell': 'sell'}
 
 
-def new_day(date_str: str) -> Dict[str, Any]:
-    return {'date': date_str, 'trades': [], 'last_bar': None}
-
-
-def option_type(t: Dict[str, Any]) -> str:
-    return 'CE' if t['type'] == 'Long' else 'PE'
-
-
-def _hm(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
-
-
 def _fmt(m: int) -> str:
     return f'{m // 60:02d}:{m % 60:02d}'
-
-
-def _r(v, nd=2):
-    try:
-        v = float(v)
-        return round(v, nd) if np.isfinite(v) else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _rr(s: Dict[str, Any]) -> Optional[float]:
@@ -79,10 +59,6 @@ def _rr(s: Dict[str, Any]) -> Optional[float]:
 def candle_start(now_min: int, bar_minutes: int) -> int:
     """The minute of day the candle containing `now_min` starts (09:15-anchored)."""
     return _OPEN + ((now_min - _OPEN) // bar_minutes) * bar_minutes
-
-
-def _taken(day: Dict[str, Any]) -> int:
-    return sum(1 for t in day['trades'] if t['status'] in ('open', 'closed', 'failed'))
 
 
 def _live_open(t: Dict[str, Any]) -> bool:

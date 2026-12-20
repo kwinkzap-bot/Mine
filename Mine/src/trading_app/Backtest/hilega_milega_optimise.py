@@ -29,6 +29,7 @@ from trading_app.Backtest.hilega_milega_engine import HilegaMilegaEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
     MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card,
     summarise)
+from trading_app.Backtest.optimise_common import hhmm as _hhmm
 
 GRID = [
     ('rsi_period', (7, 9, 14)),
@@ -146,10 +147,6 @@ def apply_row(eng: HilegaMilegaEngine, row: Dict[str, Any]) -> None:
             setattr(eng, k, max(1 if k in _MIN1 else 0, int(v)))
         else:
             setattr(eng, k, max(0.0, float(v)))
-
-
-def _hhmm(minutes: int) -> str:
-    return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 
 def _row_params(eng: HilegaMilegaEngine, axes) -> Dict[str, Any]:

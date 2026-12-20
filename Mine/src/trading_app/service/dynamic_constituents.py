@@ -5,7 +5,7 @@ import json
 import logging
 import requests
 from datetime import datetime, timedelta
-from typing import List, Dict
+from typing import List
 
 logger = logging.getLogger(__name__)
 

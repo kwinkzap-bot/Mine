@@ -1,20 +1,20 @@
 """API routes for trading data endpoints."""
 import bisect
+import functools
 import json
-import logging
 import math
 import os
 import re
 import threading
 import time as _time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Dict, List, Any, Optional, Tuple, Union
 
 import pandas as pd
 from collections import OrderedDict
-import gc
 from flask import Blueprint, request, jsonify, session, Response
 from trading_app.app.utils.logger import logger
 from trading_app.app.extensions import csrf, limiter
@@ -133,7 +133,6 @@ def _get_request_lock(key: Any) -> threading.Lock:
             _pending_request_locks[key] = threading.Lock()
         return _pending_request_locks[key]
 from trading_app.service.fyers_data_service import FyersDataServiceAdapter
-from trading_app.service.fyers_order_services import FyersOrderService
 from trading_app.service.kite_order_services import KiteService, apply_kite_proxy
 from trading_app.service.cpr_service import (
     CPR_WIDTH_MEDIUM_MAX, CPR_WIDTH_NARROW_MAX, CPR_WIDTH_NARROW_RATIO,
@@ -429,30 +428,6 @@ def is_broker_active(username: str, instance_num: int) -> bool:
     return val not in ('false', '0', 'no')
 
 
-def get_broker_lot_size(username: str, instance_num: int, standard_lot: int) -> int:
-    """Return absolute order quantity for a broker by applying its lot-size multiplier.
-    
-    BROKER_N_LOT_SIZE in .env expresses how many **lots** (not shares) to trade.
-    e.g.  BROKER_1_LOT_SIZE=1  => 1 × 65  = 65  units  (1 NIFTY lot)
-          BROKER_2_LOT_SIZE=2  => 2 × 65  = 130 units  (2 NIFTY lots)
-    
-    Args:
-        username: User whose .env to read
-        instance_num: Broker instance number (1-20)
-        standard_lot: The symbol's standard lot size (e.g. 65 for NIFTY)
-    
-    Returns:
-        Quantity to order (lots × standard_lot). Minimum is standard_lot (1 lot).
-    """
-    from trading_app.app.utils.user_env import UserEnvManager
-    try:
-        raw = UserEnvManager.get_user_var(username, f'BROKER_{instance_num}_LOT_SIZE', '1').strip()
-        lots = max(1, int(raw))
-    except (ValueError, TypeError):
-        lots = 1
-    return lots * standard_lot
-
-
 def intrinsic_order_lots(username: str, instance_num: int, symbol: str) -> int:
     """Number of lots an intrinsic-strategy order uses on one broker.
 
@@ -529,52 +504,6 @@ def check_auth() -> Optional[tuple]:
         }), 401
     
     return None
-
-
-def handle_kite_error(error: Exception) -> tuple:
-    """Handle KiteConnect API errors and return appropriate HTTP response.
-    
-    Detects 403 "Access Denied" errors which typically mean:
-    1. Access token has expired (Zerodha tokens expire daily at 3:20 PM IST)
-    2. Invalid or revoked token
-    3. Session timed out
-    
-    Args:
-        error: The exception from KiteConnect API call
-        
-    Returns:
-        Tuple of (jsonify response, HTTP status code)
-    """
-    error_str = str(error).lower()
-    
-    # Check for 403 Forbidden / Access Denied
-    if 'access denied' in error_str or '403' in error_str or 'forbidden' in error_str:
-        logger.warning(f"Access denied (403) error - token likely expired: {error}")
-        return jsonify({
-            'success': False,
-            'error': 'Access token has expired. Please login again at /auth/login',
-            'auth_error': True,
-            'login_required': True,
-            'details': 'Zerodha access tokens expire daily at 3:20 PM IST'
-        }), 403
-    
-    # Check for other authentication errors
-    if 'access_token' in error_str or 'unauthorized' in error_str or '401' in error_str:
-        logger.warning(f"Authentication error: {error}")
-        return jsonify({
-            'success': False,
-            'error': 'Authentication failed. Please login again.',
-            'auth_error': True,
-            'login_required': True
-        }), 401
-    
-    # Generic error handling
-    logger.error(f"KiteConnect API error: {error}")
-    return jsonify({
-        'success': False,
-        'error': str(error),
-        'details': 'Check /api/debug/token-status for more information'
-    }), 500
 
 
 def get_instrument_key(symbol: str) -> str:
@@ -1024,6 +953,48 @@ def get_option_ltp() -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+def _scan_date(date_str):
+    """(datetime or None, error reply or None) for a page's ``?date=``."""
+    if not date_str:
+        return None, None
+    try:
+        return datetime.strptime(date_str, '%Y-%m-%d'), None
+    except ValueError:
+        return None, (jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400)
+
+
+def _scan_cached(cache, key):
+    """The cached answer, or None. ``?refresh=true`` drops it first."""
+    if request.args.get('refresh', 'false').lower() == 'true':
+        cache.delete(key)
+        return None
+    return cache.get(key)
+
+
+def _no_token_reply():
+    return jsonify({'success': False, 'auth_error': True,
+                    'error': 'No valid access token on KiteConnect instance. Please login again.'}), 401
+
+
+def _error_reply(e, message: str, invalid: bool = False):
+    """A route's failure: 401 ``auth_error`` when the broker refused the login (``invalid`` also
+    reads the word "invalid" as that), else 500 with ``message``."""
+    words = ('access_token', 'unauthorized') + (('invalid',) if invalid else ())
+    if any(w in str(e).lower() for w in words):
+        return jsonify({'success': False, 'auth_error': True,
+                        'error': 'Authentication failed. Please login again.'}), 401
+    return jsonify({'success': False, 'error': message}), 500
+
+
+def _job_progress(job):
+    """A scanner's ``progress_cb`` writing to its background job."""
+    def on_progress(done, total, partial=None):
+        job['progress'] = {'done': done, 'total': total}
+        if partial is not None:
+            job['partial'] = partial
+    return on_progress
+
+
 # Global cache for symbols list
 _symbols_cache = {
     'data': [],
@@ -1183,9 +1154,6 @@ def get_index_cpr_levels(provider, index_name="NIFTY"):
             return _INDEX_CPR_CACHE[index_name]['levels']
         return {}
 
-def get_nifty_cpr_levels(provider):
-    """Wrapper for backward compatibility."""
-    return get_index_cpr_levels(provider, "NIFTY")
 
 @api_bp.route('/stock-cpr', methods=['GET'])
 @limiter.exempt
@@ -1606,14 +1574,7 @@ def get_symbols() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error fetching symbols: {e}")
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return _error_reply(e, str(e))
 
 
 @api_bp.route('/symbol-metadata', methods=['GET'])
@@ -1700,14 +1661,7 @@ def get_fo_stocks() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error fetching F&O stocks: {e}")
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return _error_reply(e, str(e))
 
 
 @api_bp.route('/options-init', methods=['GET'])
@@ -1795,14 +1749,7 @@ def get_options_init() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error in options-init: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return _error_reply(e, str(e))
 
 
 @api_bp.route('/options-strikes', methods=['GET'])
@@ -2045,14 +1992,7 @@ def get_options_pdh_pdl() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error fetching PDH/PDL: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return _error_reply(e, str(e))
 
 
 _cpr_service_cache: Dict[str, Tuple[Any, float]] = {}
@@ -2082,12 +2022,9 @@ def get_cpr_filter_results() -> EndpointResponse:
     
     # Get date parameter
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     # Short-term cache to avoid repeated heavy CPR computations from rapid polling.
     from trading_app.app.utils.cache import cpr_filter_cache
@@ -2095,24 +2032,15 @@ def get_cpr_filter_results() -> EndpointResponse:
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
     cache_key = f"cpr_filter_v2:{cache_user}:{cache_date}"
 
-    refresh = request.args.get('refresh', 'false').lower() == 'true'
-    if not refresh:
-        cached_response = cpr_filter_cache.get(cache_key)
-        if cached_response is not None:
-            return jsonify(cached_response)
-    else:
-        # If refreshing, clear existing cache entry
-        cpr_filter_cache.delete(cache_key)
+    cached_response = _scan_cached(cpr_filter_cache, cache_key)
+    if cached_response is not None:
+        return jsonify(cached_response)
 
     try:
         # Verify kite has access token
         if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
             logger.warning("CPR filter request: KiteConnect instance has no access token")
-            return jsonify({
-                'success': False,
-                'error': 'No valid access token on KiteConnect instance. Please login again.',
-                'auth_error': True
-            }), 401
+            return _no_token_reply()
         
         cpr_service = _get_cpr_service(current_kite)
         
@@ -2138,14 +2066,7 @@ def get_cpr_filter_results() -> EndpointResponse:
         return jsonify(payload)
     except Exception as e:
         logger.error(f"Error in CPR filter: {type(e).__name__}: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'CPR filter error: {str(e)}'}), 500
+        return _error_reply(e, f'CPR filter error: {str(e)}', invalid=True)
 
 
 @api_bp.route('/cpr-filter/high-iv', methods=['GET'])
@@ -2162,12 +2083,9 @@ def get_cpr_high_iv_results() -> EndpointResponse:
 
     # Get date parameter
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     # Short-term cache to avoid repeated heavy computations from rapid polling.
     from trading_app.app.utils.cache import cpr_filter_cache
@@ -2175,24 +2093,15 @@ def get_cpr_high_iv_results() -> EndpointResponse:
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
     cache_key = f"cpr_filter_high_iv:{cache_user}:{cache_date}"
 
-    refresh = request.args.get('refresh', 'false').lower() == 'true'
-    if not refresh:
-        cached_response = cpr_filter_cache.get(cache_key)
-        if cached_response is not None:
-            return jsonify(cached_response)
-    else:
-        # If refreshing, clear existing cache entry
-        cpr_filter_cache.delete(cache_key)
+    cached_response = _scan_cached(cpr_filter_cache, cache_key)
+    if cached_response is not None:
+        return jsonify(cached_response)
 
     try:
         # Verify kite has access token
         if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
             logger.warning("High IV request: KiteConnect instance has no access token")
-            return jsonify({
-                'success': False,
-                'error': 'No valid access token on KiteConnect instance. Please login again.',
-                'auth_error': True
-            }), 401
+            return _no_token_reply()
         
         cpr_service = _get_cpr_service(current_kite)
         stocks = cpr_service.get_fo_stocks()
@@ -2210,14 +2119,7 @@ def get_cpr_high_iv_results() -> EndpointResponse:
         return jsonify(payload)
     except Exception as e:
         logger.error(f"Error in High IV scanner: {type(e).__name__}: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'High IV filter error: {str(e)}'}), 500
+        return _error_reply(e, f'High IV filter error: {str(e)}', invalid=True)
 
 
 
@@ -2241,12 +2143,9 @@ def get_camarilla_cpr_touch_results() -> EndpointResponse:
         return jsonify({'success': False, 'error': 'Data Provider initialization failed.'}), 401
 
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.filters.cpr_camarilla_scanner import MODES, filter_cpr_camarilla_touch
     mode = request.args.get('mode', 'daily')
@@ -2258,22 +2157,14 @@ def get_camarilla_cpr_touch_results() -> EndpointResponse:
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
     cache_key = f"cpr_filter_camarilla:{cache_user}:{cache_date}:{mode}"
 
-    refresh = request.args.get('refresh', 'false').lower() == 'true'
-    if not refresh:
-        cached_response = cpr_filter_cache.get(cache_key)
-        if cached_response is not None:
-            return jsonify(cached_response)
-    else:
-        cpr_filter_cache.delete(cache_key)
+    cached_response = _scan_cached(cpr_filter_cache, cache_key)
+    if cached_response is not None:
+        return jsonify(cached_response)
 
     try:
         if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
             logger.warning("Camarilla-CPR request: KiteConnect instance has no access token")
-            return jsonify({
-                'success': False,
-                'error': 'No valid access token on KiteConnect instance. Please login again.',
-                'auth_error': True
-            }), 401
+            return _no_token_reply()
 
         cpr_service = _get_cpr_service(current_kite)
         results = filter_cpr_camarilla_touch(cpr_service, root_date=target_date, mode=mode)
@@ -2290,14 +2181,7 @@ def get_camarilla_cpr_touch_results() -> EndpointResponse:
         return jsonify(payload)
     except Exception as e:
         logger.error(f"Error in Camarilla-CPR touch scanner: {type(e).__name__}: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'Camarilla-CPR scanner error: {str(e)}'}), 500
+        return _error_reply(e, f'Camarilla-CPR scanner error: {str(e)}', invalid=True)
 
 @api_bp.route('/cpr-filter/narrow-cpr', methods=['GET'])
 @limiter.exempt
@@ -2328,12 +2212,9 @@ def get_narrow_cpr_results() -> EndpointResponse:
         return jsonify({'success': False, 'error': 'Data Provider initialization failed.'}), 401
 
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.filters.narrow_cpr_scanner import (
         DEFAULT_NARROW_RATIO, NARROW_RATIO_CHOICES, TIMEFRAMES,
@@ -2354,22 +2235,13 @@ def get_narrow_cpr_results() -> EndpointResponse:
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
     cache_key = f"cpr_filter_narrow:{cache_user}:{cache_date}"
 
-    refresh = request.args.get('refresh', 'false').lower() == 'true'
-    results = None
-    if not refresh:
-        results = cpr_filter_cache.get(cache_key)
-    else:
-        cpr_filter_cache.delete(cache_key)
+    results = _scan_cached(cpr_filter_cache, cache_key)
 
     try:
         if results is None:
             if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
                 logger.warning("Narrow-CPR request: KiteConnect instance has no access token")
-                return jsonify({
-                    'success': False,
-                    'error': 'No valid access token on KiteConnect instance. Please login again.',
-                    'auth_error': True
-                }), 401
+                return _no_token_reply()
 
             cpr_service = _get_cpr_service(current_kite)
             results = filter_narrow_cpr(cpr_service, root_date=target_date)
@@ -2387,14 +2259,7 @@ def get_narrow_cpr_results() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error in Narrow-CPR scanner: {type(e).__name__}: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'Narrow-CPR scanner error: {str(e)}'}), 500
+        return _error_reply(e, f'Narrow-CPR scanner error: {str(e)}', invalid=True)
 
 
 # Weekly CPR Open scans take minutes on Breeze, so they run as background jobs
@@ -2439,12 +2304,9 @@ def get_weekly_cpr_open_results() -> EndpointResponse:
         return auth_error
 
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.filters.weekly_cpr_open_scanner import (
         CAM_NEAR_PCT, select_matches)
@@ -2546,12 +2408,9 @@ def get_triple_supertrend_results() -> EndpointResponse:
         return auth_error
 
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.filters.triple_supertrend_scanner import (
         DAYS_CHOICES, DEFAULT_DAYS, DEFAULT_TOL, DEFAULT_WICK, TOL_CHOICES, WICK_CHOICES,
@@ -2667,12 +2526,9 @@ def get_tpo_single_print_results() -> EndpointResponse:
         return jsonify({'success': False, 'error': 'Data Provider initialization failed.'}), 401
 
     date_str = request.args.get('date')
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.filters.tpo_single_print_scanner import (
         TPO_INTERVAL, filter_tpo_singles, select_singles)
@@ -2682,22 +2538,13 @@ def get_tpo_single_print_results() -> EndpointResponse:
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
     cache_key = f"cpr_filter_tpo_singles:{cache_user}:{cache_date}"
 
-    refresh = request.args.get('refresh', 'false').lower() == 'true'
-    results = None
-    if not refresh:
-        results = cpr_filter_cache.get(cache_key)
-    else:
-        cpr_filter_cache.delete(cache_key)
+    results = _scan_cached(cpr_filter_cache, cache_key)
 
     try:
         if results is None:
             if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
                 logger.warning("TPO single-print request: KiteConnect instance has no access token")
-                return jsonify({
-                    'success': False,
-                    'error': 'No valid access token on KiteConnect instance. Please login again.',
-                    'auth_error': True
-                }), 401
+                return _no_token_reply()
 
             cpr_service = _get_cpr_service(current_kite)
             results = filter_tpo_singles(cpr_service, root_date=target_date)
@@ -2716,14 +2563,7 @@ def get_tpo_single_print_results() -> EndpointResponse:
         })
     except Exception as e:
         logger.error(f"Error in TPO single-print scanner: {type(e).__name__}: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'TPO single-print scanner error: {str(e)}'}), 500
+        return _error_reply(e, f'TPO single-print scanner error: {str(e)}', invalid=True)
 
 
 # ====================== VALUE SCREENER ======================
@@ -2873,12 +2713,9 @@ def get_ema_rsi_filter_results() -> EndpointResponse:
     # ── Parse optional date param (same as CPR filter) ────────────────────────
     date_str    = request.args.get('date')
     timeframe_filter = request.args.get('timeframe', 'weekly')  # 'weekly' or 'monthly'
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     # ── Cache key per date + timeframe + 10-min bucket ────────────────────────────────────
     from trading_app.app.utils.cache import cpr_filter_cache  # reuse same cache backend
@@ -2905,14 +2742,7 @@ def get_ema_rsi_filter_results() -> EndpointResponse:
         return jsonify(payload)
     except Exception as e:
         logger.error(f"EMA/RSI filter error: {type(e).__name__}: {e}", exc_info=True)
-        err_str = str(e).lower()
-        if 'access_token' in err_str or 'unauthorized' in err_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True
-            }), 401
-        return jsonify({'success': False, 'error': f'EMA/RSI filter error: {str(e)}'}), 500
+        return _error_reply(e, f'EMA/RSI filter error: {str(e)}')
 
 
 # EMA Narrow scans take minutes, so they run as background jobs: the endpoint
@@ -2953,12 +2783,9 @@ def get_ema_narrow_filter_results() -> EndpointResponse:
     threshold = max(0.1, min(threshold, 10.0))
     force_refresh = request.args.get('refresh') == '1'
 
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.app.utils.cache import cpr_filter_cache  # reuse same cache backend
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
@@ -3006,15 +2833,10 @@ def get_ema_narrow_filter_results() -> EndpointResponse:
             from trading_app.filters.ema_rsi_filter import EmaRsiFilterService
             svc = EmaRsiFilterService(kite_instance=kite_ref)
 
-            def on_progress(done, total, partial=None):
-                job_ref['progress'] = {'done': done, 'total': total}
-                if partial is not None:
-                    job_ref['partial'] = partial
-
             result = svc.run_ema_narrow_filter(root_date=target_date, group=group,
                                                threshold_pct=threshold,
                                                ema_set=ema_set,
-                                               progress_cb=on_progress)
+                                               progress_cb=_job_progress(job_ref))
             payload = {
                 'success':      True,
                 'status':       'done',
@@ -3074,12 +2896,9 @@ def get_ema_touch_all_filter_results() -> EndpointResponse:
     date_str = request.args.get('date')
     force_refresh = request.args.get('refresh') == '1'
 
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.app.utils.cache import cpr_filter_cache  # reuse same cache backend
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
@@ -3125,13 +2944,8 @@ def get_ema_touch_all_filter_results() -> EndpointResponse:
             from trading_app.filters.ema_rsi_filter import EmaRsiFilterService
             svc = EmaRsiFilterService(kite_instance=kite_ref)
 
-            def on_progress(done, total, partial=None):
-                job_ref['progress'] = {'done': done, 'total': total}
-                if partial is not None:
-                    job_ref['partial'] = partial
-
             result = svc.run_ema_touch_all_filter(root_date=target_date,
-                                                  progress_cb=on_progress)
+                                                  progress_cb=_job_progress(job_ref))
             payload = {
                 'success':      True,
                 'status':       'done',
@@ -3201,12 +3015,9 @@ def get_candlestick_filter_results() -> EndpointResponse:
         return jsonify({'success': False,
                         'error': f"Invalid timeframe. Use one of: {', '.join(CANDLE_TIMEFRAMES)}"}), 400
 
-    target_date = None
-    if date_str:
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d')
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
+    target_date, bad_date = _scan_date(date_str)
+    if bad_date:
+        return bad_date
 
     from trading_app.app.utils.cache import cpr_filter_cache  # reuse same cache backend
     cache_date = date_str or datetime.now().strftime('%Y-%m-%d')
@@ -3253,14 +3064,9 @@ def get_candlestick_filter_results() -> EndpointResponse:
             from trading_app.filters.ema_rsi_filter import EmaRsiFilterService
             svc = EmaRsiFilterService(kite_instance=kite_ref)
 
-            def on_progress(done, total, partial=None):
-                job_ref['progress'] = {'done': done, 'total': total}
-                if partial is not None:
-                    job_ref['partial'] = partial
-
             result = svc.run_candlestick_filter(root_date=target_date,
                                                 timeframe=timeframe,
-                                                progress_cb=on_progress)
+                                                progress_cb=_job_progress(job_ref))
             payload = {
                 'success':      True,
                 'status':       'done',
@@ -3975,7 +3781,6 @@ def _sc_bars(symbol, interval, start_date_str, end_date_str, fyers, backfill=Fal
       after hours, so the call itself never waits on Breeze.
     * Today's session is left out until it closes (seconds_store.drop_forming).
     """
-    from datetime import date
     from trading_app.Backtest import seconds_store
     from trading_app.Backtest.seconds_history import (
         BREEZE_SECONDS_SINCE, FYERS_SECONDS_DAYS, fetch_seconds_history)
@@ -5565,6 +5370,267 @@ def st_bb_rsi_status(task_id):
     return jsonify({'status': 'complete', 'elapsed': elapsed, **task['payload']})
 
 
+# ── What the ST + BB + RSI family of backtest routes share ───────────────────
+# Twelve routes (Simple Trader 1-7, ST Touch Break, Hilega Milega, MA + HTF, Hull Suite, ALL
+# Indicators) differ only in their engine, its settings and how a leg is priced: each reads the
+# form (`_sbr_form`), checks the symbol, reads the candles (`_sbr_read`), builds its engine and
+# hands the rest to `_sbr_reply`.
+
+class _Reject(Exception):
+    """A request refused before anything runs: the message and status it is answered with."""
+
+    def __init__(self, error, status):
+        super().__init__(error)
+        self.status = status
+
+
+def _sbr_route(label):
+    """The auth check, refusals and the 500 answer. The route is called with the request's JSON."""
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapper():
+            auth_error = check_auth()
+            if auth_error:
+                return auth_error
+            try:
+                return fn(request.get_json() or {})
+            except _Reject as e:
+                return jsonify({'success': False, 'error': str(e)}), e.status
+            except Exception as e:     # noqa: BLE001
+                logger.error(f"Error in {label} backtest API: {e}", exc_info=True)
+                return jsonify({'success': False, 'error': str(e)}), 500
+        return wrapper
+    return decorate
+
+
+class _SbrForm(SimpleNamespace):
+    """The boxes every one of these pages sends. `num` reads a number box of the strategy's own."""
+
+    def num(self, key, default):
+        v = self.data.get(key)
+        return float(v) if v not in (None, '') else default
+
+
+def _sbr_form(data, symbol='NIFTY', interval='3minute', premium=250, atm_premium=False):
+    """Read the shared boxes, with this strategy's defaults. `atm_premium`: a 0 in the premium box
+    means ATM (stocks), not the default."""
+    asked = data.get('premium', premium)
+    f = _SbrForm(
+        data=data,
+        symbol=str(data.get('symbol', symbol) or symbol).strip().upper(),
+        start=data.get('start_date'), end=data.get('end_date'),
+        interval=data.get('interval', interval),
+        premium=float(premium if asked in (None, '') or (not asked and not atm_premium) else asked),
+        price_options=bool(data.get('price_options', True)),
+        # Compounding (off by default): every trade sized from the running balance —
+        # see Backtest/st_bb_rsi_engine.apply_compounding. Needs the option legs.
+        compounding=bool(data.get('compounding', False)),
+        start_capital=float(data.get('start_capital', 25000) or 25000),
+        per_lot=float(data.get('per_lot') or 0),                    # 0 / blank = Auto (entry premium × lot)
+        max_lots=int(data.get('max_lots', 27) or 27),
+        fixed_lots=max(1, int(data.get('lots', 1) or 1)),           # the Lots box, when not compounding
+        lot_value=float(data.get('lot_value', 0) or 0),             # ₹ per premium point = lot size
+        sl_pct=max(0.0, float(data.get('sl_pct') or 0)),            # premium stop-loss / trailing SL, 0 = none
+        tsl_x=max(0.0, float(data.get('tsl_x') or 0)),
+        tsl_y=max(0.0, float(data.get('tsl_y') or 0)))
+    if not f.start or not f.end:
+        raise _Reject('Missing required parameters', 400)
+    return f
+
+
+def _sbr_check_symbol(f, stocks=False, error='This strategy trades index options: pick NIFTY, BANKNIFTY, '
+                                             'FINNIFTY, MIDCPNIFTY or SENSEX.'):
+    """Refuse a symbol this run cannot trade. True when it is a stock (allowed only with `stocks`)."""
+    from trading_app.service import cpr_option_service as _cos
+    if _cos.is_index(f.symbol):
+        return False
+    if not stocks or not _cos.stock_spec(f.symbol):
+        raise _Reject(error, 400)
+    return True
+
+
+def _sbr_atm_stock(f):
+    """An index, or a stock on its ATM monthly at its own lot (index points need no listed option).
+    True when it is a stock."""
+    from trading_app.service import cpr_option_service as _cos
+    if f.symbol == 'ALL STOCKS':
+        f.symbol = 'NIFTY'
+    if _cos.is_index(f.symbol):
+        return False
+    if f.price_options:
+        _sbr_check_symbol(f, stocks=True, error=(
+            f"'{f.symbol}' has no listed F&O options (or Fyers is not logged in); "
+            "turn off Price on options or pick an index."))
+    f.premium = f.lot_value = 0.0
+    return True
+
+
+def _sbr_bar_minutes(interval, default):
+    return int(''.join(ch for ch in str(interval) if ch.isdigit()) or default)
+
+
+def _sbr_read(f, on_future=False, warmup_days=45):
+    """The run's candles: `minutes` (1-minute), `df` (the timeframe's), `n_junk`, `n_bars`, `source`.
+
+    Fyers, not the BACKTEST_DATA_PROVIDER default (ICICI): Breeze's index candles carry stray
+    wicks and junk closing bars, which moved a pivot by 30 points and dropped a valid signal.
+    Fyers' history is what the chart (TradingView, NSE) shows. `on_future`: the continuous NIFTY
+    future instead, from ICICI. The warm-up is the indicators' run-in before the start.
+    """
+    provider = get_fyers_adapter()
+    if provider is None and not on_future:
+        raise _Reject('Fyers is not logged in — run the daily Fyers login first.', 503)
+    if on_future:
+        from trading_app.Backtest.futures_minute_store import continuous_minutes
+        warm_from = (pd.Timestamp(f.start) - pd.Timedelta(days=warmup_days)).date()
+        try:
+            minutes = continuous_minutes('NIFTY', warm_from, pd.Timestamp(f.end).date())
+        except Exception as e:     # noqa: BLE001
+            raise _Reject(f'NIFTY future candles unavailable: {e}', 503)
+        source = 'ICICI NIFTY future'
+        if not minutes.empty:
+            # only these four frames: any other reads as 3-minute on the future
+            frame = f.interval if f.interval in ('1minute', '3minute', '5minute', '15minute') else '3minute'
+            n_junk, (df, n_bars) = 0, _sbr_bars(minutes, frame, f.start)
+    else:
+        token = _sp_instrument_token(provider, f.symbol)
+        minutes, df, n_junk, n_bars = _sbr_load_bars(provider, token, f.symbol, f.start, f.end, f.interval,
+                                                     warmup_days=warmup_days)
+        source = _provider_tag(provider)
+    if minutes is None or minutes.empty:
+        raise _Reject('No historical data found for the given range', 404)
+    return SimpleNamespace(minutes=minutes, df=df, n_junk=n_junk, n_bars=n_bars, source=source)
+
+
+def _sbr_price_legs(f, engine, bars, minutes_per_bar, **kwargs):
+    """Price each trade on its option: held and rolled across sessions for a positional engine."""
+    def price(trades, progress, sessions):
+        if getattr(engine, 'positional', False):
+            from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
+            return attach_positional_legs(f.symbol, trades, f.premium or 250.0, progress, calendar=sessions,
+                                          roll=str(f.data.get('roll', 'same')),
+                                          min_sessions=max(0, int(f.data.get('min_sessions', 5) or 0)))
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+        return attach_option_legs(f.symbol, trades, f.premium or None, minutes_per_bar, progress,
+                                  calendar=sessions, **kwargs)
+    return price
+
+
+def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False):
+    """Price each trade on its option; one the premium stop ends early frees the day for a re-entry."""
+    def price(trades, progress, sessions):
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
+        return price_with_reentries(
+            engine, trades,
+            lambda batch, prog: attach_option_legs(
+                f.symbol, with_spot_level(batch, f.symbol) if on_future else batch,
+                f.premium or None, minutes_per_bar, prog or progress,
+                calendar=sessions, sl_pct=f.sl_pct, tsl_x=f.tsl_x, tsl_y=f.tsl_y, index_minutes=bars.minutes),
+            progress)
+    return price
+
+
+def _sbr_option_lot(default):
+    """Book on the option's own lot, not the page's Lot Value box."""
+    return lambda f, option_info: option_info.get('lot') or default
+
+
+def _sbr_reply(f, engine, bars, tag, thread, strategy, params, price,
+               lot=lambda f, option_info: f.lot_value or option_info.get('lot') or 65,
+               note=None, ran_extra=None, say_cache_only=False):
+    """Run `engine` and answer: the index result at once, or — priced on options — a task_id polled
+    on /backtest/st-bb-rsi/status. Pricing is one Breeze request per strike probe, paced app-wide:
+    years of trades are minutes cold, so it runs in the background. `ran_extra(engine)` is read after the run.
+    """
+    from trading_app.Backtest.st_bb_rsi_engine import summarise, apply_compounding
+    trades, _ = engine.run()
+    trades = [t for t in trades if t['entry_time'][:10] >= f.start]   # drop the run-in's trades
+
+    # Say so when the newest sessions the range asks for could not be loaded, rather
+    # than quietly running on what the store had.
+    want = min(pd.Timestamp(f.end).date(), datetime.now().date())
+    while want.weekday() >= 5:
+        want -= timedelta(days=1)
+    have = pd.Timestamp(bars.df['date'].iloc[-1]).date()
+    short = (f"Candles end at {have:%d %b}; {want:%d %b} could not be loaded (data provider "
+             f"limit or outage), so it is not in this run.") if have < want else None
+
+    def _join(*notes):
+        return ' '.join(n for n in notes if n) or None
+
+    data_warning = _join(note, short)
+    ran = {
+        'symbol': f.symbol, 'interval': f.interval, 'data_source': bars.source,
+        'start_date': f.start, 'end_date': f.end,
+        'bars': bars.n_bars, 'junk_bars_dropped': bars.n_junk,
+        'first_bar': str(bars.df['date'].iloc[0]), 'last_bar': str(bars.df['date'].iloc[-1]),
+        'params': dict(params, premium=f.premium, price_options=f.price_options, compounding=f.compounding),
+        'index_signals': len(trades), **(ran_extra(engine) if ran_extra else {}),
+        **({'strategy': strategy} if strategy else {}),          # backtest.js words the run banner by it
+    }
+    # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
+    trades = trades + _ebf.carry(engine, f.start)
+
+    def _payload(priced_trades, option_info, warning):
+        priced_trades, excluded = _ebf.split(priced_trades)
+        summ = summarise(priced_trades)
+        extra = {}
+        if option_info:
+            # Always booked in rupees here (Total, brokerage, Net), compounding or not.
+            extra = apply_compounding(
+                priced_trades, lot(f, option_info),
+                f.start_capital if f.compounding else f.fixed_lots * 50000.0, f.per_lot, f.max_lots,
+                fixed_lots=None if f.compounding else f.fixed_lots)
+        return {
+            # 📅 RBI-day trades, booked as the backtest books
+            **_ebf.payload(excluded, f.start, extra.get('lot_size'), f.fixed_lots, engine=engine),
+            'success': True, 'trades': priced_trades, 'option': option_info,
+            'warning': warning, 'ran': ran,
+            'summary': {**{k: summ[k] for k in (
+                'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
+                'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
+                'pnl_basis': 'option' if option_info else 'index', **extra},
+        }
+
+    logger.info('[%s] %s %s %s→%s  %d bars  %d signals  options=%s',
+                tag, f.symbol, f.interval, f.start, f.end, bars.n_bars, len(trades), f.price_options)
+    if not (f.price_options and trades):
+        return jsonify(_payload(trades, None, data_warning))
+
+    sessions = sorted(set(bars.minutes.index.date))      # trading days, straight from the stored candles
+    task_id = uuid.uuid4().hex
+    task = {'status': 'running', 'started': _time.time(),
+            'progress': {'done': 0, 'total': len(trades)}}
+    with _sbr_tasks_lock:
+        _sbr_tasks[task_id] = task
+
+    def _progress(done, total):
+        task['progress'] = {'done': done, 'total': total}
+
+    def _run():
+        try:
+            priced, info = price(trades, _progress, sessions)
+            warn = None
+            if say_cache_only and info.get('cache_only'):
+                warn = (f"ICICI Breeze is not connected, so premiums came from the option cache on disk "
+                        f"only: {len(priced)} of {info['index_trades']} trades priced, {info['unpriced']} "
+                        f"left out. Log in to ICICI and run again to fetch the rest.")
+            elif info['unpriced'] or info['truncated']:
+                warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
+                        f"candles and {info['truncated']} older ones were not priced; "
+                        f"they are left out of the totals.")
+            task['payload'] = _payload(priced, info, _join(warn, data_warning))
+        except Exception as e:     # noqa: BLE001  no ICICI login / Breeze down: keep the index result
+            logger.warning('[%s] option pricing failed: %s', tag, e)
+            task['payload'] = _payload(
+                trades, None, _join(f'Option premiums unavailable ({e}); showing INDEX points.', data_warning))
+        task['status'] = 'complete'
+
+    threading.Thread(target=_run, name=f'{thread}-{task_id[:6]}', daemon=True).start()
+    return jsonify({'success': True, 'task_id': task_id})
+
+
 _sbr_opt_tasks: dict = {}
 _sbr_opt_lock = threading.Lock()
 
@@ -5858,21 +5924,24 @@ def _verify_on_option(res, cur_trades, bars, minutes, knobs, symbol, interval, d
                passed=passed, basis='option', verified=len(todo), min_trades=res.get('min_trades'))
 
 
-def _run_hilega_milega_optimise(data):
-    """Find Best Params for Hilega Milega (Backtest/hilega_milega_optimise.py): a grid and a
-    one-field-at-a-time walk on INDEX points from the run's own payload, then the best 15 rows
-    re-priced on the option as the run prices them. Same task table and status route as the ST + BB + RSI sweep."""
-    from trading_app.Backtest import hilega_milega_optimise as hmo
+def _start_strategy_sweep(data, default_interval, tag, sweep, check=None):
+    """The Find Best Params run Hilega Milega, MA Cross + HTF and Hull Suite share: read the payload,
+    register the task, then in a thread ``sweep(r, progress)`` → (bars in the range, board, price) or
+    None when there are no candles. ``price()`` re-prices the board's rows on the option; a failure there
+    keeps the index board. Same task table and status route as the ST + BB + RSI sweep."""
     from trading_app.service import cpr_option_service as _cos
     symbol = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
     start_date_str = data.get('start_date')
     end_date_str = data.get('end_date') or datetime.today().strftime('%Y-%m-%d')
-    interval = data.get('interval', '60minute')
+    interval = data.get('interval', default_interval)
     if not start_date_str:
         return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
     if symbol == 'ALL STOCKS':
         symbol = 'NIFTY'
     price_options = bool(data.get('price_options', True))
+    refused = check(price_options) if check else None
+    if refused:
+        return jsonify({'success': False, 'error': refused}), 400
     if not _cos.is_index(symbol):
         if _cos.stock_spec(symbol) is None and price_options:
             return jsonify({'success': False,
@@ -5884,48 +5953,63 @@ def _run_hilega_milega_optimise(data):
     if provider is None:
         return jsonify({'success': False,
                         'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-    token = _sp_instrument_token(provider, symbol)
-    daily = interval == 'day'
-    minutes_per_bar = 1440 if daily else int(''.join(ch for ch in interval if ch.isdigit()) or 15)
+    r = SimpleNamespace(provider=provider, token=_sp_instrument_token(provider, symbol), symbol=symbol,
+                        start=start_date_str, end=end_date_str, interval=interval)
 
     task_id = uuid.uuid4().hex
     task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0}}
     with _sbr_opt_lock:
         _sbr_opt_tasks[task_id] = task
 
+    def _progress(done, total, **extra):
+        task['progress'] = {'done': done, 'total': total, **extra}
+
     def _run():
         try:
-            minutes, bars, _, n_bars = _sbr_load_bars(provider, token, symbol, start_date_str, end_date_str,
-                                                      interval, warmup_days=150 if daily else 45)
-            if bars is None:
+            got = sweep(r, _progress)
+            if got is None:
                 task.update(status='error', error='No historical data found for the given range')
                 return
-            if _cos.is_index(symbol):   # a spot index has no volume of its own (see the run route)
-                bars = bars.assign(volume=0.0)
-
-            def _progress(done, total, **extra):
-                task['progress'] = {'done': done, 'total': total, **extra}
-
-            res = hmo.optimise(bars, data, minutes_per_bar, from_date=start_date_str, progress=_progress)
+            n_bars, res, price = got
             if price_options:
                 try:
-                    hmo.verify_on_option(res, bars, data, minutes_per_bar, symbol,
-                                         sorted(set(minutes.index.date)), start_date_str,
-                                         progress=lambda k, n: _progress(k, n, stage='pricing'),
-                                         minutes=minutes)
+                    price()
                 except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
-                    logger.warning('[HM OPT] option verification failed: %s', e)
+                    logger.warning('[%s OPT] option verification failed: %s', tag, e)
                     res['option_error'] = str(e)
             task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
                                'start_date': start_date_str, 'end_date': end_date_str,
                                'bars': n_bars, **res}
             task['status'] = 'complete'
         except Exception as e:      # noqa: BLE001
-            logger.error('[HM OPT] %s', e, exc_info=True)
+            logger.error('[%s OPT] %s', tag, e, exc_info=True)
             task.update(status='error', error=str(e))
 
-    threading.Thread(target=_run, name=f'hmopt-{task_id[:6]}', daemon=True).start()
+    threading.Thread(target=_run, name=f'{tag.lower()}opt-{task_id[:6]}', daemon=True).start()
     return jsonify({'success': True, 'task_id': task_id, 'status': 'running'})
+
+
+def _run_hilega_milega_optimise(data):
+    """Find Best Params for Hilega Milega (Backtest/hilega_milega_optimise.py): a grid and a
+    one-field-at-a-time walk on INDEX points from the run's own payload, then the best 15 rows
+    re-priced on the option as the run prices them. Same task table and status route as the ST + BB + RSI sweep."""
+    from trading_app.Backtest import hilega_milega_optimise as hmo
+    from trading_app.service import cpr_option_service as _cos
+
+    def sweep(r, progress):
+        daily = r.interval == 'day'
+        per_bar = 1440 if daily else int(''.join(ch for ch in r.interval if ch.isdigit()) or 15)
+        minutes, bars, _, n_bars = _sbr_load_bars(r.provider, r.token, r.symbol, r.start, r.end,
+                                                  r.interval, warmup_days=150 if daily else 45)
+        if bars is None:
+            return None
+        if _cos.is_index(r.symbol):   # a spot index has no volume of its own (see the run route)
+            bars = bars.assign(volume=0.0)
+        res = hmo.optimise(bars, data, per_bar, from_date=r.start, progress=progress)
+        return n_bars, res, lambda: hmo.verify_on_option(
+            res, bars, data, per_bar, r.symbol, sorted(set(minutes.index.date)), r.start,
+            progress=lambda k, n: progress(k, n, stage='pricing'), minutes=minutes)
+    return _start_strategy_sweep(data, '60minute', 'HM', sweep)
 
 
 def _run_ma_htf_optimise(data):
@@ -5934,70 +6018,23 @@ def _run_ma_htf_optimise(data):
     payload, then the best 15 rows re-priced on the option as the run prices them. Same task
     table and status route as the ST + BB + RSI sweep."""
     from trading_app.Backtest import ma_htf_optimise as mho
-    from trading_app.service import cpr_option_service as _cos
-    symbol = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-    start_date_str = data.get('start_date')
-    end_date_str = data.get('end_date') or datetime.today().strftime('%Y-%m-%d')
-    interval = data.get('interval', '3minute')
-    if not start_date_str:
-        return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-    if symbol == 'ALL STOCKS':
-        symbol = 'NIFTY'
-    price_options = bool(data.get('price_options', True))
-    if price_options and float(data.get('partial_pct', 0) or 0) > 0:
-        return jsonify({'success': False,
-                        'error': 'Partial booking is index-points only: turn off Price on options '
-                                 'or set Partial % to 0.'}), 400
-    if not _cos.is_index(symbol):
-        if _cos.stock_spec(symbol) is None and price_options:
-            return jsonify({'success': False,
-                            'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                     "turn off Price on options or pick an index."}), 400
-        data['premium'] = 0           # a stock is bought ATM, as the run does
-        data['lot_value'] = 0
-    provider = get_fyers_adapter()
-    if provider is None:
-        return jsonify({'success': False,
-                        'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-    token = _sp_instrument_token(provider, symbol)
-    minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
 
-    task_id = uuid.uuid4().hex
-    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0}}
-    with _sbr_opt_lock:
-        _sbr_opt_tasks[task_id] = task
+    def check(price_options):
+        if price_options and float(data.get('partial_pct', 0) or 0) > 0:
+            return 'Partial booking is index-points only: turn off Price on options or set Partial % to 0.'
 
-    def _run():
-        try:
-            # Run-in for the longest HTF average the grid tries (50 × 2 h ≈ 24 sessions).
-            minutes, bars, _, n_bars = _sbr_load_bars(provider, token, symbol, start_date_str, end_date_str,
-                                                      interval, warmup_days=60)
-            if bars is None:
-                task.update(status='error', error='No historical data found for the given range')
-                return
-
-            def _progress(done, total, **extra):
-                task['progress'] = {'done': done, 'total': total, **extra}
-
-            res = mho.optimise(bars, data, minutes_per_bar, from_date=start_date_str, progress=_progress)
-            if price_options:
-                try:
-                    mho.verify_on_option(res, bars, data, minutes_per_bar, symbol,
-                                         sorted(set(minutes.index.date)), start_date_str,
-                                         progress=lambda k, n: _progress(k, n, stage='pricing'))
-                except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
-                    logger.warning('[MAHTF OPT] option verification failed: %s', e)
-                    res['option_error'] = str(e)
-            task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
-                               'start_date': start_date_str, 'end_date': end_date_str,
-                               'bars': n_bars, **res}
-            task['status'] = 'complete'
-        except Exception as e:      # noqa: BLE001
-            logger.error('[MAHTF OPT] %s', e, exc_info=True)
-            task.update(status='error', error=str(e))
-
-    threading.Thread(target=_run, name=f'mhopt-{task_id[:6]}', daemon=True).start()
-    return jsonify({'success': True, 'task_id': task_id, 'status': 'running'})
+    def sweep(r, progress):
+        per_bar = int(''.join(ch for ch in str(r.interval) if ch.isdigit()) or 3)
+        # Run-in for the longest HTF average the grid tries (50 × 2 h ≈ 24 sessions).
+        minutes, bars, _, n_bars = _sbr_load_bars(r.provider, r.token, r.symbol, r.start, r.end,
+                                                  r.interval, warmup_days=60)
+        if bars is None:
+            return None
+        res = mho.optimise(bars, data, per_bar, from_date=r.start, progress=progress)
+        return n_bars, res, lambda: mho.verify_on_option(
+            res, bars, data, per_bar, r.symbol, sorted(set(minutes.index.date)), r.start,
+            progress=lambda k, n: progress(k, n, stage='pricing'))
+    return _start_strategy_sweep(data, '3minute', 'MAHTF', sweep, check)
 
 
 def _run_hull_suite_optimise(data):
@@ -6008,81 +6045,33 @@ def _run_hull_suite_optimise(data):
     run prices them, each on its own timeframe. Same task table and status route as the
     ST + BB + RSI sweep."""
     from trading_app.Backtest import hull_suite_optimise as hso
-    from trading_app.service import cpr_option_service as _cos
-    symbol = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-    start_date_str = data.get('start_date')
-    end_date_str = data.get('end_date') or datetime.today().strftime('%Y-%m-%d')
-    interval = data.get('interval', '5minute')
-    if not start_date_str:
-        return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-    if symbol == 'ALL STOCKS':
-        symbol = 'NIFTY'
-    price_options = bool(data.get('price_options', True))
-    if not _cos.is_index(symbol):
-        if _cos.stock_spec(symbol) is None and price_options:
-            return jsonify({'success': False,
-                            'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                     "turn off Price on options or pick an index."}), 400
-        data['premium'] = 0           # a stock is bought ATM, as the run does
-        data['lot_value'] = 0
-    provider = get_fyers_adapter()
-    if provider is None:
-        return jsonify({'success': False,
-                        'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-    token = _sp_instrument_token(provider, symbol)
 
-    task_id = uuid.uuid4().hex
-    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0}}
-    with _sbr_opt_lock:
-        _sbr_opt_tasks[task_id] = task
+    def sweep(r, progress):
+        # Run-in for the longest Hull the grid tries, as the run sizes it (slow × 1.2 candles);
+        # one read of the minutes at the longest timeframe's, each chart resampled from it.
+        slow_max = max(dict(hso.GRID)['slow_len'])
 
-    def _run():
-        try:
-            # Run-in for the longest Hull the grid tries, as the run sizes it (slow × 1.2 candles);
-            # one read of the minutes at the longest timeframe's, each chart resampled from it.
-            slow_max = max(dict(hso.GRID)['slow_len'])
+        def need_days(tf):
+            return int(max(20, slow_max * 1.2 * hso.tf_minutes(tf) / 375.0 * 1.6 + 10))
 
-            def need_days(tf):
-                return int(max(20, slow_max * 1.2 * hso.tf_minutes(tf) / 375.0 * 1.6 + 10))
+        tfs = list(dict.fromkeys(list(hso.TIMEFRAMES) + [r.interval]))
+        minutes, _ = _sbr_load_minutes(r.provider, r.token, r.symbol, r.start, r.end,
+                                       warmup_days=max(need_days(tf) for tf in tfs))
+        if minutes is None:
+            return None
+        cache = {}
 
-            tfs = list(dict.fromkeys(list(hso.TIMEFRAMES) + [interval]))
-            minutes, _ = _sbr_load_minutes(provider, token, symbol, start_date_str, end_date_str,
-                                           warmup_days=max(need_days(tf) for tf in tfs))
-            if minutes is None:
-                task.update(status='error', error='No historical data found for the given range')
-                return
-            cache = {}
+        def bars_for(tf):
+            if tf not in cache:
+                cache[tf] = _sbr_bars(minutes, tf, r.start, need_days(tf))[0]
+            return cache[tf]
 
-            def bars_for(tf):
-                if tf not in cache:
-                    cache[tf] = _sbr_bars(minutes, tf, start_date_str, need_days(tf))[0]
-                return cache[tf]
-
-            n_bars = _sbr_bars(minutes, interval, start_date_str)[1]
-
-            def _progress(done, total, **extra):
-                task['progress'] = {'done': done, 'total': total, **extra}
-
-            res = hso.optimise_timeframes(bars_for, data, from_date=start_date_str, minutes=minutes,
-                                          progress=_progress)
-            if price_options:
-                try:
-                    hso.verify_timeframes(res, bars_for, data, symbol, sorted(set(minutes.index.date)),
-                                          start_date_str, minutes=minutes,
-                                          progress=lambda k, n, **kw: _progress(k, n, **{'stage': 'pricing', **kw}))
-                except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
-                    logger.warning('[HULL OPT] option verification failed: %s', e)
-                    res['option_error'] = str(e)
-            task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
-                               'start_date': start_date_str, 'end_date': end_date_str,
-                               'bars': n_bars, **res}
-            task['status'] = 'complete'
-        except Exception as e:      # noqa: BLE001
-            logger.error('[HULL OPT] %s', e, exc_info=True)
-            task.update(status='error', error=str(e))
-
-    threading.Thread(target=_run, name=f'hsopt-{task_id[:6]}', daemon=True).start()
-    return jsonify({'success': True, 'task_id': task_id, 'status': 'running'})
+        n_bars = _sbr_bars(minutes, r.interval, r.start)[1]
+        res = hso.optimise_timeframes(bars_for, data, from_date=r.start, minutes=minutes, progress=progress)
+        return n_bars, res, lambda: hso.verify_timeframes(
+            res, bars_for, data, r.symbol, sorted(set(minutes.index.date)), r.start, minutes=minutes,
+            progress=lambda k, n, **kw: progress(k, n, **{'stage': 'pricing', **kw}))
+    return _start_strategy_sweep(data, '5minute', 'HULL', sweep)
 
 
 @api_bp.route('/backtest/st-bb-rsi/optimise', methods=['POST'], strict_slashes=False)
@@ -6223,209 +6212,74 @@ def run_st_bb_rsi_optimise_status(task_id):
 @api_bp.route('/backtest/st-bb-rsi', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_bb_rsi_backtest_api():
+@_sbr_route('ST-BB-RSI')
+def run_st_bb_rsi_backtest_api(data):
     """SuperTrend(10,3) + BB(20,2) + RSI(14) > 70 + close above R1, long only.
 
     Bought as the ≈250-premium CALL; no target, no stop — the one exit is the
     SuperTrend breaking down. See Backtest/st_bb_rsi_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = data.get('symbol', 'NIFTY')
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '5minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        # Compounding (off by default): every trade sized from the running balance —
-        # see Backtest/st_bb_rsi_engine.apply_compounding. Needs the option legs.
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)       # 0 / blank = Auto (entry premium × lot)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))      # the Lots box, when not compounding
-        lot_value      = float(data.get('lot_value', 0) or 0)       # ₹ per premium point = lot size
-
-        if not symbol or not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        symbol = str(symbol).strip().upper()
-        # The shared Symbol box carries over whatever the previous strategy left
-        # in it (Weekly CPR Breakout parks 'ALL STOCKS' there) — never trade that.
-        # An index trades its ≈premium weekly; an F&O stock trades the ATM monthly
-        # (stocks have no weekly contract and no premium target on the page).
-        from trading_app.service import cpr_option_service as _cos
-        is_stock = not _cos.is_index(symbol)
-        if is_stock:
-            if _cos.stock_spec(symbol) is None:
-                return jsonify({'success': False,
-                                'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                         "pick an F&O stock or NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY or SENSEX."}), 400
-            premium = 0.0
-            lot_value = 0.0        # the stock's own lot, read by attach_option_legs
-
-        # Fyers, not the BACKTEST_DATA_PROVIDER default (ICICI): Breeze's index
-        # candles carry stray wicks and junk closing bars, which moved a pivot by
-        # 30 points and dropped a valid signal. Fyers' history is what the chart
-        # (TradingView, NSE) shows. Same reason the Weekly CPR backtest is on Fyers.
-        current_kite = get_fyers_adapter()
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.minute_candle_store import get_minute_history
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            StBbRsiEngine, attach_option_legs, summarise, apply_compounding)
-
-        htf = str(data.get('htf', 'off') or 'off').lower()
-        from trading_app.Backtest.st_bb_rsi_engine import HTF_WARMUP_DAYS
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=HTF_WARMUP_DAYS.get(htf, 45))
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        engine = StBbRsiEngine(
-            df=candles_df,
-            rsi_period=int(data.get('rsi_period', 14) or 14),
-            rsi_level=float(data.get('rsi_level', 70) or 70),
-            rsi_lower=float(data['rsi_lower']) if data.get('rsi_lower') not in (None, '') else None,
-            st_period=int(data.get('st_period', 10) or 10),
-            st_mult=float(data.get('st_mult', 2) or 2),
-            bb_period=int(data.get('bb_period', 20) or 20),
-            bb_mult=float(data.get('bb_mult', 2) or 2),
-            bb_offset=int(data.get('bb_offset', 0) or 0),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
-            require_green=bool(data.get('require_green', False)),
-            direction=str(data.get('direction', 'both')),
-            htf=htf,
-            use_rsi=bool(data.get('use_rsi', True)),
-            use_bb=bool(data.get('use_bb', True)),
-            use_st=bool(data.get('use_st', True)),
-            use_pivot=bool(data.get('use_pivot', True)),
-            use_wr=bool(data.get('use_wr', False)),
-            wr_period=int(data.get('wr_period', 14) or 14),
-            wr_level=float(data.get('wr_level', -30) if data.get('wr_level') not in (None, '') else -30),
-            positional=(interval == '60minute'),     # 1 Hour is a carried trade, not an intraday one
-        )
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-        trades, summary = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-        summary = summarise(trades)
-        # Say so when the newest sessions the range asks for could not be loaded, rather
-        # than quietly running on what the store had.
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(rsi_period=engine.rsi_period, rsi_level=engine.rsi_level, rsi_lower=engine.rsi_lower,
-                           st=[engine.st_period, engine.st_mult],
-                           bb=[engine.bb_period, engine.bb_mult, engine.bb_offset],
-                           entry=[data.get('entry_start', '09:15'), data.get('entry_end', '15:14')],
-                           exit_cutoff=data.get('exit_cutoff', '15:14'),
-                           max_trades_per_day=engine.max_trades_per_day,
-                           require_green=engine.require_green, direction=engine.direction, htf=engine.htf,
-                           use_rsi=engine.use_rsi, use_bb=engine.use_bb, use_st=engine.use_st,
-                           use_pivot=engine.use_pivot, use_wr=engine.use_wr, wr=[engine.wr_period, engine.wr_level],
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium, price_options=price_options,
-                           compounding=compounding, positional=engine.positional),
-            'index_signals': len(trades),
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                # Always booked in rupees here (Total, brokerage, Net), compounding or not.
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-BB-RSI BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        # Pricing is one Breeze request per strike probe, paced app-wide: years of
-        # trades are minutes cold, so it runs in the background and the page polls.
-        minutes_per_bar = int(''.join(ch for ch in interval if ch.isdigit()) or 5)
-        sessions = sorted(set(minutes.index.date))      # trading days, straight from the stored candles
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                if engine.positional:
-                    from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
-                    priced, info = attach_positional_legs(symbol, trades, premium or 250.0, _progress,
-                                                          calendar=sessions,
-                                                          roll=str(data.get('roll', 'same')),
-                                                          min_sessions=max(0, int(data.get('min_sessions', 5) or 0)))
-                else:
-                    priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, _progress,
-                                                       calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                                                       index_minutes=minutes)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-                task['status'] = 'complete'
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-BB-RSI BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-                task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'sbr-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-BB-RSI backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    if not data.get('symbol', 'NIFTY'):
+        raise _Reject('Missing required parameters', 400)
+    f = _sbr_form(data, interval='5minute')
+    # The shared Symbol box carries over whatever the previous strategy left
+    # in it (Weekly CPR Breakout parks 'ALL STOCKS' there) — never trade that.
+    # An index trades its ≈premium weekly; an F&O stock trades the ATM monthly
+    # (stocks have no weekly contract and no premium target on the page).
+    if _sbr_check_symbol(f, stocks=True, error=(
+            f"'{f.symbol}' has no listed F&O options (or Fyers is not logged in); "
+            "pick an F&O stock or NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY or SENSEX.")):
+        f.premium = f.lot_value = 0.0        # the stock's own lot, read by attach_option_legs
+    htf = str(data.get('htf', 'off') or 'off').lower()
+    from trading_app.Backtest.st_bb_rsi_engine import HTF_WARMUP_DAYS
+    bars = _sbr_read(f, warmup_days=HTF_WARMUP_DAYS.get(htf, 45))
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 5)
+    from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
+    engine = StBbRsiEngine(
+        df=bars.df,
+        rsi_period=int(data.get('rsi_period', 14) or 14),
+        rsi_level=float(data.get('rsi_level', 70) or 70),
+        rsi_lower=float(data['rsi_lower']) if data.get('rsi_lower') not in (None, '') else None,
+        st_period=int(data.get('st_period', 10) or 10),
+        st_mult=float(data.get('st_mult', 2) or 2),
+        bb_period=int(data.get('bb_period', 20) or 20),
+        bb_mult=float(data.get('bb_mult', 2) or 2),
+        bb_offset=int(data.get('bb_offset', 0) or 0),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
+        require_green=bool(data.get('require_green', False)),
+        direction=str(data.get('direction', 'both')),
+        htf=htf,
+        use_rsi=bool(data.get('use_rsi', True)),
+        use_bb=bool(data.get('use_bb', True)),
+        use_st=bool(data.get('use_st', True)),
+        use_pivot=bool(data.get('use_pivot', True)),
+        use_wr=bool(data.get('use_wr', False)),
+        wr_period=int(data.get('wr_period', 14) or 14),
+        wr_level=float(data.get('wr_level', -30) if data.get('wr_level') not in (None, '') else -30),
+        positional=(f.interval == '60minute'),     # 1 Hour is a carried trade, not an intraday one
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-BB-RSI BT', 'sbr', None,
+        params=dict(rsi_period=engine.rsi_period, rsi_level=engine.rsi_level, rsi_lower=engine.rsi_lower,
+                    st=[engine.st_period, engine.st_mult], bb=[engine.bb_period, engine.bb_mult, engine.bb_offset],
+                    entry=[data.get('entry_start', '09:15'), data.get('entry_end', '15:14')],
+                    exit_cutoff=data.get('exit_cutoff', '15:14'), max_trades_per_day=engine.max_trades_per_day,
+                    require_green=engine.require_green, direction=engine.direction, htf=engine.htf,
+                    use_rsi=engine.use_rsi, use_bb=engine.use_bb, use_st=engine.use_st, use_pivot=engine.use_pivot,
+                    use_wr=engine.use_wr, wr=[engine.wr_period, engine.wr_level], sl_pct=f.sl_pct,
+                    tsl=[f.tsl_x, f.tsl_y], positional=engine.positional),
+        price=_sbr_price_legs(f, engine, bars, minutes_per_bar, sl_pct=f.sl_pct, tsl_x=f.tsl_x,
+                              tsl_y=f.tsl_y, index_minutes=bars.minutes))
 
 
 @api_bp.route('/backtest/hilega-milega', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_hilega_milega_backtest_api():
+@_sbr_route('Hilega Milega')
+def run_hilega_milega_backtest_api(data):
     """Hilega Milega: RSI(9) + EMA(3) and volume-weighted MA(21) of the RSI.
 
     Index points by default; with `price_options` every trade is re-priced on the
@@ -6433,184 +6287,58 @@ def run_hilega_milega_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/hilega_milega_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '15minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if symbol == 'ALL STOCKS':
-            symbol = 'NIFTY'
-        is_stock = not _cos.is_index(symbol)
-        if is_stock:
-            if _cos.stock_spec(symbol) is None and price_options:
-                return jsonify({'success': False,
-                                'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                         "turn off Price on options or pick an index."}), 400
-            premium = 0.0
-            lot_value = 0.0
-
-        current_kite = get_fyers_adapter()      # Fyers history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.hilega_milega_engine import HilegaMilegaEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        daily = interval == 'day'          # a daily run is positional by definition (the engine forces it)
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=150 if daily else 45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-        minutes_per_bar = 1440 if daily else int(''.join(ch for ch in interval if ch.isdigit()) or 15)
-        if not is_stock:
-            # A spot index trades no volume. The stored NIFTY minutes carry some anyway, only from
-            # Jul 2025 to mid-Oct 2026, which turned the red line into a VWMA for that stretch and
-            # left it a WMA before and since — live included. Zeroed, it is one line throughout.
-            candles_df = candles_df.assign(volume=0.0)
-
-        engine = HilegaMilegaEngine(
-            df=candles_df,
-            rsi_period=int(data.get('rsi_period', 9) or 9),
-            green_len=int(data.get('green_len', 3) or 3),
-            red_len=int(data.get('red_len', 21) or 21),
-            mid=float(data.get('mid', 50) or 50),
-            arm_bars=int(data.get('arm_bars', 5) or 5),
-            min_gap=float(data.get('min_gap', 0) or 0),
-            exit_mode=str(data.get('exit_mode', 'green')),
-            entry_mode=str(data.get('entry_mode', 'either')),
-            pb_band=float(data.get('pb_band', 10) or 10),
-            chop_lookback=int(data.get('chop_lookback', 12) or 0),
-            chop_max=int(data.get('chop_max', 2) or 2),
-            htf=str(data.get('htf', 'off')),
-            rr=float(data.get('rr', 0) or 0),
-            sl_on_close=bool(data.get('sl_on_close', True)),
-            direction=str(data.get('direction', 'both')),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
-            bar_minutes=minutes_per_bar,
-            positional=bool(data.get('positional', False)) or daily,
-            minutes=minutes,            # an intrabar stop is stamped at its 1-minute touch
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(rsi_period=engine.rsi_period, green_len=engine.green_len, red_len=engine.red_len,
-                           arm_bars=engine.arm_bars, min_gap=engine.min_gap, exit_mode=engine.exit_mode,
-                           rr=engine.rr, sl_on_close=engine.sl_on_close, direction=engine.direction,
-                           entry_mode=engine.entry_mode, pb_band=engine.pb_band,
-                           chop_lookback=engine.chop_lookback, htf=engine.htf,
-                           positional=engine.positional, roll=str(data.get('roll', 'same')),
-                           min_sessions=int(data.get('min_sessions', 5) or 0), premium=premium, price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'hilega_milega',      # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[HM BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                if engine.positional:
-                    from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
-                    priced, info = attach_positional_legs(symbol, trades, premium or 250.0, _progress,
-                                                          calendar=sessions,
-                                                          roll=str(data.get('roll', 'same')),
-                                                          min_sessions=max(0, int(data.get('min_sessions', 5) or 0)))
-                else:
-                    priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, _progress,
-                                                       calendar=sessions)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[HM BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'hm-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in Hilega Milega backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data, interval='15minute')
+    is_stock = _sbr_atm_stock(f)
+    daily = f.interval == 'day'          # a daily run is positional by definition (the engine forces it)
+    bars = _sbr_read(f, warmup_days=150 if daily else 45)
+    minutes_per_bar = 1440 if daily else _sbr_bar_minutes(f.interval, 15)
+    if not is_stock:
+        # A spot index trades no volume. The stored NIFTY minutes carry some anyway, only from
+        # Jul 2025 to mid-Oct 2026, which turned the red line into a VWMA for that stretch and
+        # left it a WMA before and since — live included. Zeroed, it is one line throughout.
+        bars.df = bars.df.assign(volume=0.0)
+    from trading_app.Backtest.hilega_milega_engine import HilegaMilegaEngine
+    engine = HilegaMilegaEngine(
+        df=bars.df,
+        rsi_period=int(data.get('rsi_period', 9) or 9),
+        green_len=int(data.get('green_len', 3) or 3),
+        red_len=int(data.get('red_len', 21) or 21),
+        mid=float(data.get('mid', 50) or 50),
+        arm_bars=int(data.get('arm_bars', 5) or 5),
+        min_gap=float(data.get('min_gap', 0) or 0),
+        exit_mode=str(data.get('exit_mode', 'green')),
+        entry_mode=str(data.get('entry_mode', 'either')),
+        pb_band=float(data.get('pb_band', 10) or 10),
+        chop_lookback=int(data.get('chop_lookback', 12) or 0),
+        chop_max=int(data.get('chop_max', 2) or 2),
+        htf=str(data.get('htf', 'off')),
+        rr=float(data.get('rr', 0) or 0),
+        sl_on_close=bool(data.get('sl_on_close', True)),
+        direction=str(data.get('direction', 'both')),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
+        bar_minutes=minutes_per_bar,
+        positional=bool(data.get('positional', False)) or daily,
+        minutes=bars.minutes,            # an intrabar stop is stamped at its 1-minute touch
+    )
+    return _sbr_reply(
+        f, engine, bars, 'HM BT', 'hm', 'hilega_milega',
+        params=dict(rsi_period=engine.rsi_period, green_len=engine.green_len, red_len=engine.red_len,
+                    arm_bars=engine.arm_bars, min_gap=engine.min_gap, exit_mode=engine.exit_mode, rr=engine.rr,
+                    sl_on_close=engine.sl_on_close, direction=engine.direction, entry_mode=engine.entry_mode,
+                    pb_band=engine.pb_band, chop_lookback=engine.chop_lookback, htf=engine.htf,
+                    positional=engine.positional, roll=str(data.get('roll', 'same')),
+                    min_sessions=int(data.get('min_sessions', 5) or 0)),
+        price=_sbr_price_legs(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-touch-break', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_touch_break_backtest_api():
+@_sbr_route('ST-TOUCH-BREAK')
+def run_st_touch_break_backtest_api(data):
     """ST Touch Break: a candle's wick reaches the SuperTrend line, the next candle breaks
     its high / low; the SuperTrend breaking the other way is the stop.
 
@@ -6620,175 +6348,49 @@ def run_st_touch_break_backtest_api():
     Without `price_options` it answers at once in index points. See
     Backtest/st_touch_break_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        _p             = data.get('premium', 250)
-        premium        = float(250 if _p in (None, '') else _p)    # 0 = ATM (stocks), never the 250 default
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        if symbol == 'ALL STOCKS':
-            symbol = 'NIFTY'
+    f = _sbr_form(data, atm_premium=True)
+    if f.symbol == 'ALL STOCKS':
+        f.symbol = 'NIFTY'
+    _sbr_check_symbol(f, stocks=True, error='Pick an index (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) '
+                                            'or an F&O stock.')
+    # Before the first session its options can be priced (SENSEX: mid-2024) every leg is
+    # unpriced and dropped; start there, and say so, rather than total a different range.
+    asked_start = f.start
+    if f.price_options:
         from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol) and not _cos.stock_spec(symbol):
-            return jsonify({'success': False,
-                            'error': 'Pick an index (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) '
-                                     'or an F&O stock.'}), 400
-
-        current_kite = get_fyers_adapter()
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        # Before the first session its options can be priced (SENSEX: mid-2024) every leg is
-        # unpriced and dropped; start there, and say so, rather than total a different range.
-        asked_start = start_date_str
-        if price_options:
-            start_date_str = _cos.option_priced_from(symbol, start_date_str)
-        start_note = (f"{symbol} options can only be priced from {start_date_str} (no option candles "
-                      f"before it), so the run starts there, not {asked_start}."
-                      if start_date_str != asked_start else None)
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
-        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StTouchBreakEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 2),
-            touch_tol_pct=_f('touch_tol_pct', 0), min_wick_pct=_f('min_wick_pct', 0),
-            min_body_pct=_f('min_body_pct', 0),
-            modes=str(data.get('modes', 'both')), direction=str(data.get('direction', 'both')),
-            stop_mode=str(data.get('stop_mode', 'close')), outside_bar=str(data.get('outside_bar', 'close')),
-            entry_start=data.get('entry_start', '09:15'), entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:15'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            minutes=minutes, bar_minutes=minutes_per_bar,
-            # 2026-12-05 boxes, all off by default: trend filter on the touch candle, exits in R
-            vwap_side=str(data.get('vwap_side', '')).lower() in ('1', 'true', 'on', 'yes'),
-            min_adx=_f('min_adx', 0), target_rr=_f('target_rr', 0), breakeven_rr=_f('breakeven_rr', 0),
-            lock_to_rr=_f('lock_to_rr', 0), trail_atr=_f('trail_atr', 0),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult], modes=engine.modes,
-                           direction=engine.direction, stop_mode=engine.stop_mode,
-                           outside_bar=engine.outside_bar, touch_tol_pct=engine.touch_tol * 100, min_wick_pct=engine.min_wick * 100,
-                           min_body_pct=engine.min_body * 100,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_touch_break',            # backtest.js words the run banner by it
-        }
-        data_warning = ' '.join(w for w in (start_note, data_warning) if w) or None
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-TOUCH-BREAK BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-TOUCH-BREAK BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'stb-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-TOUCH-BREAK backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+        f.start = _cos.option_priced_from(f.symbol, f.start)
+    start_note = (f"{f.symbol} options can only be priced from {f.start} (no option candles "
+                  f"before it), so the run starts there, not {asked_start}."
+                  if f.start != asked_start else None)
+    bars = _sbr_read(f)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine
+    engine = StTouchBreakEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 2),
+        touch_tol_pct=f.num('touch_tol_pct', 0), min_wick_pct=f.num('min_wick_pct', 0),
+        min_body_pct=f.num('min_body_pct', 0),
+        modes=str(data.get('modes', 'both')), direction=str(data.get('direction', 'both')),
+        stop_mode=str(data.get('stop_mode', 'close')), outside_bar=str(data.get('outside_bar', 'close')),
+        entry_start=data.get('entry_start', '09:15'), entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:15'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        minutes=bars.minutes, bar_minutes=minutes_per_bar,
+        # 2026-12-05 boxes, all off by default: trend filter on the touch candle, exits in R
+        vwap_side=str(data.get('vwap_side', '')).lower() in ('1', 'true', 'on', 'yes'),
+        min_adx=f.num('min_adx', 0), target_rr=f.num('target_rr', 0), breakeven_rr=f.num('breakeven_rr', 0),
+        lock_to_rr=f.num('lock_to_rr', 0), trail_atr=f.num('trail_atr', 0),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-TOUCH-BREAK BT', 'stb', 'st_touch_break',
+        params=dict(st=[engine.st_period, engine.st_mult], modes=engine.modes, direction=engine.direction,
+                    stop_mode=engine.stop_mode, outside_bar=engine.outside_bar,
+                    touch_tol_pct=engine.touch_tol * 100, min_wick_pct=engine.min_wick * 100,
+                    min_body_pct=engine.min_body * 100, max_trades_per_day=engine.max_trades_per_day,
+                    sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        note=start_note,
+        lot=_sbr_option_lot(65),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-touch-break/chart', methods=['POST'], strict_slashes=False)
@@ -6900,7 +6502,6 @@ def _logic_chart_indicators(df, stamps, want_day, params):
     and CPR TC / BC from the previous session. Periods come from the page's own settings (`params`, the
     payload its run would post), so the lines are the ones the rule is judged on. Returns per-bar series
     (None while an indicator is still warming up) and the day's levels."""
-    import numpy as np
     from trading_app.Backtest.st_bb_rsi_engine import supertrend, bollinger, rsi, williams_r
     from trading_app.Backtest.st_ema_rsi_cci_engine import ema, cci
 
@@ -7032,7 +6633,8 @@ def backtest_logic_chart_api():
 @api_bp.route('/backtest/ma-htf', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_ma_htf_backtest_api():
+@_sbr_route('MA+HTF')
+def run_ma_htf_backtest_api(data):
     """MA Cross + HTF: SMMA 11/21 crossover taken only in the direction of a
     higher-timeframe moving average (Pawan Sharma, Upsurge Club).
 
@@ -7041,193 +6643,64 @@ def run_ma_htf_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/ma_htf_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        partial_pct    = min(100.0, max(0.0, float(data.get('partial_pct', 0) or 0))) / 100.0
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        if price_options and partial_pct > 0:
-            return jsonify({'success': False,
-                            'error': 'Partial booking is index-points only: turn off Price on options '
-                                     'or set Partial % to 0.'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if symbol == 'ALL STOCKS':
-            symbol = 'NIFTY'
-        is_stock = not _cos.is_index(symbol)
-        if is_stock:
-            if _cos.stock_spec(symbol) is None and price_options:
-                return jsonify({'success': False,
-                                'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                         "turn off Price on options or pick an index."}), 400
-            premium = 0.0
-            lot_value = 0.0
-
-        current_kite = get_fyers_adapter()      # Fyers history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.ma_htf_engine import MaHtfEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        htf_minutes = int(data.get('htf_minutes', 15) or 15)
-        positional = bool(data.get('positional', False))
-        # The HTF average needs htf_len HTF candles of run-in (150 × 1h ≈ 24 sessions).
-        need_days = int(data.get('htf_len', 21) or 21) * htf_minutes / 60.0 / 6.25 * 1.5 + 10
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=int(max(30, need_days)))
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        engine = MaHtfEngine(
-            df=candles_df,
-            fast_len=int(data.get('fast_len', 11) or 11),
-            slow_len=int(data.get('slow_len', 21) or 21),
-            htf_len=int(data.get('htf_len', 21) or 21),
-            htf_minutes=htf_minutes,
-            htf_type=str(data.get('htf_type', 'sma')),
-            htf_calc=str(data.get('htf_calc', 'live')),
-            confirm_bars=int(data.get('confirm_bars', 1) or 0),
-            max_wait=int(data.get('max_wait', 5) or 5),
-            sl_points=float(data.get('sl_points', 35) or 0),
-            partial_pct=partial_pct,
-            partial_points=float(data.get('partial_points', 0) or 0),
-            exit_on_cross=bool(data.get('exit_on_cross', True)),
-            direction=str(data.get('direction', 'both')),
-            entry_start=data.get('entry_start', '09:30'),
-            entry_end=data.get('entry_end', '14:30'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
-            bar_minutes=minutes_per_bar,
-            positional=positional,
-            trail_points=float(data.get('trail_points', 0) or 0),
-            trail_start=float(data.get('trail_start', 0) or 0),
-            adx_min=float(data.get('adx_min', 0) or 0),
-            chop_lookback=int(data.get('chop_lookback', 0) or 0),
-            chop_max=int(data.get('chop_max', 2) or 0),
-            day_bias=bool(data.get('day_bias', False)),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(fast_len=engine.fast_len, slow_len=engine.slow_len, htf_len=engine.htf_len,
-                           htf_minutes=engine.htf_minutes, htf_type=engine.htf_type, htf_calc=engine.htf_calc,
-                           confirm_bars=engine.confirm_bars, max_wait=engine.max_wait,
-                           sl_points=engine.sl_points, partial_pct=engine.partial_pct,
-                           trail_points=engine.trail_points, adx_min=engine.adx_min,
-                           chop_lookback=engine.chop_lookback, day_bias=engine.day_bias,
-                           exit_on_cross=engine.exit_on_cross, direction=engine.direction,
-                           positional=engine.positional, roll=str(data.get('roll', 'same')),
-                           min_sessions=int(data.get('min_sessions', 5) or 0), premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'ma_htf',             # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[MAHTF BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                if engine.positional:
-                    from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
-                    priced, info = attach_positional_legs(symbol, trades, premium or 250.0, _progress,
-                                                          calendar=sessions,
-                                                          roll=str(data.get('roll', 'same')),
-                                                          min_sessions=max(0, int(data.get('min_sessions', 5) or 0)))
-                else:
-                    priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, _progress,
-                                                       calendar=sessions)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[MAHTF BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'mahtf-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in MA+HTF backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data)
+    partial_pct = min(100.0, max(0.0, float(data.get('partial_pct', 0) or 0))) / 100.0
+    if f.price_options and partial_pct > 0:
+        raise _Reject('Partial booking is index-points only: turn off Price on options '
+                      'or set Partial % to 0.', 400)
+    _sbr_atm_stock(f)
+    htf_minutes = int(data.get('htf_minutes', 15) or 15)
+    positional = bool(data.get('positional', False))
+    # The HTF average needs htf_len HTF candles of run-in (150 × 1h ≈ 24 sessions).
+    need_days = int(data.get('htf_len', 21) or 21) * htf_minutes / 60.0 / 6.25 * 1.5 + 10
+    bars = _sbr_read(f, warmup_days=int(max(30, need_days)))
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.ma_htf_engine import MaHtfEngine
+    engine = MaHtfEngine(
+        df=bars.df,
+        fast_len=int(data.get('fast_len', 11) or 11),
+        slow_len=int(data.get('slow_len', 21) or 21),
+        htf_len=int(data.get('htf_len', 21) or 21),
+        htf_minutes=htf_minutes,
+        htf_type=str(data.get('htf_type', 'sma')),
+        htf_calc=str(data.get('htf_calc', 'live')),
+        confirm_bars=int(data.get('confirm_bars', 1) or 0),
+        max_wait=int(data.get('max_wait', 5) or 5),
+        sl_points=float(data.get('sl_points', 35) or 0),
+        partial_pct=partial_pct,
+        partial_points=float(data.get('partial_points', 0) or 0),
+        exit_on_cross=bool(data.get('exit_on_cross', True)),
+        direction=str(data.get('direction', 'both')),
+        entry_start=data.get('entry_start', '09:30'),
+        entry_end=data.get('entry_end', '14:30'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
+        bar_minutes=minutes_per_bar,
+        positional=positional,
+        trail_points=float(data.get('trail_points', 0) or 0),
+        trail_start=float(data.get('trail_start', 0) or 0),
+        adx_min=float(data.get('adx_min', 0) or 0),
+        chop_lookback=int(data.get('chop_lookback', 0) or 0),
+        chop_max=int(data.get('chop_max', 2) or 0),
+        day_bias=bool(data.get('day_bias', False)),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'MAHTF BT', 'mahtf', 'ma_htf',
+        params=dict(fast_len=engine.fast_len, slow_len=engine.slow_len, htf_len=engine.htf_len,
+                    htf_minutes=engine.htf_minutes, htf_type=engine.htf_type, htf_calc=engine.htf_calc,
+                    confirm_bars=engine.confirm_bars, max_wait=engine.max_wait, sl_points=engine.sl_points,
+                    partial_pct=engine.partial_pct, trail_points=engine.trail_points, adx_min=engine.adx_min,
+                    chop_lookback=engine.chop_lookback, day_bias=engine.day_bias,
+                    exit_on_cross=engine.exit_on_cross, direction=engine.direction, positional=engine.positional,
+                    roll=str(data.get('roll', 'same')), min_sessions=int(data.get('min_sessions', 5) or 0)),
+        price=_sbr_price_legs(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/hull-suite', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_hull_suite_backtest_api():
+@_sbr_route('Hull Suite')
+def run_hull_suite_backtest_api(data):
     """Hull Suite System (Animesh Kumar): HMA 200 trend / 100 pullback / 50 trigger, traded
     on the break of the signal candle's high / low, 1:1.5.
 
@@ -7236,173 +6709,51 @@ def run_hull_suite_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). Fills are walked on
     the stored 1-minute bars. See Backtest/hull_suite_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '5minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if symbol == 'ALL STOCKS':
-            symbol = 'NIFTY'
-        if not _cos.is_index(symbol):
-            if _cos.stock_spec(symbol) is None and price_options:
-                return jsonify({'success': False,
-                                'error': f"'{symbol}' has no listed F&O options (or Fyers is not logged in); "
-                                         "turn off Price on options or pick an index."}), 400
-            premium = 0.0
-            lot_value = 0.0
-
-        current_kite = get_fyers_adapter()
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 5)
-        # Premium stop-loss % on the option leg (0 = none): caps the loss of a wide index stop (2026-12-05).
-        hs_sl_pct = max(0.0, min(90.0, float(data.get('sl_pct', 0) or 0)))
-        slow_len = int(data.get('slow_len', 200) or 200)
-        # The slow Hull needs ~slow_len + √slow_len candles of run-in (200 × 5 min ≈ 3 sessions).
-        need_days = slow_len * 1.2 * minutes_per_bar / 375.0 * 1.6 + 10
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=int(max(20, need_days)))
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-
-        engine = HullSuiteEngine(
-            df=candles_df,
-            minutes=minutes if minutes_per_bar > 1 else None,
-            slow_len=slow_len,
-            medium_len=int(data.get('medium_len', 100) or 100),
-            fast_len=int(data.get('fast_len', 50) or 50),
-            slope_bars=int(data.get('slope_bars', 2) or 2),
-            slow_slope=bool(data.get('slow_slope', True)),
-            pullback_bars=int(data.get('pullback_bars', 12) or 0),
-            pullback_pct=float(data.get('pullback_pct', 0.1) or 0),
-            max_wait=int(data.get('max_wait', 3) or 3),
-            stop_mode=str(data.get('stop_mode', 'signal')),
-            stop_buffer=float(data.get('stop_buffer', 0) or 0),
-            max_risk=float(data.get('max_risk', 0) or 0),
-            rr=float(data.get('rr', 1.5) or 0),
-            breakeven_rr=float(data.get('breakeven_rr', 0) or 0),
-            lock_to_rr=float(data.get('lock_to_rr', 0) or 0),
-            trail_atr=float(data.get('trail_atr', 0) or 0),
-            direction=str(data.get('direction', 'both')),
-            entry_start=data.get('entry_start', '09:20'),
-            entry_end=data.get('entry_end', '14:30'),
-            exit_cutoff=data.get('exit_cutoff', '15:15'),
-            max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
-            bar_minutes=minutes_per_bar,
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles_df['date'].iloc[-1]).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk,
-            'first_bar': str(candles_df['date'].iloc[0]), 'last_bar': str(candles_df['date'].iloc[-1]),
-            'params': dict(slow_len=engine.slow_len, medium_len=engine.medium_len, fast_len=engine.fast_len,
-                           slope_bars=engine.slope_bars, slow_slope=engine.slow_slope,
-                           pullback_bars=engine.pullback_bars, pullback_pct=engine.pullback_pct,
-                           max_wait=engine.max_wait, stop_mode=engine.stop_mode,
-                           stop_buffer=engine.stop_buffer, max_risk=engine.max_risk, rr=engine.rr,
-                           breakeven_rr=engine.breakeven_rr, lock_to_rr=engine.lock_to_rr, trail_atr=engine.trail_atr, direction=engine.direction,
-                           premium=premium, price_options=price_options, compounding=compounding, sl_pct=hs_sl_pct),
-            'setups': getattr(engine, 'setups', {}),
-            'index_signals': len(trades),
-            'strategy': 'hull_suite',          # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[HULL BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, _progress,
-                                                   calendar=sessions, index_minutes=minutes, sl_pct=hs_sl_pct)
-                warn = None
-                if info.get('cache_only'):
-                    warn = (f"ICICI Breeze is not connected, so premiums came from the option cache on disk "
-                            f"only: {len(priced)} of {info['index_trades']} trades priced, {info['unpriced']} "
-                            f"left out. Log in to ICICI and run again to fetch the rest.")
-                elif info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[HULL BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'hull-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in Hull Suite backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data, interval='5minute')
+    _sbr_atm_stock(f)
+    # Premium stop-loss % on the option leg (0 = none): caps the loss of a wide index stop (2026-12-05).
+    hs_sl_pct = min(90.0, f.sl_pct)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 5)
+    slow_len = int(data.get('slow_len', 200) or 200)
+    # The slow Hull needs ~slow_len + √slow_len candles of run-in (200 × 5 min ≈ 3 sessions).
+    need_days = slow_len * 1.2 * minutes_per_bar / 375.0 * 1.6 + 10
+    bars = _sbr_read(f, warmup_days=int(max(20, need_days)))
+    from trading_app.Backtest.hull_suite_engine import HullSuiteEngine
+    engine = HullSuiteEngine(
+        df=bars.df,
+        minutes=bars.minutes if minutes_per_bar > 1 else None,
+        slow_len=slow_len,
+        medium_len=int(data.get('medium_len', 100) or 100),
+        fast_len=int(data.get('fast_len', 50) or 50),
+        slope_bars=int(data.get('slope_bars', 2) or 2),
+        slow_slope=bool(data.get('slow_slope', True)),
+        pullback_bars=int(data.get('pullback_bars', 12) or 0),
+        pullback_pct=float(data.get('pullback_pct', 0.1) or 0),
+        max_wait=int(data.get('max_wait', 3) or 3),
+        stop_mode=str(data.get('stop_mode', 'signal')),
+        stop_buffer=float(data.get('stop_buffer', 0) or 0),
+        max_risk=float(data.get('max_risk', 0) or 0),
+        rr=float(data.get('rr', 1.5) or 0),
+        breakeven_rr=float(data.get('breakeven_rr', 0) or 0),
+        lock_to_rr=float(data.get('lock_to_rr', 0) or 0),
+        trail_atr=float(data.get('trail_atr', 0) or 0),
+        direction=str(data.get('direction', 'both')),
+        entry_start=data.get('entry_start', '09:20'),
+        entry_end=data.get('entry_end', '14:30'),
+        exit_cutoff=data.get('exit_cutoff', '15:15'),
+        max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
+        bar_minutes=minutes_per_bar,
+    )
+    return _sbr_reply(
+        f, engine, bars, 'HULL BT', 'hull', 'hull_suite',
+        params=dict(slow_len=engine.slow_len, medium_len=engine.medium_len, fast_len=engine.fast_len,
+                    slope_bars=engine.slope_bars, slow_slope=engine.slow_slope, pullback_bars=engine.pullback_bars,
+                    pullback_pct=engine.pullback_pct, max_wait=engine.max_wait, stop_mode=engine.stop_mode,
+                    stop_buffer=engine.stop_buffer, max_risk=engine.max_risk, rr=engine.rr,
+                    breakeven_rr=engine.breakeven_rr, lock_to_rr=engine.lock_to_rr, trail_atr=engine.trail_atr,
+                    direction=engine.direction, sl_pct=hs_sl_pct),
+        ran_extra=lambda e: {'setups': getattr(e, 'setups', {})}, say_cache_only=True,
+        price=_sbr_price_legs(f, engine, bars, minutes_per_bar, index_minutes=bars.minutes, sl_pct=hs_sl_pct))
 
 
 def _om_params(data):
@@ -7640,7 +6991,8 @@ def oi_momentum_day_api():
 @api_bp.route('/backtest/st-ema-rsi-cci', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_ema_rsi_cci_backtest_api():
+@_sbr_route('ST-EMA-RSI-CCI')
+def run_st_ema_rsi_cci_backtest_api(data):
     """ST + EMA + RSI + CCI + Williams %R + CPR + BB, short NIFTY on the ≈250 PE.
 
     The Quantman run "ST EMA RSI CCI WR CPR BB with SL NIFTY PE". Index signal,
@@ -7648,199 +7000,47 @@ def run_st_ema_rsi_cci_backtest_api():
     background and polled on /backtest/st-bb-rsi/status/<task_id> (the same task
     table). See Backtest/st_ema_rsi_cci_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        # The live algo (Simple Trader 2) reads the NIFTY INDEX, so this run does too unless asked
-        # for the future (`use_future`, Quantman's candles). On the future 28 Oct 2026 had no
-        # signal at all; on the index it is the live trade's own candle (09:15, RSI 27.1).
-        on_future = symbol == 'NIFTY' and bool(data.get('use_future', False))   # ICICI, not Fyers
-        current_kite = get_fyers_adapter()      # Fyers history, as the ST+BB+RSI run (see there)
-        if current_kite is None and not on_future:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol) if current_kite is not None else None
-        import pandas as pd
-        from trading_app.Backtest.st_ema_rsi_cci_engine import StEmaRsiCciEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # EMA(200) on 3-minute bars needs ~2 sessions of run-in; 45 days is ample.
-        # Quantman reads every indicator off the NIFTY FUTURE ("Fields: Future"), and the
-        # signals only line up with its trade list on those candles (see
-        # Backtest/futures_minute_store.py) — `use_future` runs NIFTY on the continuous
-        # future for that comparison; by default it reads the index, as the live algo does.
-        if on_future:
-            from trading_app.Backtest.futures_minute_store import continuous_minutes
-            warm_from = (pd.Timestamp(start_date_str) - pd.Timedelta(days=45)).date()
-            try:
-                minutes = continuous_minutes('NIFTY', warm_from, pd.Timestamp(end_date_str).date())
-            except Exception as e:     # noqa: BLE001
-                return jsonify({'success': False, 'error': f'NIFTY future candles unavailable: {e}'}), 503
-            if minutes.empty:
-                return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-            mins = {'1minute': 1, '3minute': 3, '5minute': 5, '15minute': 15}.get(interval, 3)
-            anchor = pd.Timedelta(hours=9, minutes=15)
-            bars = minutes.groupby((minutes.index - anchor).floor(f'{mins}min') + anchor).agg(
-                open=('open', 'first'), high=('high', 'max'), low=('low', 'min'),
-                close=('close', 'last')).dropna(subset=['open', 'close'])
-            bars.index.name = 'date'
-            candles_df = bars.reset_index()
-            n_junk, n_bars = 0, int((bars.index >= pd.Timestamp(start_date_str)).sum())
-            data_tag = 'ICICI NIFTY future'
-        else:
-            minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-                current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-                warmup_days=45)
-            data_tag = _provider_tag(current_kite)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StEmaRsiCciEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 2),
-            ema_period=int(_f('ema_period', 200)),
-            rsi_period=int(_f('rsi_period', 20)), rsi_entry=_f('rsi_entry', 30), rsi_exit=_f('rsi_exit', 45),
-            cci_period=int(_f('cci_period', 20)), cci_level=_f('cci_level', -200),
-            wr_period=int(_f('wr_period', 14)), wr_level=_f('wr_level', -85),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 2),
-            cpr_narrow=_f('cpr_narrow', 0.2), use_cpr_narrow=bool(data.get('use_cpr_narrow', True)),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction=str(data.get('direction', 'short')),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': data_tag,
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult], ema=engine.ema_period,
-                           rsi=[engine.rsi_period, engine.rsi_entry, engine.rsi_exit],
-                           cci=[engine.cci_period, engine.cci_level], wr=[engine.wr_period, engine.wr_level],
-                           bb=[engine.bb_period, engine.bb_mult], cpr_narrow=engine.cpr_narrow,
-                           use_cpr_narrow=engine.use_cpr_narrow, direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_ema_rsi_cci',     # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-EMA-RSI-CCI BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, with_spot_level(batch, symbol) if on_future else batch,
-                        premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-EMA-RSI-CCI BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'sec-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-EMA-RSI-CCI backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data)
+    _sbr_check_symbol(f)
+    # The live algo (Simple Trader 2) reads the NIFTY INDEX, so this run does too unless asked
+    # for the future (`use_future`, Quantman's candles — see Backtest/futures_minute_store.py).
+    # On the future 28 Oct 2026 had no signal at all; on the index it is the live trade's own
+    # candle (09:15, RSI 27.1).
+    on_future = f.symbol == 'NIFTY' and bool(data.get('use_future', False))   # ICICI, not Fyers
+    bars = _sbr_read(f, on_future, warmup_days=45)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_ema_rsi_cci_engine import StEmaRsiCciEngine
+    engine = StEmaRsiCciEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 2),
+        ema_period=int(f.num('ema_period', 200)),
+        rsi_period=int(f.num('rsi_period', 20)), rsi_entry=f.num('rsi_entry', 30), rsi_exit=f.num('rsi_exit', 45),
+        cci_period=int(f.num('cci_period', 20)), cci_level=f.num('cci_level', -200),
+        wr_period=int(f.num('wr_period', 14)), wr_level=f.num('wr_level', -85),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 2),
+        cpr_narrow=f.num('cpr_narrow', 0.2), use_cpr_narrow=bool(data.get('use_cpr_narrow', True)),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction=str(data.get('direction', 'short')),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-EMA-RSI-CCI BT', 'sec', 'st_ema_rsi_cci',
+        params=dict(st=[engine.st_period, engine.st_mult], ema=engine.ema_period,
+                    rsi=[engine.rsi_period, engine.rsi_entry, engine.rsi_exit],
+                    cci=[engine.cci_period, engine.cci_level], wr=[engine.wr_period, engine.wr_level],
+                    bb=[engine.bb_period, engine.bb_mult], cpr_narrow=engine.cpr_narrow,
+                    use_cpr_narrow=engine.use_cpr_narrow, direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future))
 
 
 @api_bp.route('/backtest/st-rsi-pp-bb', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_rsi_pp_bb_backtest_api():
+@_sbr_route('ST-RSI-PP-BB')
+def run_st_rsi_pp_bb_backtest_api(data):
     """ST + RSI + Pivot Points + BB, long NIFTY on the ≈250 CE.
 
     The Quantman run "ST RSI PP BB with SL NIFTY CE". Signal on the NIFTY index
@@ -7849,165 +7049,37 @@ def run_st_rsi_pp_bb_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_rsi_pp_bb_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        current_kite = get_fyers_adapter()      # Fyers index history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.st_rsi_pp_bb_engine import StRsiPpBbEngine
-        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # Quantman reads every indicator of this run off the INDEX ("Fields: Equity"):
-        # on those candles the entry conditions hold on 71 of its 75 entry candles.
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StRsiPpBbEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 2.3),
-            rsi_period=int(_f('rsi_period', 14)), rsi_level=_f('rsi_level', 70),
-            bb_period=int(_f('bb_period', 15)), bb_mult=_f('bb_mult', 3),
-            entry_start=data.get('entry_start', '09:31'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction=str(data.get('direction', 'long')),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level],
-                           bb=[engine.bb_period, engine.bb_mult], direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_rsi_pp_bb',       # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-RSI-PP-BB BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-RSI-PP-BB BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'srp-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-RSI-PP-BB backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data)
+    _sbr_check_symbol(f)
+    # Quantman reads every indicator of this run off the INDEX ("Fields: Equity"):
+    # on those candles the entry conditions hold on 71 of its 75 entry candles.
+    bars = _sbr_read(f)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_rsi_pp_bb_engine import StRsiPpBbEngine
+    engine = StRsiPpBbEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 2.3),
+        rsi_period=int(f.num('rsi_period', 14)), rsi_level=f.num('rsi_level', 70),
+        bb_period=int(f.num('bb_period', 15)), bb_mult=f.num('bb_mult', 3),
+        entry_start=data.get('entry_start', '09:31'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction=str(data.get('direction', 'long')),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-RSI-PP-BB BT', 'srp', 'st_rsi_pp_bb',
+        params=dict(st=[engine.st_period, engine.st_mult], rsi=[engine.rsi_period, engine.rsi_level],
+                    bb=[engine.bb_period, engine.bb_mult], direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-rsi-cpr-bb-sx', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_rsi_cpr_bb_sx_backtest_api():
+@_sbr_route('ST-RSI-CPR-BB-SX')
+def run_st_rsi_cpr_bb_sx_backtest_api(data):
     """ST + RSI + Demark CPR + BB, long SENSEX on the ≈500 CE.
 
     The Quantman run "ST RSI CPR BB with SL Sensex CE". Signal on the SENSEX index
@@ -8016,166 +7088,39 @@ def run_st_rsi_cpr_bb_sx_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_rsi_cpr_bb_sx_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'SENSEX') or 'SENSEX').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '5minute')
-        premium        = float(data.get('premium', 500) or 500)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        current_kite = get_fyers_adapter()      # Fyers index history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.st_rsi_cpr_bb_sx_engine import StRsiCprBbSxEngine
-        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # Quantman reads every indicator of this run off the SENSEX INDEX ("Fields: Equity").
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StRsiCprBbSxEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 1.5),
-            rsi_period=int(_f('rsi_period', 14)), rsi_level=_f('rsi_level', 70),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 2.5),
-            cpr_wide=_f('cpr_wide', 0.35), use_cpr_wide=_f('cpr_wide', 0.35) > 0,
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction=str(data.get('direction', 'long')),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level],
-                           bb=[engine.bb_period, engine.bb_mult], cpr_wide=engine.cpr_wide if engine.use_cpr_wide else 0,
-                           direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_rsi_cpr_bb_sx',       # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, option_info.get('lot') or 20,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-RSI-CPR-BB-SX BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-RSI-CPR-BB-SX BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'scs-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-RSI-CPR-BB-SX backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data, 'SENSEX', '5minute', 500)
+    _sbr_check_symbol(f)
+    # Quantman reads every indicator of this run off the SENSEX INDEX ("Fields: Equity").
+    bars = _sbr_read(f)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_rsi_cpr_bb_sx_engine import StRsiCprBbSxEngine
+    engine = StRsiCprBbSxEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 1.5),
+        rsi_period=int(f.num('rsi_period', 14)), rsi_level=f.num('rsi_level', 70),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 2.5),
+        cpr_wide=f.num('cpr_wide', 0.35), use_cpr_wide=f.num('cpr_wide', 0.35) > 0,
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction=str(data.get('direction', 'long')),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-RSI-CPR-BB-SX BT', 'scs', 'st_rsi_cpr_bb_sx',
+        params=dict(st=[engine.st_period, engine.st_mult], rsi=[engine.rsi_period, engine.rsi_level],
+                    bb=[engine.bb_period, engine.bb_mult], cpr_wide=engine.cpr_wide if engine.use_cpr_wide else 0,
+                    direction=engine.direction, max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct,
+                    tsl=[f.tsl_x, f.tsl_y]),
+        lot=_sbr_option_lot(20),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-rsi-cpr-bb-wr-sx', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_rsi_cpr_bb_wr_sx_backtest_api():
+@_sbr_route('ST-RSI-CPR-BB-WR-SX')
+def run_st_rsi_cpr_bb_wr_sx_backtest_api(data):
     """ST + RSI (68-80) + Williams %R + Traditional narrow CPR + BB, long SENSEX on the ≈500 CE.
 
     The Quantman run "ST RSI CPR BB WR with SL SX2 CE". Signal on the SENSEX index
@@ -8184,168 +7129,41 @@ def run_st_rsi_cpr_bb_wr_sx_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_rsi_cpr_bb_wr_sx_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'SENSEX') or 'SENSEX').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '5minute')
-        premium        = float(data.get('premium', 500) or 500)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        current_kite = get_fyers_adapter()      # Fyers index history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.st_rsi_cpr_bb_wr_sx_engine import StRsiCprBbWrSxEngine
-        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # Quantman reads every indicator of this run off the SENSEX INDEX ("Fields: Equity").
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-            warmup_days=45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StRsiCprBbWrSxEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 1.5),
-            rsi_period=int(_f('rsi_period', 14)), rsi_level=_f('rsi_level', 68), rsi_cap=_f('rsi_cap', 80),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 2.5),
-            wr_period=int(_f('wr_period', 14)), wr_level=_f('wr_level', -10),
-            cpr_narrow=_f('cpr_narrow', 0.2), use_cpr_narrow=_f('cpr_narrow', 0.2) > 0,
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction=str(data.get('direction', 'long')),
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level, engine.rsi_cap],
-                           wr=[engine.wr_period, engine.wr_level],
-                           bb=[engine.bb_period, engine.bb_mult], cpr_narrow=engine.cpr_narrow if engine.use_cpr_narrow else 0,
-                           direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_rsi_cpr_bb_wr_sx',       # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, option_info.get('lot') or 20,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-RSI-CPR-BB-WR-SX BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-RSI-CPR-BB-WR-SX BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'swx-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-RSI-CPR-BB-WR-SX backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data, 'SENSEX', '5minute', 500)
+    _sbr_check_symbol(f)
+    # Quantman reads every indicator of this run off the SENSEX INDEX ("Fields: Equity").
+    bars = _sbr_read(f)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_rsi_cpr_bb_wr_sx_engine import StRsiCprBbWrSxEngine
+    engine = StRsiCprBbWrSxEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 1.5),
+        rsi_period=int(f.num('rsi_period', 14)), rsi_level=f.num('rsi_level', 68), rsi_cap=f.num('rsi_cap', 80),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 2.5),
+        wr_period=int(f.num('wr_period', 14)), wr_level=f.num('wr_level', -10),
+        cpr_narrow=f.num('cpr_narrow', 0.2), use_cpr_narrow=f.num('cpr_narrow', 0.2) > 0,
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction=str(data.get('direction', 'long')),
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-RSI-CPR-BB-WR-SX BT', 'swx', 'st_rsi_cpr_bb_wr_sx',
+        params=dict(st=[engine.st_period, engine.st_mult],
+                    rsi=[engine.rsi_period, engine.rsi_level, engine.rsi_cap],
+                    wr=[engine.wr_period, engine.wr_level], bb=[engine.bb_period, engine.bb_mult],
+                    cpr_narrow=engine.cpr_narrow if engine.use_cpr_narrow else 0, direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        lot=_sbr_option_lot(20),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-all-indicators', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_all_indicators_backtest_api():
+@_sbr_route('ST-ALL')
+def run_st_all_indicators_backtest_api(data):
     """Every Simple Trader indicator in one rule, long on the ≈250 CE.
 
     SuperTrend + RSI band + Williams %R + CCI + EMA + Traditional R1 + narrow CPR + BB must
@@ -8354,185 +7172,62 @@ def run_st_all_indicators_backtest_api():
     /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_all_indicators_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        # Intraday only: the 1-hour / 1-day (positional, carried) timeframes were removed on 2026-12-07.
-        if interval in ('60minute', 'day') or data.get('positional'):
-            return jsonify({'success': False, 'error': 'ALL Indicators is intraday only (1 Minute … 15 Minute): '
-                                                       'the 1 Hour / 1 Day positional runs were removed.'}), 400
-        _p = data.get('premium', 250)
-        premium        = float(250 if _p in (None, '') else _p)    # 0 = ATM (stocks), never the 250 default
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
+    # Intraday only: the 1-hour / 1-day (positional, carried) timeframes were removed on 2026-12-07.
+    if data.get('interval') in ('60minute', 'day') or data.get('positional'):
+        raise _Reject('ALL Indicators is intraday only (1 Minute … 15 Minute): '
+                      'the 1 Hour / 1 Day positional runs were removed.', 400)
+    f = _sbr_form(data, atm_premium=True)
+    # Every indicator is read off the symbol's own candles (index or stock); the option is bought ATM for a stock.
+    _sbr_check_symbol(f, stocks=True, error=f'{f.symbol} has no listed options: pick an index (NIFTY, BANKNIFTY, '
+                                            f'FINNIFTY, MIDCPNIFTY, SENSEX) or an F&O stock.')
+    bars = _sbr_read(f)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
 
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol) and not _cos.stock_spec(symbol):
-            return jsonify({'success': False,
-                            'error': f'{symbol} has no listed options: pick an index (NIFTY, BANKNIFTY, '
-                                     f'FINNIFTY, MIDCPNIFTY, SENSEX) or an F&O stock.'}), 400
+    def _on(key):
+        return bool(data.get(key, True))
 
-        current_kite = get_fyers_adapter()      # Fyers index history, as the ST+BB+RSI run (see there)
-        if current_kite is None:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol)
-        import pandas as pd
-        from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
-        from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # Every indicator is read off the symbol's own candles (index or stock); the option is bought ATM for a stock.
-        minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-            current_kite, instrument_token, symbol, start_date_str, end_date_str, interval, warmup_days=45)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        def _on(key):
-            return bool(data.get(key, True))
-
-        engine = StAllIndicatorsEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 2.0),
-            rsi_period=int(_f('rsi_period', 14)), rsi_level=_f('rsi_level', 60), rsi_cap=_f('rsi_cap', 85),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 2.0),
-            wr_period=int(_f('wr_period', 14)), wr_level=_f('wr_level', -30),
-            cci_period=int(_f('cci_period', 20)), cci_level=_f('cci_level', 100),
-            ema_period=int(_f('ema_period', 200)),
-            cpr_narrow=_f('cpr_narrow', 0.2), use_cpr_narrow=_f('cpr_narrow', 0.2) > 0,
-            use_st=_on('use_st'), use_rsi=_on('use_rsi'), use_bb=_on('use_bb'), use_wr=_on('use_wr'),
-            use_cci=_on('use_cci'), use_ema=_on('use_ema'), use_pivot=_on('use_pivot'),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction='long',
-            # 'touch' = out the moment the index trades through the previous candle's SuperTrend line,
-            # timed to the minute (the option is sold there), as ST Touch Break's stop
-            stop_mode=str(data.get('stop_mode', 'close')), minutes=minutes,
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': _provider_tag(current_kite),
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level, engine.rsi_cap],
-                           wr=[engine.wr_period, engine.wr_level],
-                           cci=[engine.cci_period, engine.cci_level], ema=engine.ema_period,
-                           on={k: bool(getattr(engine, 'use_' + k)) for k in
+    from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
+    engine = StAllIndicatorsEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 2.0),
+        rsi_period=int(f.num('rsi_period', 14)), rsi_level=f.num('rsi_level', 60), rsi_cap=f.num('rsi_cap', 85),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 2.0),
+        wr_period=int(f.num('wr_period', 14)), wr_level=f.num('wr_level', -30),
+        cci_period=int(f.num('cci_period', 20)), cci_level=f.num('cci_level', 100),
+        ema_period=int(f.num('ema_period', 200)),
+        cpr_narrow=f.num('cpr_narrow', 0.2), use_cpr_narrow=f.num('cpr_narrow', 0.2) > 0,
+        use_st=_on('use_st'), use_rsi=_on('use_rsi'), use_bb=_on('use_bb'), use_wr=_on('use_wr'),
+        use_cci=_on('use_cci'), use_ema=_on('use_ema'), use_pivot=_on('use_pivot'),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction='long',
+        # 'touch' = out the moment the index trades through the previous candle's SuperTrend line,
+        # timed to the minute (the option is sold there), as ST Touch Break's stop
+        stop_mode=str(data.get('stop_mode', 'close')), minutes=bars.minutes,
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-ALL BT', 'sai', 'st_all_indicators',
+        params=dict(st=[engine.st_period, engine.st_mult],
+                    rsi=[engine.rsi_period, engine.rsi_level, engine.rsi_cap],
+                    wr=[engine.wr_period, engine.wr_level], cci=[engine.cci_period, engine.cci_level],
+                    ema=engine.ema_period,
+                    on={k: bool(getattr(engine, 'use_' + k)) for k in
                                ('st', 'rsi', 'bb', 'wr', 'cci', 'ema', 'pivot')},
-                           bb=[engine.bb_period, engine.bb_mult], cpr_narrow=engine.cpr_narrow if engine.use_cpr_narrow else 0,
-                           direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day, stop_mode=engine.stop_mode,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_all_indicators',       # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-ALL BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, batch, premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                    index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-ALL BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'sai-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-ALL backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+                    bb=[engine.bb_period, engine.bb_mult],
+                    cpr_narrow=engine.cpr_narrow if engine.use_cpr_narrow else 0, direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, stop_mode=engine.stop_mode, sl_pct=f.sl_pct,
+                    tsl=[f.tsl_x, f.tsl_y]),
+        lot=_sbr_option_lot(65),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar))
 
 
 @api_bp.route('/backtest/st-rsi-pp-bb-fut', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_rsi_pp_bb_fut_backtest_api():
+@_sbr_route('ST-RSI-PP-BB-FUT')
+def run_st_rsi_pp_bb_fut_backtest_api(data):
     """ST + RSI + Pivot Points + BB + green candle on the NIFTY FUTURE, long on the ≈250 CE.
 
     The Quantman run "ST RSI PP BB with SL NIFTY Fut CE". Signal on the future's
@@ -8541,192 +7236,40 @@ def run_st_rsi_pp_bb_fut_backtest_api():
     on /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_rsi_pp_bb_fut_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '5minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        on_future = symbol == 'NIFTY' and bool(data.get('use_future', True))   # ICICI, not Fyers
-        current_kite = get_fyers_adapter()      # Fyers history, as the ST+BB+RSI run (see there)
-        if current_kite is None and not on_future:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol) if current_kite is not None else None
-        import pandas as pd
-        from trading_app.Backtest.st_rsi_pp_bb_fut_engine import StRsiPpBbFutEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # RSI/SuperTrend/Bollinger need a few sessions of run-in; 45 days is ample.
-        # Quantman reads every indicator off the NIFTY FUTURE ("Fields: Future"), and the
-        # signals only line up with its trade list on those candles (see
-        # Backtest/futures_minute_store.py) — so NIFTY runs on the continuous future, the
-        # other indices on their spot candles.
-        if on_future:
-            from trading_app.Backtest.futures_minute_store import continuous_minutes
-            warm_from = (pd.Timestamp(start_date_str) - pd.Timedelta(days=45)).date()
-            try:
-                minutes = continuous_minutes('NIFTY', warm_from, pd.Timestamp(end_date_str).date())
-            except Exception as e:     # noqa: BLE001
-                return jsonify({'success': False, 'error': f'NIFTY future candles unavailable: {e}'}), 503
-            if minutes.empty:
-                return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-            mins = {'1minute': 1, '3minute': 3, '5minute': 5, '15minute': 15}.get(interval, 3)
-            anchor = pd.Timedelta(hours=9, minutes=15)
-            bars = minutes.groupby((minutes.index - anchor).floor(f'{mins}min') + anchor).agg(
-                open=('open', 'first'), high=('high', 'max'), low=('low', 'min'),
-                close=('close', 'last')).dropna(subset=['open', 'close'])
-            bars.index.name = 'date'
-            candles_df = bars.reset_index()
-            n_junk, n_bars = 0, int((bars.index >= pd.Timestamp(start_date_str)).sum())
-            data_tag = 'ICICI NIFTY future'
-        else:
-            minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-                current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-                warmup_days=45)
-            data_tag = _provider_tag(current_kite)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StRsiPpBbFutEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 1.8),
-            rsi_period=int(_f('rsi_period', 20)), rsi_level=_f('rsi_level', 68),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 3.3),
-            require_green=bool(data.get('require_green', True)),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction='long',
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': data_tag,
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level],
-                           bb=[engine.bb_period, engine.bb_mult], green=engine.require_green,
-                           direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_rsi_pp_bb_fut',     # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-RSI-PP-BB-FUT BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, with_spot_level(batch, symbol) if on_future else batch,
-                        premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-RSI-PP-BB-FUT BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'srf-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-RSI-PP-BB-FUT backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data, interval='5minute')
+    _sbr_check_symbol(f)
+    # Quantman reads every indicator off the NIFTY FUTURE ("Fields: Future"), and the signals only
+    # line up with its trade list on those candles (see Backtest/futures_minute_store.py) — so
+    # NIFTY runs on the continuous future, the other indices on their spot candles.
+    on_future = f.symbol == 'NIFTY' and bool(data.get('use_future', True))   # ICICI, not Fyers
+    bars = _sbr_read(f, on_future, warmup_days=45)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_rsi_pp_bb_fut_engine import StRsiPpBbFutEngine
+    engine = StRsiPpBbFutEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 1.8),
+        rsi_period=int(f.num('rsi_period', 20)), rsi_level=f.num('rsi_level', 68),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 3.3),
+        require_green=bool(data.get('require_green', True)),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction='long',
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-RSI-PP-BB-FUT BT', 'srf', 'st_rsi_pp_bb_fut',
+        params=dict(st=[engine.st_period, engine.st_mult], rsi=[engine.rsi_period, engine.rsi_level],
+                    bb=[engine.bb_period, engine.bb_mult], green=engine.require_green, direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future))
 
 
 @api_bp.route('/backtest/st-rsi-cci-wr-pp-bb-fut', methods=['POST'], strict_slashes=False)
 @csrf.exempt
 @require_user_auth
-def run_st_rsi_cci_wr_pp_bb_fut_backtest_api():
+@_sbr_route('ST-RSI-CCI-WR-PP-BB-FUT')
+def run_st_rsi_cci_wr_pp_bb_fut_backtest_api(data):
     """ST + RSI + CCI + Williams %R + Pivot Points + BB on the NIFTY FUTURE, long on the ≈250 CE.
 
     The Quantman run "ST RSI CCI WR PP BB With SL NIFTY Fut CE". Signal on the future's
@@ -8735,190 +7278,36 @@ def run_st_rsi_cci_wr_pp_bb_fut_backtest_api():
     on /backtest/st-bb-rsi/status/<task_id> (the same task table). See
     Backtest/st_rsi_cci_wr_pp_bb_fut_engine.py.
     """
-    auth_error = check_auth()
-    if auth_error:
-        return auth_error
-    try:
-        data           = request.get_json() or {}
-        symbol         = str(data.get('symbol', 'NIFTY') or 'NIFTY').strip().upper()
-        start_date_str = data.get('start_date')
-        end_date_str   = data.get('end_date')
-        interval       = data.get('interval', '3minute')
-        premium        = float(data.get('premium', 250) or 250)
-        price_options  = bool(data.get('price_options', True))
-        compounding    = bool(data.get('compounding', False))
-        start_capital  = float(data.get('start_capital', 25000) or 25000)
-        per_lot        = float(data.get('per_lot') or 0)
-        max_lots       = int(data.get('max_lots', 27) or 27)
-        fixed_lots     = max(1, int(data.get('lots', 1) or 1))
-        lot_value      = float(data.get('lot_value', 0) or 0)
-        sl_pct = max(0.0, float(data.get('sl_pct') or 0))      # premium stop-loss / trailing SL, 0 = none
-        tsl_x  = max(0.0, float(data.get('tsl_x') or 0))
-        tsl_y  = max(0.0, float(data.get('tsl_y') or 0))
-
-        if not start_date_str or not end_date_str:
-            return jsonify({'success': False, 'error': 'Missing required parameters'}), 400
-        from trading_app.service import cpr_option_service as _cos
-        if not _cos.is_index(symbol):
-            return jsonify({'success': False,
-                            'error': 'This strategy trades index options: pick NIFTY, BANKNIFTY, '
-                                     'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
-
-        on_future = symbol == 'NIFTY' and bool(data.get('use_future', True))   # ICICI, not Fyers
-        current_kite = get_fyers_adapter()      # Fyers history, as the ST+BB+RSI run (see there)
-        if current_kite is None and not on_future:
-            return jsonify({'success': False,
-                            'error': 'Fyers is not logged in — run the daily Fyers login first.'}), 503
-
-        instrument_token = _sp_instrument_token(current_kite, symbol) if current_kite is not None else None
-        import pandas as pd
-        from trading_app.Backtest.st_rsi_cci_wr_pp_bb_fut_engine import StRsiCciWrPpBbFutEngine
-        from trading_app.Backtest.st_bb_rsi_engine import (
-            attach_option_legs, summarise, apply_compounding)
-
-        # RSI/SuperTrend/Bollinger need a few sessions of run-in; 45 days is ample.
-        # Quantman reads every indicator off the NIFTY FUTURE ("Fields: Future"), and the
-        # signals only line up with its trade list on those candles (see
-        # Backtest/futures_minute_store.py) — so NIFTY runs on the continuous future, the
-        # other indices on their spot candles.
-        if on_future:
-            from trading_app.Backtest.futures_minute_store import continuous_minutes
-            warm_from = (pd.Timestamp(start_date_str) - pd.Timedelta(days=45)).date()
-            try:
-                minutes = continuous_minutes('NIFTY', warm_from, pd.Timestamp(end_date_str).date())
-            except Exception as e:     # noqa: BLE001
-                return jsonify({'success': False, 'error': f'NIFTY future candles unavailable: {e}'}), 503
-            if minutes.empty:
-                return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-            mins = {'1minute': 1, '3minute': 3, '5minute': 5, '15minute': 15}.get(interval, 3)
-            anchor = pd.Timedelta(hours=9, minutes=15)
-            bars = minutes.groupby((minutes.index - anchor).floor(f'{mins}min') + anchor).agg(
-                open=('open', 'first'), high=('high', 'max'), low=('low', 'min'),
-                close=('close', 'last')).dropna(subset=['open', 'close'])
-            bars.index.name = 'date'
-            candles_df = bars.reset_index()
-            n_junk, n_bars = 0, int((bars.index >= pd.Timestamp(start_date_str)).sum())
-            data_tag = 'ICICI NIFTY future'
-        else:
-            minutes, candles_df, n_junk, n_bars = _sbr_load_bars(
-                current_kite, instrument_token, symbol, start_date_str, end_date_str, interval,
-                warmup_days=45)
-            data_tag = _provider_tag(current_kite)
-        if minutes is None:
-            return jsonify({'success': False, 'error': 'No historical data found for the given range'}), 404
-        candles = [{'date': candles_df['date'].iloc[0]}, {'date': candles_df['date'].iloc[-1]}]
-
-        def _f(key, default):
-            v = data.get(key)
-            return float(v) if v not in (None, '') else default
-
-        engine = StRsiCciWrPpBbFutEngine(
-            df=candles_df,
-            st_period=int(_f('st_period', 10)), st_mult=_f('st_mult', 2),
-            rsi_period=int(_f('rsi_period', 14)), rsi_level=_f('rsi_level', 78),
-            cci_period=int(_f('cci_period', 20)), cci_level=_f('cci_level', 280),
-            wr_period=int(_f('wr_period', 14)), wr_level=_f('wr_level', -15),
-            bb_period=int(_f('bb_period', 20)), bb_mult=_f('bb_mult', 3),
-            require_green=bool(data.get('require_green', False)),
-            entry_start=data.get('entry_start', '09:15'),
-            entry_end=data.get('entry_end', '15:14'),
-            exit_cutoff=data.get('exit_cutoff', '15:14'),
-            max_trades_per_day=int(_f('max_trades_per_day', 5)),
-            direction='long',
-        )
-        trades, _ = engine.run()
-        trades = [t for t in trades if t['entry_time'][:10] >= start_date_str]   # drop the run-in's trades
-
-        _want = min(pd.Timestamp(end_date_str).date(), datetime.now().date())
-        while _want.weekday() >= 5:
-            _want -= timedelta(days=1)
-        _have = pd.Timestamp(candles[-1]['date']).date()
-        data_warning = (f"Candles end at {_have:%d %b}; {_want:%d %b} could not be loaded (data provider "
-                        f"limit or outage), so it is not in this run.") if _have < _want else None
-        ran = {
-            'symbol': symbol, 'interval': interval, 'data_source': data_tag,
-            'start_date': start_date_str, 'end_date': end_date_str,
-            'bars': n_bars, 'junk_bars_dropped': n_junk, 'first_bar': str(candles[0]['date']),
-            'last_bar': str(candles[-1]['date']),
-            'params': dict(st=[engine.st_period, engine.st_mult],
-                           rsi=[engine.rsi_period, engine.rsi_level],
-                           cci=[engine.cci_period, engine.cci_level],
-                           wr=[engine.wr_period, engine.wr_level],
-                           bb=[engine.bb_period, engine.bb_mult], green=engine.require_green,
-                           direction=engine.direction,
-                           max_trades_per_day=engine.max_trades_per_day,
-                           sl_pct=sl_pct, tsl=[tsl_x, tsl_y], premium=premium,
-                           price_options=price_options, compounding=compounding),
-            'index_signals': len(trades),
-            'strategy': 'st_rsi_cci_wr_pp_bb_fut',     # backtest.js words the run banner by it
-        }
-
-        # RBI-day trades ride the same option pricing; _payload splits them out (Backtest/event_blackout_filter.py)
-        trades = trades + _ebf.carry(engine, start_date_str)
-
-        def _payload(priced_trades, option_info, warning):
-            priced_trades, _ex = _ebf.split(priced_trades)
-            summ = summarise(priced_trades)
-            summ['pnl_basis'] = 'option' if option_info else 'index'
-            extra = {}
-            if option_info:
-                extra = apply_compounding(
-                    priced_trades, lot_value or option_info.get('lot') or 65,
-                    start_capital if compounding else fixed_lots * 50000.0, per_lot, max_lots,
-                    fixed_lots=None if compounding else fixed_lots)
-            return {
-                **_ebf.payload(_ex, start_date_str, (extra or {}).get('lot_size'), fixed_lots, engine=engine),   # 📅 RBI-day trades, booked as the backtest books
-                'success': True, 'trades': priced_trades, 'option': option_info,
-                'warning': warning, 'ran': ran,
-                'summary': {**{k: summ[k] for k in (
-                    'total_trades', 'wins', 'losses', 'total_pnl', 'win_rate',
-                    'profit_factor', 'max_drawdown', 'avg_win', 'avg_loss')},
-                    'pnl_basis': summ['pnl_basis'], **extra},
-            }
-
-        logger.info('[ST-RSI-CCI-WR-PP-BB-FUT BT] %s %s %s→%s  %d bars  %d signals  options=%s',
-                    symbol, interval, start_date_str, end_date_str, n_bars, len(trades), price_options)
-        if not (price_options and trades):
-            return jsonify(_payload(trades, None, data_warning))
-
-        minutes_per_bar = int(''.join(ch for ch in str(interval) if ch.isdigit()) or 3)
-        sessions = sorted(set(minutes.index.date))
-        task_id = uuid.uuid4().hex
-        task = {'status': 'running', 'started': _time.time(),
-                'progress': {'done': 0, 'total': len(trades)}}
-        with _sbr_tasks_lock:
-            _sbr_tasks[task_id] = task
-
-        def _run():
-            def _progress(done, total):
-                task['progress'] = {'done': done, 'total': total}
-            try:
-                from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
-                priced, info = price_with_reentries(
-                    engine, trades,
-                    lambda batch, prog: attach_option_legs(
-                        symbol, with_spot_level(batch, symbol) if on_future else batch,
-                        premium or None, minutes_per_bar, prog or _progress,
-                        calendar=sessions, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
-                        index_minutes=minutes),
-                    _progress)
-                warn = None
-                if info['unpriced'] or info['truncated']:
-                    warn = (f"{info['index_trades']} index signals: {info['unpriced']} had no option "
-                            f"candles and {info['truncated']} older ones were not priced; "
-                            f"they are left out of the totals.")
-                task['payload'] = _payload(priced, info, ' '.join(w for w in (warn, data_warning) if w) or None)
-            except Exception as e:     # no ICICI login / Breeze down: keep the index result
-                logger.warning('[ST-RSI-CCI-WR-PP-BB-FUT BT] option pricing failed: %s', e)
-                task['payload'] = _payload(
-                    trades, None, ' '.join(w for w in (f'Option premiums unavailable ({e}); showing INDEX points.', data_warning) if w))
-            task['status'] = 'complete'
-
-        threading.Thread(target=_run, name=f'scw-{task_id[:6]}', daemon=True).start()
-        return jsonify({'success': True, 'task_id': task_id})
-    except Exception as e:
-        logger.error(f"Error in ST-RSI-CCI-WR-PP-BB-FUT backtest API: {e}", exc_info=True)
-        return jsonify({'success': False, 'error': str(e)}), 500
+    f = _sbr_form(data)
+    _sbr_check_symbol(f)
+    # Quantman reads every indicator off the NIFTY FUTURE ("Fields: Future"), and the signals only
+    # line up with its trade list on those candles (see Backtest/futures_minute_store.py) — so
+    # NIFTY runs on the continuous future, the other indices on their spot candles.
+    on_future = f.symbol == 'NIFTY' and bool(data.get('use_future', True))   # ICICI, not Fyers
+    bars = _sbr_read(f, on_future, warmup_days=45)
+    minutes_per_bar = _sbr_bar_minutes(f.interval, 3)
+    from trading_app.Backtest.st_rsi_cci_wr_pp_bb_fut_engine import StRsiCciWrPpBbFutEngine
+    engine = StRsiCciWrPpBbFutEngine(
+        df=bars.df,
+        st_period=int(f.num('st_period', 10)), st_mult=f.num('st_mult', 2),
+        rsi_period=int(f.num('rsi_period', 14)), rsi_level=f.num('rsi_level', 78),
+        cci_period=int(f.num('cci_period', 20)), cci_level=f.num('cci_level', 280),
+        wr_period=int(f.num('wr_period', 14)), wr_level=f.num('wr_level', -15),
+        bb_period=int(f.num('bb_period', 20)), bb_mult=f.num('bb_mult', 3),
+        require_green=bool(data.get('require_green', False)),
+        entry_start=data.get('entry_start', '09:15'),
+        entry_end=data.get('entry_end', '15:14'),
+        exit_cutoff=data.get('exit_cutoff', '15:14'),
+        max_trades_per_day=int(f.num('max_trades_per_day', 5)),
+        direction='long',
+    )
+    return _sbr_reply(
+        f, engine, bars, 'ST-RSI-CCI-WR-PP-BB-FUT BT', 'scw', 'st_rsi_cci_wr_pp_bb_fut',
+        params=dict(st=[engine.st_period, engine.st_mult], rsi=[engine.rsi_period, engine.rsi_level],
+                    cci=[engine.cci_period, engine.cci_level], wr=[engine.wr_period, engine.wr_level],
+                    bb=[engine.bb_period, engine.bb_mult], green=engine.require_green, direction=engine.direction,
+                    max_trades_per_day=engine.max_trades_per_day, sl_pct=f.sl_pct, tsl=[f.tsl_x, f.tsl_y]),
+        price=_sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future))
 
 
 @api_bp.route('/backtest/expiry-breakout', methods=['POST'], strict_slashes=False)
@@ -9795,11 +8184,7 @@ def run_expiry_breakout_scan_api():
         if not current_kite:
             return jsonify({'success': False, 'error': 'Data provider initialization failed'}), 401
         if not hasattr(current_kite, 'access_token') or not current_kite.access_token:
-            return jsonify({
-                'success': False,
-                'error': 'No valid access token on KiteConnect instance. Please login again.',
-                'auth_error': True,
-            }), 401
+            return _no_token_reply()
 
         from trading_app.filters.expiry_hl_scanner import filter_expiry_hl_breakout_range
         cpr_service = _get_cpr_service(current_kite)
@@ -9818,14 +8203,7 @@ def run_expiry_breakout_scan_api():
 
     except Exception as e:
         logger.error(f"Error in Expiry Breakout scan API: {e}", exc_info=True)
-        error_str = str(e).lower()
-        if 'access_token' in error_str or 'unauthorized' in error_str or 'invalid' in error_str:
-            return jsonify({
-                'success': False,
-                'error': 'Authentication failed. Please login again.',
-                'auth_error': True,
-            }), 401
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return _error_reply(e, str(e), invalid=True)
 
 
 _TMF_BROKERAGE_PER_TRADE = 300  # flat ₹ round-trip brokerage per trade —
@@ -9964,7 +8342,6 @@ def run_thirty_min_fakeout_backtest_api():
         provider_tag = _provider_tag(current_kite)
         is_symbol_provider = provider_tag != 'kite'
 
-        import pandas as pd
         from concurrent.futures import ThreadPoolExecutor, as_completed
         from trading_app.Backtest.thirty_min_fakeout_engine import ThirtyMinFakeoutEngine, summarize_trades
         from trading_app.Backtest.minute_candle_store import get_minute_history
@@ -10162,7 +8539,6 @@ def run_thirty_min_fakeout_optimise():
         def _run():
             try:
                 import os
-                import pandas as pd
                 from concurrent.futures import ThreadPoolExecutor, as_completed
                 from trading_app.Backtest.thirty_min_fakeout_engine import (
                     summarize_trades, _prepare_df, iter_days_with_candles, _run_day,
@@ -11116,8 +9492,8 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
     def _run():
         from trading_app.Backtest.st_bb_rsi_engine import MAX_OPTION_LEGS, attach_option_legs, brokerage_for
         from trading_app.Backtest.triple_supertrend_engine import (
-            INTRADAY_INTERVALS, IOPT_COMBOS, OPT_BOARD_NET, OPT_BOARD_NET_DD, OPT_MIN_TRADES, ComboRows,
-            row_key, score_arrays, sweep_intraday, time_key, rank_balance, board as tst_board)
+            INTRADAY_INTERVALS, IOPT_COMBOS, OPT_MIN_TRADES, ComboRows, row_key, score_arrays,
+            sweep_intraday, time_key, rank_balance, board as tst_board)
         try:
             frames = list(INTRADAY_INTERVALS)
             premium = _tst_premium(symbol)
@@ -15786,7 +14162,6 @@ def _start_mine_order_monitor():
 
 
 # Start mine order monitor when blueprint is first used
-import atexit as _atexit
 _mine_monitor_started = False
 
 @api_bp.before_app_request

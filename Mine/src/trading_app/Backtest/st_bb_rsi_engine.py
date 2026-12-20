@@ -734,10 +734,6 @@ def _listed_expiries(symbol: str, after) -> List[Any]:
         return []
 
 
-def _stamp_to_hhmm(stamp: str) -> str:
-    return stamp[11:16]
-
-
 def _prior_minute(stamp: str) -> str:
     """HH:MM of the minute BEFORE `stamp`. An order placed at 09:18:00 fills at
     the price the market had when 09:18 began — the CLOSE of the 09:17 bar. Read

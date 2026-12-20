@@ -5,14 +5,11 @@ from datetime import datetime, timedelta, date
 import os
 from dotenv import load_dotenv
 from typing import List, Dict, Any, Optional, Tuple, Union
-import re
 import threading
 import time
 import uuid
 import pickle
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, as_completed
-import gc
 
 load_dotenv()
 
@@ -1190,11 +1187,3 @@ class KiteService:
                     raise e
                 time.sleep(1)
         return []
-
-def clear_global_instruments_cache():
-    global _global_instruments_cache
-    with _global_instruments_cache['lock']:
-        _global_instruments_cache['cache_date'] = None
-        _global_instruments_cache['tokens_by_symbol'] = {}
-        _global_instruments_cache['tokens_by_name'] = {}
-        _global_instruments_cache['nfo_by_name'] = {}

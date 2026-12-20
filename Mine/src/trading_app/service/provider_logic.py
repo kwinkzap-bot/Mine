@@ -13,7 +13,6 @@ def get_kite(user: Optional[str] = None, instance: Optional[int] = None) -> Opti
     """Get Zerodha Kite instance. Original logic moved from api.py."""
     try:
         from kiteconnect import KiteConnect
-        from trading_app.app.utils.token_manager import get_access_token
         from trading_app.app.utils.user_env import UserEnvManager
 
         username = user

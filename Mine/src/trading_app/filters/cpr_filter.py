@@ -2,19 +2,17 @@ import pandas as pd
 import numpy as np
 import math
 from datetime import datetime, timedelta, date
-from kiteconnect import KiteConnect
 from dataclasses import dataclass
 import os
 from dotenv import load_dotenv
 import logging
-from typing import Optional, List, Dict, Tuple, cast, Union
+from typing import Optional, List, Dict, Tuple, Union
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 from collections import OrderedDict
 from trading_app.service.cpr_service import CPRService
 from trading_app.service.kite_order_services import get_global_rate_limiter
-from trading_app.service.greeks_calculator import GreeksCalculator
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -265,37 +263,6 @@ class CPRFilterService:
         first_prev = last_prev.replace(month=1, day=1)
         return first_prev, last_prev
 
-    def get_hist_range(self, symbol: str, from_date: datetime, to_date: datetime, interval='day') -> Optional[pd.DataFrame]:
-        key = f"{symbol}_{from_date.date()}_{to_date.date()}_{interval}"
-        with self._cache_lock:
-            if key in self._historical_data_cache:
-                return self._historical_data_cache[key]
-
-        token = self.get_token(symbol)
-        if not token:
-            return None
-
-        self._rate_limit()
-        try:
-            logger.debug(f"API call for {symbol} {from_date.date()} to {to_date.date()}")
-            data = self.kite.historical_data(token, from_date.strftime('%Y-%m-%d'), 
-                                           to_date.strftime('%Y-%m-%d'), interval)
-            if not data: 
-                logger.debug(f"No data returned for {symbol} {from_date.date()} to {to_date.date()}")
-                return None
-            df = pd.DataFrame(data).set_index('date').astype(float)
-            df.index = pd.to_datetime(df.index)
-            with self._cache_lock:
-                self._historical_data_cache[key] = df
-                if len(self._historical_data_cache) > _MAX_HIST_CACHE:
-                    self._historical_data_cache.popitem(last=False)
-            _schedule_cache_save()
-            logger.debug(f"Cached {len(df)} rows for {symbol} {from_date.date()} to {to_date.date()}")
-            return df
-        except Exception as e:
-            logger.error(f"Range data failed for {symbol} {from_date.date()}-{to_date.date()}: {e}")
-            return None
-
     def calc_cpr_levels(self, symbol: str, root_date: datetime, all_data: Optional[pd.DataFrame] = None) -> Optional[CPRLevels]:
         """
         Calculate CPR levels using historical data.
@@ -483,147 +450,6 @@ class CPRFilterService:
         except Exception as e:
             logger.error(f"FO stocks failed: {e}")
             return []
-
-    def is_above_all_tc(self, price: float, d_tc: float, w_tc: float, m_tc: float) -> bool:
-        return price > d_tc > w_tc > m_tc
-
-    def is_below_all_bc(self, price: float, d_bc: float, w_bc: float, m_bc: float) -> bool:
-        return price < d_bc < w_bc < m_bc
-
-    def evaluate_status(self, cpr: CPRLevels) -> str:
-        wbc_mtc_diff = abs(cpr.weekly_bc - cpr.monthly_tc) / max(cpr.weekly_bc, 1e-6) * 100
-        wtc_mbc_diff = abs(cpr.weekly_tc - cpr.monthly_bc) / max(cpr.weekly_tc, 1e-6) * 100
-        mbc_ytc_diff = abs(cpr.monthly_bc - cpr.yearly_tc) / max(cpr.monthly_bc, 1e-6) * 100
-        mtc_ybc_diff = abs(cpr.monthly_tc - cpr.yearly_bc) / max(cpr.monthly_tc, 1e-6) * 100
-        
-        buy_cond = cpr.weekly_bc <= cpr.daily_tc
-        if (self.is_above_all_tc(cpr.current_price, cpr.daily_tc, cpr.weekly_tc, cpr.monthly_tc) and
-            cpr.current_price > cpr.yearly_tc and
-            cpr.weekly_bc > cpr.monthly_bc and cpr.monthly_bc > cpr.yearly_bc and
-            wbc_mtc_diff <= self.PERCENTAGE_DIFF_THRESHOLD and
-            mbc_ytc_diff <= self.PERCENTAGE_DIFF_THRESHOLD and
-            buy_cond and ((cpr.current_low <= cpr.weekly_tc <= cpr.current_price) or 
-                         (cpr.current_low <= cpr.monthly_tc <= cpr.current_price))):
-            # Upper wick <= 25% of candle range
-            candle_range = cpr.current_high - cpr.current_low
-            if candle_range > 0 and (cpr.current_high - cpr.current_price) / candle_range > 0.25:
-                return "🟡 IN CPR"
-            return "✅ ABOVE CPR TC"
-        
-        sell_cond = cpr.weekly_tc >= cpr.daily_bc
-        if (self.is_below_all_bc(cpr.current_price, cpr.daily_bc, cpr.weekly_bc, cpr.monthly_bc) and
-            cpr.current_price < cpr.yearly_bc and
-            cpr.weekly_tc < cpr.monthly_tc and cpr.monthly_tc < cpr.yearly_tc and
-            wtc_mbc_diff <= self.PERCENTAGE_DIFF_THRESHOLD and
-            mtc_ybc_diff <= self.PERCENTAGE_DIFF_THRESHOLD and
-            sell_cond and ((cpr.current_high >= cpr.weekly_bc >= cpr.current_price) or 
-                          (cpr.current_high >= cpr.monthly_bc >= cpr.current_price))):
-            # Lower wick <= 25% of candle range
-            candle_range = cpr.current_high - cpr.current_low
-            if candle_range > 0 and (cpr.current_price - cpr.current_low) / candle_range > 0.25:
-                return "🟡 IN CPR"
-            return "❌ BELOW CPR BC"
-        
-        return "🟡 IN CPR"
-
-    def calc_gaps(self, price: float, status: str, levels: CPRLevels) -> Tuple[float, float, float]:
-        if status == "✅ ABOVE CPR TC":
-            gaps = tuple(round(abs(price - lvl) / lvl * 100, 2) for lvl in [levels.daily_tc, levels.weekly_tc, levels.monthly_tc])
-            return cast(Tuple[float, float, float], gaps)
-        elif status == "❌ BELOW CPR BC":
-            gaps = tuple(round(abs(price - lvl) / lvl * 100, 2) for lvl in [levels.daily_bc, levels.weekly_bc, levels.monthly_bc])
-            return cast(Tuple[float, float, float], gaps)
-        elif status == self.CROSS_ABOVE_WEEKLY:
-            return 0.0, round(abs(price - levels.weekly_tc) / max(levels.weekly_tc, 1e-6) * 100, 2), 0.0
-        elif status == self.CROSS_BELOW_WEEKLY:
-            return 0.0, round(abs(price - levels.weekly_bc) / max(levels.weekly_bc, 1e-6) * 100, 2), 0.0
-        elif status == self.BULLISH_REVERSAL:
-            # For bullish reversal, relevant levels are Monthly S1 and Prev Month Low
-            # Use m_gap for distance from Monthly S1
-            return 0.0, 0.0, round(abs(price - levels.monthly_s1) / max(levels.monthly_s1, 1e-6) * 100, 2)
-        elif status == self.BEARISH_REVERSAL:
-            # For bearish reversal, relevant levels are Monthly R1 and Prev Month High
-            # Use m_gap for distance from Monthly R1
-            return 0.0, 0.0, round(abs(price - levels.monthly_r1) / max(levels.monthly_r1, 1e-6) * 100, 2)
-
-        return 0.0, 0.0, 0.0
-
-    def detect_weekly_cross(self, levels: CPRLevels) -> Optional[str]:
-        prev_close = levels.previous_close
-        cross_above = (
-            prev_close <= levels.weekly_pp
-            and levels.current_price > levels.weekly_tc
-            and levels.current_low <= levels.weekly_pp  # low pierced below then moved above
-            and levels.current_price > levels.monthly_tc  # Price must be above monthly CPR TC
-            and levels.current_price > levels.yearly_tc  # Price must be above yearly CPR TC
-        )
-        cross_below = (
-            prev_close >= levels.weekly_pp
-            and levels.current_price < levels.weekly_bc
-            and levels.current_high >= levels.weekly_pp  # high was above then moved below
-            and levels.current_price < levels.monthly_bc  # Price must be below monthly CPR BC
-            and levels.current_price < levels.yearly_bc  # Price must be below yearly CPR BC
-        )
-
-        if cross_above and not cross_below:
-            # Upper wick <= 25% of candle range
-            candle_range = levels.current_high - levels.current_low
-            if candle_range > 0 and (levels.current_high - levels.current_price) / candle_range > 0.25:
-                return None
-            return self.CROSS_ABOVE_WEEKLY
-        if cross_below and not cross_above:
-            # Lower wick <= 25% of candle range
-            candle_range = levels.current_high - levels.current_low
-            if candle_range > 0 and (levels.current_price - levels.current_low) / candle_range > 0.25:
-                return None
-            return self.CROSS_BELOW_WEEKLY
-        return None
-
-    def detect_bullish_reversal(self, levels: CPRLevels) -> Optional[str]:
-        """
-        List 1(Cross Above S1 and Previous Low). 
-        Daily candle price touch the Monthly S1 or Previous Month Low and close above the monthly S1 and Previous Month Low.
-        Added: Price should close above the Monthly S0.5.
-        """
-        touched_support = (levels.current_low <= levels.monthly_s1) or (levels.current_low <= levels.prev_month_low)
-        closed_above_support = (levels.current_price > levels.monthly_s1) and (levels.current_price > levels.prev_month_low)
-        closed_above_s05 = (levels.current_price > levels.monthly_s05)
-        
-        # Condition 3: Green Candle (Close > Open)
-        is_green_candle = levels.current_price > levels.current_open
-
-        if touched_support and closed_above_support and closed_above_s05 and is_green_candle:
-            # Upper wick <= 25% of candle range
-            candle_range = levels.current_high - levels.current_low
-            if candle_range <= 0:
-                return None
-            if (levels.current_high - levels.current_price) / candle_range > 0.25:
-                return None
-            return self.BULLISH_REVERSAL
-        return None
-
-    def detect_bearish_reversal(self, levels: CPRLevels) -> Optional[str]:
-        """
-        List 2(Cross Below R1 and Previous High). 
-        Daily Candle price touch the Monthly R1 or Previous Month High and close below the monthly R1 and Previous Month High.
-        Added: Price should close below the Monthly R0.5.
-        """
-        touched_resistance = (levels.current_high >= levels.monthly_r1) or (levels.current_high >= levels.prev_month_high)
-        closed_below_resistance = (levels.current_price < levels.monthly_r1) and (levels.current_price < levels.prev_month_high)
-        closed_below_r05 = (levels.current_price < levels.monthly_r05)
-        
-        # Condition 3: Red Candle (Close < Open)
-        is_red_candle = levels.current_price < levels.current_open
-
-        if touched_resistance and closed_below_resistance and closed_below_r05 and is_red_candle:
-            # Lower wick <= 25% of candle range
-            candle_range = levels.current_high - levels.current_low
-            if candle_range <= 0:
-                return None
-            if (levels.current_price - levels.current_low) / candle_range > 0.25:
-                return None
-            return self.BEARISH_REVERSAL
-        return None
 
     def detect_camarilla_cpr_reversal(self, levels: CPRLevels) -> Tuple[Optional[str], Optional[str]]:
         """
@@ -815,90 +641,6 @@ class CPRFilterService:
         except Exception:
             return 0.0
 
-    def _enrich_with_greeks(self, symbol: str, spot_price: float, signal_type: str, atm_quotes: Optional[Dict] = None) -> Optional[Dict]:
-        """
-        Enriches a signal with ATM Option Greeks (Delta, IV).
-        Uses pre-fetched atm_quotes if available to avoid API calls.
-        """
-        try:
-            # 1. Identify Option Type
-            is_bullish = any(x in signal_type for x in ["ABOVE", "UP", "BULLISH", "TOUCH (Closed Above)"])
-            option_type = 'CE' if is_bullish else 'PE'
-            
-            # 2. Find nearest expiry and ATM instrument
-            if not self._nfo_instruments:
-                self._rate_limit()
-                self._nfo_instruments = self.kite.instruments('NFO')
-            
-            symbol_nfo = [inst for inst in self._nfo_instruments if inst.get('name') == symbol]
-            if not symbol_nfo: return None
-            
-            # Sort by expiry and pick the nearest
-            symbol_nfo.sort(key=lambda x: x.get('expiry') or datetime.max.date())
-            nearest_expiry = symbol_nfo[0].get('expiry')
-            if not nearest_expiry: return None
-            
-            all_strikes = sorted(list(set(float(inst['strike']) for inst in symbol_nfo if inst.get('strike'))))
-            if not all_strikes: return None
-            atm_strike = min(all_strikes, key=lambda x: abs(x - spot_price))
-            
-            expiry_dt = nearest_expiry if isinstance(nearest_expiry, date) else datetime.strptime(str(nearest_expiry), '%Y-%m-%d').date()
-            
-            opt_inst = next((inst for inst in symbol_nfo 
-                           if inst.get('expiry') == nearest_expiry 
-                           and float(inst.get('strike', 0)) == atm_strike 
-                           and inst.get('instrument_type') == option_type), None)
-            
-            if not opt_inst: return None
-            
-            # 3. Get LTP for the ATM Option
-            opt_symbol = f"NFO:{opt_inst['tradingsymbol']}"
-            opt_ltp = 0.0
-            
-            if atm_quotes and opt_symbol in atm_quotes:
-                opt_ltp = atm_quotes[opt_symbol]['last_price']
-            else:
-                self._rate_limit()
-                quote = self.kite.quote([opt_symbol])
-                if not quote: return None
-                opt_ltp = quote[opt_symbol]['last_price']
-            
-            if opt_ltp <= 0: return None
-            
-            # 4. Calculate Greeks
-            greeks = GreeksCalculator.calculate_greeks(
-                option_type=option_type,
-                ltp=opt_ltp,
-                underlying_price=spot_price,
-                strike_price=atm_strike,
-                expiry_date=expiry_dt.strftime('%Y-%m-%d')
-            )
-            
-            iv_decimal = greeks.get('IV', 0)
-            iv_pct = round(iv_decimal * 100, 2)
-            
-            # 5. Calculate IV Percentile (PIV)
-            iv_percentile = self.calculate_stock_iv_percentile(symbol, iv_decimal)
-            
-            # 6. Apply Momentum Threshold
-            delta_val = greeks.get('Delta', 0)
-            is_momentum_weak = False
-            if is_bullish and delta_val < 0.45: is_momentum_weak = True
-            if not is_bullish and delta_val > -0.45: is_momentum_weak = True
-            
-            return {
-                'delta': round(delta_val, 2),
-                'iv': iv_pct,
-                'iv_percentile': iv_percentile,
-                'gamma': round(greeks.get('Gamma', 0), 4),
-                'momentum_weak': is_momentum_weak,
-                'opt_symbol': opt_inst['tradingsymbol']
-            }
-            
-        except Exception as e:
-            logger.error(f"Greeks enrichment failed for {symbol}: {e}")
-            return None
-
     def process_stock(self, symbol: str, root_date: datetime, latest_quote: Optional[float] = None, atm_quotes: Optional[Dict] = None) -> Optional[Dict]:
         try:
             # 1. Fetch historical data ONCE at the start (400 days covers CPR + RSI stabilization)
@@ -1021,152 +763,6 @@ class CPRFilterService:
             logger.error(f"Error processing {symbol}: {e}")
             return None
 
-    def run_all_filters(self, root_date: datetime) -> FilterResult:
-        """
-        Optimized main loop:
-        1. Pre-load instruments and batch quotes.
-        2. Parallel process stocks with efficient caching.
-        """
-        logger.info(f"Starting optimized CPR scan for {root_date.date()}")
-        start_time = time.time()
-        
-        # 1. Batch Quote all FO stocks + Indices to minimize API calls
-        stocks = self.get_fo_stocks()
-        all_symbols = self.INDEX_SYMBOLS + stocks
-        
-        # Split into batches of 200 (Kite limit)
-        all_quotes = {}
-        for i in range(0, len(all_symbols), 200):
-            batch = all_symbols[i:i+200]
-            quote_keys = [f"NSE:{s}" for s in batch]
-            self._rate_limit()
-            try:
-                batch_quotes = self.kite.quote(quote_keys)
-                all_quotes.update(batch_quotes)
-            except Exception as e:
-                logger.error(f"Batch quote failed: {e}")
-        
-        # 2. Pre-load NFO instruments ONCE for the entire run
-        if not self._nfo_instruments:
-            self._rate_limit()
-            self._nfo_instruments = self.kite.instruments('NFO')
-            logger.info("NFO Instruments pre-loaded for Greeks calculation")
-        atm_symbols_to_quote = []
-        symbol_to_atm_map = {} # symbol -> {'tradingsymbol': str, 'strike': float}
-        
-        for s in all_symbols:
-            quote_data = all_quotes.get(f"NSE:{s}")
-            spot_ltp = quote_data['last_price'] if quote_data else 0
-            if spot_ltp <= 0: continue
-            
-            # Find nearest CE for this spot price
-            symbol_nfo = [inst for inst in self._nfo_instruments if inst.get('name') == s]
-            if not symbol_nfo: continue
-            
-            symbol_nfo.sort(key=lambda x: x.get('expiry') or datetime.max.date())
-            nearest_expiry = symbol_nfo[0].get('expiry')
-            
-            all_strikes = sorted(list(set(float(inst['strike']) for inst in symbol_nfo if inst.get('strike'))))
-            if not all_strikes: continue
-            atm_strike = min(all_strikes, key=lambda x: abs(x - spot_ltp))
-            
-            opt_inst = next((inst for inst in symbol_nfo 
-                           if inst.get('expiry') == nearest_expiry 
-                           and float(inst.get('strike', 0)) == atm_strike 
-                           and inst.get('instrument_type') == 'CE'), None)
-            
-            if opt_inst:
-                ts = f"NFO:{opt_inst['tradingsymbol']}"
-                atm_symbols_to_quote.append(ts)
-                symbol_to_atm_map[s] = {
-                    'tradingsymbol': ts, 
-                    'strike': atm_strike,
-                    'expiry': nearest_expiry
-                }
-
-        # 3. Batch Quote all ATM options (max 200 per call)
-        atm_quotes = {}
-        for i in range(0, len(atm_symbols_to_quote), 200):
-            batch = atm_symbols_to_quote[i:i+200]
-            self._rate_limit()
-            try:
-                batch_quotes = self.kite.quote(batch)
-                atm_quotes.update(batch_quotes)
-            except Exception as e:
-                logger.error(f"ATM Option Batch quote failed: {e}")
-
-        results = {
-            "signals": [],
-            "weekly_cross": {"bullish": [], "bearish": []},
-            "reversals": {"bullish": [], "bearish": []},
-
-            "high_iv_stocks": [] # Restored: High IV stocks with full enrichment
-        }
-        
-        # Temp maps for enrichment
-        atm_map_for_enrich = {}
-        atm_ivs_for_enrich = {}
-
-        # Increase workers since most time is spent in I/O but rate limiter is global
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            # Pass the batched quote to each process_stock call
-            futures = {}
-            for s in all_symbols:
-                quote_data = all_quotes.get(f"NSE:{s}")
-                ltp = quote_data['last_price'] if quote_data else None
-                futures[executor.submit(self.process_stock, s, root_date, ltp, atm_quotes)] = s
-            
-            for future in as_completed(futures):
-                res = future.result()
-                if not res: continue
-                
-                # Check for High IV Percentile (> 80)
-                ivp = res.get('iv_percentile', 0)
-                if ivp > 80:
-                    symbol = res['symbol']
-                    results['high_iv_stocks'].append({
-                        'symbol': symbol,
-                        'iv_percentile': ivp,
-                        'current_price': res['current_price'],
-                        'day_change_pct': res['day_change_pct']
-                    })
-                    
-                    # Prepare data for enrichment call
-                    if symbol in symbol_to_atm_map:
-                        atm_info = symbol_to_atm_map[symbol]
-                        atm_map_for_enrich[symbol] = {
-                            'expiry': atm_info.get('expiry'),
-                            'current_price': res['current_price'],
-                            'volume': res['volume'],
-                            'day_change_pct': res['day_change_pct']
-                        }
-                        atm_ivs_for_enrich[symbol] = res.get('iv', 0) / 100.0 # Back to decimal
-
-                p = res['payloads']
-                if p['signal']: results['signals'].append(p['signal'])
-                
-                if p['weekly_cross']:
-                    if "ABOVE" in p['weekly_cross']['status']: results['weekly_cross']['bullish'].append(p['weekly_cross']['payload'])
-                    else: results['weekly_cross']['bearish'].append(p['weekly_cross']['payload'])
-                
-                if p['bullish_reversal']: results['reversals']['bullish'].append(p['bullish_reversal'])
-                if p['bearish_reversal']: results['reversals']['bearish'].append(p['bearish_reversal'])
-                
-
-
-        # Final Enrichment Pass: Add PCR, Max Pain to High IV stocks
-        if results['high_iv_stocks']:
-            try:
-                enriched = self._enrich_high_iv_stocks(results['high_iv_stocks'], atm_map_for_enrich, atm_ivs_for_enrich)
-                results['high_iv_stocks'] = enriched
-            except Exception as e:
-                logger.error(f"Post-enrichment failed: {e}")
-
-        # Sort high_iv_stocks by percentile descending
-        results['high_iv_stocks'].sort(key=lambda x: x.get('iv_percentile', 0), reverse=True)
-        
-        logger.info(f"CPR Scan completed in {time.time() - start_time:.2f} seconds")
-        return results
     def _enrich_high_iv_stocks(self, high_iv_stocks: List[Dict], atm_map: Dict, atm_ivs: Dict) -> List[Dict]:
         """
         Enrich high-IV stocks with option chain data: PCR, Max Pain, OI% Change.
