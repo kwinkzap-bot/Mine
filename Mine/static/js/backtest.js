@@ -99,9 +99,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    // 🧱 CPR Stack Reversal's Symbol box: the indices, then every F&O future stock (booked on its own ATM option).
+    // 🧱 CPR Stack Reversal's and Renko SuperTrend's Symbol box: the indices, then every F&O future stock (booked on its own ATM option).
     function _populateCsSymbolDropdown(indices, stocks) {
-        const sel = document.getElementById('csSymbol');
+        ['csSymbol', 'rsSymbol'].forEach(id => _fillCsSymbols(document.getElementById(id), indices, stocks));
+    }
+    function _fillCsSymbols(sel, indices, stocks) {
         if (!sel) return;
         const current = sel.value || 'NIFTY';
         const idx = indices.filter(s => s !== 'NIFTYNXT50');
@@ -884,6 +886,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
+        ['renkoStParamsRow', 'rsOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -953,7 +956,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1265,6 +1268,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2023-01-01';   // stock option candles (Breeze / Stockmojo) start Jan 2023
+        } else if (val === 'renko_supertrend') {
+            // Symbol + timeframe are the row's own boxes.
+            const rsRow = document.getElementById('renkoStParamsRow');
+            if (rsRow) rsRow.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2020-01-01';
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
@@ -1426,7 +1436,7 @@ document.addEventListener('DOMContentLoaded', function() {
         mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
-        testing: ['weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
+        testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
     };
     // Keep every <option> node around — filtering re-appends from this list, so
     // switching status back restores the original labels and order.
@@ -1837,6 +1847,13 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Reversal (Entry box)', 'The first rule, kept as a choice. BUY: a candle coming from above the CPR (the one before closed above it) trades into it and closes back above the top. SELL: from below, trades up into it and closes back under the bottom. With "SuperTrend on the trade\'s side", a BUY needs the close above the SuperTrend line, a SELL below.'],
             ['Timing', 'At that candle\'s close (5 min or 1 hour candles), first signal from Entries from to Entries until, Trades a day at most, one at a time.'],
             ['Exit', 'SL: a candle closing beyond SuperTrend (10, 3) on the same candles. Optional target R:R × (entry − the line at entry), touched on 1-minute bars. 5 min: square-off 15:15. 1 hour is POSITIONAL: no square-off, held across days until the SuperTrend stop or the target; the option is bought on an expiry at least one session away and rolled to the next one if the trade is still on at expiry. Entry and exit are on the symbol\'s own option: CE for a BUY, PE for a SELL — ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX), the ATM strike for the other indices and every F&O stock. ₹ = premium points × lot × lots − brokerage.']] },
+        renko_supertrend: { sub: 'SuperTrend worked out on Renko bricks, traded on the normal candles at real prices', steps: [
+            ['Bricks', 'Built from the closes of the 3 or 5-minute candles. A new brick prints when a close is one full brick beyond the last one; turning round takes two. Brick size = Brick % of the previous session\'s close (0.1 % ≈ 25 NIFTY points), fixed before the day starts. Moves smaller than a brick change nothing.'],
+            ['SuperTrend', 'The usual SuperTrend, but its length counts bricks and its high / low are the brick\'s two ends. The line moves only when a brick prints.'],
+            ['Entry', 'At the close of the candle that turns SuperTrend: green → BUY the CE, red → SELL, i.e. buy the PE. With "Flip + pullback" also when the bricks turn back to the trend\'s colour after going against it. The fill is that candle\'s close, never the brick\'s own price.'],
+            ['Entry filters (optional)', 'Yesterday\'s range: BUY only above yesterday\'s high, SELL only below its low. Max ADX: only while ADX(14) on 5-minute candles is under the box, so a trend just starting. 5-day stretch: skip a BUY when yesterday already closed over its 5-day average (a SELL when under). A skipped signal uses none of the day\'s trades.'],
+            ['Exit', 'SuperTrend turning against the trade, or that many bricks in a row against it (if set), at a candle\'s close. An optional target in bricks is touched on 1-minute bars, an optional stop is read on the option\'s premium. Lock: once the option is up that %, its stop moves just over the buy price, so a good trade does not end as a loss. Majority of 5 sets: five sets of bricks, started a fifth of a brick apart, and the trade follows what at least three of them say. Brick start: each brick stands on the one before, so another starting level changes them all; Find Best Params runs five and ranks on the middle result. Square-off 15:15. A turn can close one trade and open the opposite one at the same close.'],
+            ['Booked on', 'The symbol\'s own option: ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX), the ATM strike for the others. ₹ = premium points × lot × lots − brokerage. Trades with no option candles yet are left out and counted in the message.']] },
         rsi_vwap: { sub: 'SMA 6 / VWAP and RSI 14 / its EMA touching on NIFTY, the CE and the PE at once, 09:20-15:00', steps: [
             ['Charts', 'NIFTY index, the CE and the PE on 5-minute candles, each with SMA 6, VWAP, RSI 14 and the RSI\'s smoothing line (EMA 14). The lines run over the previous session too, as on TradingView. The index has no volume, so its VWAP is the equal-weight session average.'],
             ['Strikes', 'The first 5-minute candle\'s close (09:15-09:19): the CE is the 100 below it, the PE the 100 above — 25,880 → 25800 CE and 25900 PE — on the running weekly.'],
@@ -2355,6 +2372,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'cpr_stack') {
             await runCprStack();
+            return;
+        }
+        if (_strat === 'renko_supertrend') {
+            await runRenkoSt();
             return;
         }
         if (_strat === 'rsi_vwap') {
@@ -3864,6 +3885,162 @@ document.addEventListener('DOMContentLoaded', function() {
         if (nar) nar.value = d[1];
     });
 
+    // ── 🧱 Renko SuperTrend — run and ⚡ Find Best Params, both polled on the 3 SuperTrend status route ──
+    let _rsRun = 0;
+    function rsPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            symbol: v('rsSymbol', 'NIFTY'), timeframe: v('rsTimeframe', '5minute'),
+            brick: parseFloat(v('rsBrick', 0.1)), brick_unit: v('rsBrickUnit', 'pct'),
+            st_period: parseInt(v('rsStPeriod', 10)), st_mult: parseFloat(v('rsStMult', 3)), entry_rule: v('rsEntry', 'flip'),
+            direction: v('rsDirection', 'both'), exit_bricks: parseInt(v('rsExitBricks', 0)), target_bricks: parseFloat(v('rsTarget', 0)),
+            day_range: v('rsDayRange', '0') === '1', max_adx: parseFloat(v('rsMaxAdx', 0)), fresh: v('rsFresh', '0') === '1',
+            sl_pct: parseFloat(v('rsSlPct', 0)), shift: parseInt(v('rsShift', 0), 10), vote: v('rsVote', '1') === '1', be_pct: parseFloat(v('rsBePct', 0)), lock_pct: parseFloat(v('rsLockPct', 3)), entry_start: v('rsFrom', '09:20'), entry_end: v('rsUntil', '14:30'),
+            square_off: v('rsSquare', '15:15'), max_trades: parseInt(v('rsMax', 3)), lots: Math.max(1, parseInt(v('rsLots', 1))),
+        };
+    }
+    // The finished answer, or null when a newer run took over (or the strategy was changed) meanwhile.
+    async function _rsFetch(url, title) {
+        const myRun = ++_rsRun;
+        const stale = () => myRun !== _rsRun;
+        _showOptLoader(title, 'Reading candles…');
+        try {
+            let data = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                 body: JSON.stringify(rsPayload()) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || `${title} failed`);
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (stale()) return null;
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (stale()) return null;
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader(title, `${p.total ? `${(p.done || 0).toLocaleString("en-IN")} / ${p.total.toLocaleString("en-IN")} ` : ""}${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            if (!data.success || data.status === 'error') throw new Error(data.error || `${title} failed`);
+            _hideOptLoader();
+            return data;
+        } catch (err) {
+            if (stale()) return null;
+            _hideOptLoader();
+            console.error('Renko SuperTrend error:', err);
+            window.showNotification(err.message || `${title} failed`, 'error');
+            return null;
+        }
+    }
+    async function runRenkoSt() {
+        resultsArea.style.display = 'none';
+        ['btTradesSection', 'periodBreakdownSection'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        const data = await _rsFetch('/api/backtest/renko-supertrend', 'Running Renko SuperTrend');
+        if (!data) return;
+        if (data.summary?.warning) window.showNotification(data.summary.warning, 'warning');
+        if (!(data.trades || []).length) window.showNotification('No trades with these settings', 'warning');
+        displayResults(data);
+    }
+    async function runRsOptimise() {
+        const data = await _rsFetch('/api/backtest/renko-supertrend/optimise', 'Renko SuperTrend — Find Best Params');
+        if (!data) return;
+        renderRsBoard(data);
+        const panel = document.getElementById('rsOptimisePanel');
+        if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    function renderRsBoard(data) {
+        const m = data.meta || {};
+        const rows = [...(data.star ? [{ ...data.star, _star: true }] : []), ...(data.rows || [])];
+        // Capital and return a year exactly as the 🧩 Combined popup's 💰 panel reads them, from the row's own trades.
+        rows.forEach(r => {
+            if (!(r.book || []).length || !window.BtCapitalNeeder) return;
+            const c = window.BtCapitalNeeder([r.book.map(e => ({ entry: e[0], exit: e[1], prem: e[4], lots: e[6], lotSize: m.lot, nb: e[9] }))]).parts([0]);
+            const y = window.BtYearReturn(c.net, c.peak + c.dd, m.start, m.end);
+            Object.assign(r, { capital: c.peak + c.dd, cap_peak: c.peak, year_x: y ? y.x : null, year_rs: y ? y.perYear : null });
+        });
+        const n = v => (v || 0).toLocaleString('en-IN');
+        const meta = document.getElementById('rsOptMeta');
+        if (meta) meta.textContent = `${m.symbol} · ${m.start} → ${m.end} (${n(m.sessions)} sessions, in-sample) · ${n(m.tried)} settings tried on 3 and 5 min`
+            + ` · best ${m.top || 15} of each (≥ ${m.min_trades} trades) priced on ${m.premium ? '≈₹' + m.premium : 'ATM'} CE / PE, ${m.lots} lot × ${m.lot}, after brokerage`
+            + ` · trades follow the majority of 5 brick sets · each row run from 5 brick starts, ranked on and showing the middle one · premium stop and lock fitted per row · entries ${m.entry_start}–${m.entry_end}, out by ${m.square_off}`
+            + (m.start !== m.asked_start ? ` · ⚠ ICICI has ${m.symbol} option prices only from ${m.start}, so it starts there` : '')
+            + (m.unpriced ? ` · ⚠ ${n(m.unpriced)} of ${n(m.legs)} trades have no option candles${m.pending ? `, ${n(m.pending)} of them not fetched yet: Recalculate to fetch more (rows marked ⏳ will change)` : ' at ICICI and are left out, here and in BACKTEST'}` : '');
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const cols = [
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate rs-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r) + (data.star ? 0 : 1)),
+              title: (_, r) => r._star ? 'The page\'s own settings (as BACKTEST runs them)' : '' },
+            { key: 'timeframe', label: 'TF', sortable: true, format: v => ({ minute: '1m', '3minute': '3m', '5minute': '5m' }[v] || v) },
+            { key: 'brick', label: 'Brick', sortable: true, format: (v, r) => `${v}${r.brick_unit === 'pts' ? ' pts' : ' %'}` },
+            { key: 'st_period', label: 'ST', sortable: true, format: (v, r) => `${v} / ${r.st_mult}` },
+            { key: 'entry_rule', label: 'Entry', sortable: true, format: v => v === 'trend' ? 'flip + pullback' : 'flip' },
+            { key: 'direction', label: 'Dir', sortable: true },
+            { key: 'exit_bricks', label: 'Exit bricks', sortable: true, format: v => +v ? v : 'off' },
+            { key: 'target_bricks', label: 'Target', sortable: true, format: v => +v ? `${v} bricks` : 'none' },
+            { key: 'max_trades', label: '/day', sortable: true },
+            { key: 'day_range', label: 'Range', sortable: true, format: v => v ? 'beyond' : 'any', thTitle: 'Entry beyond yesterday\'s high (BUY) / low (SELL)' },
+            { key: 'max_adx', label: 'ADX', sortable: true, format: v => +v ? `< ${v}` : 'any', thTitle: 'ADX(14) on 5-minute candles' },
+            { key: 'fresh', label: 'Stretch', sortable: true, format: v => v ? 'skip' : 'any', thTitle: 'Skip when yesterday already closed on the trade\'s side of its 5-day average' },
+            { key: 'sl_pct', label: 'SL %', sortable: true, format: v => +v ? v : 'off', thTitle: 'Premium stop-loss, fitted per row on the option (25, 30 or 35, or the page\'s own)' },
+            { key: 'be_pct', label: 'Lock', sortable: true, format: (v, r) => +v ? `+${v} → +${r.lock_pct} %` : 'off', thTitle: 'Once the option is up the first %, the stop moves to the second' },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50), on the option ₹, at the middle of the 5 brick starts. Every figure of the row is that start\'s.' },
+            { key: 'score_lo', label: 'Score low–high', align: 'right', sortable: true, format: (v, r) => v == null ? '—' : `${v.toFixed(1)} – ${r.score_hi.toFixed(1)}`, thTitle: 'The same settings from the worst and the best of the 5 brick starts. Sorts on the low.' },
+            { key: 'net_lo', label: 'Net low ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign,
+              title: (_, r) => r.net_hi == null ? '' : `Net from ${sgn(r.net_lo)} to ${sgn(r.net_hi)}; max drawdown up to ₹${R(r.dd_hi)} over the 5 brick starts`, thTitle: 'Net ₹ from the worst of the 5 brick starts' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true, format: (v, r) => (r.pending ? '⏳ ' : '') + (r.cover < 1 ? String(r.priced).replace('/', 'of') : v),
+              title: (_, r) => r.pending ? `${r.pending} trades of this row (all 5 brick starts) still have to be fetched, so its figures will change` : r.cover < 1 ? 'The others have no option candles at ICICI' : '',
+              thTitle: '"31 of 76" = 31 trades have option prices and the row counts only those' },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true, format: v => v == null ? '—' : v },
+            { key: 'capital', label: 'Capital ₹', align: 'right', sortable: true, format: v => v == null ? '—' : '₹' + R(v),
+              title: (_, r) => r.capital == null ? '' : `Most premium open at once ₹${R(r.cap_peak)} + max drawdown ₹${R(r.capital - r.cap_peak)}`,
+              thTitle: 'The most money this strategy needs: the most option premium open at once + its worst drawdown' },
+            { key: 'year_x', label: 'Return a year', align: 'right', sortable: true, format: v => v == null ? '—' : `${Math.round(v * 100)} %`, tone: DataGrid.sign,
+              title: (_, r) => r.year_rs == null ? '' : `${sgn(r.year_rs)} a year on ₹${R(r.capital)} (${r.year_x.toFixed(2)}×)`,
+              thTitle: 'Average return a year: net ₹ ÷ the years tested ÷ Capital ₹. Profit is not reinvested.' },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'The first half of the row\'s trades. A row good in one half only is probably luck.' },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'priced', label: 'Opt priced', align: 'right', thTitle: 'Trades priced on the option / trades. The figures count the priced ones only; rows under 90 % are listed last.' },
+            { key: 'same', label: 'Same', align: 'right', sortable: true, format: v => v == null ? '—' : v, thTitle: 'How many tried settings booked exactly these trades' },
+            // the grid pins its last column, so the figure that matters most goes there
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+        ];
+        const grid = document.getElementById('rsOptGrid');
+        // 🧩 Combined reads the board from here: each row with the trades it booked.
+        const asBoard = r => Object.assign(r, { entry_start: m.entry_start, entry_end: m.entry_end, square_off: m.square_off, lots: m.lots,
+                                                total_trades: r.trades, win_rate: r.win, profit_factor: r.pf, net_rs: r.net, max_dd_rs: r.dd });
+        grid._board = { results: (data.rows || []).map(asBoard), current: data.star ? asBoard(data.star) : null, strategy: 'renko_supertrend',
+                        symbol: m.symbol, swept: RS_COMB_KEYS, start_date: m.start, end_date: m.end, cost_mult: m.lot, options: true };
+        DataGrid.mountSortable(grid, { columns: cols, rows, empty: `No setting reached ${m.min_trades} trades — try a longer range`,
+                                       rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => {
+            const b = e.target.closest('.rs-use');
+            if (!b) return;
+            e.preventDefault(); b.blur();
+            applyRsRow(rows[+b.dataset.i], m);
+        };
+    }
+    /** A board row (or a 🔖 Saved one) into the form, and its BACKTEST at once. `m`: the symbol, dates, window and lots it ran on. */
+    function applyRsRow(r, m) {
+            Object.entries({ rsSymbol: m.symbol, rsTimeframe: r.timeframe, rsBrickUnit: r.brick_unit, rsBrick: r.brick, rsStPeriod: r.st_period,
+                             rsStMult: r.st_mult, rsEntry: r.entry_rule, rsDirection: r.direction, rsExitBricks: r.exit_bricks,
+                             rsTarget: r.target_bricks, rsMax: r.max_trades, rsSlPct: r.sl_pct, rsBePct: r.be_pct, rsLockPct: r.lock_pct, rsShift: r.shift || 0, rsVote: r.vote ? 1 : 0,
+                             rsDayRange: r.day_range ? 1 : 0, rsMaxAdx: r.max_adx, rsFresh: r.fresh ? 1 : 0, rsFrom: m.entry_start, rsUntil: m.entry_end,
+                             rsSquare: m.square_off, rsLots: m.lots, startDate: m.start, endDate: m.end })
+                .forEach(([id, val]) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); });
+            window.showNotification(r.est ? 'This row is an estimate: BACKTEST uses real option prices, so its figures will differ.' : r.pending ? 'This row still lacks some option prices: BACKTEST fetches them, so its figures will differ. Recalculate the board afterwards.'
+                : 'Settings filled — running BACKTEST on this row', r.est || r.pending ? 'warning' : 'success');
+            runRenkoSt();
+    }
+    window.RsApplyRow = applyRsRow;             // 🏆 All symbols (renko_all_symbols.js)
+    document.getElementById('rsRecalcOptBtn')?.addEventListener('click', () => runRsOptimise());
+    // The same number means something else in the other unit: give each its own start value.
+    document.getElementById('rsBrickUnit')?.addEventListener('change', e => {
+        const el = document.getElementById('rsBrick');
+        if (el) el.value = e.target.value === 'pts' ? 25 : 0.1;
+    });
+
     // ── 📊 RSI VWAP Logic — start + poll (polled on the 3 SuperTrend status route) ──
     let _rvRun = 0;
     function rvPayload() {
@@ -4770,7 +4947,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'cpr_stack');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -6650,6 +6827,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'index_contrib') runIctOptimise();
         else if (strat === 'rsi_vwap') runRvOptimise();
         else if (strat === 'cpr_stack') runCsOptimise();
+        else if (strat === 'renko_supertrend') runRsOptimise();
         else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);
@@ -7188,6 +7366,19 @@ document.addEventListener('DOMContentLoaded', function() {
         direction: ['Direction'], tol_pct: ['Touch tol %'], min_wick_pct: ['Min wick %'], color: ['Colour'],
         confirm_days: ['Signal +days'], break_days: ['Break ≤ days'], buffer_pct: ['Buffer %'], rr: ['Target'],
     };
+    const RS_COMB_KEYS = ['timeframe', 'brick', 'st_period', 'st_mult', 'entry_rule', 'direction', 'exit_bricks', 'target_bricks',
+                          'max_trades', 'day_range', 'max_adx', 'fresh', 'sl_pct', 'be_pct', 'lock_pct', 'vote', 'shift'];
+    const RS_COMB_LABEL = {
+        timeframe: ['Timeframe'], brick: ['Brick'], st_period: ['ST len'], st_mult: ['ST ×'], entry_rule: ['Entry'], direction: ['Direction'],
+        exit_bricks: ['Exit bricks'], target_bricks: ['Target bricks'], max_trades: ['Trades a day'], day_range: ['Beyond yesterday\'s range'],
+        max_adx: ['Max ADX'], fresh: ['Skip 5-day stretch'], sl_pct: ['Premium SL %'], be_pct: ['Lock when up %'], lock_pct: ['Lock at %'], vote: ['Majority of 5 brick sets'], shift: ['Brick start (0-4)'],
+    };
+    // A Renko row in a few words: 5m 0.1 % 10/2 flip+pullback buy · x2 · 3/day · ADX<25 · SL 25 · lock 15→3
+    const rsChip = r => [`${SBR_TF_LABEL[r.timeframe] || r.timeframe} ${r.brick}${r.brick_unit === 'pts' ? 'pt' : '%'} ${r.st_period}/${r.st_mult}`
+            + ` ${r.entry_rule === 'trend' ? 'flip+pullback' : 'flip'} ${r.direction}`,
+        +r.exit_bricks ? `exit ${r.exit_bricks}` : '', +r.target_bricks ? `target ${r.target_bricks}` : '', `${r.max_trades}/day`,
+        r.day_range ? 'range' : '', +r.max_adx ? `ADX<${r.max_adx}` : '', r.fresh ? 'no stretch' : '',
+        +r.sl_pct ? `SL ${r.sl_pct}` : 'no SL', +r.be_pct ? `lock ${r.be_pct}→${r.lock_pct}` : '', r.vote ? 'vote' : '', +r.shift ? `start ${+r.shift + 1}` : ''].filter(Boolean).join(' · ');
     (function wireSbrCombined() {
         const btn    = document.getElementById('sbrOptCombinedBtn');
         const modal  = document.getElementById('sbrOptCombinedModal');
@@ -7201,7 +7392,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.appendChild(modal);
         // The button sits in the toolbar beside Find Best Params and follows the boards' panel.
         // … and the 3 SuperTrend Touch board's panel too.
-        const panels = ['stBbRsiOptimisePanel', 'tripleStOptimisePanel']
+        const panels = ['stBbRsiOptimisePanel', 'tripleStOptimisePanel', 'rsOptimisePanel']
             .map(id => document.getElementById(id)).filter(Boolean);
         if (panels.length) {
             const sync = () => { btn.style.display = panels.some(p => p.style.display !== 'none') ? '' : 'none'; };
@@ -7211,7 +7402,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const BOARDS = [['sbrOptMainBoard', 'sbrOptGrid', 'sbrOptTitle'],
                         ['sbrOptPosBoard', 'sbrOptPosGrid', 'sbrOptPosTitle'],
                         ['sbrOptThirdBoard', 'sbrOptThirdGrid', 'sbrOptThirdTitle'],
-                        ['tripleStOptimisePanel', 'tstOptGrid', 'tstOptTitle']];
+                        ['tripleStOptimisePanel', 'tstOptGrid', 'tstOptTitle'],
+                        ['rsOptimisePanel', 'rsOptGrid', 'rsOptTitle']];
         const BOARD_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777'];
         const slots = () => [...BOARDS, ...[...document.querySelectorAll('.sbr-extra-board')]
             .map(el => [el.id, el.dataset.grid, el.dataset.title])];
@@ -7260,10 +7452,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 // Strategy 1 (no `strategy` on its payload) sweeps fixed knobs and sends no `swept`.
                 const swept = b.data.swept || (b.data.strategy ? [] : SBR_SIMPLE_SWEPT);
-                const label = (r) => swept.filter(k => r[k] !== undefined)
+                const renko = b.data.strategy === 'renko_supertrend';
+                const label = (r) => renko ? rsChip(r) : swept.filter(k => r[k] !== undefined)
                     .map(k => k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]).join(' / ');
                 // 3 SuperTrend rows name their own boxes (its keys are not SBR_PARAM's).
-                const P = b.data.strategy === 'triple_st' ? TST_COMB_LABEL : SBR_PARAM;
+                const P = b.data.strategy === 'triple_st' ? TST_COMB_LABEL : renko ? RS_COMB_LABEL : SBR_PARAM;
                 const title = (r) => swept.filter(k => r[k] !== undefined)
                     .map(k => `${(P[k] || [k])[0]} ${k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]}`).join(' · ');
                 (b.data.results || []).forEach((r, i) => {
@@ -8425,6 +8618,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (x.strategy === 'atm_straddle') applyStraddleOptResult(x.params || {});
             else if (x.strategy === 'triple_st') applyTstOptResult(x.params || {});
+            else if (x.strategy === 'renko_supertrend') applyRsRow(x.params || {}, { ...x.params, symbol: x.symbol, start: x.start_date, end: x.end_date });
             else if (x.strategy === 'cpr_stack') {
                 window.applyCsRow?.(x.params || {});
                 const st = document.getElementById('startDate'), en = document.getElementById('endDate');

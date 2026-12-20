@@ -1735,6 +1735,21 @@ def cached_option_minutes(root: str, expiry: dt_date, strike: float, option_type
     return _slice_cache_get(option_minutes_key(root, expiry, strike, option_type, day))
 
 
+def cached_option_days(root: str) -> List[Tuple[str, bool]]:
+    """Every saved one-minute option session of `root` as (day, has candles); False = Breeze answered "nothing"."""
+    with _slice_cache_lock:
+        conn = _slice_cache_conn()
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute("SELECT key, length(bars) FROM slices WHERE key >= ? AND key < ? AND key LIKE '%:60s:d:%'",
+                                (f'{root}:', f'{root};')).fetchall()
+        except Exception as exc:      # noqa: BLE001
+            logger.warning('[IciciAdapter] option-slice cache read failed: %s', exc)
+            return []
+    return [(k.rsplit(':', 1)[1], n > 60) for k, n in rows]          # a pickled [] is a few bytes
+
+
 def option_cache_available() -> bool:
     """True when the option-slice store on disk opens."""
     with _slice_cache_lock:

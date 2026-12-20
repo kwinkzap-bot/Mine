@@ -23,8 +23,8 @@
                 <option value="live">🔴 Live</option>
                 <option value="simpler">🎓 Simple Trader</option>
                 <option value="mine">⛏️ Mine</option>
-                <option value="success" selected>✅ Success</option>
-                <option value="testing">🧪 Testing</option>
+                <option value="success">✅ Success</option>
+                <option value="testing" selected>🧪 Testing</option>
             </select>
             <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="triple_st">🟢 3 SuperTrend Touch (Daily)</option>
@@ -40,7 +40,8 @@
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
-                <option value="cpr_stack" selected>🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
+                <option value="cpr_stack">🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
+                <option value="renko_supertrend" selected>🧱 Renko SuperTrend (bricks from candle closes)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
                 <option value="st_ema_rsi_cci">🎓 2. ST EMA RSI CCI WR CPR BB + SL (Quantman PE)</option>
@@ -58,6 +59,7 @@
             <button id="btCombinedBtn" type="button" title="Run every Simple Trader strategy and see them merged into one book" style="height:32px;padding:0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;">🧩 Combined</button>
             <button id="runBacktestBtn" class="btn-run" style="width:auto;margin:0;padding:8px 20px;font-size:12px;letter-spacing:.6px;">BACKTEST</button>
             <button id="runOptimiseBtn" class="btn-optimise" style="display:none;">⚡ Find Best Params</button>
+            <button type="button" id="rsAllBtn" class="btn-optimise" style="display:none;" title="The best 5 Renko SuperTrend settings of every symbol in the list">🏆 All symbols</button>
             <!-- 🧩 New Combined: every board of this sweep in one full-size popup; shown only while the Best Params boards are -->
             <button type="button" id="sbrOptCombinedBtn" class="btn-optimise" style="display:none;"
                     title="Open every Best Params board of this run in one full-size popup — sorting, USE and DEFAULT work there too">🧩 New Combined</button>
@@ -2380,6 +2382,32 @@
                 <div class="form-group"><label for="csMax">Trades a day</label><input type="number" id="csMax" value="1" min="1" max="10"></div>
                 <div class="form-group"><label for="csLots">Lots</label><input type="number" id="csLots" value="1" min="1" max="27"></div>
             </div>
+            <!-- 🧱 Renko SuperTrend (2026-12-20): Backtest/renko_supertrend_engine.py, POST /api/backtest/renko-supertrend -->
+            <div id="renkoStParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="rsSymbol">Symbol</label><select id="rsSymbol" title="The index or F&amp;O stock whose candles build the bricks. The trade is its own option: CE for a BUY, PE for a SELL — ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX) premium, the ATM strike for the others"><option value="NIFTY" selected>NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
+                <div class="form-group"><label for="rsTimeframe" title="The candles whose CLOSES build the bricks. Entries and exits are at these closes too.">Timeframe</label><select id="rsTimeframe"><option value="3minute">3 min</option><option value="5minute" selected>5 min</option></select></div>
+                <div class="form-group"><label for="rsBrick" title="% of the previous session's close (0.1 % ≈ 25 NIFTY points), so it is fixed before the day starts and grows with the index. Or a fixed number of points.">Brick size</label><input type="number" id="rsBrick" value="0.1" min="0.02" step="0.05"></div>
+                <div class="form-group"><label for="rsBrickUnit">Brick unit</label><select id="rsBrickUnit"><option value="pct" selected>% of price</option><option value="pts">Points</option></select></div>
+                <div class="form-group"><label for="rsVote" title="Majority vote: five sets of bricks, started a fifth of a brick apart, and the trade follows what at least three of them say. It depends far less on where the bricks start.">Bricks</label><select id="rsVote"><option value="1" selected>Majority of 5 sets</option><option value="0">One set</option></select></div>
+                <div class="form-group"><label for="rsShift" title="Each brick stands on the one before, so where the first one starts changes every later brick and the result. No start is the right one: try all five. Find Best Params does, and ranks on the middle result.">Brick start</label><select id="rsShift"><option value="0">1 of 5</option><option value="1">2 of 5</option><option value="2">3 of 5</option><option value="3">4 of 5</option><option value="4">5 of 5</option></select></div>
+                <div class="form-group"><label for="rsStPeriod" title="SuperTrend length, counted in bricks">ST length (bricks)</label><input type="number" id="rsStPeriod" value="10" min="2" max="50"></div>
+                <div class="form-group"><label for="rsStMult">ST factor</label><input type="number" id="rsStMult" value="3" min="0.5" max="10" step="0.5"></div>
+                <div class="form-group"><label for="rsEntry" title="Flip: only when SuperTrend turns. Flip + pullback: also when the bricks turn back to the trend's colour after going against it.">Entry</label><select id="rsEntry"><option value="flip" selected>SuperTrend flip</option><option value="trend">Flip + pullback in the trend</option></select></div>
+                <div class="form-group"><label for="rsDirection">Direction</label><select id="rsDirection"><option value="both" selected>Both</option><option value="buy">Buy only (CE)</option><option value="sell">Sell only (PE)</option></select></div>
+                <div class="form-group"><label for="rsExitBricks" title="Also exit after this many bricks in a row against the trade. 0 = only the SuperTrend flip.">Exit after bricks against</label><input type="number" id="rsExitBricks" value="0" min="0" max="20"></div>
+                <div class="form-group"><label for="rsTarget" title="Target = this many bricks from the entry, touched on 1-minute bars. 0 = none.">Target (bricks)</label><input type="number" id="rsTarget" value="0" min="0" max="100" step="0.5"></div>
+                <div class="form-group"><label for="rsDayRange" title="Enter only while price is beyond YESTERDAY's range: above its high for a BUY, below its low for a SELL. Skips flips inside yesterday's range.">Yesterday's range</label><select id="rsDayRange"><option value="0" selected>Any</option><option value="1">Beyond high / low</option></select></div>
+                <div class="form-group"><label for="rsMaxAdx" title="Enter only while ADX(14) on 5-minute candles is under this: a trend just starting, not one that has already run. 0 = off.">Max ADX</label><input type="number" id="rsMaxAdx" value="0" min="0" max="100" step="5"></div>
+                <div class="form-group"><label for="rsFresh" title="Skip a move that is already stretched: BUY only if yesterday closed under its 5-day average, SELL only if it closed over it.">5-day stretch</label><select id="rsFresh"><option value="0" selected>Any</option><option value="1">Skip if stretched</option></select></div>
+                <div class="form-group"><label for="rsSlPct" title="Stop-loss on the OPTION: sold once its premium falls this % below the buy price. 0 = off.">Premium SL %</label><input type="number" id="rsSlPct" value="0" min="0" max="90" step="5"></div>
+                <div class="form-group"><label for="rsBePct" title="Once the option is up this % over the buy price, its stop moves up to the Lock % below. 0 = off.">Lock when up %</label><input type="number" id="rsBePct" value="0" min="0" max="500" step="5"></div>
+                <div class="form-group"><label for="rsLockPct" title="Where that stop rests: this % OVER the buy price, so the trade ends in a small profit if it turns back. Read from the next 1-minute bar.">Lock at %</label><input type="number" id="rsLockPct" value="3" min="0" max="500" step="1"></div>
+                <div class="form-group"><label for="rsFrom" title="The first candle CLOSE that may signal">Entries from</label><input type="time" id="rsFrom" value="09:20" step="60"></div>
+                <div class="form-group"><label for="rsUntil" title="The last candle close that may signal">Entries until</label><input type="time" id="rsUntil" value="14:30" step="60"></div>
+                <div class="form-group"><label for="rsSquare">Square-off</label><input type="time" id="rsSquare" value="15:15" step="60"></div>
+                <div class="form-group"><label for="rsMax">Trades a day</label><input type="number" id="rsMax" value="3" min="1" max="20"></div>
+                <div class="form-group"><label for="rsLots">Lots</label><input type="number" id="rsLots" value="1" min="1" max="27"></div>
+            </div>
             <!-- 📊 RSI VWAP Logic (2026-12-09): Backtest/rsi_vwap_engine.py, POST /api/backtest/rsi-vwap -->
             <div id="rsiVwapParamsRow" class="form-row" style="display:none">
                 <div class="form-group"><label for="rvStart" title="The first 5-minute candle whose CLOSE is checked for the touches (09:20 closes at 09:25 → bought at 09:25). The 09:15 candle only sets the strikes.">Signal from</label><input type="time" id="rvStart" value="09:20" step="300"></div>
@@ -2772,6 +2800,19 @@
                 </div>
                 <div class="opt-table-wrap">
                     <div id="csOptGrid"></div>
+                </div>
+            </div>
+            <!-- 🧱 Renko SuperTrend ⚡ Find Best Params (POST /api/backtest/renko-supertrend/optimise) -->
+            <div id="rsOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 id="rsOptTitle" style="margin:0;">🧱 Renko SuperTrend Best Params</h4>
+                        <button id="rsRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                    </div>
+                    <small id="rsOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="rsOptGrid"></div>
                 </div>
             </div>
             <div id="rvOptimisePanel" style="display:none;">
@@ -3197,6 +3238,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_combined.js') }}?v={{ sv('js/backtest_combined.js') }}"></script>
+<script src="{{ url_for('static', filename='js/renko_all_symbols.js') }}?v={{ sv('js/renko_all_symbols.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_saved_combined.js') }}?v={{ sv('js/backtest_saved_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_all_bestparams.js') }}?v={{ sv('js/backtest_all_bestparams.js') }}"></script>
 <script src="{{ url_for('static', filename='js/oi_indicators.js') }}?v={{ sv('js/oi_indicators.js') }}"></script>

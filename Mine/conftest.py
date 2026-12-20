@@ -77,6 +77,8 @@ def _block_outbound_side_effects(monkeypatch):
         monkeypatch.setattr(ss, "PATH", os.path.join(tempfile.mkdtemp(), "bt_saved_strategies.json"))
         from trading_app.service import combined_strategies as cst      # the Combined popup's copy of it
         monkeypatch.setattr(cst, "PATH", os.path.join(tempfile.mkdtemp(), "bt_combined_strategies.json"))
+        from trading_app.service import renko_all_symbols as ras
+        monkeypatch.setattr(ras, "DIR", os.path.join(tempfile.mkdtemp(), "renko_scan"))
     except Exception:
         pass
     # The Stock Option live algo: its strategies, open positions and trades are the user's real ones.

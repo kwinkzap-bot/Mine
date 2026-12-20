@@ -10422,6 +10422,459 @@ def optimise_cpr_stack_api():
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
+# ── 🧱 Renko SuperTrend (🧪 Testing, 2026-12-20) ─────────────────────────────────
+def _rs_request():
+    """(what both Renko SuperTrend routes read from the request, None) or (None, the error answer)."""
+    from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.service import cpr_option_service as cos
+    bad = lambda msg, code=400: (None, (jsonify({'success': False, 'error': msg}), code))
+    data = request.get_json(silent=True) or {}
+    start = str(data.get('start_date') or '2020-01-01')[:10]
+    end = str(data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    try:
+        datetime.strptime(start, '%Y-%m-%d'), datetime.strptime(end, '%Y-%m-%d')
+    except ValueError:
+        return bad('Dates must be YYYY-MM-DD')
+    timeframe = str(data.get('timeframe') or '5minute')
+    if timeframe not in rse.INTERVALS:
+        return bad('Timeframe is 3minute or 5minute')
+    symbol = str(data.get('symbol') or 'NIFTY').strip().upper()
+    if not _tst_intraday_symbol_ok(symbol):
+        return bad('Runs on one index (NIFTY, BANKNIFTY, SENSEX …) or one F&O stock.')
+    asked, start = start, cos.option_priced_from(symbol, start)       # SENSEX options: mid-2024 on
+    if start > end:
+        return bad(f'{symbol} options can be priced from {start} only' if start != asked else 'From is after To')
+    p = dict(rse.DEFAULTS)
+    num = lambda k, lo, hi: min(hi, max(lo, float(data[k]))) if data.get(k) not in (None, '') else p[k]
+    pick = lambda k, choices: data[k] if data.get(k) in choices else p[k]
+    try:
+        p['brick_unit'] = pick('brick_unit', ('pct', 'pts'))
+        pct = p['brick_unit'] == 'pct'
+        p.update(brick=num('brick', 0.02, 5) if pct else num('brick', 0.5, 5000),
+                 st_period=int(num('st_period', 2, 50)), st_mult=num('st_mult', 0.5, 10),
+                 entry_rule=pick('entry_rule', ('flip', 'trend')), direction=pick('direction', ('both', 'buy', 'sell')),
+                 exit_bricks=int(num('exit_bricks', 0, 20)), target_bricks=num('target_bricks', 0, 100),
+                 max_trades=int(num('max_trades', 1, 20)), max_adx=num('max_adx', 0, 100), shift=int(num('shift', 0, len(rse.SHIFTS) - 1)),
+                 vote=data.get('vote') in (True, 1, '1', 'true'),
+                 day_range=data.get('day_range') in (True, 1, '1', 'true'), fresh=data.get('fresh') in (True, 1, '1', 'true'),
+                 **{k: str(data.get(k) or p[k])[:5] for k in ('entry_start', 'entry_end', 'square_off')})
+        lots = int(min(27, max(1, float(data.get('lots') or 1))))
+        sl_pct = min(90.0, max(0.0, float(data.get('sl_pct') or 0)))
+        be_pct = min(500.0, max(0.0, float(data.get('be_pct') or 0)))
+        lock_pct = min(be_pct, max(0.0, float(data.get('lock_pct') or 0)))
+    except (ValueError, TypeError) as e:
+        return bad(str(e))
+    if not all(re.fullmatch(r'\d\d:\d\d', p[k]) for k in ('entry_start', 'entry_end', 'square_off')) \
+            or not '09:15' < p['entry_start'] <= p['entry_end'] < p['square_off'] <= '15:29':
+        return bad('Entries from / until must be in the session (from ≤ until) and before the square-off')
+    fyers = get_fyers_adapter()
+    if fyers is None:
+        return bad('Fyers is not logged in — run the daily Fyers login first.', 503)
+    return {'symbol': symbol, 'start': start, 'end': end, 'asked': asked, 'timeframe': timeframe, 'params': p,
+            'lots': lots, 'sl_pct': sl_pct, 'be_pct': be_pct, 'lock_pct': lock_pct, 'fyers': fyers}, None
+
+
+_RS_STOCK_ROWS, _RS_STOCK_REQUESTS = 8, 900        # a stock's board: rows a timeframe, ICICI requests (90 a minute)
+
+
+def _rs_minutes(q):
+    """The stored 1-minute candles of the run, 60 days of run-in included (bricks and SuperTrend need it)."""
+    minutes, _junk = _sbr_load_minutes(q['fyers'], _sp_instrument_token(q['fyers'], q['symbol']), q['symbol'],
+                                       q['start'], q['end'], warmup_days=60, retain=q['symbol'] in _INDEX_SYMBOLS_CS)
+    if minutes is None:
+        raise ValueError('No 1-minute candles stored for that range.')
+    return minutes
+
+
+def _rs_open(q, progress):
+    """`_rs_minutes`, with a stock's `q['start']` moved up to where its options can be priced from. The candles are then
+    read again from there, so a run started on that day has the same bricks."""
+    from trading_app.service import cpr_option_service as cos
+    minutes = _rs_minutes(q)
+    if q['symbol'] not in _INDEX_SYMBOLS_CS:
+        progress(0, 0, 'checking when its option prices start')
+        since = cos.stock_options_since(q['symbol'], minutes, q['start'], q['end'])
+        if since != q['start']:
+            q['start'] = since
+            minutes = _rs_minutes(q)
+    return minutes
+
+
+def _rs_prep(minutes, timeframe, start):
+    from trading_app.Backtest import renko_supertrend_engine as rse
+    bars, _n = _sbr_bars(minutes, timeframe, start)
+    return rse.Prep(bars.set_index('date'), minutes, rse.INTERVALS[timeframe])
+
+
+def _rs_price(q, trades, minutes, cap, progress, alt_exits=None, order=None):
+    """(priced trades, info): each trade on its CE (BUY) / PE (SELL). Saved option candles first; then at most `cap` of
+    the trades whose candles were never read are fetched, by `order` (one number a trade, lowest first), else newest
+    first. A stock's trades of one day, side and ATM strike share their candles, so they count once. The rest are left
+    out: `info['unpriced']`. `info['pending']` = the places in `trades` of those whose candles
+    are still not read (a later run can change them); the other unpriced ones have none at ICICI."""
+    from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+    from trading_app.service import cpr_option_service as cos
+    sessions = sorted(set(minutes.index.date))
+    priced, info, lot = [], {}, None
+
+    def _part(rows, cache_only, note):
+        """Price `rows`; returns those still without a price whose candles were not read."""
+        nonlocal lot
+        left = []
+        for a in range(0, len(rows), 500):
+            part = rows[a:a + 500]
+            got, inf = attach_option_legs(q['symbol'], part, _tst_premium(q['symbol']), 1,
+                                          lambda d, _t, _a=a: progress(_a + d, len(rows), note), calendar=sessions,
+                                          index_minutes=minutes, cache_only=cache_only,
+                                          **({'alt_exits': alt_exits} if alt_exits else
+                                             {k: q[k] for k in ('sl_pct', 'be_pct', 'lock_pct')}))
+            lot = lot or int(inf.get('lot') or 0) or None
+            priced.extend(got)
+            left += [part[n] for n in inf.get('not_cached') or []]
+        return left
+    work = [dict(t, _k=n) for n, t in enumerate(trades)]
+    cold = sorted(_part(work, True, 'trades read from saved option candles'), key=lambda t: t['entry_time'], reverse=True)
+    if order:
+        cold.sort(key=lambda t: order[t['_k']])
+    step = 0 if _tst_premium(q['symbol']) else cos.strike_step(q['symbol'])
+    reads, asked, rest = set(), [], []
+    for t in cold:
+        k = (t['entry_time'][:10], t['type'], round(t['entry_price'] / step)) if step else t['_k']
+        if k in reads or len(reads) < cap:
+            reads.add(k)
+            asked.append(t)
+        else:
+            rest.append(t)
+    if asked:
+        _part(asked, False, f"trades fetched from ICICI (about {max(1, round(len(reads) / 85))} min in all)")
+        have = {t['_k'] for t in priced}
+        # ICICI has none, or the request failed? Only the first is saved, so a second look at the saved candles tells.
+        asked = _part([t for t in asked if t['_k'] not in have], True, 'trades checked again')
+    info.update(lot=lot or _cs_lot(q['symbol']), unpriced=len(work) - len(priced), not_asked=len(rest), requests=len(reads),
+                pending={t['_k'] for t in asked + rest})
+    return priced, info
+
+
+@api_bp.route('/backtest/renko-supertrend', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_renko_supertrend_backtest_api():
+    """Start a Renko SuperTrend backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    Entry filters, off by default: day_range, fresh (true / false), max_adx (0 = off).
+    Body: start_date, end_date; symbol; timeframe '3minute' | '5minute' (whose closes build the bricks);
+    brick (0.1) with brick_unit 'pct' (of the previous session's close) | 'pts'; st_period (10); st_mult (3); entry_rule
+    'flip' | 'trend'; direction 'both' | 'buy' | 'sell'; exit_bricks (0 = off); target_bricks (0 = off); sl_pct (premium
+    stop, 0 = off); be_pct / lock_pct (premium up be_pct % → the stop locks lock_pct %, 0 = off); entry_start, entry_end, square_off; max_trades (3); lots (1). Backtest/renko_supertrend_engine.py."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _rs_request()
+    if err:
+        return err
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0, 'unit': 'trades'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import renko_supertrend_engine as rse
+        from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+
+        def _progress(done, total, unit):
+            task['progress'] = {'done': done, 'total': total, 'unit': unit}
+        try:
+            minutes = _rs_open(q, _progress)
+            symbol, start, end, lots, params = q['symbol'], q['start'], q['end'], q['lots'], q['params']
+            ev_out: list = []
+            prep = _rs_prep(minutes, q['timeframe'], start)
+            trades = rse.run(prep, start, end, excluded=ev_out, event_for=_ebf.event_for, **params)
+            notes = [f'{symbol} options can be priced from {start} only, so the run starts there.'] \
+                if start != q['asked'] else []
+            basis, every = 'option', trades + ev_out
+            try:
+                priced, info = _rs_price(q, every, minutes, _sc_option_leg_cap(), _progress)
+                failed = None
+            except Exception as e:          # noqa: BLE001 — no option data at all: index points, and say so
+                logger.warning('[RenkoST] option pricing failed: %s', e)
+                priced, info, failed = [], {'lot': _cs_lot(symbol), 'unpriced': len(every), 'pending': ()}, str(e)
+            if every and not priced:
+                priced, basis = [dict(t) for t in every], 'index'
+                notes.append(f"No option premiums{f' ({failed})' if failed else ''}: booked on the symbol's own points × lot.")
+            elif info['unpriced']:
+                notes.append(f"{info['unpriced']} of {len(every)} trades have no option candles and are left out"
+                             + (' — run it again to fetch more.' if info['pending'] else ' (ICICI has none for them).'))
+            lot = info['lot']
+            qty, brok = lots * lot, brokerage_for(lots)
+            for t in priced:
+                t.pop('_k', None)
+                if t['exit_reason'] == 'Trailing SL':
+                    t['exit_reason'] = 'Profit lock'
+                capital = round(float(t.get('entry_premium') or t['entry_price']) * qty, 2)
+                gross = round(t['pnl'] * qty, 2)
+                t.update(symbol=symbol, qty=qty, lot_size=lot, capital=capital, brokerage=brok, gross_pnl_rupees=gross,
+                         pnl_rupees=round(gross - brok, 2), sl_risk_rupees=capital if basis == 'option' else round(
+                             abs(t['entry_price'] - t['sl_price']) * qty, 2))
+                t['result'] = 'WIN' if t['pnl_rupees'] > 0 else 'LOSS'      # after brokerage, as the board counts
+            priced.sort(key=lambda t: t['entry_time'])
+            priced, ev_priced = _ebf.split(priced)
+            summary = summarize_trades(priced)
+            rs = summarize_trades([{**t, 'pnl': t['pnl_rupees']} for t in priced])
+            gross = summarize_trades([{**t, 'pnl': t['gross_pnl_rupees']} for t in priced])
+            n = len(priced)
+            why = lambda *names: sum(1 for t in priced if t['exit_reason'].startswith(names))
+            summary.update({
+                'total_pnl_rupees': rs['total_pnl'], 'total_gross_pnl_rupees': gross['total_pnl'],
+                'avg_win_rupees': rs['avg_win'], 'avg_loss_rupees': rs['avg_loss'],
+                'profit_factor_rupees': rs['profit_factor'], 'max_drawdown_rupees': rs['max_drawdown'],
+                'capital_per_trade': round(sum(t['capital'] for t in priced) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2), 'pnl_basis': basis, 'timeframe': q['timeframe'],
+                'premium': _tst_premium(symbol), 'lots': lots, 'sizing': 'lots', 'max_open': 0, 'compound': False,
+                'targets': why('Target'), 'stops': why('ST flip', 'Brick reversal', 'Stop', 'Profit lock'), 'time_exits': why('Square-off'),
+                'avg_pnl_pct': round(sum(t['pnl_pct'] for t in priced) / n, 2) if n else 0.0,
+                'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0, 'symbols_no_data': 0, 'symbols_failed': 0,
+                'multi_symbol': True, **params, **{k: q[k] for k in ('sl_pct', 'be_pct', 'lock_pct')}, 'cagr_pct': 0.0,
+                'signals': len(trades), 'warning': ' '.join(notes) or None,
+            })
+            task['payload'] = {'trades': priced, 'summary': summary, **_ebf.payload(ev_priced, start)}
+            task['status'] = 'complete'
+            logger.info('[RenkoST] %s %s %s..%s: %d of %d trades priced (%s)', symbol, q['timeframe'], start, end, n,
+                        len(trades), basis)
+        except Exception as e:
+            logger.error(f'[RenkoST] run failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'rs-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+def _rs_board(q, progress, top=None, cap=None, star_row=True):
+    """The ⚡ Find Best Params board of `q` (see the route): {'rows', 'star', 'meta'}. `top` rows a timeframe, at most `cap`
+    ICICI requests. Its best rows are kept for 🏆 All symbols."""
+    from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+    from trading_app.Backtest.st_touch_break_optimise import book_entry
+    from trading_app.service import renko_all_symbols as ras
+    minutes = _rs_open(q, progress)
+    start, end, lots, page = q['start'], q['end'], q['lots'], q['params']
+    base = {k: page[k] for k in ('entry_start', 'entry_end', 'square_off')}
+    stock = q['symbol'] not in _INDEX_SYMBOLS_CS
+    top = top or (_RS_STOCK_ROWS if stock else 15)
+    cap = min(_sc_option_leg_cap(), _RS_STOCK_REQUESTS if stock else 10 ** 6, 10 ** 6 if cap is None else cap)
+    rows, tried, pool, turn = [], 0, {}, {}
+    for tf in rse.INTERVALS:
+        prep = _rs_prep(minutes, tf, start)
+        best, n = rse.sweep(prep, start, end, base, event_for=_ebf.event_for, top=top,
+                            progress=lambda d, t, _tf=tf: progress(d, t, f"settings walked ({_tf.replace('minute', ' min').strip()})"))
+        tried += n
+        todo = [(r['d'], {'same': r['same'], 'index_net': r['points']['net']}) for r in best]
+        if star_row and tf == q['timeframe']:
+            todo.append((page, {'star': True}))
+        for place, (d, extra) in enumerate(todo):
+            starts = []                                 # the row's trades at each brick start
+            for shift in rse.SHIFTS:
+                trades = rse.run(prep, start, end, event_for=_ebf.event_for, **{**base, **d, 'shift': shift})
+                for t in trades:
+                    k = rse.trade_key(t)
+                    pool.setdefault(k, t)
+                    turn[k] = min(turn.get(k, place), place)    # whole rows first, each timeframe's best row first
+                starts.append([rse.trade_key(t) for t in trades])
+            rows.append(({**{k: d[k] for k in rse.SWEPT}, 'brick_unit': d['brick_unit'], 'vote': d['vote'], 'timeframe': tf, **extra}, starts))
+        prep.forget()
+    keys = list(pool)
+    page_exit = (q['sl_pct'], q['be_pct'], q['lock_pct'])
+    exits = [page_exit] + [x for x in rse.PREMIUM_EXITS if x != page_exit]
+    # priced once with no stop; each exit is read beside it
+    priced, info = _rs_price(q, [pool[k] for k in keys], minutes, cap, progress,
+                             alt_exits=[(sl, 0.0, be, lock) for sl, be, lock in exits], order=[turn[k] for k in keys])
+    pending = {keys[n] for n in info['pending']}
+    brok, qty = brokerage_for(lots), info['lot'] * lots
+
+    def _points(t, n):
+        hit = (t.get('alt_exits') or [None] * len(exits))[n]
+        return round(hit['exit'] - t['entry_premium'], 2) if hit else t['pnl']
+    rupee = [{keys[t['_k']]: _points(t, n) * qty - brok for t in priced} for n in range(len(exits))]
+    by_key = {keys[t['_k']]: t for t in priced}
+
+    def _book(t, n):
+        """The trade under exit n as the 🧩 Combined popup reads it (BOOK_FIELDS)."""
+        hit, gross = (t.get('alt_exits') or [None] * len(exits))[n], _points(t, n) * qty
+        over = {'exit_premium': hit['exit'], 'exit_time': f"{t['entry_time'][:10]} {hit['time']}",
+                'exit_reason': 'Profit lock' if hit['kind'] == 'Trailing SL' else hit['kind']} if hit else {}
+        return book_entry({**t, **over, 'lots': lots, 'gross_pnl_rupees': gross, 'pnl_rupees': gross - brok})
+    out, star = [], None
+    for r, starts in rows:
+        is_star = r.pop('star', False)
+        use = [0] if is_star else [n for n, x in enumerate(exits) if x[0] > 0]          # a board row always has a stop
+        tries = []                                      # each exit on its middle brick start
+        for n in use:
+            got = [rse.score([rupee[n][k] for k in ks if k in rupee[n]]) for ks in starts]
+            at = page['shift'] if is_star else rse.middle([g.get('score', 0) for g in got])
+            tries.append((got[at].get('score', 0), n, at, got))
+        _s, n_exit, at, got = max(tries, key=lambda x: x[0])
+        best_sc, ks, (sl, be, lock) = got[at], starts[at], exits[n_exit]
+        sc, nets = [g.get('score', 0) for g in got], [g.get('net', 0) for g in got]
+        r.update(shift=rse.SHIFTS[at], score_lo=min(sc), score_hi=max(sc), net_lo=min(nets), net_hi=max(nets),
+                 dd_hi=max(g.get('dd', 0) for g in got))
+        r['book'] = [_book(by_key[k], n_exit) for k in ks if k in by_key]
+        n_got = sum(1 for k in ks if k in rupee[0])
+        r.update(best_sc, sl_pct=sl, be_pct=be, lock_pct=lock, priced=f'{n_got} / {len(ks)}', cover=n_got / len(ks) if ks else 0.0,
+                 pending=len(pending & set().union(*starts)))
+        if is_star:
+            star = r
+        else:
+            out.append(r)
+    sessions = sum(1 for d in set(minutes.index.strftime('%Y-%m-%d')) if start <= d <= end)
+    # A row with prices still to come, or judged on a part of its trades, is not a result yet: after the whole ones.
+    out.sort(key=lambda r: (r['pending'] > 0, r.get('trades', 0) < rse.min_trades(sessions), r['cover'] < 0.9,
+                            -r.get('score', 0), -r.get('net', 0)))
+    payload = {'rows': out, 'star': star, 'meta': {
+        'symbol': q['symbol'], 'start': start, 'end': end, 'asked_start': q['asked'], 'lots': lots,
+        'lot': info['lot'], **base, 'sl_pct': q['sl_pct'], 'premium': _tst_premium(q['symbol']), 'sessions': sessions,
+        'tried': tried, 'top': top, 'min_trades': rse.min_trades(sessions), 'legs': len(keys), 'unpriced': info['unpriced'],
+        'pending': len(pending)}}
+    logger.info('[RenkoST optimise] %s %s..%s: %d settings, %d rows, %d of %d legs priced, %d still to fetch', q['symbol'],
+                start, end, tried, len(out), len(priced), len(keys), len(pending))
+    try:
+        keep = [{**{k: v for k, v in r.items() if k != 'book'},
+                 'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in ras.best(out)]
+        ras.save('real', q['symbol'], {'start': start, 'asked': q['asked'], 'end': end, 'lot': info['lot'], 'lots': lots, 'base': base,
+                                       'pending': sum(r['pending'] > 0 for r in keep), 'rows': keep})
+    except Exception as e:          # noqa: BLE001 — the board itself is fine
+        logger.warning('[RenkoST optimise] %s not kept for All symbols: %s', q['symbol'], e)
+    payload['meta']['requests'] = info['requests']
+    return payload
+
+
+@api_bp.route('/backtest/renko-supertrend/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_renko_supertrend_api():
+    """⚡ Find Best Params for Renko SuperTrend; returns {'task_id'}, polled like the run.
+
+    Symbol, dates, entry window, square-off and lots are the page's. Every SWEEP_GRID setting is walked on 3 and
+    5 minute closes in index points (less COST_PCT a trade); the best 15 (a stock: 8) of each timeframe and ★ (the page's own) are then
+    priced on their options at five brick starts (SHIFTS) and ranked on the middle one's Score = (net ÷ max DD) × (win % ÷ 50) after brokerage. Option
+    candles are fetched a whole row at a time, best rows first. Listed last: a row with prices still to fetch (`pending`),
+    then one with too few trades priced, then one with under 90 %. Each row tries the page's premium exit (if it has a stop) and PREMIUM_EXITS and
+    keeps the best Score (`sl_pct`, `be_pct`, `lock_pct`); ★ keeps the page's."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _rs_request()
+    if err:
+        return err
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0, 'unit': 'settings walked'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        def _progress(done, total, unit):
+            task['progress'] = {'done': done, 'total': total, 'unit': unit}
+        try:
+            task['payload'] = _rs_board(q, _progress)
+            task['status'] = 'complete'
+        except Exception as e:
+            logger.error(f'[RenkoST optimise] failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'rso-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+# 🏆 All symbols: the best 5 settings of every symbol in the list (service/renko_all_symbols.py).
+_rs_queue = {'running': False, 'stop': False, 'symbol': None, 'done': 0, 'total': 0, 'note': None}
+_rs_queue_lock = threading.Lock()
+_RS_ALL_START = '2020-01-01'
+
+
+def _rs_all_symbols():
+    """(the Symbol box's indices, its stocks)."""
+    indices = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']
+    return indices, sorted(s for s in _fno_lot_sizes() if s not in indices and s != 'NIFTYNXT50')
+
+
+def _rs_queue_run(fyers, symbols, indices, start, end):
+    """💰 Get real prices: the board of one symbol after another, until the day's requests are used, the market's hours or Stop."""
+    from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.service import cpr_option_service as cos, renko_all_symbols as ras
+    try:
+        todo = ras.real_order(symbols, indices, start)
+        _rs_queue.update(total=len(todo), done=0, note=None)
+        for symbol in todo:
+            left = ras.DAILY_REQUESTS - ras.used_today()
+            why = ('Stopped' if _rs_queue['stop'] else 'Paused for market hours' if ras.in_market() else
+                   f"Today's {ras.DAILY_REQUESTS:,} ICICI requests are used: continue tomorrow" if left < 50 else None)
+            if why:
+                _rs_queue['note'] = why
+                return
+            _rs_queue['symbol'] = symbol
+            q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': end, 'asked': start, 'timeframe': '5minute',
+                 'params': dict(rse.DEFAULTS), 'lots': 1, 'sl_pct': 0.0, 'be_pct': 0.0, 'lock_pct': 0.0, 'fyers': fyers}
+            try:
+                got = _rs_board(q, lambda *_a: None, top=ras.TOP, cap=left, star_row=False)
+                ras.spend(got['meta']['requests'])
+            except Exception as e:      # noqa: BLE001 — one symbol is not the queue
+                logger.warning('[RenkoST all] %s: %s', symbol, e)
+            _rs_queue['done'] += 1
+        _rs_queue['note'] = 'Every symbol has real prices'
+    except Exception as e:
+        logger.error('[RenkoST all] failed: %s', e, exc_info=True)
+        _rs_queue['note'] = f'Failed: {e}'
+    finally:
+        _rs_queue.update(running=False, symbol=None)
+
+
+@api_bp.route('/backtest/renko-supertrend/all', methods=['GET', 'POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def renko_supertrend_all_symbols_api():
+    """🏆 All symbols. GET: every symbol with its best 5 rows, the two jobs' progress.
+    POST {action}: 'scan' (estimates, those older than a week; again=true: all) | 'stop_scan' | 'real' (real prices) | 'stop_real'."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.service import renko_all_symbols as ras
+    try:
+        indices, stocks = _rs_all_symbols()
+    except FileNotFoundError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+    symbols = indices + stocks
+    if request.method == 'POST':
+        body = request.get_json(silent=True) or {}
+        action, end = body.get('action'), datetime.now().strftime('%Y-%m-%d')
+        try:
+            if action == 'scan':
+                ras.start_scan([(s, _cs_lot(s), _tst_premium(s)) for s in symbols], _RS_ALL_START, end,
+                               {k: rse.DEFAULTS[k] for k in ('entry_start', 'entry_end', 'square_off')}, 1, again=body.get('again') is True)
+            elif action == 'stop_scan':
+                ras.stop_scan()
+            elif action == 'real':
+                if ras.in_market():
+                    raise ValueError('Real prices are fetched outside market hours only (weekdays after 15:45)')
+                fyers = get_fyers_adapter()
+                if fyers is None:
+                    raise ValueError('Fyers is not logged in — run the daily Fyers login first.')
+                with _rs_queue_lock:
+                    if _rs_queue['running']:
+                        raise ValueError('Already running')
+                    _rs_queue.update(running=True, stop=False, symbol=None, note=None, done=0, total=0)
+                threading.Thread(target=_rs_queue_run, args=(fyers, symbols, indices, _RS_ALL_START, end), name='rs-all', daemon=True).start()
+            elif action == 'stop_real':
+                _rs_queue['stop'] = True
+            else:
+                raise ValueError('action is scan, stop_scan, real or stop_real')
+        except ValueError as e:
+            return jsonify({'success': False, 'error': str(e)}), 400
+    return jsonify({'success': True, 'symbols': ras.results(symbols), 'indices': indices, 'scan': ras.scan_status(),
+                    'real': {**_rs_queue, 'used': ras.used_today(), 'daily': ras.DAILY_REQUESTS}, 'in_market': ras.in_market()})
+
+
 # ── 📊 RSI VWAP Logic (⛏️ Mine, 2026-12-09) ─────────────────────────────────────
 # NIFTY index + the CE (100 under the 09:15 candle's close) + the PE (100 over it) on 5-minute candles: SMA 6 / VWAP
 # touch and RSI 14 / its EMA 14 touch, same candle or one apart, on all three charts around 10:20 → buy the option

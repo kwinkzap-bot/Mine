@@ -431,7 +431,7 @@ clone them; a cloned row hides the Row box). Saved USE points the merged option 
 
 **Moved from ⛏️ Mine to ✅ Success (2026-12-17, the user)**: CPR Stack Reversal, ALL Indicators, ST Touch Break, 3 SuperTrend Touch, Hull
 Suite (`STRATEGY_STATUS` in `backtest.js`; `STB_GROUP` is the group that lists the one ST Touch Break entry, and `isStb` in `backtest_combined.js` must
-name the same one). ⛏️ Mine keeps Candle Breakout, OI Momentum, Index Contribution, RSI VWAP. The page still opens on CPR Stack, so on ✅ Success.
+name the same one). ⛏️ Mine keeps Candle Breakout, OI Momentum, Index Contribution, RSI VWAP. The page opened on CPR Stack (✅ Success) until 2026-12-20, when Renko SuperTrend (🧪 Testing) became the default.
 
 ## 📈 Highest return #1 tab (2026-12-10)
 
@@ -1628,7 +1628,7 @@ CPR narrow. Check box: exclude if more than 3 touch / adjustment. SL SuperTrend.
 `#cprStackParamsRow` (`cs*` ids, own Symbol = the 5 indices + every F&O future stock, filled from `/api/backtest/symbols` by
 `_populateCsSymbolDropdown`; own Timeframe), JS `runCprStack` / `csPayload`, results through the multi-symbol ₹ view
 with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`). **Backtest only.** Needs a restart to serve.
-**The /backtest default selection since the same day** (the user: "make this default"; the `selected` option in
+**The /backtest default selection from that day to 2026-12-20** (the user: "make this default"; the `selected` option in
 `templates/backtest.html`, replacing 🧮 Index Contribution Top 5).
 
 * **The timeframe picks the CPR (the user, same day)**: 5 min reads the DAILY CPRs, 1 hour the WEEKLY CPRs (`CPR_BY_TF`; the CPR
@@ -1694,6 +1694,76 @@ with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`
   price. Old and new payloads of the sweep and both backtests were equal on OIL (cached options).
 
 Tests: `tests/test_cpr_stack_engine.py`.
+
+## 🧱 Renko SuperTrend backtest (`renko_supertrend`, 🧪 Testing, 2026-12-20)
+
+The user asked for a backtest of SuperTrend on Renko bricks, read on the candlestick chart. `Backtest/renko_supertrend_engine.py` (pure), routes
+`POST /api/backtest/renko-supertrend{,/optimise}` (+2, inventory 745; polled on `/backtest/triple-supertrend/status/<id>`), params row
+`#renkoStParamsRow` (`rs*` ids), JS `runRenkoSt` / `runRsOptimise` / `renderRsBoard`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default
+selection since the same day** (the user: "make this default"; the two `selected` options in `templates/backtest.html`, replacing 🧱 CPR Stack).
+
+* **Bricks come from candle closes** (1 / 3 / 5 min), size = % of the PREVIOUS session's close (or points), two bricks to turn, running on across
+  sessions. SuperTrend runs on the bricks. **Fills are the candle's close, never the brick's level** (what makes Renko-chart backtests look too good).
+* Entry: SuperTrend flip, or also a pullback (bricks turning back to the trend's colour). Exit: flip, N bricks against, target in bricks (1-minute
+  touch), premium SL %, square-off. A flip may close one trade and open the opposite at the same close.
+* A trade with no option candles is LEFT OUT and counted (not booked on the index, unlike CPR Stack). Saved candles first, then the newest from ICICI.
+* **Entry filters (same day, the user: "increase the Score and PF")**, boxes, off by default; a skipped signal takes no slot: **Yesterday's range**
+  (`day_range`: close beyond the previous session's high / low), **Max ADX** (`max_adx`: ADX(14) on 5-minute candles), **5-day stretch** (`fresh`:
+  yesterday closed on the other side of its 5-day EMA). Range raised PF on 5m, 3m and 15m settings in 2020-23 AND 2024-26; ADX < 25 nearly so. Tried, no
+  help: VWAP, day open, EMA 20 / 50 / 200, 1-hour trend, VIX, gap, time of day.
+* **Profit lock (same day, the user: "increase net and win %, reduce max DD and worst trade")**: boxes **Lock when up %** / **Lock at %** (`be_pct` /
+  `lock_pct`, 0 = off): once a 1-minute bar's high puts the option that % over its fill, the stop rests `lock_pct` % over the fill from the NEXT bar (exit
+  `Profit lock`). New keywords on `_premium_stop` / `legs_at` / `attach_option_legs`, default off, so every other caller is unchanged; `alt_exits` takes
+  (sl, target, be, lock) too. Average of 8 settings, SL 25 alone → 25 + 20/3: win 46 → 56 %, DD ₹45 k → ₹37 k, Score 2020-23 5.5 → 8.2, 2024-26 4.3 → 5.8, net
+  the same. Not on every setting (3m 0.5 % and 5m 0.4 % range + stretch got worse). Tried, no help: premium targets, stepped trails, time stops, and
+  as entry filters RSI, MACD, 15m slope, Choppiness, efficiency ratio, ATR expansion, Bollinger, BANKNIFTY agreeing, VIX change, weekday, cut-off times.
+* **Find Best Params**: 40,320 settings × 3 timeframes on index points less 0.01 %; best 15 of each (at most `FAMILY` 3 that differ only in exit / trades
+  a day) priced on options, each with `PREMIUM_EXITS` (SL 25 / 30 / 35, with and without the lock; every board row has a stop) and the page's own, ranked on Score.
+  A row needs a trade per ten sessions (≥ 30).
+* **Brick start (`shift` 0-4, 2026-12-20, the user: "Yes, do it")**: bricks stand on one another from the first candle read, so another first day or a few
+  dropped candles shifts every later one (same settings from 8 first days: Score 4.8-16.7). `shift` starts them that many fifths of a brick above the first close
+  (box **Brick start**, default 1 of 5 = as before). Find Best Params walks all five (`SHIFTS`), shortlists (15 a timeframe) and ranks on the MIDDLE Score, shows
+  that start's own figures (USE sets it, so board = BACKTEST) plus **Score low–high** and **Net low ₹**. ~3 min with cached prices (was ~1). 2020-01-01 → 2026-12-18: #1 5m
+  0.4 % 7/2 pullback, ADX < 25, SL 25, lock 20 → 3: Score 19.2 (8.5-20.9), 214 trades, 60.3 %, ₹3.34 L (low ₹2.53 L), DD ₹21.0 k; all 45 rows net positive at all five starts.
+  **It does not pick better rows for unseen years**: picked on 2020-23 and read on 2024-26 at all five starts (₹100 slippage), its top 10 had a median Score of −0.3, the old one-start
+  ranking's 3.7 (its leaders were 5 near-copies of a 1m 0.3 % BUY setting that failed). It removes start luck, not period luck. Figures above this line are from one start.
+* **Majority of 5 brick sets (`vote`, 2026-12-20, the user: "increase net and win %, reduce max DD and worst trade")**: five sets of bricks a fifth of a brick apart; SuperTrend side,
+  last colour and run are each the middle of the five (`Prep.state` / `_one`), and `shift` then moves all five by 25ths. Box **Bricks** (`rsVote`, page default on; engine and
+  route default off, so an old saved row keeps one set); Find Best Params always votes. 11 settings, ₹100 slippage, one set → vote: Score 7.5 → 9.4, win 56.0 → 57.1 %, net ₹2.61 L → ₹2.93 L,
+  DD ₹49 k → ₹45 k (two got worse: 3m 0.2 %, 1m 0.4 % 10/2). Picked on 2020-23, read on 2024-26: top 10 Score 3.7, PF 1.93, all profitable (middle ranking without the vote −0.3, 38 %).
+  2020-01-01 → 2026-12-18, no slippage: #1 5m 0.4 % 7/2 pullback, 2 bricks against, ADX < 25, SL 25, lock 20 → 3: Score 23.6 (17.8-28.9), 212 trades, 61.8 %, ₹3.60 L, DD ₹18.8 k, worst
+  −₹4.8 k (unchanged: the 25 % stop sets it); 2023 lost ₹10.7 k, and 2025-26 made ₹25-28 k a year against ₹96-109 k in 2020-21. ~4.5 min a board. Tried on top, no help: a slower Renko
+  trend (0.4 / 0.8 / 1.0 % bricks), 4 or 5 of 5 agreeing, two bricks in a row, ±10 / 20 % brick sizes agreeing (PF up, net and Score down).
+* **Board = BACKTEST on a stock (2026-12-20, the user's ABB board)**: the board fetched only 800 option legs, newest first, so row #1 was scored on 31 of its 76 trades; its BACKTEST fetched
+  the rest and read otherwise. Now `_rs_price` fetches up to `_sc_option_leg_cap()` (3,000 after hours, 300 in market hours, as BACKTEST), whole rows first (`order`), and asks only
+  for legs never read: `attach_option_legs` returns `info['not_cached']`, so a leg ICICI has nothing for is not asked again on every run. A row with legs still to fetch (`pending`) is marked ⏳
+  and listed last, then one with under `min_trades` priced, then one under 90 %. Trades reads "31 of 76". A stock's first board can take 10+ minutes (Breeze 1.5 requests a second).
+* **1 minute removed (2026-12-20 evening, the user)**: form, route (400) and Find Best Params are 3 and 5 min only; 1m rows named in this section are from before.
+* **A stock starts where its option prices do (2026-12-20, the user: "loading long time")**: ICICI has a stock's expired options only from some month on (360ONE July 2025, RELIANCE Oct 2024,
+  ADANIENSOL Dec 2024, BSE / MOTHERSON June 2025, ABB 2023), and 360ONE 2020-26 was asking it for years it has nothing for, at 90 requests a minute (20 min, 6,655 legs still left).
+  `cos.stock_options_since` finds the month from the saved sessions, else ≤ ~32 ATM reads (kept in the slice cache); BACKTEST and the board then start there (`_rs_open`, candles re-read from
+  that day so bricks are the same when USE sends it as the start). A stock's board is 8 rows a timeframe and ≤ 900 requests (trades sharing a contract-day count once); the rest are ⏳.
+  The loader names the minutes. 360ONE after it: ~290 requests left of the 9,000 legs. Only Renko uses it; other stock backtests (CPR Stack) still ask for the empty years once.
+* **Columns Capital ₹ / Return a year (2026-12-20)**: `BtCapitalNeeder` + `BtYearReturn` on each row's `book`, so they equal the 🧩 popup's 💰 panel.
+* **🧩 Combined and 🔖 Saved take the board's rows (same day)**: every row carries its `book`; `applyRsRow` is USE for both. Rows #14 + #22 + #49 together:
+  865 trades, 63.1 %, PF 1.71, ₹7.13 L, DD ₹31.9 k, worst −₹5.3 k, capital ≈ ₹80.6 k; at ₹100 slippage ₹6.27 L, DD ₹33.1 k (in-sample, the pick of a search).
+  Sets chosen on 2020-23 alone, read on 2024-26 at ₹100 slippage: Score 4.2-5.7 for 4 rows against 1.4-3.5 for the rows alone. Tried on 12 settings, no help: daily loss /
+  goal limits, stop after N losses a day, waits after a loss, pausing after a losing run, entry hours; the signal candle's body > 20 % helped 7 of 12, not built.
+* **NIFTY 2020-01-01 → 2026-12-18** (cache-priced, 1 lot, after brokerage, NO slippage): #1 5m 0.1 % 10/2 pullback BUY, 3 a day, ADX < 25, SL 25, lock 15 → 3: 928
+  trades, 56.9 %, PF 1.45, ₹4.55 L, DD ₹31.3 k, worst −₹4.5 k, Score 16.5. #3 both sides: 1,887, 57.2 %, ₹7.57 L, DD ₹55.4 k. #6 0.4 % 10/1.5, lock 20 → 3: 216,
+  59.7 %, PF 1.90, ₹2.71 L, DD ₹21.8 k, worst −₹5.2 k. Before the lock #1 was #6's entry with no stop: 52.8 %, ₹3.32 L, DD ₹27.6 k, worst −₹15.4 k, Score 12.7.
+  In-sample: filters and lock were chosen with 2024-26 in view. Page defaults: PF 1.01.
+
+* **🏆 All symbols popup (same day, the user: "best 5 params of all the symbols")**: button beside Find Best Params → `static/js/renko_all_symbols.js`, route
+  `GET|POST /api/backtest/renko-supertrend/all` (+1, api 656, inventory 746), `service/renko_all_symbols.py`; one JSON a symbol in `.cache/renko_scan/` (gitignored), `est/` and `real/`.
+  A real result replaces the estimate. 2020-01-01 → today, 1 lot; `ras.best` puts different settings before near-copies. USE fills the form and runs BACKTEST.
+  **≈ estimate**: `scripts/renko_scan.py`, its own process (6 workers, nice 10, saved candles only, no broker or request, ~3 h for 216 symbols): option points = 0.42 × the symbol's,
+  never below −25 % of a guessed premium. A rough ranking, not a result: NIFTY #1 read ≈ ₹2.19 L against ₹3.60 L in BACKTEST. ▶ Scan skips symbols scanned in the last 7 days (Shift-click: all).
+  **Real prices**: every Find Best Params saves its best 5 (`_rs_board`), and 💰 Get real prices runs the boards one by one inside the app (indices, then best estimate first; 5 rows a
+  timeframe; ≤ 900 requests a stock, 3,000 a day, `ras.DAILY_REQUESTS`). All stocks take weeks. Neither job runs on weekdays 08:30-15:45. A restart ends 💰 (press it again), not the scan.
+  `rse._supertrend` is the shared SuperTrend on plain floats, number for number (a test): the search takes ~40 % less CPU.
+
+Tests: `tests/test_renko_supertrend_engine.py`, `tests/test_renko_all_symbols.py`.
 
 ## 🔖 Saved list on /backtest — kept on the server (2026-12-15)
 

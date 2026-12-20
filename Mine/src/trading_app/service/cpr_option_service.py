@@ -100,6 +100,9 @@ class OptionDataUnavailable(Exception):
     """No Breeze session to read option candles from."""
 
 
+NOT_CACHED = 'not in the option cache'          # how an OptionCacheMiss starts (attach_option_legs reads it)
+
+
 class OptionCacheMiss(Exception):
     """Breeze is down and this contract-session is not in the disk cache. It must leave its
     TRADE unpriced: the strike walk skips a strike whose fetch fails, so swallowing this
@@ -153,6 +156,64 @@ def option_priced_from(symbol: str, start: str) -> str:
     """`start` ('YYYY-MM-DD'), moved up to the first session `symbol`'s options can be priced from."""
     since = OPTION_DATA_FROM.get((symbol or '').upper())
     return max(str(start), since.isoformat()) if since else str(start)
+
+
+def stock_options_since(symbol: str, minutes, start: str, end: str, fetch=None) -> str:
+    """The first day from `start` on that a STOCK's options can be priced from: `start` itself, or the first of a month.
+
+    Breeze holds a stock's expired options only from some month on (360ONE July 2025, RELIANCE November 2024, ABB all
+    of 2023 on), and every trade before it costs a request of the paced 90 a minute to learn that: 360ONE 2020-26 asked
+    for thousands on 2026-12-20. The months are halved, then walked back over small holes. A month has prices when a
+    third of its known sessions do; with under three saved ones, up to four ATM calls are read (and saved) to know.
+    `minutes`: the stock's 1-minute frame. Nothing readable (no Breeze session) = `start`, unchanged."""
+    from trading_app.service.icici_data_service import cached_option_days
+    root = (symbol or '').upper()
+    closes = minutes['close'].groupby(minutes.index.strftime('%Y-%m-%d')).first()
+    closes = closes[(closes.index >= start) & (closes.index <= end)]
+    months = sorted({d[:7] for d in closes.index})
+    if is_index(root) or len(months) < 2:
+        return start
+    seen: Dict[str, Dict[str, bool]] = {}
+    for day, has in cached_option_days(root):
+        if day >= start:
+            month = seen.setdefault(day[:7], {})
+            month[day] = month.get(day, False) or has
+    calendar = sorted(date.fromisoformat(d) for d in set(minutes.index.strftime('%Y-%m-%d')))
+    known: Dict[str, Optional[bool]] = {}
+
+    def priced(month: str) -> Optional[bool]:
+        if month in known:
+            return known[month]
+        days = seen.setdefault(month, {})
+        if len(days) < 3:
+            nonlocal fetch
+            fetch = fetch or _option_minutes_fetcher(root)
+            mine = [d for d in closes.index if d[:7] == month and d not in days]
+            for d in mine[::max(1, len(mine) // 4)][:4]:
+                try:
+                    con = contract(root, date.fromisoformat(d), 'BUY', float(closes[d]), calendar)
+                    if con:
+                        days[d] = bool(fetch(con, date.fromisoformat(d)))
+                except Exception as e:      # noqa: BLE001 — not read: it says nothing about the month
+                    logger.warning('[ΔX options] %s %s: %s', root, d, e)
+        known[month] = sum(days.values()) * 3 >= len(days) if days else None
+        return known[month]
+
+    if priced(months[0]) is not False:
+        return start
+    lo, hi = 0, len(months) - 1             # months[lo] has none; hi is taken to have some (the run's last month)
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        got = priced(months[mid])
+        if got is None:
+            return start
+        lo, hi = (lo, mid) if got else (mid, hi)
+    at, back = hi, hi - 1
+    while back > 0 and at - back <= 3:      # a hole of a month or two is not the beginning
+        if priced(months[back]):
+            at = back
+        back -= 1
+    return f'{months[at]}-01'
 
 
 def is_index(symbol: str) -> bool:
@@ -591,7 +652,7 @@ def _cached_option_minutes_fetcher(symbol: str, exchange: str) -> Callable[[Dict
         def load():
             raw = cached_option_minutes(symbol, expiry, con['strike'], con['option_type'], day)
             if raw is None:
-                raise OptionCacheMiss('not in the option cache and Breeze is not connected')
+                raise OptionCacheMiss(f'{NOT_CACHED} and Breeze is not connected')
             return cpr_bt._intraday_by_session(raw).get(day.isoformat(), []), True     # as the live fetch reads it
         return _shared_read(_read_key('cache', symbol, con, day), load)
 
@@ -977,13 +1038,16 @@ def _plus_minutes(hhmm: str, mins: int) -> str:
 
 def _premium_stop(bars: List[Dict[str, Any]], entry: float, t_in: str, t_out: str,
                   sl_pct: float, tsl_x: float, tsl_y: float,
-                  carry: Optional[Dict[str, float]] = None, tgt_pct: float = 0.0) -> Optional[Dict[str, Any]]:
+                  carry: Optional[Dict[str, float]] = None, tgt_pct: float = 0.0,
+                  be_pct: float = 0.0, lock_pct: float = 0.0) -> Optional[Dict[str, Any]]:
     """First bar after `t_in` and up to `t_out` whose low reaches the stop — see legs_at.
     `carry` lets a position held over several sessions keep its (trailed) stop from one
     session's call to the next: it is read at the start and written back at the end.
     `tgt_pct` > 0 adds a premium TARGET `tgt_pct` % over the entry (Index Contribution, 2026-12-09): a bar's high
     at it sells there (at the open if it opened past it); the stop is tested first on a bar that reaches both.
-    `sl_pct` 0 with a target = target only. Default 0: every other caller is unchanged."""
+    `sl_pct` 0 with a target = target only. Default 0: every other caller is unchanged.
+    `be_pct` > 0 (Renko SuperTrend, 2026-12-20): once a bar's high is that % over the entry, the stop is at least
+    `lock_pct` % over it from the NEXT bar on. Default 0 = off."""
     def tick_up(v: float) -> float:        # Quantman's stop prices sit on the 0.05 tick, rounded UP
         return math.ceil(round(v / 0.05, 6)) * 0.05
 
@@ -1001,6 +1065,8 @@ def _premium_stop(bars: List[Dict[str, Any]], entry: float, t_in: str, t_out: st
                         'kind': 'Trailing SL' if stop > base else 'Stop Loss'}
             if b['high'] >= target:
                 return {'price': round(max(b['open'], target), 2), 'time': b['time'], 'kind': 'Target'}
+            if be_pct > 0 and b['high'] >= entry * (1.0 + be_pct / 100.0):
+                stop = max(stop, tick_up(entry * (1.0 + lock_pct / 100.0)))
             if tsl_x > 0 and tsl_y > 0:
                 steps = int(((b['high'] / entry - 1.0) * 100.0) // tsl_x)
                 if steps > 0:
@@ -1042,7 +1108,8 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             source: str = 'spot', trading_days: Optional[List[date]] = None,
             sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
             cache_only: bool = False, tgt_pct: float = 0.0,
-            alt_exits: Optional[List[Tuple[float, float]]] = None) -> Dict[str, Any]:
+            alt_exits: Optional[List[Tuple[float, ...]]] = None, be_pct: float = 0.0,
+            lock_pct: float = 0.0) -> Dict[str, Any]:
     """Price one option leg per trade in `trades`.
 
     `tgt_pct` adds a premium target to the premium stop (see _premium_stop). `alt_exits` = [(sl %, target %), …]
@@ -1146,11 +1213,13 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             leg['exit_plain'] = leg['exit']
             if alt_exits and leg['entry'] is not None and t_out:
                 leg['alt'] = []
-                for a_sl, a_tg in alt_exits:
-                    h = _premium_stop(bars, leg['entry'], t_in, t_out, a_sl, 0.0, 0.0, tgt_pct=a_tg)
+                for a_sl, a_tg, *a_be in alt_exits:              # (sl, target) or (sl, target, breakeven at, lock)
+                    h = _premium_stop(bars, leg['entry'], t_in, t_out, a_sl, 0.0, 0.0, tgt_pct=a_tg,
+                                      **(dict(zip(('be_pct', 'lock_pct'), a_be))))
                     leg['alt'].append({'exit': h['price'], 'time': h['time'], 'kind': h['kind']} if h else None)
-            if (sl_pct > 0 or tgt_pct > 0) and leg['entry'] is not None and t_out:
-                hit = _premium_stop(bars, leg['entry'], t_in, t_out, sl_pct, tsl_x, tsl_y, tgt_pct=tgt_pct)
+            if (sl_pct > 0 or tgt_pct > 0 or be_pct > 0) and leg['entry'] is not None and t_out:
+                hit = _premium_stop(bars, leg['entry'], t_in, t_out, sl_pct, tsl_x, tsl_y, tgt_pct=tgt_pct,
+                                    be_pct=be_pct, lock_pct=lock_pct)
                 if hit:
                     leg.update(exit=hit['price'], exit_time=hit['time'], stop=hit['kind'])
             if leg['entry'] is not None and leg['exit'] is not None:

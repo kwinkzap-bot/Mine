@@ -789,7 +789,8 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                        sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
                        index_minutes: Optional[pd.DataFrame] = None,
                        cache_only: bool = False, tgt_pct: float = 0.0,
-                       alt_exits: Optional[List[Tuple[float, float]]] = None
+                       alt_exits: Optional[List[Tuple[float, ...]]] = None,
+                       be_pct: float = 0.0, lock_pct: float = 0.0
                        ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Re-price each index trade on the ≈`premium` CE. Returns (priced trades,
     info). A priced trade keeps its index move in `index_*` and carries the
@@ -870,6 +871,7 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                                trading_days=calendar, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
                                **({'cache_only': True} if cache_only else {}),
                                **({'tgt_pct': tgt_pct} if tgt_pct else {}),
+                               **({'be_pct': be_pct, 'lock_pct': lock_pct} if be_pct else {}),
                                **({'alt_exits': alt_exits} if alt_exits else {}))
                    for ch in chunks]
         for n, fut in enumerate(futures, 1):
@@ -883,9 +885,12 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
         info['cache_only'] = info.get('cache_only', False) or bool(res.get('cache_only'))
 
     priced = []
-    for t, leg in zip(work, legs):
+    info['not_cached'] = []             # places in `trades` whose candles were never read, so they may still exist
+    for n, (t, leg) in enumerate(zip(work, legs), info['truncated']):
         if leg.get('pnl') is None:
             info['unpriced'] += 1
+            if str(leg.get('error') or '').startswith(cos.NOT_CACHED):
+                info['not_cached'].append(n)
             continue
         pnl = leg['pnl']
         # entry_price / exit_price stay the INDEX's — they are what the chart
