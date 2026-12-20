@@ -276,3 +276,26 @@ def test_run_hands_out_its_own_copies_of_the_shared_trades():
     pnl = first[0]['pnl']
     first[0]['pnl'] = 1e9
     assert cse.run(None, m, last, last, 5, **kw)[0]['pnl'] == pnl
+
+
+def test_the_closing_session_after_15_29_is_not_part_of_any_candle():
+    """INDHOTEL 2026-12-18: 903.95 at 15:29, the official close 904.7 printed at 15:39. The 1-hour 15:15 candle must close
+    on 903.95 — a SuperTrend stop at 904 was read on a price nobody could trade on."""
+    import pandas as pd
+    from trading_app.Backtest import cpr_stack_engine as cse
+    day = pd.Timestamp('2026-12-18')
+    idx = pd.date_range(day + pd.Timedelta(hours=9, minutes=15), day + pd.Timedelta(hours=15, minutes=39), freq='1min')
+    m = pd.DataFrame({'open': 900.0, 'high': 901.0, 'low': 899.0, 'close': 900.0, 'volume': 0.0}, index=idx)
+    m.loc[day + pd.Timedelta(hours=15, minutes=29), ['high', 'close']] = [904.0, 903.95]
+    m.loc[m.index.hour * 60 + m.index.minute >= 15 * 60 + 30, ['open', 'high', 'low', 'close']] = 904.7
+    key = (m.index - pd.Timedelta(hours=9, minutes=15)).floor('60min') + pd.Timedelta(hours=9, minutes=15)
+    bars = m.groupby(key).agg(open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
+    assert bars['close'].iloc[-1] == 904.7                     # what the store's minutes gave before
+    pr = cse.Prep(bars, m, 60)
+    assert pr.c[-1] == 903.95 and pr.h[-1] == 904.0 and len(pr.c) == len(bars)
+    assert (pr.mi.hour * 60 + pr.mi.minute).max() == 15 * 60 + 29
+    # 5-minute candles made only of the closing session are dropped
+    key5 = (m.index - pd.Timedelta(hours=9, minutes=15)).floor('5min') + pd.Timedelta(hours=9, minutes=15)
+    b5 = m.groupby(key5).agg(open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
+    pr5 = cse.Prep(b5, m, 5)
+    assert pd.Timestamp(pr5.idx[-1]).strftime('%H:%M') == '15:25' and pr5.c[-1] == 903.95

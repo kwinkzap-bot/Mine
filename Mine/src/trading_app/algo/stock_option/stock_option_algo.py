@@ -52,6 +52,14 @@ _NEAR_POLL_SECS = 2                    # a position within _NEAR_PCT of its targ
 _NEAR_PCT = 0.3
 _FEED_SECS = 2                         # after a candle's close, before its minutes are asked for
 _THIN_SECS = 12                        # a stock with no trade in the candle's last minute: taken as it is after this
+# …but not at the 15:28 last look of the 1-hour 15:15 candle, which nothing reads again until the next morning: there the
+# minutes are asked for again (every _RETRY_SECS) until the 15:27 minute is in, up to 15:29:30. On 2026-12-18 INDHOTEL's
+# look went ahead 12 s in on a Fyers read a few minutes behind (no stop; on the complete minutes, a stop).
+_LAST_LOOK_THIN_SECS = 90
+
+
+def _thin_after(view: 'eng.View') -> int:
+    return _LAST_LOOK_THIN_SECS if view.last_look else _THIN_SECS
 _ENTRY_SECS = 120                      # an entry later than this after its candle is missed
 _LAST_ENTRY = (15, 29, 30)
 _RETRY_SECS = 3                        # between two reads of one symbol's minutes
@@ -798,7 +806,7 @@ class StockOptionAlgo:
             v = view(p['symbol'], p['timeframe'])
             k = v.closed - 1
             age = self._newest_closed(p['timeframe'], now)[1]
-            if live and (v.newest() is None or v.start(k) != key or not (v.complete(k, got[p['symbol']]) or age >= _THIN_SECS)):
+            if live and (v.newest() is None or v.start(k) != key or not (v.complete(k, got[p['symbol']]) or age >= _thin_after(v))):
                 if age > 90:
                     self._alert('stock_option_failed', f"Stock Option: no candles for {p['symbol']}", 'its stop is not being read; asked again', once=f"feed-{p['symbol']}")
                 continue
@@ -827,7 +835,7 @@ class StockOptionAlgo:
                 continue
             v = view(r['symbol'], r['timeframe'])
             k = v.newest()
-            if k is None or v.start(k) != key or not (v.complete(k, got[r['symbol']]) or age >= _THIN_SECS):
+            if k is None or v.start(k) != key or not (v.complete(k, got[r['symbol']]) or age >= _thin_after(v)):
                 continue
             day['seen'][r['id']] = key
             if day['busy'].get(r['id'], '') >= key:                # the candle its last trade ended on

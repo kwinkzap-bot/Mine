@@ -160,12 +160,41 @@ def qualify(entry: Optional[Dict[str, Any]], near_pct: float, narrow_pct: float,
     return None
 
 
+def session_only(bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """The candles and minutes of the 09:15-15:29 session only. The stores keep a stock's closing session, 15:30-15:39,
+    whose last minute is the official close (INDHOTEL 2026-12-18: 903.95 at 15:29, 904.7 at 15:39): the 1-hour 15:15 candle
+    closed on it, above a 904 SuperTrend line, and the backtest stopped a SELL "at 15:30" on a price nobody could trade
+    on while live, reading at 15:28, held (the user, 2026-12-18: "fix the backtest"). Only the candles holding such
+    minutes are rebuilt, from that candle's session minutes; a candle made of nothing else is dropped."""
+    if minutes is None or minutes.empty:
+        return bars, minutes
+    hm = minutes.index.hour * 60 + minutes.index.minute
+    late = hm >= SESSION_CLOSE
+    if not late.any():
+        return bars, minutes
+    anchor = pd.Timedelta(hours=9, minutes=15)
+    sess = minutes[~late]
+    hit = pd.DatetimeIndex(((minutes.index[late] - anchor).floor(f'{bar_minutes}min') + anchor).unique())
+    hit = hit[hit.isin(bars.index)]
+    if len(hit):
+        key = (sess.index - anchor).floor(f'{bar_minutes}min') + anchor
+        mine = sess[key.isin(hit)]
+        rebuilt = mine.groupby(key[key.isin(hit)]).agg(open=('open', 'first'), high=('high', 'max'),
+                                                         low=('low', 'min'), close=('close', 'last'))
+        bars = bars.copy()
+        keep = hit.isin(rebuilt.index)
+        for col in ('open', 'high', 'low', 'close'):
+            bars.loc[hit[keep], col] = rebuilt.loc[hit[keep], col].to_numpy()
+        bars = bars.drop(hit[~keep])
+    return bars, sess
+
+
 class Prep:
     """What every run on one set of candles shares: the arrays, each session's candles, the CPRs and the
     SuperTrend lines (built once per length / factor)."""
 
     def __init__(self, bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int, cpr_period: str = 'day'):
-        bars = bars.sort_index()
+        bars, minutes = session_only(bars.sort_index(), minutes, bar_minutes)
         self.idx = bars.index
         self.o, self.h, self.l, self.c = (bars[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
         self.step = pd.Timedelta(minutes=bar_minutes)

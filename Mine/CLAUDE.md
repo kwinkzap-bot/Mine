@@ -1809,6 +1809,15 @@ of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the
   and entry day; price tolerance 0.1 %, premium 1 %; ₹ at the stock's own lot. 8-13 s a set. First run, 17 Dec: 11 match, 2 fill, 3 logic, 3 live only; all six
   mismatches are reproduced by cutting 16 Dec's candles short (the half-day store fault above). Tabs with nothing to compare (Option Selling) now say so.
 
+* **The closing session is out of every CPR Stack candle (2026-12-18, the user: "fix the backtest")**: `cpr_stack_engine.Prep` runs
+  `session_only` — the stores keep a stock's 15:30-15:39 minutes (the official close prints at 15:39), so the 1H 15:15 candle closed on
+  a price nobody can trade. Candles holding such minutes are rebuilt from 09:15-15:29; backtest, Find Best Params, Compare and live's
+  next-morning stop all go through it. Past 1H results move a little. **It did not explain that day's INDHOTEL 1H difference**: on the
+  complete candles the 15:15 candle closes 903.95 over the 901.09 line, a stop either way. Live's 15:28 last look read no stop (line
+  recorded 904.0); replayed, minutes only to ~15:23 give no stop and to 15:25 on give one, so most likely the Fyers feed lagged and
+  `_THIN_SECS` (12 s) let the look go ahead on it. **Live changed the same evening (the user: "Yes, change live")**: a last look
+  re-reads (every `_RETRY_SECS`) until the 15:27 minute is in and takes a thin feed only after `_LAST_LOOK_THIN_SECS` (90 s, 15:29:30);
+  other candles keep 12 s (`_thin_after`). INDHOTEL itself exits on the next morning's read of the final close.
 Tests: `tests/test_stock_option_algo.py`, `tests/test_stock_option_compare.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)

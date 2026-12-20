@@ -456,3 +456,24 @@ def test_the_event_blackout_group(monkeypatch):
     monkeypatch.setattr(eb, 'blocked', lambda now, who: 'RBI')
     a = Broker()
     assert a.enter() is None and not a.state['day']['taken']         # takes no slot, as in the backtest
+
+
+def test_the_last_look_waits_for_the_1527_minute_before_taking_a_thin_feed():
+    """INDHOTEL 2026-12-18: the 15:28 look went ahead 12 s in on minutes only to ~15:23 and missed a stop that the
+    15:24-15:27 minutes made. A last look now waits up to 90 s (15:29:30) for the 15:27 minute; other candles 12 s."""
+    from datetime import datetime
+    import pandas as pd
+    from trading_app.algo.stock_option import stock_option_algo as so
+    eng = so.eng
+    idx = pd.date_range('2026-12-17 09:15', '2026-12-17 15:29', freq='1min')
+    base = pd.DataFrame({'open': 100.0, 'high': 101.0, 'low': 99.0, 'close': 100.0, 'volume': 0.0}, index=idx)
+    today = base.copy()
+    today.index = today.index + pd.Timedelta(days=1)
+    late = eng.View(base, today[today.index <= '2026-12-18 15:23'], '60minute', datetime(2026, 12, 18, 15, 28, 13))
+    k = late.closed - 1
+    assert late.last_look and not late.complete(k, today[today.index <= '2026-12-18 15:23'])
+    assert so._thin_after(late) == 90 and so._thin_after(late) > 13       # 13 s in: keep asking, not decide
+    assert late.complete(k, today[today.index <= '2026-12-18 15:27'])
+    hour = eng.View(base, today[today.index <= '2026-12-18 12:14'], '60minute', datetime(2026, 12, 18, 12, 15, 13))
+    five = eng.View(base, today[today.index <= '2026-12-18 15:28'], '5minute', datetime(2026, 12, 18, 15, 28, 13))
+    assert so._thin_after(hour) == so._thin_after(five) == so._THIN_SECS == 12
