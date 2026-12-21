@@ -183,8 +183,10 @@ def spend(n: int) -> None:
 
 
 def real_order(symbols: List[str], indices: List[str], start: str) -> List[str]:
-    """Symbols still without a finished real result: indices first (their prices are mostly saved), then best estimate first."""
+    """Symbols still without a finished real result. Those never run come first (indices, then best estimate first), then those
+    with prices still to fetch, fewest unfinished rows first: one slow symbol cannot hold the front of the queue every day."""
     est, real = _all('est'), _all('real')
     best = lambda s: max([r.get('score') or 0 for r in (est.get(s) or {}).get('rows') or []] or [-1e9])
-    left = [s for s in symbols if not _fresh(real.get(s), start) or real[s].get('pending')]
-    return sorted(left, key=lambda s: (s not in indices, -best(s), s))
+    run = lambda s: _fresh(real.get(s), start)
+    left = [s for s in symbols if not run(s) or real[s].get('pending')]
+    return sorted(left, key=lambda s: (run(s), real[s]['pending'] if run(s) else 0, s not in indices, -best(s), s))

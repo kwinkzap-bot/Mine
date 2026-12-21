@@ -75,7 +75,7 @@
         $('raReal').disabled = (real.running && real.stop) || (!real.running && data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done`);
-        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'} (${real.done} of ${real.total} done), ${real.used.toLocaleString('en-IN')} of ${real.daily.toLocaleString('en-IN')} ICICI requests used today`);
+        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} of ${real.daily.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Both run outside market hours only (weekdays after 15:45)');
         $('raJob').textContent = jobs.join(' · ');
@@ -104,7 +104,7 @@
         paint();
         if ($('raBody')) $('raBody').scrollTop = top || 0;
         clearTimeout(timer);
-        if ($('rsAllModal') && (j.scan.running || j.real.running)) timer = setTimeout(() => load(), 15000);
+        if ($('rsAllModal') && (j.scan.running || j.real.running)) timer = setTimeout(() => load(), 5000);
     }
 
     function close() { clearTimeout(timer); $('rsAllModal')?.remove(); document.removeEventListener('keydown', onKey); }

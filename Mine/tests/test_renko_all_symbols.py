@@ -36,7 +36,8 @@ def test_the_real_queue_takes_indices_then_the_best_estimates_and_skips_the_fini
         ras.save('est', s, _res(score))
     ras.save('real', 'C', _res())
     ras.save('real', 'A', _res(pending=1))
-    assert ras.real_order(['NIFTY', 'A', 'B', 'C', 'D'], ['NIFTY'], '2020-01-01') == ['NIFTY', 'B', 'A', 'D']
+    ras.save('real', 'NIFTY', _res(pending=3))
+    assert ras.real_order(['NIFTY', 'A', 'B', 'C', 'D'], ['NIFTY'], '2020-01-01') == ['B', 'D', 'A', 'NIFTY']
 
 
 def test_the_scan_skips_what_is_fresh_and_never_runs_in_market_hours(monkeypatch):
@@ -67,7 +68,14 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
     asked = []
     monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'NIFTY': 65, 'ABB': 125, 'NIFTYNXT50': 25})
     monkeypatch.setattr(ras, 'in_market', lambda *_a: False)
-    monkeypatch.setattr(api, '_rs_board', lambda q, _p, **k: asked.append((q['symbol'], k['cap'])) or {'meta': {'requests': 2000}})
+    def board(q, progress, **k):
+        asked.append((q['symbol'], k['cap']))
+        q['live'].update(requests=900, trades=300)
+        progress(150, 300, 'trades fetched from ICICI')
+        assert api._rs_queue['spent'] == 450 and '450 of 900 requests' in api._rs_queue['step']
+        return {'meta': {'requests': 900}}
+    monkeypatch.setattr(api, '_rs_board', board)
+    monkeypatch.setattr(ras, 'DAILY_REQUESTS', 1000)
     url = '/api/backtest/renko-supertrend/all'
     d = client.get(url).get_json()
     assert [s['symbol'] for s in d['symbols']] == ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'ABB']
@@ -77,8 +85,29 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
         if not d['real']['running']:
             break
         time.sleep(0.05)
-    assert len(asked) == 2 and asked[0][1] == 3000 and asked[1][1] == 1000 and 'tomorrow' in d['real']['note']
+    assert asked == [('BANKNIFTY', 900), ('FINNIFTY', 100)] and 'tomorrow' in d['real']['note'] and ras.used_today() == 1800
     assert client.post(url, json={'action': 'x'}).status_code == 400
+
+
+def test_the_queue_stops_inside_a_symbol_at_market_hours(client, monkeypatch):      # noqa: F811
+    import time
+    from trading_app.app.routes import api
+    clock = iter([False, False] + [True] * 20)
+    monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'ABB': 125})
+    monkeypatch.setattr(ras, 'in_market', lambda *_a: next(clock))
+
+    def board(q, progress, **k):
+        q['live'].update(requests=800, trades=400)
+        progress(100, 400, 'trades fetched from ICICI')
+        raise AssertionError('not stopped')
+    monkeypatch.setattr(api, '_rs_board', board)
+    assert client.post('/api/backtest/renko-supertrend/all', json={'action': 'real'}).status_code == 200
+    for _ in range(100):
+        d = client.get('/api/backtest/renko-supertrend/all').get_json()
+        if not d['real']['running']:
+            break
+        time.sleep(0.05)
+    assert ras.used_today() == 200 and 'market' in d['real']['note']
 
 
 def test_the_scan_touches_no_broker():

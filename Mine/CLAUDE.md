@@ -1760,7 +1760,7 @@ selection since the same day** (the user: "make this default"; the two `selected
   **≈ estimate**: `scripts/renko_scan.py`, its own process (6 workers, nice 10, saved candles only, no broker or request, ~3 h for 216 symbols): option points = 0.42 × the symbol's,
   never below −25 % of a guessed premium. A rough ranking, not a result: NIFTY #1 read ≈ ₹2.19 L against ₹3.60 L in BACKTEST. ▶ Scan skips symbols scanned in the last 7 days (Shift-click: all).
   **Real prices**: every Find Best Params saves its best 5 (`_rs_board`), and 💰 Get real prices runs the boards one by one inside the app (indices, then best estimate first; 5 rows a
-  timeframe; ≤ 900 requests a stock, 3,000 a day, `ras.DAILY_REQUESTS`). All stocks take weeks. Neither job runs on weekdays 08:30-15:45. A restart ends 💰 (press it again), not the scan.
+  timeframe; ≤ 900 requests a symbol, index too, 3,000 a day, `ras.DAILY_REQUESTS`; never-run symbols before unfinished ones). The popup shows the step and requests as they go; Stop or 08:30 ends it inside a symbol (`_RsQueueStop`, 2026-12-21: it once ran a whole index silently). All stocks take weeks. Neither job runs on weekdays 08:30-15:45. A restart ends 💰 (press it again), not the scan.
   `rse._supertrend` is the shared SuperTrend on plain floats, number for number (a test): the search takes ~40 % less CPU.
 
 Tests: `tests/test_renko_supertrend_engine.py`, `tests/test_renko_all_symbols.py`.
