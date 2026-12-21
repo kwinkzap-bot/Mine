@@ -261,7 +261,7 @@ window.BtCombinedReport = function (o) {
           ${sec('month', 'Month by month')}
           ${body('month', `<section class="bc-panel bc-wide"><div class="bc-scroll">${heat(rows)}</div></section>`)}
 
-          ${sec('eq', `Equity curve <small>combined ${basis() === 'gross' ? 'gross' : 'net'} ₹ by trade date; thin lines are each ${o.groupLabel.toLowerCase()} alone</small>`)}
+          ${sec('eq', `Equity curve <small>combined ${basis() === 'gross' ? 'gross' : 'net'} ₹ by trade date; thin lines are ${o.maxLines && byStrat.length > o.maxLines ? `the ${o.maxLines} ${o.groupLabel.toLowerCase()}s with the largest P&amp;L` : `each ${o.groupLabel.toLowerCase()}`} alone</small>`)}
           ${body('eq', '<div class="bc-chart"><canvas class="bc-equity"></canvas></div>')}
 
           ${sec('pnl', 'P&amp;L breakdown')}
@@ -315,7 +315,10 @@ window.BtCombinedReport = function (o) {
             label: 'Combined', data: series(rows), borderColor: '#16a34a', backgroundColor: 'rgba(22,163,74,.14)',
             fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15, order: 0,
         }];
-        o.groups().forEach(g => {
+        // o.maxLines: a book of hundreds of rows draws only its biggest ones (each line is a point a day)
+        const sums = o.maxLines ? new Map([...ofSid].map(([k, v]) => [k, Math.abs(v.reduce((t, r) => t + r.net, 0))])) : null;
+        const lines = sums ? o.groups().sort((x, y) => (sums.get(y.id) || 0) - (sums.get(x.id) || 0)).slice(0, o.maxLines) : o.groups();
+        lines.forEach(g => {
             datasets.push({ label: g.name, data: series(ofSid.get(g.id) || []), borderColor: g.color,
                 borderWidth: 1, pointRadius: 0, fill: false, tension: 0.15, order: 1, hidden: false });
         });
@@ -912,43 +915,8 @@ window.BtCache = window.BtCache || (function () {
         }
         return c.cap;
     };
-    // 🏆 All-round (2026-12-08, the user): EVERY month positive first (a set with a losing month is not a candidate; if no
-    // set has one, the sets with the most months positive), then ranked on seven aims with equal weight, each a rank
-    // percentile among those candidates (1 = best): net ₹ high, total capital needed low, max DD low, avg return a year
-    // high, worst trade small, win % high, and trades "less or medium" — at or under the candidates' median scores 1,
-    // above it falls with its rank. Capital needs a replay of each set, so a big pool is first cut to the best 250 on the
-    // cheap aims (net, DD, worst, win %, trades).
     let allRound = { rows: [], all: true, pool: 0 };
-    function pickAllRound(from, to) {
-        const traded = optFront.filter(c => c.mo > 0 && !c.extra);
-        if (!traded.length) return { rows: [], all: true, pool: 0 };
-        let pool = traded.filter(c => c.up === c.mo);
-        const all = pool.length > 0;
-        if (!all) { const best = Math.max(...traded.map(c => c.upPct || 0)); pool = traded.filter(c => (c.upPct || 0) >= best - 1e-9); }
-        const n0 = pool.length;
-        const pr = (list, f) => {                       // rank percentile, higher f = better = 1
-            const m = new Map(), srt = [...list].sort((a, b) => f(a) - f(b));
-            srt.forEach((c, i) => m.set(c, list.length > 1 ? i / (list.length - 1) : 1));
-            return m;
-        };
-        const tradeAim = (list) => {
-            const med = [...list.map(c => c.n)].sort((a, b) => a - b)[Math.floor((list.length - 1) / 2)];
-            const r = pr(list, c => -c.n);
-            return (c) => c.n <= med ? 1 : r.get(c);
-        };
-        const cheap = (list) => {
-            const a = [pr(list, c => c.net), pr(list, c => -c.dd), pr(list, c => c.worst), pr(list, c => c.win)], t = tradeAim(list);
-            return (c) => (a.reduce((s, m) => s + m.get(c), 0) + t(c)) / 5;
-        };
-        if (pool.length > 250) { const f = cheap(pool); pool = [...pool].sort((a, b) => f(b) - f(a)).slice(0, 250); }
-        pool.forEach(c => { const r = window.BtYearReturn(c.net, capOf(c), from, to); c.yr = r ? r.x : 0; });
-        if (optRet) pool = pool.filter(c => c.yr >= optRet - 1e-6);
-        const aims = [pr(pool, c => c.net), pr(pool, c => -capOf(c)), pr(pool, c => -c.dd), pr(pool, c => c.yr),
-                      pr(pool, c => c.worst), pr(pool, c => c.win)];
-        const t = tradeAim(pool);
-        pool.forEach(c => { c.ar = (aims.reduce((s, m) => s + m.get(c), 0) + t(c)) / 7 * 100; });
-        return { rows: [...pool].sort((a, b) => b.ar - a.ar).slice(0, 5), all, pool: n0 };
-    }
+    const pickAllRound = (from, to) => window.BtAllRound(optFront.filter(c => !c.extra), capOf, c => { const r = window.BtYearReturn(c.net, capOf(c), from, to); return r ? r.x : 0; }, optRet);
     const OPT_PICKS = [
         ['🎯 Balanced', 'net, drawdown, win % and months positive, each scaled 0-1 and averaged', (a, b) => b.bal - a.bal],
         ['⭐ Best score', 'net ÷ max DD × win % ÷ 50', (a, b) => b.sc - a.sc],
@@ -2165,13 +2133,13 @@ window.BtFoldH4 = (function () {
 //   once (size ÷ 32), not one. The work runs in Web Workers, so the
 //   page stays alive; without them (or in a test) the same code runs in the page.
 window.BtCombCore = function () {
-    let m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, sel, mN, mH, pos, front = [];
+    let m, grp, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, sel, mN, mH, pos, front = [];
     // minRet > 0: a set qualifies only when net ÷ yrs ÷ (most premium open at once + max DD) reaches it. er / ed = every
     // buy (+premium ₹) and sale (−) in time order, dayP = each row's most open on each day. `top` = the best by return.
     const END = 2147483647, TOP = 25;
     let minRet, yrs, er, ed, dayP, epos, top = [];
     function init(d) {
-        ({ m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, minRet, yrs, er, ed, dayP } = d);
+        ({ m, grp, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades, minRet, yrs, er, ed, dayP } = d);
         front = []; top = [];
         if (minRet > 0) {
             const cnt = new Int32Array(m), z = new Int32Array(m);
@@ -2246,7 +2214,7 @@ window.BtCombCore = function () {
     // Every base grown by every other row → this part's `want` best new sets of each aim. The same set is reached from
     // several bases: one id per set (a sum of its rows' random numbers), whatever the order it was built in.
     function scan(bases, grow, want) {
-        const B = new Float64Array(D), K = [0, 1, 2, 3].map(() => new Float64Array(m)), inB = new Uint8Array(m);
+        const B = new Float64Array(D), K = [0, 1, 2, 3].map(() => new Float64Array(m)), inB = new Uint8Array(m), inG = new Uint8Array(grp ? m : 0);
         const tops = [0, 1, 2, 3].map(() => ({ l: [], floor: -Infinity }));
         const trim = (t) => {
             const by = new Map();
@@ -2263,6 +2231,11 @@ window.BtCombCore = function () {
         let evals = 0;
         for (const idx of bases) {
             B.fill(0); mN.fill(0); mH.fill(0); inB.fill(0);
+            if (grp) {      // the rows of a group the set already holds are out, as the set's own are
+                inG.fill(0);
+                for (const j of idx) inG[grp[j]] = 1;
+                for (let j = 0; j < m; j++) if (inG[grp[j]]) inB[j] = 1;
+            }
             let n = 0, w = 0, net0 = 0, a1 = 0, a2 = 0;
             for (const j of idx) {
                 inB[j] = 1; n += nT[j]; w += nW[j]; a1 = (a1 + h1[j]) >>> 0; a2 = (a2 + h2[j]) >>> 0;
@@ -2350,7 +2323,13 @@ window.BtCombCore = function () {
                 const add = [];
                 for (let j = 0; j < m; j++) if (!inB[j]) add.push(j);
                 add.sort((x, y) => K[a][y] - K[a][x]);
-                add.length = Math.min(add.length, grow);
+                if (grp) {
+                    const had = new Set();
+                    let z = 0;
+                    for (let i = 0; i < add.length && z < grow; i++) if (!had.has(grp[add[i]])) { had.add(grp[add[i]]); add[z++] = add[i]; }
+                    add.length = z;
+                } else add.length = Math.min(add.length, grow);
+                if (!add.length) continue;
                 let i1 = a1, i2 = a2;
                 for (const j of add) { i1 = (i1 + h1[j]) >>> 0; i2 = (i2 + h2[j]) >>> 0; }
                 put(a, K[a][add[0]], i1 * 2097152 + (i2 & 2097151), idx, add, null);
@@ -2465,7 +2444,48 @@ window.BtRetPolish = async function (rows, yrs, top, maxMs = 20000) {
         return { idx: x.idx, ret: x.ret, net: c, dd, up, mo, n, wins, upPct: mo ? up / mo * 100 : 0 };
     });
 };
+// 🏆 All-round (2026-12-08, the user): EVERY month positive first (a set with a losing month is not a candidate; if no
+// set has one, the sets with the most months positive), then ranked on seven aims with equal weight, each a rank
+// percentile among those candidates (1 = best): net ₹ high, total capital needed low, max DD low, avg return a year
+// high, worst trade small, win % high, and trades "less or medium" — at or under the candidates' median scores 1,
+// above it falls with its rank. Capital needs a replay of each set, so a big pool is first cut to the best 250 on the
+// cheap aims (net, DD, worst, win %, trades).
+// front = the search's sets with their `worst` trade; capOf(set) → ₹, yrOf(set) → net a year ÷ capital. Sets c.yr and c.ar on those ranked.
+window.BtAllRound = function (front, capOf, yrOf, minRet) {
+    const traded = front.filter(c => c.mo > 0);
+    if (!traded.length) return { rows: [], all: true, pool: 0 };
+    let pool = traded.filter(c => c.up === c.mo);
+    const all = pool.length > 0;
+    if (!all) { const best = Math.max(...traded.map(c => c.upPct || 0)); pool = traded.filter(c => (c.upPct || 0) >= best - 1e-9); }
+    const n0 = pool.length;
+    const pr = (list, f) => {                       // rank percentile, higher f = better = 1
+        const m = new Map(), srt = [...list].sort((a, b) => f(a) - f(b));
+        srt.forEach((c, i) => m.set(c, list.length > 1 ? i / (list.length - 1) : 1));
+        return m;
+    };
+    const tradeAim = (list) => {
+        const med = [...list.map(c => c.n)].sort((a, b) => a - b)[Math.floor((list.length - 1) / 2)];
+        const r = pr(list, c => -c.n);
+        return (c) => c.n <= med ? 1 : r.get(c);
+    };
+    const cheap = (list) => {
+        const a = [pr(list, c => c.net), pr(list, c => -c.dd), pr(list, c => c.worst), pr(list, c => c.win)], t = tradeAim(list);
+        return (c) => (a.reduce((s, m) => s + m.get(c), 0) + t(c)) / 5;
+    };
+    if (pool.length > 250) { const f = cheap(pool); pool = [...pool].sort((a, b) => f(b) - f(a)).slice(0, 250); }
+    pool.forEach(c => { c.yr = yrOf(c); });
+    if (minRet) pool = pool.filter(c => c.yr >= minRet - 1e-6);
+    const aims = [pr(pool, c => c.net), pr(pool, c => -capOf(c)), pr(pool, c => -c.dd), pr(pool, c => c.yr),
+                  pr(pool, c => c.worst), pr(pool, c => c.win)];
+    const t = tradeAim(pool);
+    pool.forEach(c => { c.ar = (aims.reduce((s, m) => s + m.get(c), 0) + t(c)) / 7 * 100; });
+    return { rows: [...pool].sort((a, b) => b.ar - a.ar).slice(0, 5), all, pool: n0 };
+};
+
+// rows[i].group (2026-12-21, 🏆 All symbols of Renko SuperTrend): a set never holds two rows of one group.
 window.BtCombSearch = async function (rows, opts = {}) {
+    const names = new Map(), grp = rows.some(r => r.group != null) ? Uint16Array.from(rows, (r, i) => { const g = r.group ?? '#' + i; if (!names.has(g)) names.set(g, names.size); return names.get(g); }) : null;
+    const most = grp ? names.size : rows.length;                // rows a set can hold
     const minWin = Number(opts.minWin) || 0, W = opts.beam || 150;
     const budget = opts.budget || 1.5e9, onProgress = opts.onProgress || (() => {});
     const m = rows.length;
@@ -2537,14 +2557,15 @@ window.BtCombSearch = async function (rows, opts = {}) {
         let best = [];
         // Gray code: each step flips one row, so the trade/win counts are kept in O(1) and only the
         // combinations that reach the Win % box pay for a drawdown walk.
-        const N = Math.pow(2, m);
-        let w = 0, n = 0;
+        const N = Math.pow(2, m), held = new Uint16Array(m);
+        let w = 0, n = 0, twice = 0;               // twice: groups holding two rows or more
         for (let g = 1; g < N; g++) {
             const i = 31 - Math.clz32(g & -g);
             sel[i] ^= 1;
             const s = sel[i] ? 1 : -1;
             w += s * nW[i]; n += s * nT[i];
-            if (ok(w, n)) {
+            if (grp) { const q = held[grp[i]] += s; if (s > 0 ? q === 2 : q === 1) twice += s; }
+            if (!twice && ok(w, n)) {
                 const r = ddOf();
                 if (r.net > 0) {
                     const idx = [];
@@ -2577,13 +2598,13 @@ window.BtCombSearch = async function (rows, opts = {}) {
         let sd = 1;                                     // a fixed seed: the same rows always give the same answer
         const rnd = () => { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; return (Math.imul(sd ^ (sd >>> 15), 2246822519) ^ (sd >>> 7)) >>> 0; };
         const h1 = Uint32Array.from(rows, rnd), h2 = Uint32Array.from(rows, rnd);
-        const data = { minRet, yrs, er, ed, dayP, m, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades: opts.exactTrades || (m > 200 ? 4000 : 12000) };
+        const data = { minRet, yrs, er, ed, dayP, m, grp, T, D, M, ri, val, mo, dayCum, mNetOf, mHitOf, nT, nW, h1, h2, minWin, exactTrades: opts.exactTrades || (m > 200 ? 4000 : 12000) };
         const pool = combPool(data), core = window.BtCombCore();
         core.init(data);
         const Q = Math.ceil(W / 4), GROW_FROM = opts.growFrom || 64;
         const growAt = (size) => size < GROW_FROM ? 1 : Math.ceil(size / 32);
         let steps = 1, step = 0;
-        for (let z = 1; z < m; z += growAt(z)) steps++;
+        for (let z = 1; z < most; z += growAt(z)) steps++;
         const keyOf = (a, c) => core.key(a, c.net, c.dd, c.up, c.mo, c.n, c.wins, c.ret);
         const keep = (list) => {
             const out = [], inOut = new Set();
@@ -2601,7 +2622,7 @@ window.BtCombSearch = async function (rows, opts = {}) {
             };
             let beam = keep(await replay(rows.map((r, j) => [j])));
             let best = Math.max(0, ...beam.map(c => keyOf(0, c))), bestNet = Math.max(0, ...beam.map(c => keyOf(1, c))), stale = 0;
-            for (let size = 1; size < m && beam.length && stale < 4;) {
+            for (let size = 1; size < most && beam.length && stale < 4;) {
                 const grow = growAt(size), want = W;
                 const parts = await pool.map(beam.map(c => c.idx), (part) => ({ scan: part, grow, want }));
                 const pick = new Map(), known = [];

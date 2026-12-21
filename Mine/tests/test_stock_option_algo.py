@@ -477,3 +477,72 @@ def test_the_last_look_waits_for_the_1527_minute_before_taking_a_thin_feed():
     hour = eng.View(base, today[today.index <= '2026-12-18 12:14'], '60minute', datetime(2026, 12, 18, 12, 15, 13))
     five = eng.View(base, today[today.index <= '2026-12-18 15:28'], '5minute', datetime(2026, 12, 18, 15, 28, 13))
     assert so._thin_after(hour) == so._thin_after(five) == so._THIN_SECS == 12
+
+
+def with_closing_session(m):
+    """The minutes as the Fyers store keeps them: each day's 15:30-15:39 too."""
+    late = [m[m.index.date == d].iloc[[-1]].set_axis([pd.Timestamp(f'{d} 15:{k}')]) for d in sorted(set(m.index.date)) for k in range(30, 40)]
+    return eng.frame(pd.concat([m, *late]))
+
+
+@pytest.mark.parametrize('tf, n', [('5minute', 5), ('60minute', 60)])
+def test_the_closing_session_in_the_store_changes_nothing(tf, n):
+    """2026-12-21: the stored 15:30-15:39 minutes were counted as candles and every 5-minute strategy crashed all day."""
+    m = walk(1, 75)
+    day = max(m.index.date)
+    now = datetime(day.year, day.month, day.day, 12, 20, 5)
+    base, today = m[m.index < str(day)], eng.today_minutes(m[m.index >= str(day)], now)
+    a, b = eng.View(base, today, tf, now), eng.View(with_closing_session(base), today, tf, now)
+    assert b.newest() is not None and b.start(b.newest()) == a.start(a.newest()) and len(b.pr.idx) == b.closed + 1
+    assert np.array_equal(a.pr.c, b.pr.c)
+
+
+def test_a_replay_on_the_store_as_kept_is_the_same():
+    m, r = walk(1, 90), row('5minute')
+    days = sorted(set(m.index.date))[70:]
+    n0 = len(so.load_history())
+    want = [(t['signal_candle'], t['side'], t['exit_time']) for t in R.replay(R.Algo({'ABC': m}, [r]), days)[n0:]]
+    n1 = len(so.load_history())
+    got = [(t['signal_candle'], t['side'], t['exit_time']) for t in R.replay(R.Algo({'ABC': with_closing_session(m)}, [r]), days)[n1:]]
+    assert want and got == want
+
+
+def test_one_failing_strategy_does_not_stop_the_others_and_is_told_once(monkeypatch):
+    m = walk(1, 90)
+    rows = [{**row('5minute'), 'symbol': s, 'id': s} for s in ('BAD', 'ABC')]
+    days = sorted(set(m.index.date))[70:]
+    a = R.Algo({'BAD': m, 'ABC': m}, rows)
+    a._failed = lambda what, e: so.StockOptionAlgo._failed(a, what, e)
+    read = a._read
+    n = len(so.load_history())
+    # BAD's view breaks, ABC's does not
+    monkeypatch.setattr(a, '_read', lambda syms, now: {**read(syms, now), **({'BAD': 'broken'} if 'BAD' in syms else {})})
+    t = R.replay(a, days)[n:]
+    assert t and {x['symbol'] for x in t} == {'ABC'}
+    told = [x for x in a.alerts if 'BAD' in x[1]]
+    assert told and len(told) <= len(days)
+
+
+def test_a_stop_only_the_final_close_shows_is_sold_at_the_next_open():
+    """INDHOTEL 2026-12-18: the 15:28 look held, the final close was a stop, and the next morning waited until 10:15
+    because the look had marked the candle as read."""
+    m = walk(5, 40)
+    days = sorted(set(m.index.date))
+    day = days[-1]
+    a = R.Algo({'ABC': m}, [])
+    a.now = datetime(day.year, day.month, day.day, 9, 15, 6, tzinfo=so._IST)
+    base = a._load_base('ABC', day)
+    v = eng.View(base, eng.frame([]), '60minute', a.now)
+    r = eng.params_of(row('60minute'))
+    k = v.closed - 1
+    side = 'SELL' if v.pr.c[k] > v.pr.line(r['st_period'], r['st_mult'])[k] else 'BUY'     # beyond the line at the final close
+    key, before = v.start(k), v.start(k - 1)
+    assert key.endswith('15:15')
+    a._base['ABC'] = base
+    a.state = {'day': {'date': str(day), 'taken': {}, 'seen': {}, 'busy': {}, 'notes': {}},
+               'positions': {'p': {'id': 'p', 'sid': 'x', 'set': '1', 'set_name': 'HR', 'symbol': 'ABC', 'timeframe': '60minute', 'side': side, 'params': r,
+                                   'positional': True, 'target': None, 'target_from': key, 'entry_candle': before, 'checked': before, 'looked': key}}}
+    out = []
+    a._begin_exit = lambda pid, p, reason, now, candle=None: out.append((pid, reason, candle))
+    a._at_candles(a.now)
+    assert out == [('p', 'ST stop', key)]

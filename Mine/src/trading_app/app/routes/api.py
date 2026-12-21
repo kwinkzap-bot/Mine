@@ -10740,10 +10740,11 @@ def _rs_board(q, progress, top=None, cap=None, star_row=True):
     logger.info('[RenkoST optimise] %s %s..%s: %d settings, %d rows, %d of %d legs priced, %d still to fetch', q['symbol'],
                 start, end, tried, len(out), len(priced), len(keys), len(pending))
     try:
+        top5 = ras.best(out)
         keep = [{**{k: v for k, v in r.items() if k != 'book'},
-                 'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in ras.best(out)]
+                 'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in top5]
         ras.save('real', q['symbol'], {'start': start, 'asked': q['asked'], 'end': end, 'lot': info['lot'], 'lots': lots, 'base': base,
-                                       'pending': sum(r['pending'] > 0 for r in keep), 'rows': keep})
+                                       'pending': sum(r['pending'] > 0 for r in keep), 'rows': keep}, [r['book'] for r in top5])
     except Exception as e:          # noqa: BLE001 — the board itself is fine
         logger.warning('[RenkoST optimise] %s not kept for All symbols: %s', q['symbol'], e)
     payload['meta']['requests'] = info['requests']
@@ -10805,17 +10806,25 @@ def _rs_all_symbols():
 
 
 def _rs_queue_run(fyers, symbols, indices, start, end):
-    """💰 Get real prices: the board of one symbol after another, until the day's requests are used, the market's hours or Stop."""
+    """💰 Get real prices: the board of one symbol after another, until ICICI refuses, the market's hours or Stop."""
     from trading_app.Backtest import renko_supertrend_engine as rse
-    from trading_app.service import cpr_option_service as cos, renko_all_symbols as ras
+    from trading_app.service import cpr_option_service as cos, icici_data_service as icici, renko_all_symbols as ras
     try:
         todo = ras.real_order(symbols, indices, start)
         _rs_queue.update(total=len(todo), done=0, note=None)
+        icici.reset_history_refusals()
+
+        def _left():
+            limit = ras.request_limit()
+            return 10 ** 6 if limit is None else limit - ras.used_today() - _rs_queue['spent']
 
         def _why():
-            left = ras.DAILY_REQUESTS - ras.used_today() - _rs_queue['spent']
+            refused = icici.history_refused()
             return ('Stopped' if _rs_queue['stop'] else 'Paused for market hours: continue after 15:45' if ras.in_market() else
-                    f"Today's {ras.DAILY_REQUESTS:,} ICICI requests are used: continue tomorrow" if left < 50 else None)
+                    "ICICI's own limit for today is reached: continue tomorrow" if refused == 'day' else
+                    'ICICI is not answering: check its login, then press again' if refused else
+                    f'Paused: {ras.MORNING_REQUESTS:,} requests are used before the market opens, the rest is kept for the live algos. '
+                    'Continue after 15:45' if _left() < 50 else None)
         for symbol in todo:
             why = _why()
             if why:
@@ -10832,11 +10841,11 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
                 elif total:
                     unit = f'{unit} {done:,} / {total:,}'
                 _rs_queue['step'] = unit
-                if _rs_queue['stop'] or ras.in_market():
+                if _rs_queue['stop'] or ras.in_market() or icici.history_refused() or _left() < 1:
                     raise _RsQueueStop()
             q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': end, 'asked': start, 'timeframe': '5minute',
                  'params': dict(rse.DEFAULTS), 'lots': 1, 'sl_pct': 0.0, 'be_pct': 0.0, 'lock_pct': 0.0, 'fyers': fyers, 'live': live}
-            cap = min(_RS_STOCK_REQUESTS, ras.DAILY_REQUESTS - ras.used_today())
+            cap = min(_RS_STOCK_REQUESTS, _left())
             try:
                 got = _rs_board(q, _progress, top=ras.TOP, cap=cap, star_row=False)
                 _rs_queue['spent'] = got['meta']['requests']
@@ -10848,7 +10857,7 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
                 ras.spend(_rs_queue['spent'])
                 _rs_queue['spent'] = 0
             _rs_queue['done'] += 1
-        _rs_queue['note'] = 'Every symbol has been run once: press again for the ones with prices still to fetch'
+        _rs_queue['note'] = _why() or 'Every symbol has been run once: press again for the ones with prices still to fetch'
     except Exception as e:
         logger.error('[RenkoST all] failed: %s', e, exc_info=True)
         _rs_queue['note'] = f'Failed: {e}'
@@ -10860,7 +10869,7 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
 @csrf.exempt
 @require_user_auth
 def renko_supertrend_all_symbols_api():
-    """🏆 All symbols. GET: every symbol with its best 5 rows, the two jobs' progress.
+    """🏆 All symbols. GET: every symbol with its best 5 rows, the two jobs' progress; ?books=ABB,OIL: those rows' trades.
     POST {action}: 'scan' (estimates, those older than a week; again=true: all) | 'stop_scan' | 'real' (real prices) | 'stop_real'."""
     auth_error = check_auth()
     if auth_error:
@@ -10872,6 +10881,9 @@ def renko_supertrend_all_symbols_api():
     except FileNotFoundError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     symbols = indices + stocks
+    if request.method == 'GET' and request.args.get('books'):
+        asked = set(request.args['books'].split(','))
+        return jsonify({'success': True, 'books': ras.books([s for s in symbols if s in asked])})
     if request.method == 'POST':
         body = request.get_json(silent=True) or {}
         action, end = body.get('action'), datetime.now().strftime('%Y-%m-%d')
@@ -10899,7 +10911,7 @@ def renko_supertrend_all_symbols_api():
         except ValueError as e:
             return jsonify({'success': False, 'error': str(e)}), 400
     return jsonify({'success': True, 'symbols': ras.results(symbols), 'indices': indices, 'scan': ras.scan_status(),
-                    'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent'], 'daily': ras.DAILY_REQUESTS}, 'in_market': ras.in_market()})
+                    'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent'], 'daily': ras.request_limit()}, 'in_market': ras.in_market()})
 
 
 # ── 📊 RSI VWAP Logic (⛏️ Mine, 2026-12-09) ─────────────────────────────────────

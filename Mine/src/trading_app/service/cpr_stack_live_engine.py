@@ -98,6 +98,9 @@ class View:
         self.day = self.now.strftime('%Y-%m-%d')
         base = base[base.index < self.now.normalize()]
         m = pd.concat([base, today]) if len(today) else base
+        # The store keeps 15:30-15:39 of the days before; Prep drops those candles, so `closed` must not count them
+        # (2026-12-21: it did, and every 5-minute strategy crashed on an index past the end).
+        m = m[m.index.hour * 60 + m.index.minute < SESSION[1]]
         bars = candles(m, self.bar)
         nowm = self.now.hour * 60 + self.now.minute
         start = bars.index.hour * 60 + bars.index.minute

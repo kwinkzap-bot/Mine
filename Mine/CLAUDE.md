@@ -1760,7 +1760,14 @@ selection since the same day** (the user: "make this default"; the two `selected
   **≈ estimate**: `scripts/renko_scan.py`, its own process (6 workers, nice 10, saved candles only, no broker or request, ~3 h for 216 symbols): option points = 0.42 × the symbol's,
   never below −25 % of a guessed premium. A rough ranking, not a result: NIFTY #1 read ≈ ₹2.19 L against ₹3.60 L in BACKTEST. ▶ Scan skips symbols scanned in the last 7 days (Shift-click: all).
   **Real prices**: every Find Best Params saves its best 5 (`_rs_board`), and 💰 Get real prices runs the boards one by one inside the app (indices, then best estimate first; 5 rows a
-  timeframe; ≤ 900 requests a symbol, index too, 3,000 a day, `ras.DAILY_REQUESTS`; never-run symbols before unfinished ones). The popup shows the step and requests as they go; Stop or 08:30 ends it inside a symbol (`_RsQueueStop`, 2026-12-21: it once ran a whole index silently). All stocks take weeks. Neither job runs on weekdays 08:30-15:45. A restart ends 💰 (press it again), not the scan.
+  timeframe; ≤ 900 requests a symbol, index too; no daily limit of ours since 2026-12-21, the user's ask: it ends when ICICI refuses, `icici.history_refused`; only midnight-08:30 before a session is capped, `ras.MORNING_REQUESTS` 3,000, for the live algos' fallback; never-run symbols before unfinished ones). The popup shows the step and requests as they go; Stop or 08:30 ends it inside a symbol (`_RsQueueStop`, 2026-12-21: it once ran a whole index silently). All stocks take weeks. Neither job runs on weekdays 08:30-15:45. A restart ends 💰 (press it again), not the scan.
+  **Tick boxes + one book (2026-12-21, the user)**: every row starts ticked (header box = the whole list, one a symbol, one a row); above the list the ticked rows the filters show, merged:
+  the 🧩 popups' own `BtCombinedCapital` + `BtCombinedReport` (new `maxLines`: the chart draws its 10 biggest rows). Trades are filed apart, `.cache/renko_scan/books/<est|real>/` (36 MB), by `ras.save(…, books)`,
+  read with `GET …/all?books=ABB,OIL` and used only when their `at` is the result's; a real result without them is run again by 💰. `scripts/renko_scan.py books` adds missing estimated ones (~2 min).
+  All rows ticked = 5 near-alike rows a symbol, ~290 positions open at once, 9 in 10 of them estimates: not a book to trade.
+  **⚡ Optimize there (2026-12-21, the user: "one stock only one checkbox")**: `BtCombSearch` over every profitable row the list shows (its filters and Slippage apply, ticks do not) with `group` = the symbol, a new
+  option: a set never holds two rows of one group (no `group` = the search as before, answers identical). Best 5 of 🏆 All-round (`BtAllRound`, moved out of `groupCombined`), 🎯, ⭐, 💰, 🗓; 🏆 #1 is ticked (`on`), kept in
+  `BtCache` as `renkoall|v1`. 1,050 rows, 28 s. A short history (real stock prices start 2024+) keeps every month positive more easily, so 🏆 leans to few-symbol sets. Test: `test_combined_search_groups.py`.
   `rse._supertrend` is the shared SuperTrend on plain floats, number for number (a test): the search takes ~40 % less CPU.
 
 Tests: `tests/test_renko_supertrend_engine.py`, `tests/test_renko_all_symbols.py`.
@@ -1899,6 +1906,11 @@ of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the
   `_THIN_SECS` (12 s) let the look go ahead on it. **Live changed the same evening (the user: "Yes, change live")**: a last look
   re-reads (every `_RETRY_SECS`) until the 15:27 minute is in and takes a thin feed only after `_LAST_LOOK_THIN_SECS` (90 s, 15:29:30);
   other candles keep 12 s (`_thin_after`). INDHOTEL itself exits on the next morning's read of the final close.
+* **2026-12-21: no 5-minute strategy traded all day (18 paper trades missed).** `eng.View` counted the store's 15:30-15:39 minutes of earlier days as
+  candles that `Prep` had dropped since the 18 Dec fix, so `newest()` crashed on the first 5-minute row and everything after it in the pass was skipped. `View` now
+  drops them first; each strategy, position and step runs in its own `_guard` (one failure no longer stops the rest), which alerts once a day (`_failed`; the test
+  replay re-raises). Also: a stop only the final close shows is now sold at the next open, not 10:15 (the last look's `looked` mark blocked the morning read).
+  Replayed after: all 18 trades at the backtest's minutes.
 Tests: `tests/test_stock_option_algo.py`, `tests/test_stock_option_compare.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)

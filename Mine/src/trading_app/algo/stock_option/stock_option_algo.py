@@ -31,6 +31,7 @@ import threading
 import time as _time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -275,6 +276,19 @@ class StockOptionAlgo:
             self._alerted[once] = today
         self._note(f'{title}: {summary}' if summary else title)
         self._send_alert(category, title, summary)
+
+    @contextmanager
+    def _guard(self, what: str):
+        """One strategy, position or step that breaks must not stop the ones after it. 2026-12-21: a crash on the first
+        5-minute stock ended every pass there, all day, with only a log line to say so."""
+        try:
+            yield
+        except Exception as e:
+            self._failed(what, e)
+
+    def _failed(self, what: str, e: Exception) -> None:
+        logger.error(f'[StockOption] {what} failed: {e}', exc_info=True)
+        self._alert('stock_option_failed', f'Stock Option: {what} failed', f'{e}. The others go on; check the log', once=f'fail-{what}')
 
     def _send_alert(self, category: str, title: str, summary: str) -> None:
         try:
@@ -599,7 +613,7 @@ class StockOptionAlgo:
                 try:
                     wait = self.tick(now)
                 except Exception as e:
-                    logger.error(f'[StockOption] tick failed: {e}', exc_info=True)
+                    self._failed('a pass', e)
                 self._stop_event.wait(wait)
         finally:
             if _instances.get(self.username) is self:
@@ -615,10 +629,14 @@ class StockOptionAlgo:
             self.state['day'] = day = {'date': today, 'taken': {}, 'seen': {}, 'busy': {}, 'notes': {}}
             self._base.clear(); self._why.clear(); self._prepared.clear(); self._prep_failed.clear()
         if not self._stop_event.is_set() and _OPEN <= (now.hour, now.minute, now.second) and (now.hour, now.minute) < _CLOSE:
-            self._watch(now)
-            self._at_candles(now)
-            self._rolls(self._clock())
-            self._reconcile()
+            with self._guard('watching prices'):
+                self._watch(now)
+            with self._guard('reading candles'):
+                self._at_candles(now)
+            with self._guard('rolling expiries'):
+                self._rolls(self._clock())
+            with self._guard('checking the broker'):
+                self._reconcile()
             self.state['updated'] = now.strftime('%H:%M:%S')
         if self._prepare_one(now):
             return 0.1
@@ -650,6 +668,7 @@ class StockOptionAlgo:
                 continue
             try:
                 base = self._load_base(symbol, today)
+                whys = {r['id']: eng.qualifies(base, today, r) for r in rows}
             except Exception as e:
                 self._prep_failed[symbol] = (tries + 1, _time.time())
                 for r in rows:
@@ -657,8 +676,7 @@ class StockOptionAlgo:
                 if tries == 2:
                     self._alert('stock_option_failed', f'Stock Option: no candles for {symbol}', f'{e}. Asked again every few minutes', once=f'base-{symbol}')
                 return True
-            for r in rows:
-                self._why[r['id']] = eng.qualifies(base, today, r)
+            self._why.update(whys)
             keep = any(self._why[r['id']] is None for r in rows) or any(p['symbol'] == symbol for p in self.state['positions'].values())
             if keep:
                 self._base[symbol] = base
@@ -691,35 +709,36 @@ class StockOptionAlgo:
                         'targets are not being watched: is Kite logged in?', once='no-prices')
         hm = now.strftime('%H:%M')
         for pid, p in list(positions.items()):
-            p['spot'] = px.get(self._spot_key(p['symbol']), p.get('spot'))
-            p['mark'] = px.get(self._opt_key(p['symbol'], p['tsym']), p.get('mark'))
-            if p.get('entering'):
-                p['entering'] = False
-                self._alert('stock_option_failed', f"{p['set_name']}: restarted while entering {p['symbol']}",
-                            'what the broker says was filled is managed. CHECK THE BROKER')
-                for a in p['accounts'].values():
-                    self._resolve(a)
-                p['entry_premium'] = self._avg(list(p['accounts'].values()), 'BUY', p['tsym'])
-            if not p.get('exit') and not p.get('rolling') and self._drop_empty(pid, p, now):
-                continue
-            if p.get('exit'):
-                self._finish_exit(pid, p, now)
-                continue
-            fresh = px.get(self._spot_key(p['symbol']))
-            reason = None
-            if pid in self._manual:
-                reason = 'Manual'
-            elif date.fromisoformat(p['expiry']) < now.date():
-                reason = 'Expired unattended'
-            elif not p['positional'] and p['entry_time'][:10] < now.date().isoformat():
-                reason = 'Square-off (late)'
-            elif p['target'] and fresh and (fresh >= p['target'] if p['side'] == 'BUY' else fresh <= p['target']):
-                reason = 'Target'
-            elif not p['positional'] and hm >= p['params']['square_off']:
-                # the candle that closes at the square-off time is the last one the stop is read on, at the same price
-                reason = f"Square-off {p['params']['square_off']}"
-            if reason:
-                self._begin_exit(pid, p, reason, now)
+            with self._guard(f"watching {p['symbol']} ({p['set_name']})"):
+                p['spot'] = px.get(self._spot_key(p['symbol']), p.get('spot'))
+                p['mark'] = px.get(self._opt_key(p['symbol'], p['tsym']), p.get('mark'))
+                if p.get('entering'):
+                    p['entering'] = False
+                    self._alert('stock_option_failed', f"{p['set_name']}: restarted while entering {p['symbol']}",
+                                'what the broker says was filled is managed. CHECK THE BROKER')
+                    for a in p['accounts'].values():
+                        self._resolve(a)
+                    p['entry_premium'] = self._avg(list(p['accounts'].values()), 'BUY', p['tsym'])
+                if not p.get('exit') and not p.get('rolling') and self._drop_empty(pid, p, now):
+                    continue
+                if p.get('exit'):
+                    self._finish_exit(pid, p, now)
+                    continue
+                fresh = px.get(self._spot_key(p['symbol']))
+                reason = None
+                if pid in self._manual:
+                    reason = 'Manual'
+                elif date.fromisoformat(p['expiry']) < now.date():
+                    reason = 'Expired unattended'
+                elif not p['positional'] and p['entry_time'][:10] < now.date().isoformat():
+                    reason = 'Square-off (late)'
+                elif p['target'] and fresh and (fresh >= p['target'] if p['side'] == 'BUY' else fresh <= p['target']):
+                    reason = 'Target'
+                elif not p['positional'] and hm >= p['params']['square_off']:
+                    # the candle that closes at the square-off time is the last one the stop is read on, at the same price
+                    reason = f"Square-off {p['params']['square_off']}"
+                if reason:
+                    self._begin_exit(pid, p, reason, now)
 
     # ── every closed candle: stops first, then entries ──────────────────
 
@@ -752,7 +771,7 @@ class StockOptionAlgo:
                 key, age = (last.normalize() + timedelta(minutes=eng.SESSION[0] + n // bar * bar)).strftime('%Y-%m-%d %H:%M'), 99
             else:
                 key = k.strftime('%Y-%m-%d %H:%M')
-            if age >= _FEED_SECS and p['checked'] < key and p.get('looked') != key:
+            if age >= _FEED_SECS and p['checked'] < key and (k is None or p.get('looked') != key):   # the last look does not count the next morning
                 due_pos.append((pid, p, key, k is not None))
         # A target a 1-hour trade touched and left between two polls: its minutes are read every 5 minutes, not every hour.
         k5, age5 = self._newest_closed('5minute', now)
@@ -789,48 +808,51 @@ class StockOptionAlgo:
             return views[(symbol, timeframe)]
 
         for pid, p, key, live in due_pos:
-            if live and p['symbol'] not in got:
-                continue
-            v = view(p['symbol'], p['timeframe'])
-            k = v.closed - 1
-            age = self._newest_closed(p['timeframe'], now)[1]
-            if live and (v.newest() is None or v.start(k) != key or not (v.complete(k, got[p['symbol']]) or age >= _thin_after(v))):
-                if age > 90:
-                    self._alert('stock_option_failed', f"Stock Option: no candles for {p['symbol']}", 'its stop is not being read; asked again', once=f"feed-{p['symbol']}")
-                continue
-            hit = v.stop_candle(p['params'], p['side'], max(p['entry_candle'], p['checked']))
-            at = v.target_minute(p['side'], p['target'], p['target_from'])
-            p['line'] = v.line_now(p['params'])
-            if v.last_look:
-                p['looked'] = key                                  # read again on its final close tomorrow
-            else:
-                p['checked'] = key
-            stop_at = v.start(hit) if hit is not None else None
-            if at and (stop_at is None or at < (datetime.strptime(stop_at, '%Y-%m-%d %H:%M') + timedelta(minutes=v.bar)).strftime('%Y-%m-%d %H:%M')):
-                self._begin_exit(pid, p, 'Target', now, key)
-            elif stop_at:
-                self._begin_exit(pid, p, 'ST stop', now, stop_at)
+            with self._guard(f"the stop of {p['symbol']} ({p['set_name']})"):
+                if live and p['symbol'] not in got:
+                    continue
+                v = view(p['symbol'], p['timeframe'])
+                k = v.closed - 1
+                age = self._newest_closed(p['timeframe'], now)[1]
+                if live and (v.newest() is None or v.start(k) != key or not (v.complete(k, got[p['symbol']]) or age >= _thin_after(v))):
+                    if age > 90:
+                        self._alert('stock_option_failed', f"Stock Option: no candles for {p['symbol']}", 'its stop is not being read; asked again', once=f"feed-{p['symbol']}")
+                    continue
+                hit = v.stop_candle(p['params'], p['side'], max(p['entry_candle'], p['checked']))
+                at = v.target_minute(p['side'], p['target'], p['target_from'])
+                p['line'] = v.line_now(p['params'])
+                if v.last_look:
+                    p['looked'] = key                                  # read again on its final close tomorrow
+                else:
+                    p['checked'] = key
+                stop_at = v.start(hit) if hit is not None else None
+                if at and (stop_at is None or at < (datetime.strptime(stop_at, '%Y-%m-%d %H:%M') + timedelta(minutes=v.bar)).strftime('%Y-%m-%d %H:%M')):
+                    self._begin_exit(pid, p, 'Target', now, key)
+                elif stop_at:
+                    self._begin_exit(pid, p, 'ST stop', now, stop_at)
         for pid, p, key in sweep:
-            if p['symbol'] not in got or p.get('exit') or pid not in self.state['positions']:
-                continue
-            p['swept'] = key
-            m = got[p['symbol']]
-            m = m[m.index >= p['target_from']]
-            if len(m) and (m['high'].max() >= p['target'] if p['side'] == 'BUY' else m['low'].min() <= p['target']):
-                self._begin_exit(pid, p, 'Target', now)
+            with self._guard(f"the target of {p['symbol']} ({p['set_name']})"):
+                if p['symbol'] not in got or p.get('exit') or pid not in self.state['positions']:
+                    continue
+                p['swept'] = key
+                m = got[p['symbol']]
+                m = m[m.index >= p['target_from']]
+                if len(m) and (m['high'].max() >= p['target'] if p['side'] == 'BUY' else m['low'].min() <= p['target']):
+                    self._begin_exit(pid, p, 'Target', now)
         for r, key, age in due_rows:
-            if r['symbol'] not in got:
-                continue
-            v = view(r['symbol'], r['timeframe'])
-            k = v.newest()
-            if k is None or v.start(k) != key or not (v.complete(k, got[r['symbol']]) or age >= _thin_after(v)):
-                continue
-            day['seen'][r['id']] = key
-            if day['busy'].get(r['id'], '') >= key:                # the candle its last trade ended on
-                continue
-            sig = v.entry(eng.params_of(r), k)
-            if sig:
-                self._enter(r, sig, self._clock())
+            with self._guard(f"{r['symbol']} {r['timeframe']} ({r['set_name']})"):
+                if r['symbol'] not in got:
+                    continue
+                v = view(r['symbol'], r['timeframe'])
+                k = v.newest()
+                if k is None or v.start(k) != key or not (v.complete(k, got[r['symbol']]) or age >= _thin_after(v)):
+                    continue
+                day['seen'][r['id']] = key
+                if day['busy'].get(r['id'], '') >= key:                # the candle its last trade ended on
+                    continue
+                sig = v.entry(eng.params_of(r), k)
+                if sig:
+                    self._enter(r, sig, self._clock())
         self._save_state()
 
     def _read(self, symbols: List[str], now: datetime) -> Dict[str, Any]:

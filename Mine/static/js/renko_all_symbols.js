@@ -1,12 +1,21 @@
 // 🏆 All symbols on /backtest's Renko SuperTrend: the best 5 settings of every symbol in the list.
 // ≈ rows are estimates from the stock's own candles (scripts/renko_scan.py); REAL rows are priced on the option's candles,
 // saved by every Find Best Params and by 💰 Get real prices. Server: service/renko_all_symbols.py.
+// Above the list: the ticked rows as one book (every row starts ticked), the 🧩 Combined popups' own 💰 panel and report.
 (function () {
     const URL_ = '/api/backtest/renko-supertrend/all';
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
     const sgn = v => v == null ? '—' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+₹' : '−₹'}${R(v)}</span>`;
     let data = null, timer = null, shown = [];
+    const off = new Set();                      // unticked rows (rowKey); a new row starts ticked
+    let on = null;                              // after ⚡ Optimize: the ticked rows; a new row starts unticked
+    const ticked = k => on ? on.has(k) : !off.has(k);
+    const tick = (k, yes) => { if (on) on[yes ? 'add' : 'delete'](k); else off[yes ? 'delete' : 'add'](k); };
+    let first = null;                           // the symbols of the ⚡ set last ticked: the list starts with them
+    let opt = null, optBusy = '';               // the last ⚡ Optimize: { front, allRound, note, … }; its progress line
+    const trades = new Map();                   // symbol → { at, rows: each row's trades | null (not saved) }
+    let report = null, book = [], groups = [], bookNote = '', bookTimer = null, drawn = '', loading = null, folded = false, capMore = false;
 
     const CSS = `
 #rsAllModal{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
@@ -17,24 +26,30 @@
 #rsAllModal .ra-sub{opacity:.75;margin-top:3px;line-height:1.45}
 #rsAllModal .ra-x{margin-left:auto;border:1px solid var(--oip-border,#e5e7eb);background:transparent;color:inherit;border-radius:50%;width:30px;height:30px;cursor:pointer;flex:none}
 #rsAllModal .ra-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 18px 10px;border-bottom:1px solid var(--oip-border,#e5e7eb)}
-#rsAllModal .ra-bar button,#rsAllModal .ra-bar select,#rsAllModal .ra-bar input{height:30px;border:1px solid var(--oip-border,#e5e7eb);border-radius:7px;background:transparent;color:inherit;
+#rsAllModal .ra-bar button,#rsAllModal .ra-bar select,#rsAllModal .ra-bar input:not([type=checkbox]){height:30px;border:1px solid var(--oip-border,#e5e7eb);border-radius:7px;background:transparent;color:inherit;
   font:inherit;padding:0 10px}
 #rsAllModal .ra-bar select option{color:#111}
 #rsAllModal .ra-bar button{cursor:pointer;font-weight:600}
 #rsAllModal .ra-bar button:disabled{opacity:.45;cursor:default}
 #rsAllModal .ra-job{flex-basis:100%;opacity:.85}
 #rsAllModal .ra-body{flex:1;overflow:auto;padding:0 18px 16px}
-#rsAllModal table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
-#rsAllModal th{position:sticky;top:0;background:var(--oip-bg,#fff);z-index:1;text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:9px 8px;
+#rsAllModal .ra-list>table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
+#rsAllModal .ra-list>table>thead th{position:sticky;top:0;background:var(--oip-bg,#fff);z-index:1;text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:9px 8px;
   border-bottom:1px solid var(--oip-border,#e5e7eb)}
-#rsAllModal td{padding:6px 6px;border-bottom:1px solid var(--oip-border-sub,rgba(0,0,0,.06))}
-#rsAllModal .r{text-align:right}
-#rsAllModal tr.ra-sym td{background:rgba(59,130,246,.08);font-weight:700;padding:7px 8px}
+#rsAllModal .ra-list>table td{padding:6px 6px;border-bottom:1px solid var(--oip-border-sub,rgba(0,0,0,.06))}
+#rsAllModal .r,#rsAllModal .ra-list>table>thead th.r{text-align:right}
+#rsAllModal .ra-list>table tr.ra-sym td{background:rgba(59,130,246,.08);font-weight:700;padding:7px 8px}
 #rsAllModal tr.ra-sym small{font-weight:500;opacity:.75;margin-left:8px}
 #rsAllModal .ra-tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:5px;font-size:10.5px;font-weight:700;border:1px solid currentColor}
 #rsAllModal .ra-tag.est{color:#b45309}#rsAllModal .ra-tag.real{color:var(--oip-green,#16a34a)}
 #rsAllModal .ra-use{border:1px solid var(--oip-border,#e5e7eb);border-radius:6px;background:transparent;color:inherit;font-size:11px;font-weight:600;padding:3px 10px;cursor:pointer}
 #rsAllModal .pos{color:var(--oip-green,#16a34a)}#rsAllModal .neg{color:var(--oip-red,#dc2626)}
+#rsAllModal .ra-body .bc-tbl,#rsAllModal .ra-body .bc-heat{white-space:normal}
+#rsAllModal .ra-sec{display:flex;align-items:center;gap:10px;padding:10px 0 8px;font-weight:700;font-size:13px}
+#rsAllModal .ra-sec button{border:1px solid var(--oip-border,#e5e7eb);border-radius:6px;background:transparent;color:inherit;font-size:11.5px;font-weight:600;padding:3px 10px;cursor:pointer}
+#rsAllModal .ra-sec small{font-weight:500;opacity:.8}
+#rsAllModal input[type=checkbox]{width:14px;height:14px;margin:0;cursor:pointer;vertical-align:middle}
+#rsAllModal tr.ra-off td:not(:first-child){opacity:.5}
 #rsAllModal .ra-none{padding:40px;text-align:center;opacity:.7}`;
 
     const yearly = (r, s) => {
@@ -56,12 +71,210 @@
             list.forEach(s => { s.rows.sort((a, b) => val(b, s) - val(a, s)); s.top = val(s.rows[0], s); });
             list.sort((a, b) => b.top - a.top);
         } else list.sort((a, b) => a.symbol.localeCompare(b.symbol));
+        if (first) list.sort((a, b) => first.has(b.symbol) - first.has(a.symbol));      // the ⚡ set's symbols on top
         return list;
     }
 
     function filters(r) {
         return [r.day_range && 'beyond yesterday', +r.max_adx && `ADX < ${r.max_adx}`, r.fresh && 'skip stretched', +r.exit_bricks && `exit ${r.exit_bricks} bricks`,
                 +r.target_bricks && `target ${r.target_bricks} bricks`].filter(Boolean).join(' · ') || '—';
+    }
+
+    const SETS = ['timeframe', 'brick', 'st_period', 'st_mult', 'entry_rule', 'direction', 'day_range', 'max_adx', 'fresh', 'max_trades', 'exit_bricks', 'target_bricks',
+        'shift', 'sl_pct', 'be_pct', 'lock_pct'];
+    const rowKey = (s, r) => s.symbol + '|' + SETS.map(k => r[k]).join('|');
+    const COLORS = ['#b91c1c', '#16a34a', '#6b21a8', '#2563eb', '#d97706', '#0f766e', '#db2777', '#4b5563', '#65a30d', '#0891b2'];
+
+    // ── The ticked rows as one book ──────────────────────────────────────────────────────────────────
+    const stale = () => data.symbols.filter(s => (s.rows || []).length && trades.get(s.symbol)?.at !== s.at);
+
+    async function fetchTrades() {
+        if (loading) return;
+        const want = stale();
+        if (!want.length) return;
+        loading = { done: 0, total: want.length };
+        try {
+            for (let i = 0; i < want.length && $('rsAllModal'); i += 24) {
+                const part = want.slice(i, i + 24);
+                const r = await fetch(URL_ + '?books=' + encodeURIComponent(part.map(s => s.symbol).join(','))).then(x => x.json());
+                if (!r.success || !r.books) throw new Error(r.error || 'restart the app to load the trades');
+                part.forEach(s => trades.set(s.symbol, { at: s.at, rows: unpack(s, r.books[s.symbol]) }));
+                loading.done = Math.min(want.length, i + 24);
+                bookBar();
+            }
+        } catch (e) { bookNote = 'Could not load the trades: ' + e.message; loading = null; bookBar(); return; }
+        loading = null;
+        drawBook();
+    }
+
+    // A saved trade → a row of BtCombinedReport / BtCombinedCapital.
+    function unpack(s, b) {
+        if (!b) return null;
+        const brok = window.BtBrokerage(s.lots || 1);
+        return s.rows.map((r, n) => (b.rows[n] || []).map(([entry, out, side, strike, ep, xp, why, gross]) => ({
+            symbol: s.symbol, side: side === 'C' ? 'CE' : 'PE', strike: strike ?? (s.real ? null : '≈'), entry, exit: entry.slice(0, 11) + out, ep, xp, prem: ep,
+            lots: s.lots || 1, lotSize: s.lot, reason: b.reasons[why], gross, brok, nb: gross - brok })));
+    }
+
+    function drawBook(force) {
+        if (!$('raBook') || !data) return;
+        const slip = window.BtSlip(), list = view(), rows = [];
+        list.forEach(s => s.rows.forEach(r => { if (ticked(rowKey(s, r))) rows.push([s, r]); }));
+        rows.sort((a, b) => rowKey(...a) < rowKey(...b) ? -1 : 1);        // trades of one minute keep this order, as in ⚡ Optimize: the same drawdown
+        const sig = rows.map(([s, r]) => rowKey(s, r) + s.at).sort().join('~') + slip + [...trades.values()].length;
+        if (loading) { bookBar(); return; }
+        if (sig === drawn && !force) { bookBar(); return; }
+        drawn = sig;
+        groups = []; book = [];
+        let none = 0, est = 0;
+        const caps = [];
+        rows.forEach(([s, r]) => {
+            const src = data.symbols.find(x => x.symbol === s.symbol), n = src.rows.indexOf(r), t = trades.get(s.symbol)?.rows?.[n];
+            if (!t) { none++; return; }
+            if (!t.length) return;
+            const id = rowKey(s, r), g = { id, name: `${s.real ? '' : '≈ '}${s.symbol} #${n + 1} · ${r.timeframe === '3minute' ? '3m' : '5m'} ${r.brick} % ${r.st_period}/${r.st_mult}`, color: COLORS[groups.length % COLORS.length] };
+            if (!s.real) est++;
+            groups.push(g);
+            t.forEach(x => { x.sid = id; x.sname = g.name; x.color = g.color; x.slip = slip; x.net = x.nb - slip; book.push(x); });
+            caps.push({ name: g.name, color: g.color, rows: t });
+        });
+        book.sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
+        bookNote = [est ? `${est} of ${groups.length} rows are estimates (≈)` : '', none ? `${none} ticked row${none > 1 ? 's have' : ' has'} no saved trades and ${none > 1 ? 'are' : 'is'} not counted` : '',
+            on && [...on].some(k => !data.symbols.some(s => (s.rows || []).some(r => rowKey(s, r) === k))) ? 'a row of the ⚡ set has new prices since: press ⚡ Optimize again' : ''].filter(Boolean).join(' · ');
+        bookBar();
+        if (folded) { drawn = ''; return; }
+        const cap = $('raCap'), ends = rows.map(([s]) => s.end).sort();
+        cap.style.display = caps.length ? '' : 'none';
+        window.BtCombinedCapital(cap, caps, { from: book[0]?.entry.slice(0, 10), to: ends[ends.length - 1] });
+        const cards = cap.querySelector('.bc-cards');
+        if (cards) {
+            const more = document.createElement('details');
+            more.open = capMore;
+            more.innerHTML = '<summary style="cursor:pointer">How this is worked out, and trades a day</summary>';
+            while (cards.nextSibling) more.appendChild(cards.nextSibling);
+            more.addEventListener('toggle', () => { capMore = more.open; });
+            cap.appendChild(more);
+        }
+        report.resetPage();
+        report.paint();
+    }
+
+    function bookBar() {
+        if (!$('raBookInfo')) return;
+        const n = groups.length;
+        $('raBookInfo').textContent = loading ? `Loading the trades: ${loading.done} of ${loading.total} symbols…` : `${n.toLocaleString('en-IN')} row${n === 1 ? '' : 's'} ticked, 1 lot each${bookNote ? ' · ' + bookNote : ''}`;
+        $('raFold').textContent = folded ? '▸ Show the figures' : '▾ Hide the figures';
+        $('raBookIn').style.display = folded ? 'none' : '';
+    }
+
+    // Ticking several boxes redraws once.
+    function redraw() {
+        clearTimeout(bookTimer);
+        if ($('raBookInfo') && !loading) $('raBookInfo').textContent = 'Working out the ticked rows…';
+        bookTimer = setTimeout(() => drawBook(), 350);
+    }
+
+    function ticks() {
+        const all = $('raAll');
+        if (!all) return;
+        const on = shown.filter(([s, r]) => ticked(rowKey(s, r))).length;
+        all.checked = on === shown.length && on > 0;
+        all.indeterminate = on > 0 && on < shown.length;
+        $('raList').querySelectorAll('.ra-tick-sym').forEach(b => {
+            const mine = shown.filter(([s]) => s.symbol === b.dataset.s), k = mine.filter(([s, r]) => ticked(rowKey(s, r))).length;
+            b.checked = k === mine.length; b.indeterminate = k > 0 && k < mine.length;
+        });
+        $('raList').querySelectorAll('.ra-tick').forEach(b => {
+            const [s, r] = shown[+b.dataset.i], on1 = ticked(rowKey(s, r));
+            b.checked = on1; b.closest('tr').classList.toggle('ra-off', !on1);
+        });
+    }
+
+    function onTick(e) {
+        const b = e.target;
+        let which = null;
+        if (b.id === 'raAll') which = shown;
+        else if (b.classList.contains('ra-tick-sym')) which = shown.filter(([s]) => s.symbol === b.dataset.s);
+        else if (b.classList.contains('ra-tick')) which = [shown[+b.dataset.i]];
+        if (!which) return;
+        which.forEach(([s, r]) => tick(rowKey(s, r), b.checked));
+        ticks();
+        paintOpt();
+        redraw();
+    }
+
+    // ── ⚡ Optimize (2026-12-21, the user): the best sets of the rows the list shows, at most ONE row a symbol ─────────────────
+    const PICKS = [
+        ['🏆 All-round', 'every month positive first, then high net, low capital, low DD, high return a year, small worst trade, high win %, fewer trades', null],
+        ['🎯 Balanced', 'net, drawdown, win % and months positive, equal weight', (a, b) => b.bal - a.bal],
+        ['⭐ Best score', 'net ÷ max DD × win % ÷ 50', (a, b) => b.sc - a.sc],
+        ['💰 Highest net', 'net ₹', (a, b) => b.net - a.net],
+        ['🗓 Most months +', 'share of months positive, then score', (a, b) => b.upPct - a.upPct || b.sc - a.sc],
+    ];
+    const say = t => { optBusy = t; if ($('raOptNote')) $('raOptNote').textContent = t; if ($('raOpt')) { $('raOpt').disabled = !!t; $('raOpt').textContent = t ? '⚡ Searching…' : '⚡ Optimize'; } };
+
+    async function optimize() {
+        if (optBusy) return;
+        if (loading) { window.showNotification('The trades are still loading', 'warning'); return; }
+        const slip = window.BtSlip(), cand = [];
+        let lost = 0;
+        view().forEach(s => s.rows.forEach(r => {
+            const src = data.symbols.find(x => x.symbol === s.symbol), t = trades.get(s.symbol)?.rows?.[src.rows.indexOf(r)];
+            if (!t?.length) return;
+            const list = t.map(x => [x.entry, x.nb - slip]);
+            if (list.reduce((a, x) => a + x[1], 0) > 0) cand.push({ key: rowKey(s, r), group: s.symbol, real: s.real, end: s.end, first: t[0].entry.slice(0, 10), rows: t, trades: list });
+            else lost++;
+        }));
+        if (!cand.length) { window.showNotification('No profitable row in the list to combine', 'warning'); return; }
+        cand.sort((a, b) => a.key < b.key ? -1 : 1);
+        say(`Searching ${cand.length.toLocaleString('en-IN')} rows…`);
+        await new Promise(r => setTimeout(r, 30));
+        try {
+            let h1 = 0x811c9dc5, h2 = 5381;
+            const eat = t => { for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } };
+            cand.forEach(c => { eat(c.key); c.trades.forEach(x => eat(x[0] + x[1])); });
+            const key = `renkoall|v1|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`, hit = await window.BtCache.get(key);
+            const t0 = Date.now();
+            const res = hit ? hit.v : await window.BtCombSearch(cand, { minWin: 0, onProgress: (k, of) => say(`Searching ${cand.length.toLocaleString('en-IN')} rows, one a symbol at most… step ${k} of up to ${of} (${Math.round((Date.now() - t0) / 1000)} s)`) });
+            if (!hit) await window.BtCache.put(key, { front: res.front, evals: res.evals, exhaustive: res.exhaustive });
+            const need = window.BtCapitalNeeder(cand.map(c => c.rows)), worst = cand.map(c => c.trades.reduce((a, x) => Math.min(a, x[1]), Infinity));
+            const capOf = c => c.cap ?? (c.cap = need(c.idx));
+            const yearOf = c => window.BtYearReturn(c.net, capOf(c), c.from, c.to)?.x || 0;
+            const front = res.front.map(c => ({ ...c, win: c.wins / c.n * 100, sc: (c.dd > 0 ? c.net / c.dd : 1e9) * (c.wins / c.n) * 2, keys: c.idx.map(j => cand[j].key), names: c.idx.map(j => cand[j].group),
+                worst: Math.min(...c.idx.map(j => worst[j])), real: c.idx.reduce((t, j) => t + (cand[j].real ? cand[j].trades.length : 0), 0),
+                from: c.idx.map(j => cand[j].first).sort()[0], to: c.idx.map(j => cand[j].end).sort().pop() }));
+            if (!front.length) throw new Error('no profitable set found');
+            const bal = window.BtBalance(front);
+            front.forEach(c => { c.bal = bal(c); });
+            const ar = window.BtAllRound(front, capOf, yearOf, 0);
+            const sets = PICKS.map(([, , cmp]) => cmp ? [...front].sort(cmp).slice(0, 5) : ar.rows);
+            sets.flat().forEach(c => { c.yr = yearOf(c); });
+            opt = { sets, note: `${res.exhaustive ? 'Checked every combination' : `Searched ${res.evals.toLocaleString('en-IN')} combinations`} of ${cand.length.toLocaleString('en-IN')} profitable rows of ${new Set(cand.map(c => c.group)).size} symbols${lost ? ` (${lost} losing left out)` : ''}, never two rows of one symbol. ${front.length.toLocaleString('en-IN')} sets are not beaten on net, drawdown, win % and positive months together.${hit ? ' 💾 Search kept from ' + window.BtCache.stamp(hit.at) + '.' : ''}` };
+            say('');
+            tickSet(sets[0][0] || sets[1][0]);
+        } catch (e) { say(''); window.showNotification('Optimize failed: ' + e.message, 'error'); }
+    }
+
+    function tickSet(c) {
+        on = new Set(c.keys);
+        first = new Set(c.names);
+        if (!$('rsAllModal')) return;
+        paint();
+        paintOpt();
+        redraw();
+    }
+
+    function paintOpt() {
+        if (!$('raOptBox')) return;
+        if (!opt) { $('raOptBox').innerHTML = ''; return; }
+        const same = c => on && on.size === c.keys.length && c.keys.every(k => on.has(k));
+        const row = (c, p, i) => `<tr${same(c) ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}><td>#${i + 1}${same(c) ? ' ✔' : ''}</td><td title="${esc(c.names.join(', '))}" style="cursor:help">${c.keys.length}</td>`
+            + `<td title="${c.real} of ${c.n} trades have a real option price; the others are estimated">${Math.round(c.real / c.n * 100)} %</td><td>${c.n.toLocaleString('en-IN')}</td><td>${c.win.toFixed(1)}</td><td class="pos">₹${R(c.net)}</td><td class="neg">−₹${R(c.dd)}</td><td>${sgn(c.worst)}</td><td>₹${R(c.cap)}</td>`
+            + `<td>${Math.round(c.yr * 100).toLocaleString('en-IN')} %</td><td>${c.dd > 0 ? c.sc.toFixed(1) : '∞'}</td><td>${c.up}/${c.mo}</td><td>${c.bal.toFixed(0)}</td><td><button class="ra-use" data-set="${p},${i}">Tick these</button></td></tr>`;
+        $('raOptBox').innerHTML = `<details class="bc-cap"${$('raOptBox').querySelector('details')?.open === false ? '' : ' open'}><summary style="cursor:pointer;font-weight:700">⚡ Best sets, one row a symbol at most</summary><div style="opacity:.8;margin:6px 0">${esc(opt.note)}</div>
+<div class="bc-scroll"><table class="bc-tbl"><thead><tr><th></th><th title="Rows = symbols in the set; hover a count for their names">Symbols</th><th title="Share of the trades with a real option price. The rest are estimated: the lower this is, the less sure the row">Real price</th><th>Trades</th><th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th>Worst trade</th>
+<th title="Most premium open at once + the drawdown buffer">Capital ₹</th><th title="Net a year ÷ Capital ₹">Return a year</th><th title="Net ÷ max DD × win % ÷ 50">Score</th><th title="Months with a profit, of the months traded. Few months = a short history (real stock option prices often start in 2024 or later), which is easier to keep all positive">Months +</th><th>Balance</th><th></th></tr></thead><tbody>`
+            + PICKS.map(([name, how], p) => !opt.sets[p].length ? '' : `<tr><td colspan="14" style="font-weight:700;padding-top:10px">${name} <span style="font-weight:400;opacity:.65">— ${how}</span></td></tr>` + opt.sets[p].map((c, i) => row(c, p, i)).join('')).join('') + '</tbody></table></div></details>';
     }
 
     function paint() {
@@ -75,24 +288,25 @@
         $('raReal').disabled = (real.running && real.stop) || (!real.running && data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done`);
-        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} of ${real.daily.toLocaleString('en-IN')} ICICI requests used today`);
+        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')}${real.daily ? ' of ' + real.daily.toLocaleString('en-IN') : ''} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Both run outside market hours only (weekdays after 15:45)');
         $('raJob').textContent = jobs.join(' · ');
         const list = view();
         shown = [];
-        const head = ['', '#', 'TF', 'Brick', 'ST', 'Entry', 'Side', 'Filters / exits', 'SL · lock', ...['Score', 'Net ₹', 'Trades', 'Win %', 'PF', 'Max DD ₹', 'Worst ₹', 'Capital ₹', 'Return a year', 'Score low–high'].map(h => `>${h}`)];
-        $('raBody').innerHTML = !list.length ? `<div class="ra-none">${have.length ? 'No symbol matches' : 'No results yet. Press ▶ Scan all symbols.'}</div>`
+        const head = ['<input type="checkbox" id="raAll" aria-label="Tick every row in the list" title="Tick or untick every row in the list">', '', '#', 'TF', 'Brick', 'ST', 'Entry', 'Side', 'Filters / exits', 'SL · lock', ...['Score', 'Net ₹', 'Trades', 'Win %', 'PF', 'Max DD ₹', 'Worst ₹', 'Capital ₹', 'Return a year', 'Score low–high'].map(h => `>${h}`)];
+        $('raList').innerHTML = !list.length ? `<div class="ra-none">${have.length ? 'No symbol matches' : 'No results yet. Press ▶ Scan all symbols.'}</div>`
             : `<table><thead><tr>${head.map(h => h[0] === '>' ? `<th class="r">${h.slice(1)}</th>` : `<th>${h}</th>`).join('')}</tr></thead><tbody>` + list.map(s =>
-                `<tr class="ra-sym"><td colspan="${head.length}">${esc(s.symbol)}<span class="ra-tag ${s.real ? 'real' : 'est'}">${s.real ? 'REAL PRICES' : '≈ ESTIMATE'}</span>`
+                `<tr class="ra-sym"><td><input type="checkbox" class="ra-tick-sym" data-s="${esc(s.symbol)}" aria-label="Tick all rows of ${esc(s.symbol)}"></td><td colspan="${head.length - 1}">${esc(s.symbol)}<span class="ra-tag ${s.real ? 'real' : 'est'}">${s.real ? 'REAL PRICES' : '≈ ESTIMATE'}</span>`
                 + `<small>${esc(s.start)} → ${esc(s.end)} · 1 lot × ${s.lot}${s.real && s.pending ? ' · ⏳ some prices still to fetch' : ''}</small></td></tr>`
                 + s.rows.map((r, n) => {
                     const y = yearly(r, s), at = shown.push([s, r]) - 1, t = s.real ? '' : '≈ ';
-                    return `<tr><td><button class="ra-use" data-i="${at}">USE</button></td><td>${n + 1}</td><td>${r.timeframe === '3minute' ? '3m' : '5m'}</td><td>${r.brick} %</td><td>${r.st_period} / ${r.st_mult}</td>`
+                    return `<tr><td><input type="checkbox" class="ra-tick" data-i="${at}" aria-label="${esc(s.symbol)} #${n + 1}"></td><td><button class="ra-use" data-i="${at}">USE</button></td><td>${n + 1}</td><td>${r.timeframe === '3minute' ? '3m' : '5m'}</td><td>${r.brick} %</td><td>${r.st_period} / ${r.st_mult}</td>`
                         + `<td>${r.entry_rule === 'trend' ? 'flip + pullback' : 'flip'}</td><td>${esc(r.direction)}</td><td>${esc(filters(r))}</td><td>${r.sl_pct} %${+r.be_pct ? ` · +${r.be_pct} → +${r.lock_pct} %` : ''}</td>`
                         + `<td class="r"><b>${t}${(r.score || 0).toFixed(1)}</b></td><td class="r"><b>${t}${sgn(r.net)}</b></td><td class="r">${r.trades}</td><td class="r">${r.win}</td><td class="r">${r.pf ?? '—'}</td>`
                         + `<td class="r neg">−₹${R(r.dd)}</td><td class="r">${sgn(r.worst)}</td><td class="r">₹${R(r.capital)}</td><td class="r">${y == null ? '—' : Math.round(y * 100) + ' %'}</td><td class="r">${r.score_lo.toFixed(1)} – ${r.score_hi.toFixed(1)}</td></tr>`;
                 }).join('')).join('') + '</tbody></table>';
+        ticks();
     }
 
     async function load(body) {
@@ -103,6 +317,7 @@
         data = j;
         paint();
         if ($('raBody')) $('raBody').scrollTop = top || 0;
+        fetchTrades();
         clearTimeout(timer);
         if ($('rsAllModal') && (j.scan.running || j.real.running)) timer = setTimeout(() => load(), 5000);
     }
@@ -119,18 +334,36 @@
 <select id="raKind" aria-label="Which results"><option value="all">All results</option><option value="real">Real prices only</option><option value="est">Estimates only</option></select>
 <label>Sort by <select id="raSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
 <label>Min trades <input id="raMin" type="number" min="0" step="10" value="0" style="width:70px"></label>
+${window.BtSlipBox('raSlip')}
 <span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about 3 hours for all. Symbols scanned in the last 7 days are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
-<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until today's share of the ICICI requests is used. Continue on another day.">💰 Get real prices</button>
-<div class="ra-job" id="raJob"></div></div><div class="ra-body" id="raBody"><div class="ra-none">Loading…</div></div></div></div>`);
+<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until ICICI's own daily limit, 08:30 on a weekday, or Stop. Between midnight and 08:30 before a session it uses 3,000 requests at most.">💰 Get real prices</button>
+<div class="ra-job" id="raJob"></div></div><div class="ra-body" id="raBody">
+<div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
+<div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>
+<div id="raBookIn"><div class="bc-cap" id="raCap" style="display:none"></div><div id="raReport"></div></div></div>
+<div class="ra-list" id="raList"><div class="ra-none">Loading…</div></div></div></div></div>`);
         document.addEventListener('keydown', onKey);
         $('raClose').onclick = close;
         $('rsAllModal').onclick = e => { if (e.target.id === 'rsAllModal') close(); };
-        ['raFind', 'raMin'].forEach(id => { $(id).oninput = paint; });
-        ['raKind', 'raSort'].forEach(id => { $(id).onchange = paint; });
+        ['raFind', 'raMin'].forEach(id => { $(id).oninput = () => { paint(); redraw(); }; });
+        $('raKind').onchange = () => { paint(); redraw(); };
+        $('raSort').onchange = paint;
+        window.BtSlipWire($('raSlip'), redraw);
+        drawn = '';
+        report = window.BtCombinedReport({ box: $('raReport'), rows: () => book, groups: () => groups.slice(), maxLines: 10, csvName: 'renko_all_symbols.csv',
+            meta: () => `${groups.length} row${groups.length === 1 ? '' : 's'}`, empty: () => 'No trades: tick rows in the list below.' });
+        $('raOpt').onclick = optimize;
+        $('raOptBox').onclick = e => { const b = e.target.closest('[data-set]'); if (b) { const [p, i] = b.dataset.set.split(','); tickSet(opt.sets[p][i]); } };
+        say(optBusy);
+        paintOpt();
+        $('raFold').onclick = () => { folded = !folded; bookBar(); if (!folded) { drawn = ''; redraw(); } };
+        $('raJump').onclick = () => $('raList').scrollIntoView({ block: 'start' });
+        $('raList').onchange = onTick;
+        bookBar();
         $('raScan').onclick = e => load({ action: data?.scan.running ? 'stop_scan' : 'scan', again: e.shiftKey });
         $('raReal').onclick = () => load({ action: data?.real.running ? 'stop_real' : 'real' });
         $('raBody').onclick = e => {
-            const b = e.target.closest('.ra-use');
+            const b = e.target.closest('.ra-use[data-i]');
             if (!b) return;
             const [s, r] = shown[+b.dataset.i];
             close();

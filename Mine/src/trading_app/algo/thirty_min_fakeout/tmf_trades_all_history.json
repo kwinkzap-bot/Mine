@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "ADANIPOWER",
+    "direction": "BUY",
+    "qty": 2666,
+    "entry_price": 187.58,
+    "exit_price": 186.52,
+    "sl_price": 186.52,
+    "target_price": 191.77,
+    "pnl": -2825.96,
+    "reason": "SL Hit",
+    "entry_time": "2026-12-21T10:51:48.972955",
+    "exit_time": "2026-12-21T14:41:07.535324",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-21"
+  },
+  {
     "symbol": "RVNL",
     "direction": "BUY",
     "qty": 2781,

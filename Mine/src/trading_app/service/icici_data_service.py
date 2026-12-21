@@ -288,6 +288,20 @@ _CHAIN_CACHE: Dict[str, Tuple[Dict[Any, Dict], datetime]] = {}
 _CHAIN_LOCK = threading.Lock()
 _HIST_ERROR = threading.local()
 
+# Candle requests refused in a row, app-wide, and whether the last refusal was the DAILY limit. Read by a long run of
+# requests (💰 Get real prices), which has to end by itself. Never consulted by a live read.
+_HIST_REFUSED = {'row': 0, 'day': False}
+_HIST_REFUSED_ROW = 25
+
+
+def reset_history_refusals() -> None:
+    _HIST_REFUSED.update(row=0, day=False)
+
+
+def history_refused() -> Optional[str]:
+    """'day' = Breeze's daily limit, 'failing' = the last _HIST_REFUSED_ROW candle requests all failed, else None."""
+    return 'day' if _HIST_REFUSED['day'] else 'failing' if _HIST_REFUSED['row'] >= _HIST_REFUSED_ROW else None
+
 # Kite instrument tokens / Kite index names → the canonical Fyers-style symbol,
 # so a caller still holding a Kite token gets translated the same way the Fyers
 # adapter translates it.
@@ -1500,6 +1514,7 @@ class IciciDataServiceAdapter:
             logger.error("[IciciAdapter] history %s [%s-%s] raised: %s",
                          info['symbol'], start, end, exc)
             _HIST_ERROR.msg = f"{type(exc).__name__}: {exc}"
+            _HIST_REFUSED['row'] += 1
             return []
 
         rows = _success(resp)
@@ -1512,6 +1527,12 @@ class IciciDataServiceAdapter:
             _HIST_ERROR.empty_answer = (isinstance(resp, dict)
                                         and not (resp.get('Error') or resp.get('error'))
                                         and str(resp.get('Status')) == '200')
+            if err and not _HIST_ERROR.empty_answer:
+                _HIST_REFUSED['row'] += 1
+                if 'limit exceed' in err.lower() and 'per day' in err.lower():
+                    _HIST_REFUSED['day'] = True
+            else:
+                _HIST_REFUSED['row'] = 0
             if err:
                 logger.error("[IciciAdapter] history %s [%s-%s]: %s",
                              info['symbol'], start, end, err)
@@ -1525,6 +1546,7 @@ class IciciDataServiceAdapter:
                 # holiday, or a contract that had not started trading yet.
                 _HIST_ERROR.clean_empty = True
             return []
+        _HIST_REFUSED.update(row=0, day=False)
 
         if len(rows) >= _BREEZE_MAX_ROWS and breeze_interval != '1second':
             # 1-second is windowed to stay clear of the cap; anything else

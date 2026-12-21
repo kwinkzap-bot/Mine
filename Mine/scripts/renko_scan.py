@@ -2,6 +2,7 @@
 
 Stored candles only: no app, no broker, no request. Runs at low priority beside the live app and stops by itself before
 the market opens. Normally started from the popup; by hand: PYTHONPATH=src ../.venv/bin/python scripts/renko_scan.py
+`renko_scan.py books` only adds the trades (books/est/) that saved estimates lack, no search: a few minutes for all.
 """
 import multiprocessing as mp
 import os
@@ -38,11 +39,55 @@ def bars_of(m, mins):
         open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last')).dropna()
 
 
+def book_of(prep, row, start, end, base, lot, lots, premium):
+    """The estimated trades of one row of a result, as the Combined popups' books hold them (no strike: there is none)."""
+    out = []
+    for t in rse.run(prep, start, end, event_for=ebf.event_for, **{**base, **{k: row[k] for k in (*rse.SWEPT, 'brick_unit', 'vote', 'shift')}}):
+        prem, pts = ras.estimate(t['entry_price'], t['pnl'], datetime.strptime(t['entry_time'][:10], '%Y-%m-%d').date(), premium)
+        gross = pts * lot * lots
+        out.append([t['entry_time'][:16], t['exit_time'][:16], 'CE' if t['direction'] == 'BUY' else 'PE', None, round(prem, 2), round(prem + pts, 2),
+                    lots, 'Premium stop' if pts <= -ras.EST_EXIT[0] / 100 * prem else t['exit_reason'], round(gross, 2), 0])
+    return out
+
+
+def books_of(m, rows, start, end, base, lot, lots, premium):
+    """book_of each row, in the rows' order."""
+    out = [None] * len(rows)
+    for tf, mins in rse.INTERVALS.items():
+        mine = [n for n, r in enumerate(rows) if r['timeframe'] == tf]
+        if mine:
+            prep = rse.Prep(bars_of(m, mins), m, mins)
+            for n in mine:
+                out[n] = book_of(prep, rows[n], start, end, base, lot, lots, premium)
+            prep.forget()
+    return out
+
+
+def add_books(args):
+    """The trades of a saved estimate. Kept only when they add up to the figures its rows show."""
+    symbol, lot, premium = args
+    try:
+        res = ras._read(ras._path('est', f'{symbol}.json')) or {}
+        if not res.get('rows'):
+            return symbol, 'no result'
+        m = candles(symbol, res['start'], res['end'])
+        books = books_of(m, res['rows'], res['start'], res['end'], res['base'], res['lot'], res['lots'], premium)
+        brok = brokerage_for(res['lots'])
+        for r, b in zip(res['rows'], books):
+            net = sum(e[8] - brok for e in b)
+            if len(b) != r['trades'] or abs(net - r['net']) > 5:
+                return symbol, f"NOT kept: {len(b)} trades {net:.0f}, the row says {r['trades']} {r['net']}"
+        ras.save_books('est', symbol, res['at'], books)
+        return symbol, 'trades added'
+    except Exception as e:          # noqa: BLE001
+        return symbol, f'failed: {e!r}'
+
+
 def best_of(symbol, lot, premium, start, end, base, lots):
     """The symbol's result as the popup reads it."""
     m = candles(symbol, start, end)
     if m is None or len(m) < 5000:
-        return {'rows': [], 'error': 'No stored candles'}
+        return {'rows': [], 'error': 'No stored candles'}, []
     qty, brok, out = lot * lots, brokerage_for(lots), []
     for tf, mins in rse.INTERVALS.items():
         prep = rse.Prep(bars_of(m, mins), m, mins)
@@ -61,7 +106,8 @@ def best_of(symbol, lot, premium, start, end, base, lots):
                         'capital': round(max(p for p, _x in books[at]) * qty + got[at].get('dd', 0))})
         prep.forget()
     out.sort(key=lambda r: (-r.get('score', 0), -r.get('net', 0)))
-    return {'rows': ras.best(out), 'end': str(m.index[-1].date())}
+    rows = ras.best(out)
+    return {'rows': rows, 'end': str(m.index[-1].date())}, books_of(m, rows, start, end, base, lot, lots, premium)
 
 
 def one(args):
@@ -69,9 +115,9 @@ def one(args):
     if ras.in_market():
         return symbol, 'left for after the market'
     try:
-        res = best_of(symbol, lot, premium, JOB['start'], JOB['end'], JOB['base'], JOB['lots'])
+        res, books = best_of(symbol, lot, premium, JOB['start'], JOB['end'], JOB['base'], JOB['lots'])
         ras.save('est', symbol, {'start': JOB['start'], 'asked': JOB['start'], 'end': JOB['end'], 'lot': lot, 'lots': JOB['lots'],
-                                 'base': JOB['base'], **res})
+                                 'base': JOB['base'], **res}, books)
         return symbol, res.get('error') or f"{len(res['rows'])} rows"
     except Exception as e:          # noqa: BLE001 — one symbol is not the scan
         return symbol, f'failed: {e!r}'
@@ -84,7 +130,11 @@ def _init(job):
 
 
 def main():
-    job = ras._read(ras._path('job.json'))
+    job, work = ras._read(ras._path('job.json')), one
+    if sys.argv[1:] == ['books']:
+        est, saved = ras._all('est'), lambda s: (ras._read(ras._path('books', 'est', f'{s}.json')) or {}).get('at')
+        premium = {'NIFTY': 250.0, 'BANKNIFTY': 500.0, 'SENSEX': 500.0}         # else ATM, as api._tst_premium
+        job, work = {'symbols': [(s, d['lot'], premium.get(s)) for s, d in est.items() if saved(s) != d['at']]}, add_books
     if not job or not job['symbols'] or ras.scan_pid():
         return
     ras.write(ras._path('scan.json'), {'pid': os.getpid()})
@@ -93,7 +143,7 @@ def main():
         raise SystemExit(0)                    # leaves the `with`, which ends the workers
     with mp.get_context('spawn').Pool(WORKERS, _init, (job,)) as pool:
         signal.signal(signal.SIGTERM, _stop)
-        for symbol, said in pool.imap_unordered(one, job['symbols']):
+        for symbol, said in pool.imap_unordered(work, job['symbols']):
             print(datetime.now().strftime('%H:%M:%S'), symbol, said, flush=True)
 
 

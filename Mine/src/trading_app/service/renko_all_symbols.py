@@ -23,7 +23,7 @@ DIR = os.path.join(_HERE, '..', '.cache', 'renko_scan')
 SCRIPT = os.path.join(_HERE, '..', '..', '..', 'scripts', 'renko_scan.py')
 TOP = 5
 FRESH_DAYS = 7                      # ▶ Scan skips a symbol scanned this recently
-DAILY_REQUESTS = 3000               # 💰 Get real prices: of ICICI's 5,000 a day
+MORNING_REQUESTS = 3000             # 💰 Get real prices, midnight to 08:30 before a session; no limit of ours at other times
 EST_EXIT = (25.0, 20.0, 3.0)        # the premium stop and profit lock an estimated row carries
 # Real option points against the stock's, 360ONE / ABB / SBIN / RELIANCE (5,773 trades, 2020-26): correlation 0.82-0.88;
 # at half the points the mean was 1.17 / 0.79 / 0.72 / 0.83 of the estimate, so 0.42 reads true on average.
@@ -88,13 +88,37 @@ def write(path: str, data: Any) -> None:
     os.replace(tmp, path)
 
 
-def save(kind: str, symbol: str, data: Dict[str, Any]) -> None:
-    """One symbol's result; a real one over a shorter range than the saved one is not kept."""
+def save(kind: str, symbol: str, data: Dict[str, Any], books: Optional[List[List[list]]] = None) -> None:
+    """One symbol's result; a real one over a shorter range than the saved one is not kept. `books`: each row's trades
+    (book_entry lists), for the popup's combined report."""
     if kind == 'real':
         old = _read(_path('real', f'{symbol}.json'))
         if old and old.get('rows') and str(data['asked']) > str(old['asked']):
             return
-    write(_path(kind, f'{symbol}.json'), {**data, 'symbol': symbol, 'at': datetime.now().isoformat(timespec='seconds')})
+    at = datetime.now().isoformat(timespec='seconds')
+    if books is not None:
+        save_books(kind, symbol, at, books)
+    write(_path(kind, f'{symbol}.json'), {**data, 'symbol': symbol, 'at': at})
+
+
+def save_books(kind: str, symbol: str, at: str, books: List[List[list]]) -> None:
+    """The trades of each row of the result saved at `at`, in their own file: the results are read on every poll, these are
+    not. A trade: [entry, exit time, C | P, strike, entry premium, exit premium, reason (its place in `reasons`), gross ₹]."""
+    why: Dict[str, int] = {}
+    rows = [[[e[0], e[1][11:16], e[2][:1], e[3], e[4], e[5], why.setdefault(e[7], len(why)), e[8]] for e in b] for b in books]
+    write(_path('books', kind, f'{symbol}.json'), {'at': at, 'reasons': list(why), 'rows': rows})
+
+
+def books(symbols: List[str]) -> Dict[str, Any]:
+    """{symbol: its saved trades, or None when they are not those of the result on show}."""
+    out = {}
+    for s in symbols:
+        real = _read(_path('real', f'{s}.json')) or {}
+        kind = 'real' if real.get('rows') else 'est'
+        res = real if kind == 'real' else _read(_path('est', f'{s}.json')) or {}
+        got = _read(_path('books', kind, f'{s}.json'))
+        out[s] = got if got and got['at'] == res.get('at') else None
+    return out
 
 
 def _all(kind: str) -> Dict[str, Dict[str, Any]]:
@@ -173,6 +197,13 @@ def scan_status() -> Dict[str, Any]:
 
 
 # ── the real-price queue's order and budget ───────────────────────────────────
+def request_limit(now: Optional[datetime] = None) -> Optional[int]:
+    """Requests 💰 may use of the day's ICICI allowance. None = as many as ICICI answers (the user, 2026-12-21). From midnight
+    to 08:30 on a weekday it is capped: those come out of the allowance the live algos fall back on that session."""
+    now = now or datetime.now(ZoneInfo('Asia/Kolkata'))
+    return MORNING_REQUESTS if now.weekday() < 5 and now.hour * 60 + now.minute < 8 * 60 + 30 else None
+
+
 def used_today() -> int:
     d = _read(_path('budget.json')) or {}
     return int(d.get('used') or 0) if d.get('day') == date.today().isoformat() else 0
@@ -187,6 +218,7 @@ def real_order(symbols: List[str], indices: List[str], start: str) -> List[str]:
     with prices still to fetch, fewest unfinished rows first: one slow symbol cannot hold the front of the queue every day."""
     est, real = _all('est'), _all('real')
     best = lambda s: max([r.get('score') or 0 for r in (est.get(s) or {}).get('rows') or []] or [-1e9])
-    run = lambda s: _fresh(real.get(s), start)
+    kept = {s: _fresh(real.get(s), start) and books([s])[s] is not None for s in symbols}     # no saved trades: run it again
+    run = kept.get
     left = [s for s in symbols if not run(s) or real[s].get('pending')]
     return sorted(left, key=lambda s: (run(s), real[s]['pending'] if run(s) else 0, s not in indices, -best(s), s))

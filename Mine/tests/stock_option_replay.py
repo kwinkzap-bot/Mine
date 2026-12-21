@@ -25,6 +25,9 @@ class Algo(so.StockOptionAlgo):
     _wait = lambda self, s: None
     _send_alert = lambda self, c, t, s: self.alerts.append((c, t, s))
 
+    def _failed(self, what, e):
+        raise e                                            # the thread carries on past a failure; a test must not
+
     def px(self, symbol):
         symbol = {'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY'}.get(symbol, symbol)
         m = self.m[symbol]
