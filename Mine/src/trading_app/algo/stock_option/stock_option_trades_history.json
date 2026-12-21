@@ -1582,5 +1582,71 @@
   "pnl": -3970.0,
   "charges": 103.0,
   "net": -4073.0
+ },
+ {
+  "id": "2-04d9d8968d-20261217151511",
+  "sid": "2-04d9d8968d",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 174,
+  "date": "2026-12-21",
+  "mode": "paper",
+  "symbol": "INDHOTEL",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <0.75 \u00b7 sell \u00b7 ST 10/2 \u00b7 1.5 R \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 890.0,
+  "expiry": "2026-12-29",
+  "tsym": "INDHOTEL26DEC890PE",
+  "contracts": [
+   "INDHOTEL26DEC890PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1000,
+  "signal_candle": "2026-12-17 14:15",
+  "entry_time": "2026-12-17 15:15:11",
+  "exit_time": "2026-12-21 10:15:03",
+  "result": "ST stop",
+  "index_entry": 888.0,
+  "index_exit": 889.0,
+  "sl": 907.22,
+  "target": 859.16,
+  "entry_premium": 15.7,
+  "exit_premium": 12.9,
+  "gap_pct": 1.61,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1000,
+    "entry": 15.7,
+    "exit": 12.9,
+    "entry_time": "2026-12-17 15:15:11",
+    "exit_time": "2026-12-21 10:15:10",
+    "pnl": -2800.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 15:15:11",
+      "tsym": "INDHOTEL26DEC890PE",
+      "action": "BUY",
+      "qty": 1000,
+      "price": 15.7
+     },
+     {
+      "t": "2026-12-21 10:15:10",
+      "tsym": "INDHOTEL26DEC890PE",
+      "action": "SELL",
+      "qty": 1000,
+      "price": 12.9
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2800.0,
+  "charges": 103.0,
+  "net": -2903.0
  }
 ]
