@@ -1495,6 +1495,11 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   `EVENING_CHECK=false`. Not covered: ATM Straddle, EMA Confluence, Swing Momentum, Telegram calls, Option Selling. First run on 17 Dec, 41 s, found the same 6
   trades as the check by hand. Tests: `tests/test_evening_check.py`.
 
+* **2026-12-22: two between-poll faults (paper), 0 real trades.** (1) 3 SuperTrend SENSEX #31 / #34 / #40 (5 rows on 🏆 / ⭐) sold at 09:20:02: the candle had OPENED
+  83,005 under the 83,019 level, a gap the backtest skips. A first poll past the level now waits for the candle's open (`tsl.needs_open`, `_candle_open`: the
+  forming 1-minute bar, at the latest the closed one). (2) 30-Min Fakeout MUTHOOTFIN: the 11:23 minute touched the stop between polls and paper held to
+  12:20. A paper leg within 0.5 % of a level now has its closed minutes read (`_paper_minutes`); live legs have orders resting at the broker.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 
@@ -1911,6 +1916,11 @@ of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the
   drops them first; each strategy, position and step runs in its own `_guard` (one failure no longer stops the rest), which alerts once a day (`_failed`; the test
   replay re-raises). Also: a stop only the final close shows is now sold at the next open, not 10:15 (the last look's `looked` mark blocked the morning read).
   Replayed after: all 18 trades at the backtest's minutes.
+* **2026-12-22: the 1-hour 15:15 candle closes at 15:28 in the BACKTEST too** (`cse.LAST_LOOK`, `Prep`; run, Find Best Params, Combined, Compare, live).
+  TATAPOWER was 321.60 at 15:28, through its 321.80 level (live sold), and 321.95 at 15:29 (no backtest trade). On 25 stocks 2025-26, 22 of 140 one-hour
+  trades changed, points −2.5 %. CPRs still read the full day; 5 minute is unchanged; 1H results cached in a browser are the old ones until 🔄. Also: an entry whose
+  bid–offer gap is over `SO_MAX_GAP_PCT` is asked again every 10 s until its 120 s are up (`_retry_wide`; the limit is the same). 4 of 24 entries were given up
+  on their first quote that day (17-50 % gaps); whether waiting helps is not known yet.
 Tests: `tests/test_stock_option_algo.py`, `tests/test_stock_option_compare.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)

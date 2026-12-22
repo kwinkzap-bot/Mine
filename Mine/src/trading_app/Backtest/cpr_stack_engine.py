@@ -160,7 +160,8 @@ def qualify(entry: Optional[Dict[str, Any]], near_pct: float, narrow_pct: float,
     return None
 
 
-def session_only(bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def session_only(bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int, close: int = 15 * 60 + 30
+                 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """The candles and minutes of the 09:15-15:29 session only. The stores keep a stock's closing session, 15:30-15:39,
     whose last minute is the official close (INDHOTEL 2026-12-18: 903.95 at 15:29, 904.7 at 15:39): the 1-hour 15:15 candle
     closed on it, above a 904 SuperTrend line, and the backtest stopped a SELL "at 15:30" on a price nobody could trade
@@ -169,7 +170,7 @@ def session_only(bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int) ->
     if minutes is None or minutes.empty:
         return bars, minutes
     hm = minutes.index.hour * 60 + minutes.index.minute
-    late = hm >= SESSION_CLOSE
+    late = hm >= close
     if not late.any():
         return bars, minutes
     anchor = pd.Timedelta(hours=9, minutes=15)
@@ -195,14 +196,18 @@ class Prep:
 
     def __init__(self, bars: pd.DataFrame, minutes: pd.DataFrame, bar_minutes: int, cpr_period: str = 'day'):
         bars, minutes = session_only(bars.sort_index(), minutes, bar_minutes)
+        # The 1-hour 15:15 candle closes at LAST_LOOK, the last price live can still trade on; the CPRs keep the full day.
+        self.close_min = LAST_LOOK if bar_minutes == 60 else SESSION_CLOSE
+        if bar_minutes == 60:
+            bars, _ = session_only(bars, minutes, bar_minutes, LAST_LOOK)
         self.idx = bars.index
         self.o, self.h, self.l, self.c = (bars[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
         self.step = pd.Timedelta(minutes=bar_minutes)
         codes, sess = pd.factorize(self.idx.normalize())
         self.days = np.array([ts.strftime('%Y-%m-%d') for ts in sess])[codes]
         ends = self.idx + self.step
-        # a candle's close, never past the session's: the 1-hour candle from 15:15 closes at 15:30, not 16:15
-        self.endm = np.minimum(np.asarray(ends.hour * 60 + ends.minute, dtype=int), SESSION_CLOSE)
+        # a candle's close, never past the session's: the 1-hour candle from 15:15 closes at 15:28, not 16:15
+        self.endm = np.minimum(np.asarray(ends.hour * 60 + ends.minute, dtype=int), self.close_min)
         self.mi = minutes.index
         self.mh, self.ml = minutes['high'].to_numpy(float), minutes['low'].to_numpy(float)
         self.cpr_period = cpr_period
@@ -229,6 +234,10 @@ class Prep:
 
 
 SESSION_CLOSE = 15 * 60 + 30
+# When the day's last 1-hour candle is decided, backtest and live alike. Until 2026-12-22 the backtest read its 15:29
+# close: TATAPOWER that day was 321.60 at 15:28, through the 321.80 level (live sold), and 321.95 at 15:29 (no backtest
+# trade). 22 of 140 one-hour trades on 25 stocks differed that way over 2025-26.
+LAST_LOOK = 15 * 60 + 28
 
 
 def _hm(s: str) -> int:
@@ -278,7 +287,7 @@ def _trade_at(pr: Prep, p: Dict[str, Any], day: str, line: np.ndarray, i: int, l
     positional = bool(p.get('positional'))
     breakout = p.get('entry_rule', 'break') == 'break'
     side = 'BUY' if long else 'SELL'
-    entry_ts = idx[i].normalize() + pd.Timedelta(minutes=int(endm[i]))      # the candle's close (≤ 15:30)
+    entry_ts = idx[i].normalize() + pd.Timedelta(minutes=int(endm[i]))      # the candle's close
     px = c[i]
     risk = abs(px - line[i])
     target = (px + rr * risk if long else px - rr * risk) if rr > 0 and risk > 0 else None
@@ -301,7 +310,8 @@ def _trade_at(pr: Prep, p: Dict[str, Any], day: str, line: np.ndarray, i: int, l
     exit_ts, intrabar = None, False
     if target is not None:
         ma = pr.mi.searchsorted(idx[i + 1])
-        mb = pr.mi.searchsorted(idx[exit_k] + step)
+        mb = pr.mi.searchsorted(idx[exit_k] + step if reason == 'Still Open' else
+                                idx[exit_k].normalize() + pd.Timedelta(minutes=int(endm[exit_k])))
         hit = np.nonzero(pr.mh[ma:mb] >= target)[0] if long else np.nonzero(pr.ml[ma:mb] <= target)[0]
         if hit.size:
             exit_ts, intrabar = pr.mi[ma + int(hit[0])], True
@@ -309,9 +319,8 @@ def _trade_at(pr: Prep, p: Dict[str, Any], day: str, line: np.ndarray, i: int, l
             exit_px, reason = target, 'Target'
     if exit_ts is None:
         exit_ts = idx[exit_k] + step
-        if positional:                                    # the session's last candle closes at 15:30, not 16:15
-            if exit_ts.strftime('%H:%M') > '15:30':
-                exit_ts = pd.Timestamp(f"{idx[exit_k].strftime('%Y-%m-%d')} 15:30:00")
+        if positional:                                    # the session's last candle closes at 15:28, not 16:15
+            exit_ts = idx[exit_k].normalize() + pd.Timedelta(minutes=int(endm[exit_k]))
         elif exit_ts.strftime('%H:%M') > sq:
             exit_ts = pd.Timestamp(f'{day} {sq}:00')
     pnl = (exit_px - px) if long else (px - exit_px)

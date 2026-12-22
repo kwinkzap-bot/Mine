@@ -5,10 +5,9 @@ The rule is the backtest's own code: ``period_cprs`` / ``qualify`` say whether a
 Nothing here is a copy of it. Where live has to differ:
 
 * **Only the newest closed candle can enter.** An older one found after a late start is missed, not chased.
-* **The day's last 1-hour candle (15:15) is decided at LAST_LOOK (15:28)**, on the price then. The backtest reads its
-  close off stored minutes that run past 15:30 (the closing auction prints at 15:38-15:39), which nobody can trade on.
-  The stop is read again on the final close the next morning (``stop_candle`` walks every final candle since the entry),
-  so one the last look missed exits at the open.
+* **The day's last 1-hour candle (15:15) is decided at LAST_LOOK (15:28)**, on the 15:27 minute's close, and since
+  2026-12-22 the backtest closes that candle there too (``cse.Prep``), so both read one candle. The stop is read again
+  the next morning on the complete minutes: one the last look missed on a late feed exits at the open.
 * The target is the same level; the thread also polls for it, so it can fill seconds after the backtest's minute.
 """
 from __future__ import annotations
@@ -22,7 +21,7 @@ import pandas as pd
 from trading_app.Backtest import cpr_stack_engine as cse
 
 WARMUP_DAYS = 60                      # calendar days of run-in, as the backtest route reads
-LAST_LOOK = 15 * 60 + 28              # the 15:15 one-hour candle is decided here
+LAST_LOOK = cse.LAST_LOOK             # the 15:15 one-hour candle is decided here
 SESSION = (9 * 60 + 15, 15 * 60 + 30)
 _ANCHOR = pd.Timedelta(hours=9, minutes=15)
 PARAM_KEYS = ('entry_rule', 'near_pct', 'narrow_pct', 'exclude_more', 'tol_pct', 'direction', 'st_agree', 'st_period',
@@ -101,7 +100,8 @@ class View:
         # The store keeps 15:30-15:39 of the days before; Prep drops those candles, so `closed` must not count them
         # (2026-12-21: it did, and every 5-minute strategy crashed on an index past the end).
         m = m[m.index.hour * 60 + m.index.minute < SESSION[1]]
-        bars = candles(m, self.bar)
+        # as Prep closes the 1-hour 15:15 candle; one made of 15:28-15:29 alone would be dropped there, so not counted here
+        bars = candles(m[m.index.hour * 60 + m.index.minute < LAST_LOOK] if self.bar == 60 else m, self.bar)
         nowm = self.now.hour * 60 + self.now.minute
         start = bars.index.hour * 60 + bars.index.minute
         is_today = bars.index.normalize() == self.now.normalize()

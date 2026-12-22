@@ -143,6 +143,8 @@ if not any(isinstance(h, RotatingFileHandler) and getattr(h, '_tmf_sink', False)
 _POLL_SECS = 5           # how often the monitor loop ticks
 _HARD_STOP_MIN = 15 * 60 + 30   # thread exits for the day at/after 15:30 IST
 _RECONCILE_SECS = 30     # how often to cross-check real broker positions against state
+_PAPER_NEAR = 0.005      # a paper leg this near its SL / Target also has its closed 1-minute bars read
+_MINUTE_FEED_SECS = 3    # after a minute's close, before its bar is asked for
 _SCAN_RETRY_SECS = 60    # wait before re-fetching candles for a stock whose fetch failed
 _SCAN_MAX_TRIES = 20     # after this many empty fetches it is no_setup for the day
 
@@ -983,6 +985,46 @@ class TMFAlgo:
         ):
             s['phase'] = 'done'
 
+    def _paper_minutes(self, provider: Any, is_symbol_provider: bool, symbol: str, s: Dict[str, Any]) -> None:
+        """Did a closed minute since the entry touch a paper leg's SL / Target between two polls? Leaves the answer in
+        ``s['minute_hit']``. A live leg needs none of this: its orders rest at the broker and fill on the touch.
+
+        2026-12-22, MUTHOOTFIN (long, SL 2,417.8): the 11:23 minute dipped to 2,417.3 and closed 2,420.0. No 5 s poll
+        saw it; paper held to 12:20 while the backtest (and a resting stop) was out at 11:23. Read once a minute, and
+        only while the price is within _PAPER_NEAR of a level."""
+        legs = [bp for bp in s.get('broker_positions', []) if self._is_paper(bp) and bp.get('filled') and not bp.get('closed')]
+        ltp, sl, tgt = s.get('ltp'), s.get('sl_level'), s.get('target_level')
+        if not legs or not ltp or not s.get('entry_time'):
+            return
+        now = datetime.now()
+        minute = now.strftime('%H:%M')
+        if s.get('near_minute') and s['near_minute'] < minute:
+            s['near_due'] = s['near_minute']             # that minute has closed: its bar is wanted
+        if any(v and abs(float(ltp) - float(v)) <= _PAPER_NEAR * float(v) for v in (sl, tgt)):
+            s['near_minute'] = minute
+        tries = s.get('minute_tries') or ['', 0]
+        if not s.get('near_due') or now.second < _MINUTE_FEED_SECS or (tries[0] == minute and tries[1] >= 3):
+            return
+        s['minute_tries'] = [minute, tries[1] + 1 if tries[0] == minute else 1]
+        df = self._fetch_today_candles(provider, is_symbol_provider, symbol, fresh=True)
+        if df is None or df.empty:
+            return
+        after = str(s.get('minute_done') or s['entry_time'][11:16])
+        hm = df.index.strftime('%H:%M')
+        bars = df[(hm > after) & (hm < minute)]
+        short = s['direction'] == 'short'
+        for ts, b in bars.iterrows():
+            s['minute_done'] = ts.strftime('%H:%M')
+            if sl is not None and (b['high'] >= sl if short else b['low'] <= sl):
+                s['minute_hit'] = 'sl'
+            elif tgt is not None and (b['low'] <= tgt if short else b['high'] >= tgt):
+                s['minute_hit'] = 'target'
+            if s.get('minute_hit'):
+                logger.info(f"[TMF] {symbol}: the {s['minute_done']} minute touched the {s['minute_hit']} between two polls")
+                return
+        if str(s.get('minute_done') or '') >= s['near_due'] or s['near_due'] <= after:
+            s['near_due'] = None
+
     def _check_paper_exit(self, symbol: str, s: Dict[str, Any], bp: Dict[str, Any]) -> None:
         """A paper leg has no SL/Target orders resting anywhere, so the levels
         are watched on the price the tick just marked. Booked at the level
@@ -994,9 +1036,10 @@ class TMFAlgo:
         ltp = float(ltp)
         sl, tgt = s.get('sl_level'), s.get('target_level')
         short = s['direction'] == 'short'
-        if sl is not None and ((short and ltp >= sl) or (not short and ltp <= sl)):
+        hit = s.get('minute_hit')
+        if sl is not None and (hit == 'sl' or (short and ltp >= sl) or (not short and ltp <= sl)):
             self._close_leg(symbol, s, bp, float(sl), 'SL Hit')
-        elif tgt is not None and ((short and ltp <= tgt) or (not short and ltp >= tgt)):
+        elif tgt is not None and (hit == 'target' or (short and ltp <= tgt) or (not short and ltp >= tgt)):
             self._close_leg(symbol, s, bp, float(tgt), 'Target Hit')
 
     def _close_leg(self, symbol: str, s: Dict[str, Any], bp: Dict[str, Any], exit_price: float,
@@ -1638,6 +1681,10 @@ class TMFAlgo:
                 except Exception as e:
                     logger.warning(f"[TMF] {symbol}: entry-fill check failed: {e}")
             for symbol in inpos_syms:
+                try:
+                    self._paper_minutes(provider, is_symbol_provider, symbol, stocks[symbol])
+                except Exception as e:
+                    logger.warning(f"[TMF] {symbol}: 1-minute check failed: {e}")
                 try:
                     self._check_position_exit(symbol, stocks[symbol], orderbooks)
                 except Exception as e:

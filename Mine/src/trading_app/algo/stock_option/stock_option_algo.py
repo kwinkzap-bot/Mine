@@ -64,6 +64,7 @@ def _thin_after(view: 'eng.View') -> int:
     return _LAST_LOOK_THIN_SECS if view.last_look else _THIN_SECS
 _ENTRY_SECS = 120                      # an entry later than this after its candle is missed
 _LAST_ENTRY = (15, 29, 30)
+_WIDE_SECS = 10                        # a book too wide to buy is read again this often until _ENTRY_SECS is up
 _RETRY_SECS = 3                        # between two reads of one symbol's minutes
 _ROLL_AT = (15, 16)
 _TRIES, _CHASE = 3, 0.03
@@ -633,6 +634,8 @@ class StockOptionAlgo:
                 self._watch(now)
             with self._guard('reading candles'):
                 self._at_candles(now)
+            with self._guard('waiting for a better book'):
+                self._retry_wide(self._clock())
             with self._guard('rolling expiries'):
                 self._rolls(self._clock())
             with self._guard('checking the broker'):
@@ -852,7 +855,7 @@ class StockOptionAlgo:
                     continue
                 sig = v.entry(eng.params_of(r), k)
                 if sig:
-                    self._enter(r, sig, self._clock())
+                    self._enter(r, sig, self._clock(), age)
         self._save_state()
 
     def _read(self, symbols: List[str], now: datetime) -> Dict[str, Any]:
@@ -879,7 +882,39 @@ class StockOptionAlgo:
         self.state['day']['notes'][r['id']] = f"{sig['candle'][11:]} {sig['side']} not taken: {why}"
         self._note(f"{r['set_name']}: {r['symbol']} {sig['side']} not taken: {why}", now)
 
-    def _enter(self, r: Dict[str, Any], sig: Dict[str, Any], now: datetime) -> None:
+    def _retry_wide(self, now: datetime) -> None:
+        """Entries put aside because the bid-offer gap was too wide: asked again until their two minutes are up. The
+        limit itself does not move. 2026-12-22: 4 of the day's 24 entries were given up on their first quote, taken
+        seconds after a candle's close, when a stock option's book is often still filling."""
+        waiting = self.state['day'].get('waiting') or {}
+        if not waiting:
+            return
+        rows = {r['id']: r for r in self._enabled(self.rows())}
+        holding = {p['sid'] for p in self.state['positions'].values()}
+        for sid, w in list(waiting.items()):
+            if _stamp(now) < min(w['next'], w['until']):
+                continue
+            if sid not in rows or sid in holding:              # stopped or removed meanwhile
+                waiting.pop(sid)
+                continue
+            waiting.pop(sid)                                   # _enter puts it back while its time lasts
+            with self._guard(f"{rows[sid]['symbol']} {rows[sid]['timeframe']} ({rows[sid]['set_name']})"):
+                self._enter(rows[sid], w['sig'], now, until=w['until'])
+        self._save_state()
+
+    def _wait_wide(self, r: Dict[str, Any], sig: Dict[str, Any], why: str, now: datetime, age: int, until: Optional[str]) -> bool:
+        """Put the entry aside for another look at its book; False when its time is up."""
+        if until is None:
+            last = now.replace(hour=_LAST_ENTRY[0], minute=_LAST_ENTRY[1], second=_LAST_ENTRY[2], microsecond=0)
+            until = _stamp(min(now + timedelta(seconds=max(0, _ENTRY_SECS - age)), last))
+            self._note(f"{r['set_name']}: {r['symbol']} {sig['side']} waits: {why}", now)
+        if _stamp(now) >= until:
+            return False
+        self.state['day'].setdefault('waiting', {})[r['id']] = {'sig': sig, 'until': until, 'next': _stamp(now + timedelta(seconds=_WIDE_SECS))}
+        self.state['day']['notes'][r['id']] = f"{sig['candle'][11:]} {sig['side']} waiting: {why}"
+        return True
+
+    def _enter(self, r: Dict[str, Any], sig: Dict[str, Any], now: datetime, age: int = 0, until: Optional[str] = None) -> None:
         from trading_app.app.utils.event_blackout import blocked
         why = blocked(now, 'StockOption')
         if why:
@@ -918,8 +953,10 @@ class StockOptionAlgo:
         q = self._quote(self._opt_key(symbol, tsym))
         gap = eng.gap_pct(q, max(a['qty'] for a in book.values()))
         if gap is None or gap > s['max_gap_pct']:
-            self._skip(r, sig, f"{tsym}: " + ('not enough bids and offers for the lot' if gap is None
-                                              else f"bid–offer gap {gap:.1f} % is above {s['max_gap_pct']:g} %"), now)
+            why = f"{tsym}: " + ('not enough bids and offers for the lot' if gap is None
+                                 else f"bid–offer gap {gap:.1f} % is above {s['max_gap_pct']:g} %")
+            if not self._wait_wide(r, sig, why, now, age, until):
+                self._skip(r, sig, why, now)
             return
         taken = self.state['day']['taken']
         taken[r['id']] = int(taken.get(r['id'], 0)) + 1

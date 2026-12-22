@@ -57,6 +57,7 @@ _BACKSTOP_TRIES = 3               # moves of the resting SL-M onto the backtest'
 # The intrabar kinds that arm a level and read every closed minute while it waits / a trade is open:
 # Hull Suite (16-18) and 3 SuperTrend Touch (54-60). Same hooks, each its own engine module.
 _INTRA = {'hs': hsl, 'tst': tsl}
+_OPEN_RETRY_SECS = 3               # 3 SuperTrend: between two reads of a forming candle's open
 
 
 _warmed: Dict[Any, Any] = {}
@@ -340,6 +341,8 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             if spot is None:
                 return events
             self.state['spot'] = spot
+            if mod is tsl and tsl.needs_open(day, spot, _hhmm(now), self.spec.bar):
+                return events + mod.on_price(day, spot, _hhmm(now), s, self.spec.bar, candle_open=self._candle_open(now))
             return events + mod.on_price(day, spot, _hhmm(now), s, self.spec.bar)
         if not self._touch_kind() or not tb.watching(day, _hhmm(now), s, self.spec.bar):
             return []
@@ -351,6 +354,25 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             return events
         self.state['spot'] = spot
         return events + tb.on_price(day, spot, _hhmm(now), s, self.spec.bar)
+
+    def _candle_open(self, now) -> Optional[float]:
+        """The forming candle's open, off its first 1-minute bar, or None while the feed has not served it (asked at
+        most every _OPEN_RETRY_SECS; the closed minute then settles it)."""
+        start = pd.Timestamp(now.replace(tzinfo=None)).normalize() + pd.Timedelta(
+            minutes=tsl.candle_start(now.hour * 60 + now.minute, self.spec.bar))
+        had = getattr(self, '_open_read', None)
+        if had and had[0] == start and (had[1] is not None or _time.monotonic() - had[2] < _OPEN_RETRY_SECS):
+            return had[1]
+        px = None
+        try:
+            for r in self._today_minutes(now.date()):
+                stamp = pd.Timestamp(r.get('date'))
+                if (stamp.tz_localize(None) if stamp.tzinfo is not None else stamp) == start and r.get('open'):
+                    px = float(r['open'])
+        except Exception as e:                           # noqa: BLE001 — the closed minute still settles it
+            logger.debug(f'[{self.p.tag}] candle open read failed: {e}')
+        self._open_read = (start, px, _time.monotonic())
+        return px
 
     def _minute_events(self, day, now, s) -> List[Dict[str, Any]]:
         """With an open trade under a 'touch' stop, each 1-minute index bar is read once it has closed

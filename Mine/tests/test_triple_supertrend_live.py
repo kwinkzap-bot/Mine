@@ -157,10 +157,10 @@ def test_a_poll_through_the_level_enters_and_the_target_waits_for_the_next_candl
 
 def test_a_short_breaks_below_and_a_run_past_the_level_is_not_chased():
     day, t, s = _armed(long=False)
-    ev = tsl.on_price(day, 89.9, '10:07', s)
+    ev = tsl.on_price(day, 89.9, '10:07', s, candle_open=91.0)
     assert ev[0]['event'] == 'entry' and t['target'] == 60.0
     day, t, s = _armed()
-    tsl.on_price(day, 106.0, '10:06', s)                              # 6 pts past a 10-pt risk
+    tsl.on_price(day, 106.0, '10:06', s, candle_open=99.0)                              # 6 pts past a 10-pt risk
     assert t['status'] == 'missed'
 
 
@@ -168,6 +168,42 @@ def test_a_break_candle_opening_past_the_level_is_a_gap_and_not_taken():
     day, t, s = _armed()
     tsl.on_minute(day, {'ts': '2026-03-02 10:05:00', 'open': 101.0, 'high': 102, 'low': 100.5, 'close': 101.5}, s)
     assert t['status'] == 'expired' and 'gap' in t['error']
+
+
+def test_a_first_poll_past_the_level_asks_for_the_candles_open():
+    """SENSEX 2026-12-22: the 09:20 candle opened 83,005.40 under an 83,019.09 level; the poll at 09:20:01 read that as the
+    break and five rows sold on a gap the backtest skips."""
+    def short():
+        day, t, s = _armed(long=False)
+        return day, t, s
+    day, t, s = short()
+    assert tsl.needs_open(day, 89.0, '10:05') and tsl.on_price(day, 89.0, '10:05', s) == [] and t['status'] == 'armed'
+    tsl.on_price(day, 89.0, '10:05', s, candle_open=89.5)                       # it opened past the level: a gap
+    assert t['status'] == 'expired' and 'gap' in t['error']
+    day, t, s = short()
+    assert tsl.on_price(day, 89.0, '10:05', s, candle_open=90.5)[0]['event'] == 'entry'    # a real break, seconds in
+    day, t, s = short()
+    tsl.on_price(day, 90.4, '10:05', s)                                         # seen on the near side first
+    assert not tsl.needs_open(day, 89.9, '10:05') and tsl.on_price(day, 89.9, '10:05', s)[0]['event'] == 'entry'
+    day, t, s = short()                                                         # the open never came: the closed minute settles it
+    tsl.on_price(day, 89.0, '10:05', s)
+    tsl.on_minute(day, {'ts': '2026-03-02 10:05:00', 'open': 89.5, 'high': 89.6, 'low': 88.8, 'close': 89.0}, s)
+    assert t['status'] == 'expired'
+    day, t, s = short()
+    tsl.on_price(day, 90.4, '10:05', s)
+    assert tsl.needs_open(day, 89.0, '10:10')                                   # each candle's open is its own question
+
+
+def test_the_thread_reads_the_forming_candles_open(paper54):
+    a = _FakeAlgo('u', _prof(54), _minutes(days=1))
+    a.now = pd.Timestamp('2026-03-02 09:20:02').tz_localize(IST).to_pydatetime()
+    rows = [{'date': pd.Timestamp('2026-03-02 09:19').tz_localize(IST), 'open': 5.0}]
+    asked = []
+    a._today_minutes = lambda d: asked.append(1) or rows
+    assert a._candle_open(a.now) is None and a._candle_open(a.now) is None and len(asked) == 1     # not served yet; not hammered
+    a._open_read = (*a._open_read[:2], a._open_read[2] - 60)
+    rows.append({'date': pd.Timestamp('2026-03-02 09:20').tz_localize(IST), 'open': 7.0})
+    assert a._candle_open(a.now) == 7.0 and a._candle_open(a.now) == 7.0 and len(asked) == 2
 
 
 def test_the_window_runs_out_and_nothing_enters_after_it():

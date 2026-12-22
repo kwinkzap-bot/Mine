@@ -285,6 +285,27 @@ def test_a_wide_or_empty_book_is_not_entered(live):
     assert a.enter() is None and not a.sent
 
 
+def test_a_wide_book_is_asked_again_until_the_two_minutes_are_up(live):
+    """2026-12-22: 4 entries were given up on one quote taken seconds after the candle's close."""
+    r = {**row('5minute'), 'set': '1', 'set_name': 'Set 1', 'id': '1-x'}
+    for narrows in (True, False):
+        a = Broker()
+        a._rows, a._enabled = [r], lambda rows: rows
+        a.bid = 80.0
+        assert a.enter() is None and '1-x' in a.state['day']['waiting'] and not a.state['day']['taken']
+        a.now += timedelta(seconds=5)
+        a.bid = 100.0
+        a._retry_wide(a.now)
+        assert not a.sent                                                   # not before _WIDE_SECS
+        a.bid = 100.0 if narrows else 80.0
+        for _ in range(14):
+            a.now += timedelta(seconds=10)
+            a._retry_wide(a.now)
+        assert not a.state['day']['waiting'] and a.state['day']['taken'] == {'1-x': 1}
+        assert len([x for x in a.sent if x[0] == 'BUY']) == (1 if narrows else 0)
+        assert ('not taken' in a.state['day']['notes']['1-x']) is not narrows
+
+
 def test_a_restart_in_the_middle_of_an_entry_keeps_what_filled(live):
     a = Broker()
     p = a.enter()

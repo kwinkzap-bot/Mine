@@ -14,7 +14,9 @@ The backtest in live terms:
   sell). Nothing is ordered yet.
 * the setup lives for the next ``break_days`` candles of the same session, those starting before
   ``entry_end`` (15:00). The moment the index trades STRICTLY through the level the order goes out (the
-  backtest's fill at the level). A break candle that OPENS past it is a gap (``gap='skip'``): dropped. A
+  backtest's fill at the level). A break candle that OPENS past it is a gap (``gap='skip'``): dropped. A poll that
+  finds the level already crossed, with no read of the candle on the near side, cannot tell a gap from a break: it
+  waits (``needs_open``) for the candle's open, from the forming minute or, at the latest, the closed one. A
   break candle that closes beyond the (10,4) line without crossing ends the wait, as does the window. A
   level the index is already more than ``MAX_CHASE_RISK_FRAC`` × risk past when read is ``missed``.
 * an open trade ends: at the ENTRY candle's close if it closed beyond ANY of the three lines or one turned
@@ -98,7 +100,8 @@ def _exit(t, events, reason: str, index_px: float, bar: Optional[str], level=Non
 
 
 def _walk(day, hi: float, lo: float, last: float, now_min: int, how: str, events: List[Dict[str, Any]],
-          s: Dict[str, Any], bar_minutes: int, gap_open: Optional[float] = None) -> None:
+          s: Dict[str, Any], bar_minutes: int, gap_open: Optional[float] = None,
+          candle_open: Optional[float] = None) -> None:
     """One read of the index (a poll: hi = lo = last; a closed minute or candle: its range and close).
     Armed: the strict break of the level inside the window (a candle opening past it is a gap — skipped).
     Open: the target, from the candle after the entry candle (the backtest's `m > k`)."""
@@ -111,13 +114,22 @@ def _walk(day, hi: float, lo: float, last: float, now_min: int, how: str, events
                 t.update(status='expired', error='the day\'s trades are taken')
                 events.append({'event': 'expired', 'trade': t})
                 continue
-            at_candle_open = how != 'poll' and gap_open is not None and now_min == candle_start(now_min, bar_minutes)
+            start = candle_start(now_min, bar_minutes)
+            crossed = (hi > t['level']) if long else (lo < t['level'])
+            if how == 'poll' and crossed and t.get('inside') != start:
+                # 2026-12-22, SENSEX: the 09:20 candle opened 83,005 under an 83,019 level, a gap the backtest skips;
+                # the first poll, 2 s in, read it as the break and five rows sold.
+                if candle_open is None:
+                    continue
+                gap_open = candle_open
+            at_candle_open = gap_open is not None and (how == 'poll' or now_min == start)
             if at_candle_open and ((gap_open > t['level']) if long else (gap_open < t['level'])):
-                t.update(status='expired', error=f"the {_fmt(now_min)} candle opened past the {t['level']:,.1f} level "
+                t.update(status='expired', error=f"the {_fmt(start)} candle opened past the {t['level']:,.1f} level "
                                                  f"({gap_open:,.1f}) — a gap is not taken")
                 events.append({'event': 'expired', 'trade': t})
                 continue
-            if (hi > t['level']) if long else (lo < t['level']):
+            t['inside'] = start                       # this candle opened on the near side of the level
+            if crossed:
                 _enter(day, t, last, how, events, now_min, bar_minutes)
         elif _live_open(t):
             tg = t.get('target')
@@ -222,13 +234,24 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any], bar_minut
     return events
 
 
+def needs_open(day: Dict[str, Any], ltp: Optional[float], hhmm: str, bar_minutes: int = 5) -> bool:
+    """Is the forming candle's open wanted: a waiting level reads crossed, and no read of this candle was short of it."""
+    if not ltp:
+        return False
+    now = _hm(hhmm)
+    start = candle_start(now, bar_minutes)
+    return any(t['status'] == 'armed' and t['break_start'] <= now < t['break_end'] and t.get('inside') != start
+               and ((ltp > t['level']) if t['type'] == 'Long' else (ltp < t['level'])) for t in day['trades'])
+
+
 def on_price(day: Dict[str, Any], ltp: Optional[float], hhmm: str, s: Dict[str, Any],
-             bar_minutes: int = 5) -> List[Dict[str, Any]]:
-    """The index price between candles. Mutates `day`."""
+             bar_minutes: int = 5, candle_open: Optional[float] = None) -> List[Dict[str, Any]]:
+    """The index price between candles; `candle_open` = the forming candle's open, when known. Mutates `day`."""
     if not ltp:
         return []
     events: List[Dict[str, Any]] = []
-    _walk(day, float(ltp), float(ltp), float(ltp), _hm(hhmm), 'poll', events, s, bar_minutes)
+    _walk(day, float(ltp), float(ltp), float(ltp), _hm(hhmm), 'poll', events, s, bar_minutes,
+          candle_open=candle_open)
     return events
 
 
@@ -268,5 +291,5 @@ def levels(day: Dict[str, Any]) -> List[float]:
     return out
 
 
-__all__ = ['new_day', 'option_type', 'on_bar', 'on_price', 'on_minute', 'watching', 'levels', 'candle_start',
+__all__ = ['new_day', 'option_type', 'on_bar', 'on_price', 'on_minute', 'watching', 'levels', 'needs_open', 'candle_start',
            'ENGINE_KEYS', 'MAX_CHASE_RISK_FRAC']

@@ -696,3 +696,45 @@ def test_a_long_reads_the_low_and_an_unreadable_feed_leaves_the_entry_alone(pape
 def test_the_candles_are_read_only_when_a_trigger_is_crossed(paper):
     p = _MinuteProvider(_SPIKE, 11800.0)                                 # between the trigger and the SL
     assert _watching_tick(paper, p)['phase'] == 'watching' and p.reads == 0
+
+
+# ── a level a paper leg touched between two polls (2026-12-22, MUTHOOTFIN) ───
+
+def _at(monkeypatch, hms):
+    import trading_app.algo.thirty_min_fakeout.tmf_algo as mod
+
+    class _Clock(mod.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat(f'2026-12-22T{hms}')
+    monkeypatch.setattr(mod, 'datetime', _Clock)
+
+
+def test_a_paper_stop_touched_between_two_polls_is_taken_when_the_minute_closes(paper, monkeypatch):
+    """The 11:23 minute dipped to 2,417.3 through a 2,417.8 stop and closed 2,420.0; no poll read it and paper held on
+    to 12:20. The entry minute's own low is before the fill and must not count."""
+    import pandas as pd
+    bars = pd.DataFrame({'high': [2431.2, 2421.6, 2420.7], 'low': [2410.0, 2419.0, 2417.3], 'close': [2430.8, 2419.7, 2420.0]},
+                        index=pd.to_datetime(['2026-12-22 10:48', '2026-12-22 11:22', '2026-12-22 11:23']))
+    asked, now = [], ['']
+    monkeypatch.setattr(paper, '_fetch_today_candles',
+                        lambda *a, **k: asked.append(now[0]) or bars[bars.index.strftime('%H:%M') <= now[0][:5]])
+    s = {'phase': 'in_position', 'direction': 'long', 'sl_level': 2417.8, 'target_level': 2456.8, 'entry_time': '2026-12-22T10:48:48',
+         'entry_price': 2431.1,
+         'broker_positions': [{'broker_idx': 0, 'paper': True, 'filled': True, 'entry_price': 2431.1, 'filled_qty': 205}]}
+
+    def poll(hms, ltp):
+        now[0] = hms
+        _at(monkeypatch, hms)
+        s['ltp'] = ltp
+        paper._paper_minutes(None, True, 'MUTHOOTFIN', s)
+        paper._check_position_exit('MUTHOOTFIN', s, {})
+    poll('11:00:10', 2440.0)                      # far from both levels: no request
+    assert asked == []
+    poll('11:22:30', 2420.0)
+    poll('11:23:05', 2420.2)                      # the 11:22 bar: no touch
+    assert asked == ['11:23:05'] and s['phase'] == 'in_position'
+    poll('11:23:40', 2420.0)
+    assert len(asked) == 1
+    poll('11:24:05', 2421.0)
+    assert s['phase'] == 'done' and s['exit_reason'] == 'SL Hit' and s['exit_price'] == 2417.8

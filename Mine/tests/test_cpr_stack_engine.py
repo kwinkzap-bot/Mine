@@ -236,7 +236,7 @@ def test_adanient_oct_2020_breakout_from_the_users_chart():
     tr = cse.run(b, m, '2020-10-26', '2020-10-30', 60, near_pct=0.35, narrow_pct=0.5, **cse.tf_rule('60minute'))
     assert [t['signal_date'] for t in tr] == ['2020-10-29 15:15']
     t = tr[0]
-    assert t['direction'] == 'BUY' and t['entry_time'] == '2020-10-29 15:30:00'
+    assert t['direction'] == 'BUY' and t['entry_time'] == '2020-10-29 15:28:00'
     assert t['entry_price'] > max(t['r1'], t['prev_high'])
     assert t['days_held'] > 30 and t['exit_reason'] == 'ST stop'
 
@@ -279,8 +279,8 @@ def test_run_hands_out_its_own_copies_of_the_shared_trades():
 
 
 def test_the_closing_session_after_15_29_is_not_part_of_any_candle():
-    """INDHOTEL 2026-12-18: 903.95 at 15:29, the official close 904.7 printed at 15:39. The 1-hour 15:15 candle must close
-    on 903.95 — a SuperTrend stop at 904 was read on a price nobody could trade on."""
+    """INDHOTEL 2026-12-18: 903.95 at 15:29, the official close 904.7 printed at 15:39. The 1-hour 15:15 candle closes at
+    15:28, where live decides it (since 2026-12-22), and the 5-minute one at 15:30: never on the closing session."""
     import pandas as pd
     from trading_app.Backtest import cpr_stack_engine as cse
     day = pd.Timestamp('2026-12-18')
@@ -292,7 +292,7 @@ def test_the_closing_session_after_15_29_is_not_part_of_any_candle():
     bars = m.groupby(key).agg(open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last'))
     assert bars['close'].iloc[-1] == 904.7                     # what the store's minutes gave before
     pr = cse.Prep(bars, m, 60)
-    assert pr.c[-1] == 903.95 and pr.h[-1] == 904.0 and len(pr.c) == len(bars)
+    assert pr.c[-1] == 900.0 and pr.h[-1] == 901.0 and len(pr.c) == len(bars) and pr.endm[-1] == 15 * 60 + 28
     assert (pr.mi.hour * 60 + pr.mi.minute).max() == 15 * 60 + 29
     # 5-minute candles made only of the closing session are dropped
     key5 = (m.index - pd.Timedelta(hours=9, minutes=15)).floor('5min') + pd.Timedelta(hours=9, minutes=15)
