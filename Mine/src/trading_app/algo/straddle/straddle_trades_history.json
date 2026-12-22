@@ -316,5 +316,63 @@
       }
     },
     "pnl": 5997.75
+  },
+  {
+    "id": "str-2026-12-21",
+    "mode": "paper",
+    "cadence": "weekly",
+    "entry_day": "monday",
+    "date": "2026-12-21",
+    "entry_time": "2026-12-21 15:15:00",
+    "expiry": "2026-12-22",
+    "exit_time": "2026-12-22 11:08:30",
+    "reason": "Profit lock",
+    "spot": 25544.95,
+    "strike": 25550,
+    "premium": 152.95,
+    "points": 14.8,
+    "pct": 9.68,
+    "params": {
+      "target_pct": 50.0,
+      "stop_pct": 25.0,
+      "adjust": "roll_untested",
+      "adjust_pts": 200.0,
+      "max_adjust": 2,
+      "wings": 0,
+      "lock_at": 25.0,
+      "lock_to": 10.0
+    },
+    "adjusts": [],
+    "legs": [
+      {
+        "right": "CE",
+        "strike": 25550,
+        "side": -1,
+        "entry": 87.55,
+        "exit": 8.2,
+        "tsym": "NIFTY26D2225550CE"
+      },
+      {
+        "right": "PE",
+        "strike": 25550,
+        "side": -1,
+        "entry": 65.4,
+        "exit": 129.95,
+        "tsym": "NIFTY26D2225550PE"
+      }
+    ],
+    "accounts": {
+      "paper": {
+        "name": "Paper",
+        "lots": 1,
+        "qty": 65,
+        "gross": 962.0,
+        "brokerage": 200.0,
+        "pnl": 762.0,
+        "failed": null,
+        "unconfirmed": null
+      }
+    },
+    "pnl": 762.0
   }
 ]

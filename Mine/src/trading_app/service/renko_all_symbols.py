@@ -18,12 +18,13 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from trading_app.app.utils.trading_calendar import is_trading_day
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(_HERE, '..', '.cache', 'renko_scan')
 SCRIPT = os.path.join(_HERE, '..', '..', '..', 'scripts', 'renko_scan.py')
 TOP = 5
 FRESH_DAYS = 7                      # ▶ Scan skips a symbol scanned this recently
-MORNING_REQUESTS = 3000             # 💰 Get real prices, midnight to 08:30 before a session; no limit of ours at other times
 EST_EXIT = (25.0, 20.0, 3.0)        # the premium stop and profit lock an estimated row carries
 # Real option points against the stock's, 360ONE / ABB / SBIN / RELIANCE (5,773 trades, 2020-26): correlation 0.82-0.88;
 # at half the points the mean was 1.17 / 0.79 / 0.72 / 0.83 of the estimate, so 0.42 reads true on average.
@@ -31,9 +32,9 @@ EST_DELTA = 0.42
 
 
 def in_market(now: Optional[datetime] = None) -> bool:
-    """Weekdays 08:30-15:45 IST, when nothing here may run."""
+    """09:00-15:45 IST on a day the market is open (not weekends, not NSE holidays), when nothing here may run."""
     now = now or datetime.now(ZoneInfo('Asia/Kolkata'))
-    return now.weekday() < 5 and 8 * 60 + 30 <= now.hour * 60 + now.minute < 15 * 60 + 45
+    return is_trading_day(now.date()) and 9 * 60 <= now.hour * 60 + now.minute < 15 * 60 + 45
 
 
 def _days_to_expiry(day: date) -> int:
@@ -172,7 +173,7 @@ def start_scan(*args, **kw) -> int:
     if scan_pid():
         raise ValueError('The scan is already running')
     if in_market():
-        raise ValueError('The scan runs outside market hours only (weekdays after 15:45)')
+        raise ValueError('The scan runs outside market hours only (before 09:00 or after 15:45)')
     j = job(*args, **kw)
     if j['symbols']:
         with open(_path('scan.log'), 'w') as log:
@@ -196,15 +197,9 @@ def scan_status() -> Dict[str, Any]:
     return {'running': bool(scan_pid()), 'done': done, 'total': len(todo), 'since': j.get('at')}
 
 
-# ── the real-price queue's order and budget ───────────────────────────────────
-def request_limit(now: Optional[datetime] = None) -> Optional[int]:
-    """Requests 💰 may use of the day's ICICI allowance. None = as many as ICICI answers (the user, 2026-12-21). From midnight
-    to 08:30 on a weekday it is capped: those come out of the allowance the live algos fall back on that session."""
-    now = now or datetime.now(ZoneInfo('Asia/Kolkata'))
-    return MORNING_REQUESTS if now.weekday() < 5 and now.hour * 60 + now.minute < 8 * 60 + 30 else None
-
-
+# ── the real-price queue's order and request count ───────────────────────────────────
 def used_today() -> int:
+    """ICICI requests 💰 has made today, for the popup to show: a count, not a limit (the user, 2026-12-21 and 22)."""
     d = _read(_path('budget.json')) or {}
     return int(d.get('used') or 0) if d.get('day') == date.today().isoformat() else 0
 

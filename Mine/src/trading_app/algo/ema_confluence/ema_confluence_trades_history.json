@@ -1,21 +1,21 @@
 [
   {
-    "symbol": "SUPREMEIND",
-    "direction": "SELL",
+    "symbol": "SBILIFE",
+    "direction": "BUY",
     "mode": "paper",
-    "qty": 175,
-    "lot_size": 175,
-    "entry_price": 3197.5,
-    "exit_price": 2952.2,
-    "spot_entry_price": 3466.3,
-    "spot_exit_price": 2945.8,
-    "sl_price": 3581.8,
-    "target_price": 2946.36,
-    "pnl": 42927.5,
-    "reason": "TARGET",
-    "signal_date": "2026-10-22",
-    "entry_time": "2026-11-18T12:00:05.652716",
-    "exit_time": "2026-12-17T09:50:21.215402",
-    "date": "2026-12-17"
+    "qty": 375,
+    "lot_size": 375,
+    "entry_price": 1828.3,
+    "exit_price": 1767.8,
+    "spot_entry_price": 1826.3,
+    "spot_exit_price": 1760.3,
+    "sl_price": 1762.0,
+    "target_price": 2100.24,
+    "pnl": -22687.5,
+    "reason": "SL",
+    "signal_date": "2026-12-09",
+    "entry_time": "2026-12-10T09:16:17.235532",
+    "exit_time": "2026-12-22T09:59:40.810634",
+    "date": "2026-12-22"
   }
 ]

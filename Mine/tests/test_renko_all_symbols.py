@@ -84,6 +84,8 @@ def test_the_scan_skips_what_is_fresh_and_never_runs_in_market_hours(monkeypatch
     assert [x[0] for x in ras.job(syms, '2020-01-01', '2026-12-18', {}, 1, False)['symbols']] == ['OIL']
     assert len(ras.job(syms, '2020-01-01', '2026-12-18', {}, 1, True)['symbols']) == 2
     assert ras.in_market(datetime(2026, 12, 21, 9, 30)) and not ras.in_market(datetime(2026, 12, 20, 9, 30))
+    assert ras.in_market(datetime(2026, 12, 21, 9, 0)) and not ras.in_market(datetime(2026, 12, 21, 8, 59))
+    assert not ras.in_market(datetime(2026, 12, 25, 11, 0))         # Christmas, a Friday: no session
     monkeypatch.setattr(ras, 'in_market', lambda: True)
     with pytest.raises(ValueError, match='market'):
         ras.start_scan(syms, '2020-01-01', '2026-12-18', {}, 1, again=False)
@@ -114,7 +116,6 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
         assert api._rs_queue['spent'] == n // 2 and f'{n // 2} of {n} requests' in api._rs_queue['step']
         return {'meta': {'requests': n}}
     monkeypatch.setattr(api, '_rs_board', board)
-    monkeypatch.setattr(ras, 'request_limit', lambda *_a: 1000)
     url = '/api/backtest/renko-supertrend/all'
     d = client.get(url).get_json()
     assert [s['symbol'] for s in d['symbols']] == ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'ABB']
@@ -124,7 +125,8 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
         if not d['real']['running']:
             break
         time.sleep(0.05)
-    assert asked == [('BANKNIFTY', 900), ('FINNIFTY', 100)] and 'before the market opens' in d['real']['note'] and ras.used_today() == 1000
+    assert len(asked) == 6 and {c for _s, c in asked} == {900}                # no limit of ours over the run, at any hour
+    assert 'run once' in d['real']['note'] and ras.used_today() == 5400
     assert client.post(url, json={'action': 'x'}).status_code == 400
 
 
@@ -149,12 +151,6 @@ def test_the_queue_stops_inside_a_symbol_at_market_hours(client, monkeypatch):  
     assert ras.used_today() == 200 and 'market' in d['real']['note']
 
 
-def test_no_limit_of_ours_but_a_cap_in_the_hours_before_a_session():
-    from datetime import datetime
-    assert ras.request_limit(datetime(2026, 12, 21, 19, 0)) is None and ras.request_limit(datetime(2026, 12, 20, 3, 0)) is None
-    assert ras.request_limit(datetime(2026, 12, 22, 0, 5)) == 3000
-
-
 @pytest.mark.parametrize('refusal, says', [({'Status': 5, 'Error': 'Limit exceed: API call per day: '}, 'own limit'),
                                            ({'Status': 401, 'Error': 'Invalid session'}, 'not answering')])
 def test_the_queue_ends_when_icici_refuses(client, monkeypatch, refusal, says):      # noqa: F811
@@ -164,7 +160,6 @@ def test_the_queue_ends_when_icici_refuses(client, monkeypatch, refusal, says): 
     monkeypatch.setattr(icici._rate_limiter, 'wait', lambda *_a: None)
     monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'ABB': 125, 'BEL': 1})
     monkeypatch.setattr(ras, 'in_market', lambda *_a: False)
-    monkeypatch.setattr(ras, 'request_limit', lambda *_a: None)
 
     class Breeze:
         def get_historical_data_v2(self, **_k):

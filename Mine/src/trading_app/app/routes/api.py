@@ -10814,17 +10814,11 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
         _rs_queue.update(total=len(todo), done=0, note=None)
         icici.reset_history_refusals()
 
-        def _left():
-            limit = ras.request_limit()
-            return 10 ** 6 if limit is None else limit - ras.used_today() - _rs_queue['spent']
-
         def _why():
             refused = icici.history_refused()
             return ('Stopped' if _rs_queue['stop'] else 'Paused for market hours: continue after 15:45' if ras.in_market() else
                     "ICICI's own limit for today is reached: continue tomorrow" if refused == 'day' else
-                    'ICICI is not answering: check its login, then press again' if refused else
-                    f'Paused: {ras.MORNING_REQUESTS:,} requests are used before the market opens, the rest is kept for the live algos. '
-                    'Continue after 15:45' if _left() < 50 else None)
+                    'ICICI is not answering: check its login, then press again' if refused else None)
         for symbol in todo:
             why = _why()
             if why:
@@ -10834,20 +10828,19 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
             _rs_queue.update(symbol=symbol, step='reading candles', spent=0)
 
             def _progress(done, total, unit, _live=live):
-                """Shows the step; counts the requests as they go; ends the symbol at Stop or 08:30."""
+                """Shows the step; counts the requests as they go; ends the symbol at Stop or 09:00."""
                 if 'ICICI' in unit and _live.get('trades'):
                     _rs_queue['spent'] = round(_live['requests'] * min(done, _live['trades']) / _live['trades'])
                     unit = f"fetching option prices from ICICI, {_rs_queue['spent']:,} of {_live['requests']:,} requests"
                 elif total:
                     unit = f'{unit} {done:,} / {total:,}'
                 _rs_queue['step'] = unit
-                if _rs_queue['stop'] or ras.in_market() or icici.history_refused() or _left() < 1:
+                if _rs_queue['stop'] or ras.in_market() or icici.history_refused():
                     raise _RsQueueStop()
             q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': end, 'asked': start, 'timeframe': '5minute',
                  'params': dict(rse.DEFAULTS), 'lots': 1, 'sl_pct': 0.0, 'be_pct': 0.0, 'lock_pct': 0.0, 'fyers': fyers, 'live': live}
-            cap = min(_RS_STOCK_REQUESTS, _left())
             try:
-                got = _rs_board(q, _progress, top=ras.TOP, cap=cap, star_row=False)
+                got = _rs_board(q, _progress, top=ras.TOP, cap=_RS_STOCK_REQUESTS, star_row=False)
                 _rs_queue['spent'] = got['meta']['requests']
             except _RsQueueStop:
                 pass                            # the candles fetched so far are saved: the symbol carries on next time
@@ -10895,7 +10888,7 @@ def renko_supertrend_all_symbols_api():
                 ras.stop_scan()
             elif action == 'real':
                 if ras.in_market():
-                    raise ValueError('Real prices are fetched outside market hours only (weekdays after 15:45)')
+                    raise ValueError('Real prices are fetched outside market hours only (before 09:00 or after 15:45)')
                 fyers = get_fyers_adapter()
                 if fyers is None:
                     raise ValueError('Fyers is not logged in — run the daily Fyers login first.')
@@ -10911,7 +10904,7 @@ def renko_supertrend_all_symbols_api():
         except ValueError as e:
             return jsonify({'success': False, 'error': str(e)}), 400
     return jsonify({'success': True, 'symbols': ras.results(symbols), 'indices': indices, 'scan': ras.scan_status(),
-                    'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent'], 'daily': ras.request_limit()}, 'in_market': ras.in_market()})
+                    'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent']}, 'in_market': ras.in_market()})
 
 
 # ── 📊 RSI VWAP Logic (⛏️ Mine, 2026-12-09) ─────────────────────────────────────

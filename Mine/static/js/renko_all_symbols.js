@@ -288,9 +288,9 @@
         $('raReal').disabled = (real.running && real.stop) || (!real.running && data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done`);
-        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')}${real.daily ? ' of ' + real.daily.toLocaleString('en-IN') : ''} ICICI requests used today`);
+        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
-        if (data.in_market) jobs.push('Both run outside market hours only (weekdays after 15:45)');
+        if (data.in_market) jobs.push('Both run outside market hours only (before 09:00 or after 15:45; any time on a market holiday)');
         $('raJob').textContent = jobs.join(' · ');
         const list = view();
         shown = [];
@@ -336,7 +336,7 @@
 <label>Min trades <input id="raMin" type="number" min="0" step="10" value="0" style="width:70px"></label>
 ${window.BtSlipBox('raSlip')}
 <span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about 3 hours for all. Symbols scanned in the last 7 days are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
-<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until ICICI's own daily limit, 08:30 on a weekday, or Stop. Between midnight and 08:30 before a session it uses 3,000 requests at most.">💰 Get real prices</button>
+<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until ICICI's own daily limit, 09:00 on a trading day, or Stop.">💰 Get real prices</button>
 <div class="ra-job" id="raJob"></div></div><div class="ra-body" id="raBody">
 <div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
 <div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>

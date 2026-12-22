@@ -1648,5 +1648,203 @@
   "pnl": -2800.0,
   "charges": 103.0,
   "net": -2903.0
+ },
+ {
+  "id": "1-a4091a048e-20261217111513",
+  "sid": "1-a4091a048e",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 8,
+  "date": "2026-12-22",
+  "mode": "paper",
+  "symbol": "APLAPOLLO",
+  "timeframe": "60minute",
+  "label": "near 0.75 \u00b7 narrow <0.75 \u00b7 excl >3 \u00b7 buy \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1640.0,
+  "expiry": "2026-12-29",
+  "tsym": "APLAPOLLO26DEC1640CE",
+  "contracts": [
+   "APLAPOLLO26DEC1640CE"
+  ],
+  "rolls": 0,
+  "lot_size": 350,
+  "signal_candle": "2026-12-17 10:15",
+  "entry_time": "2026-12-17 11:15:13",
+  "exit_time": "2026-12-22 10:15:02",
+  "result": "ST stop",
+  "index_entry": 1648.8,
+  "index_exit": 1618.0,
+  "sl": 1579.63,
+  "target": 1856.32,
+  "entry_premium": 40.3,
+  "exit_premium": 8.8,
+  "gap_pct": 0.75,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 350,
+    "entry": 40.3,
+    "exit": 8.8,
+    "entry_time": "2026-12-17 11:15:13",
+    "exit_time": "2026-12-22 10:15:08",
+    "pnl": -11025.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 11:15:13",
+      "tsym": "APLAPOLLO26DEC1640CE",
+      "action": "BUY",
+      "qty": 350,
+      "price": 40.3
+     },
+     {
+      "t": "2026-12-22 10:15:08",
+      "tsym": "APLAPOLLO26DEC1640CE",
+      "action": "SELL",
+      "qty": 350,
+      "price": 8.8
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -11025.0,
+  "charges": 103.0,
+  "net": -11128.0
+ },
+ {
+  "id": "2-a4091a048e-20261217111513",
+  "sid": "2-a4091a048e",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 24,
+  "date": "2026-12-22",
+  "mode": "paper",
+  "symbol": "APLAPOLLO",
+  "timeframe": "60minute",
+  "label": "near 0.75 \u00b7 narrow <0.75 \u00b7 excl >3 \u00b7 buy \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1640.0,
+  "expiry": "2026-12-29",
+  "tsym": "APLAPOLLO26DEC1640CE",
+  "contracts": [
+   "APLAPOLLO26DEC1640CE"
+  ],
+  "rolls": 0,
+  "lot_size": 350,
+  "signal_candle": "2026-12-17 10:15",
+  "entry_time": "2026-12-17 11:15:13",
+  "exit_time": "2026-12-22 10:15:02",
+  "result": "ST stop",
+  "index_entry": 1648.8,
+  "index_exit": 1618.0,
+  "sl": 1579.63,
+  "target": 1856.32,
+  "entry_premium": 40.3,
+  "exit_premium": 8.8,
+  "gap_pct": 0.75,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 350,
+    "entry": 40.3,
+    "exit": 8.8,
+    "entry_time": "2026-12-17 11:15:13",
+    "exit_time": "2026-12-22 10:15:08",
+    "pnl": -11025.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 11:15:13",
+      "tsym": "APLAPOLLO26DEC1640CE",
+      "action": "BUY",
+      "qty": 350,
+      "price": 40.3
+     },
+     {
+      "t": "2026-12-22 10:15:08",
+      "tsym": "APLAPOLLO26DEC1640CE",
+      "action": "SELL",
+      "qty": 350,
+      "price": 8.8
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -11025.0,
+  "charges": 103.0,
+  "net": -11128.0
+ },
+ {
+  "id": "2-df82bcfbdf-20261218131511",
+  "sid": "2-df82bcfbdf",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 208,
+  "date": "2026-12-22",
+  "mode": "paper",
+  "symbol": "KFINTECH",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <2 \u00b7 buy \u00b7 ST side \u00b7 ST 10/2 \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1000.0,
+  "expiry": "2026-12-29",
+  "tsym": "KFINTECH26DEC1000CE",
+  "contracts": [
+   "KFINTECH26DEC1000CE"
+  ],
+  "rolls": 0,
+  "lot_size": 575,
+  "signal_candle": "2026-12-18 12:15",
+  "entry_time": "2026-12-18 13:15:11",
+  "exit_time": "2026-12-22 10:15:02",
+  "result": "ST stop",
+  "index_entry": 1005.6,
+  "index_exit": 987.3,
+  "sl": 985.67,
+  "target": null,
+  "entry_premium": 23.0,
+  "exit_premium": 10.0,
+  "gap_pct": 1.31,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 575,
+    "entry": 23.0,
+    "exit": 10.0,
+    "entry_time": "2026-12-18 13:15:11",
+    "exit_time": "2026-12-22 10:15:08",
+    "pnl": -7475.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 13:15:11",
+      "tsym": "KFINTECH26DEC1000CE",
+      "action": "BUY",
+      "qty": 575,
+      "price": 23.0
+     },
+     {
+      "t": "2026-12-22 10:15:08",
+      "tsym": "KFINTECH26DEC1000CE",
+      "action": "SELL",
+      "qty": 575,
+      "price": 10.0
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -7475.0,
+  "charges": 103.0,
+  "net": -7578.0
  }
 ]
