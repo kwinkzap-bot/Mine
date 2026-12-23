@@ -10787,7 +10787,8 @@ def optimise_renko_supertrend_api():
 
 
 # 🏆 All symbols: the best settings of every symbol in the list (service/renko_all_symbols.py).
-_rs_queue = {'running': False, 'stop': False, 'symbol': None, 'step': None, 'spent': 0, 'done': 0, 'total': 0, 'note': None}
+_rs_queue = {'running': False, 'stop': False, 'symbol': None, 'step': None, 'spent': 0, 'done': 0, 'total': 0, 'note': None,
+             'short': False}        # short: 🔄 Recalculate, only the symbols still on 5 rows
 
 
 class _RsQueueStop(Exception):
@@ -10819,7 +10820,15 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
             return ('Stopped' if _rs_queue['stop'] else
                     "ICICI's own limit for today is reached: continue tomorrow" if refused == 'day' else
                     'ICICI is not answering: check its login, then press again' if refused else None)
-        for symbol in todo:
+        short = False
+        while todo or (_rs_queue['short'] and not short):
+            if _rs_queue['short'] and not short:            # asked for at the start, or while 💰 was already running
+                short = True
+                few = set(ras.shallow(symbols)['real'])
+                todo = [s for s in ras.real_order(symbols, indices, start) if s in few]
+                _rs_queue.update(total=len(todo), done=0)
+                continue
+            symbol = todo.pop(0)
             why = _why()
             if why:
                 _rs_queue['note'] = why
@@ -10851,7 +10860,8 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
                 ras.spend(_rs_queue['spent'])
                 _rs_queue['spent'] = 0
             _rs_queue['done'] += 1
-        _rs_queue['note'] = _why() or 'Every symbol has been run once: press again for the ones with prices still to fetch'
+        _rs_queue['note'] = _why() or (f"Recalculated: {len(ras.shallow(symbols)['real'])} symbols with real prices still have 5 rows" if short else
+                                        'Every symbol has been run once: press again for the ones with prices still to fetch')
     except Exception as e:
         logger.error('[RenkoST all] failed: %s', e, exc_info=True)
         _rs_queue['note'] = f'Failed: {e}'
@@ -10865,7 +10875,8 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
 def renko_supertrend_all_symbols_api():
     """🏆 All symbols. GET: every symbol with its `show` best rows (5, 10, 15 or 20; default 5), the two jobs' progress; ?books=ABB,OIL:
     those rows' trades; ?status=1: the jobs' progress and when each result was made, without the rows.
-    POST {action}: 'scan' (estimates, those older than a week; again=true: all) | 'stop_scan' | 'real' (real prices) | 'stop_real'."""
+    POST {action}: 'scan' (estimates, those older than a week; again=true: all) | 'stop_scan' | 'real' (real prices) | 'stop_real' |
+    'recalc' (both, only for the symbols still on their best 5: up to 20 rows)."""
     auth_error = check_auth()
     if auth_error:
         return auth_error
@@ -10886,32 +10897,43 @@ def renko_supertrend_all_symbols_api():
     if request.method == 'POST':
         body = request.get_json(silent=True) or {}
         action, end = body.get('action'), datetime.now().strftime('%Y-%m-%d')
+
+        def _scan(again=False):
+            ras.start_scan([(s, _cs_lot(s), _tst_premium(s)) for s in symbols], _RS_ALL_START, end,
+                           {k: rse.DEFAULTS[k] for k in ('entry_start', 'entry_end', 'square_off')}, 1, again=again)
         try:
             if action == 'scan':
-                ras.start_scan([(s, _cs_lot(s), _tst_premium(s)) for s in symbols], _RS_ALL_START, end,
-                               {k: rse.DEFAULTS[k] for k in ('entry_start', 'entry_end', 'square_off')}, 1, again=body.get('again') is True)
+                _scan(body.get('again') is True)
             elif action == 'stop_scan':
                 ras.stop_scan()
-            elif action == 'real':
-                fyers = get_fyers_adapter()
-                if fyers is None:
+            elif action in ('real', 'recalc'):
+                few = ras.shallow(symbols) if action == 'recalc' else None
+                fyers = get_fyers_adapter() if few is None or few['real'] else None
+                if fyers is None and (few is None or few['real']):
                     raise ValueError('Fyers is not logged in — run the daily Fyers login first.')
-                with _rs_queue_lock:
-                    if _rs_queue['running']:
-                        raise ValueError('Already running')
-                    _rs_queue.update(running=True, stop=False, symbol=None, note=None, done=0, total=0)
-                threading.Thread(target=_rs_queue_run, args=(fyers, symbols, indices, _RS_ALL_START, end), name='rs-all', daemon=True).start()
+                if few and few['est'] and not ras.scan_pid() and not (few['real'] and ras.in_market()):
+                    _scan()
+                if few is None or few['real']:
+                    with _rs_queue_lock:
+                        going = _rs_queue['running']
+                        if going and (few is None or _rs_queue['stop']):
+                            raise ValueError('Already running' if few is None else 'Stopping: press again in a moment')
+                        _rs_queue['short'] = bool(few)
+                        if not going:
+                            _rs_queue.update(running=True, stop=False, symbol=None, note=None, done=0, total=0)
+                    if not going:
+                        threading.Thread(target=_rs_queue_run, args=(fyers, symbols, indices, _RS_ALL_START, end), name='rs-all', daemon=True).start()
             elif action == 'stop_real':
                 _rs_queue['stop'] = True
             else:
-                raise ValueError('action is scan, stop_scan, real or stop_real')
+                raise ValueError('action is scan, stop_scan, real, stop_real or recalc')
         except ValueError as e:
             return jsonify({'success': False, 'error': str(e)}), 400
     if request.args.get('status'):                          # the open popup's poll: which results are new, not the results
         listed = {'at': {s['symbol']: s.get('at') for s in ras.results(symbols, 1)}}
     else:
         listed = {'show': show, 'symbols': ras.results(symbols, show), 'indices': indices}
-    return jsonify({'success': True, **listed, 'scan': ras.scan_status(),
+    return jsonify({'success': True, **listed, 'scan': ras.scan_status(), 'short': {k: len(v) for k, v in ras.shallow(symbols).items()},
                     'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent']}, 'in_market': ras.in_market()})
 
 

@@ -174,6 +174,44 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
     assert client.post(url, json={'action': 'x'}).status_code == 400
 
 
+@pytest.mark.parametrize('running', [False, True])
+def test_recalculate_does_only_the_symbols_still_on_five_rows(client, monkeypatch, running):      # noqa: F811
+    """🔄: the real ones through the queue (one already running switches to them), the estimated ones through the scan."""
+    import time
+    from trading_app.app.routes import api
+    monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'ABB': 125, 'BEL': 1, 'OIL': 1, 'SBIN': 1})
+    market, scans, asked = [True], [], []
+    monkeypatch.setattr(ras, 'in_market', lambda *_a: market[0])
+    monkeypatch.setattr(ras, 'start_scan', lambda symbols, *a, **k: scans.append((len(symbols), k['again'])))
+    old = {k: v for k, v in _res().items() if k != 'depth'}
+    ras.save('real', 'ABB', old, [[]])
+    ras.save('real', 'BEL', old, [[]])
+    ras.save('real', 'SBIN', _res(), [[]])
+    ras.save('est', 'OIL', old, [[]])
+    url = '/api/backtest/renko-supertrend/all'
+
+    def board(q, progress, **k):
+        asked.append(q['symbol'])
+        if running and len(asked) == 1:                     # pressed while 💰 is on its first symbol
+            assert client.post(url, json={'action': 'recalc'}).status_code == 200
+        if q['symbol'] in ('ABB', 'BEL'):
+            ras.save('real', q['symbol'], _res(), [[]])
+        return {'meta': {'requests': 1}}
+    monkeypatch.setattr(api, '_rs_board', board)
+    assert client.get(url).get_json()['short'] == {'real': 2, 'est': 1}
+    assert client.post(url, json={'action': 'real' if running else 'recalc'}).status_code == 200
+    for _ in range(100):
+        d = client.get(url + '?status=1').get_json()
+        if not d['real']['running']:
+            break
+        time.sleep(0.05)
+    assert asked == (['BANKNIFTY'] if running else []) + ['ABB', 'BEL']
+    assert d['short'] == {'real': 0, 'est': 1} and 'Recalculated: 0' in d['real']['note'] and scans == []      # the scan waits for 15:45
+    market[0] = False
+    assert client.post(url, json={'action': 'recalc'}).status_code == 200
+    assert scans == [(9, False)] and not api._rs_queue['running'] and len(asked) == 2 + running
+
+
 def test_the_queue_runs_in_market_hours_up_to_the_day_before_and_stop_ends_it_inside_a_symbol(client, monkeypatch):      # noqa: F811
     import time
     from trading_app.app.routes import api

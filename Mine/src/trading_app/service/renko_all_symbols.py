@@ -178,6 +178,19 @@ def _deep(d: Dict[str, Any]) -> bool:
     return (d.get('depth') or 0) >= TOP
 
 
+def shallow(symbols: List[str]) -> Dict[str, List[str]]:
+    """The symbols whose result on show was searched for 5 rows only: {'real': …, 'est': …}. For 🔄 Recalculate, which goes
+    away by itself once both are empty."""
+    est, real = _all('est'), _all('real')
+    out: Dict[str, List[str]] = {'real': [], 'est': []}
+    for s in symbols:
+        kind = 'real' if (real.get(s) or {}).get('rows') else 'est'
+        d = (real if kind == 'real' else est).get(s) or {}
+        if d.get('rows') and not _deep(d):
+            out[kind].append(s)
+    return out
+
+
 # ── the estimate scan (another process) ───────────────────────────────────────
 def scan_pid() -> Optional[int]:
     """The running scan's process, checked by its command line: a pid is reused."""

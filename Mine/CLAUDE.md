@@ -1773,6 +1773,9 @@ selection since the same day** (the user: "make this default"; the two `selected
   `?show=N` sends the N lowest picks and their trades, so the 10 are the 5 and five more. A result searched for fewer (`depth` < 20; all made before that day keep 5) is made again by 💰 (after the symbols with none) and ▶ Scan. Changing it ticks every row and drops the ⚡ sets. 20 for all 216 symbols:
   4,170 rows, ~15 s to load, ~8 s a redraw, ⚡ ~1.5 min.
   While a job runs the popup polls `?status=1` (progress only) every 5 s and never redraws the list: new results wait behind **↻ Show N new results** and come in when the jobs end. ▶ Scan leaves out symbols with real prices (Shift-click: all).
+  **🔄 Recalculate 20 rows (same day, temporary)**: one button (`action: recalc`) for the symbols still on 5 rows (`ras.shallow`): real ones through 💰's queue (`_rs_queue['short']`; a
+  running 💰 switches to them after its symbol), estimates through the scan. It hides when none is left; then it can be deleted.
+  **Symbol blocks (2026-12-23, the user)**: the list is one line a symbol (row count, its #1's Score / net / win %), closed on every opening; ▸ Expand all / ▾ Collapse all is one button. Closed rows are not drawn, but still count, tick and are searched.
   **Tick boxes + one book (2026-12-21, the user)**: every row starts ticked (header box = the whole list, one a symbol, one a row); above the list the ticked rows the filters show, merged:
   the 🧩 popups' own `BtCombinedCapital` + `BtCombinedReport` (new `maxLines`: the chart draws its 10 biggest rows). Trades are filed apart, `.cache/renko_scan/books/<est|real>/` (36 MB), by `ras.save(…, books)`,
   read with `GET …/all?books=ABB,OIL` and used only when their `at` is the result's; a real result without them is run again by 💰. `scripts/renko_scan.py books` adds missing estimated ones (~2 min).

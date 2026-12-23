@@ -14,6 +14,8 @@
     let on = null;                              // after ⚡ Optimize: the ticked rows; a new row starts unticked
     const ticked = k => on ? on.has(k) : !off.has(k);
     const tick = (k, yes) => { if (on) on[yes ? 'add' : 'delete'](k); else off[yes ? 'delete' : 'add'](k); };
+    const opened = new Set();                   // symbols whose rows are shown; every one starts closed
+    let blocks = [];                            // the symbols listed: { s, from: its first row's place in shown }
     let first = null;                           // the symbols of the ⚡ set last ticked: the list starts with them
     let opt = null, optBusy = '';               // the last ⚡ Optimize: { front, allRound, note, … }; its progress line
     const trades = new Map();                   // symbol → { at, rows: each row's trades | null (not saved) }
@@ -35,8 +37,16 @@
 #rsAllModal .ra-bar button:disabled{opacity:.45;cursor:default}
 #rsAllModal .ra-job{flex-basis:100%;opacity:.85}
 #rsAllModal .ra-body{flex:1;overflow:auto;padding:0 18px 16px}
+#rsAllModal .ra-list{width:max-content;min-width:100%}
+#rsAllModal .ra-lbar{position:sticky;top:0;z-index:2;height:42px;background:var(--oip-bg,#fff)}
+#rsAllModal .ra-lbar>div{position:sticky;left:0;display:inline-flex;align-items:center;gap:10px;height:42px;font-weight:700;font-size:13px}
+#rsAllModal .ra-lbar button{border:1px solid var(--oip-border,#e5e7eb);border-radius:6px;background:transparent;color:inherit;font-size:11.5px;font-weight:600;padding:4px 12px;cursor:pointer}
+#rsAllModal .ra-lbar small{font-weight:500;opacity:.8}
+#rsAllModal tr.ra-sym{cursor:pointer}
+#rsAllModal .ra-tog{border:0;background:transparent;color:inherit;font:inherit;width:20px;padding:0;margin-right:4px;cursor:pointer}
+#rsAllModal .ra-cnt{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:9px;font-size:10.5px;background:rgba(59,130,246,.16)}
 #rsAllModal .ra-list>table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
-#rsAllModal .ra-list>table>thead th{position:sticky;top:0;background:var(--oip-bg,#fff);z-index:1;text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:9px 8px;
+#rsAllModal .ra-list>table>thead th{position:sticky;top:42px;background:var(--oip-bg,#fff);z-index:1;text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:9px 8px;
   border-bottom:1px solid var(--oip-border,#e5e7eb)}
 #rsAllModal .ra-list>table td{padding:6px 6px;border-bottom:1px solid var(--oip-border-sub,rgba(0,0,0,.06))}
 #rsAllModal .r,#rsAllModal .ra-list>table>thead th.r{text-align:right}
@@ -186,7 +196,10 @@
         $('raList').querySelectorAll('.ra-tick-sym').forEach(b => {
             const mine = shown.filter(([s]) => s.symbol === b.dataset.s), k = mine.filter(([s, r]) => ticked(rowKey(s, r))).length;
             b.checked = k === mine.length; b.indeterminate = k > 0 && k < mine.length;
+            const c = b.closest('tr').querySelector('.ra-cnt');
+            c.textContent = `${mine.length} row${mine.length === 1 ? '' : 's'}${k < mine.length ? ` · ${k} ticked` : ''}`;
         });
+        $('raCount').textContent = `${blocks.length} symbol${blocks.length === 1 ? '' : 's'} · ${shown.length.toLocaleString('en-IN')} row${shown.length === 1 ? '' : 's'}, ${on.toLocaleString('en-IN')} ticked`;
         $('raList').querySelectorAll('.ra-tick').forEach(b => {
             const [s, r] = shown[+b.dataset.i], on1 = ticked(rowKey(s, r));
             b.checked = on1; b.closest('tr').classList.toggle('ra-off', !on1);
@@ -295,13 +308,18 @@
         $('raScan').disabled = !scan.running && data.in_market;
         $('raReal').textContent = real.running ? (real.stop ? 'Stopping after this symbol…' : '■ Stop real prices') : '💰 Get real prices';
         $('raReal').disabled = real.running && !!real.stop;
+        const few = data.short || { real: 0, est: 0 }, n = few.real + few.est;          // 🔄 is there only while some symbol has 5 rows
+        const realOn = real.running && real.short, estOn = scan.running;
+        $('raAgain').style.display = n ? '' : 'none';
+        $('raAgain').textContent = `🔄 Recalculate 20 rows (${n} left)`;
+        $('raAgain').disabled = (!few.real || realOn) && (!few.est || estOn || data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done${left(scan)}. It goes on if you close this`);
-        if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
+        if (real.running) jobs.push(`${real.short ? 'Recalculating real prices' : 'Real prices'}: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Market hours (09:14 to 15:45): ▶ Scan is off. 💰 Get real prices runs, but leaves options that have not expired yet (⏳) for a run after 15:45');
         const short = have.filter(s => s.rows.length < per && s.kept <= 5).length;
-        if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: more come from 💰 Get real prices (symbols with real prices) and ▶ Scan all symbols (≈ ones)`);
+        if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: press 🔄 Recalculate 20 rows`);
         $('raJob').textContent = jobs.join(' · ');
         $('raTitle').textContent = `🏆 Renko SuperTrend — best ${per} of every symbol`;
         $('raNew').style.display = fresh ? '' : 'none';
@@ -313,18 +331,39 @@
         paintBar();
         const list = view();
         shown = [];
+        blocks = list.map(s => { const from = shown.length; s.rows.forEach(r => shown.push([s, r])); return { s, from }; });
         const head = ['<input type="checkbox" id="raAll" aria-label="Tick every row in the list" title="Tick or untick every row in the list">', '', '#', 'TF', 'Brick', 'ST', 'Entry', 'Side', 'Filters / exits', 'SL · lock', ...['Score', 'Net ₹', 'Trades', 'Win %', 'PF', 'Max DD ₹', 'Worst ₹', 'Capital ₹', 'Return a year', 'Score low–high'].map(h => `>${h}`)];
         $('raList').innerHTML = !list.length ? `<div class="ra-none">${have.length ? 'No symbol matches' : 'No results yet. Press ▶ Scan all symbols.'}</div>`
-            : `<table><thead><tr>${head.map(h => h[0] === '>' ? `<th class="r">${h.slice(1)}</th>` : `<th>${h}</th>`).join('')}</tr></thead><tbody>` + list.map(s =>
-                `<tr class="ra-sym"><td><input type="checkbox" class="ra-tick-sym" data-s="${esc(s.symbol)}" aria-label="Tick all rows of ${esc(s.symbol)}"></td><td colspan="${head.length - 1}">${esc(s.symbol)}<span class="ra-tag ${s.real ? 'real' : 'est'}">${s.real ? 'REAL PRICES' : '≈ ESTIMATE'}</span>`
-                + `<small>${esc(s.start)} → ${esc(s.end)} · 1 lot × ${s.lot}${s.real && s.pending ? ' · ⏳ some prices still to fetch' : ''}</small></td></tr>`
-                + s.rows.map((r, n) => {
-                    const y = yearly(r, s), at = shown.push([s, r]) - 1, t = s.real ? '' : '≈ ';
-                    return `<tr><td><input type="checkbox" class="ra-tick" data-i="${at}" aria-label="${esc(s.symbol)} #${n + 1}"></td><td><button class="ra-use" data-i="${at}">USE</button></td><td>${n + 1}</td><td>${r.timeframe === '3minute' ? '3m' : '5m'}</td><td>${r.brick} %</td><td>${r.st_period} / ${r.st_mult}</td>`
-                        + `<td>${r.entry_rule === 'trend' ? 'flip + pullback' : 'flip'}</td><td>${esc(r.direction)}</td><td>${esc(filters(r))}</td><td>${r.sl_pct} %${+r.be_pct ? ` · +${r.be_pct} → +${r.lock_pct} %` : ''}</td>`
-                        + `<td class="r"><b>${t}${(r.score || 0).toFixed(1)}</b></td><td class="r"><b>${t}${sgn(r.net)}</b></td><td class="r">${r.trades}</td><td class="r">${r.win}</td><td class="r">${r.pf ?? '—'}</td>`
-                        + `<td class="r neg">−₹${R(r.dd)}</td><td class="r">${sgn(r.worst)}</td><td class="r">₹${R(r.capital)}</td><td class="r">${y == null ? '—' : Math.round(y * 100) + ' %'}</td><td class="r">${r.score_lo.toFixed(1)} – ${r.score_hi.toFixed(1)}</td></tr>`;
-                }).join('')).join('') + '</tbody></table>';
+            : `<div class="ra-lbar"><div>📋 The list <button id="raToggle"></button><small id="raCount"></small></div></div><table><thead><tr>${head.map(h => h[0] === '>' ? `<th class="r">${h.slice(1)}</th>` : `<th>${h}</th>`).join('')}</tr></thead>`
+                + blocks.map((b, i) => `<tbody data-b="${i}">${blockHtml(b)}</tbody>`).join('') + '</table>';
+        toggleText();
+        ticks();
+    }
+
+    // One symbol: its header line, and its rows only while it is open (closed ones are not drawn, so a long list stays quick).
+    function blockHtml({ s, from }) {
+        const is = opened.has(s.symbol), t = s.real ? '' : '≈ ', top = s.rows[0];
+        return `<tr class="ra-sym"><td><input type="checkbox" class="ra-tick-sym" data-s="${esc(s.symbol)}" aria-label="Tick all rows of ${esc(s.symbol)}"></td><td colspan="19"><button class="ra-tog" aria-expanded="${is}" aria-label="Rows of ${esc(s.symbol)}">${is ? '▾' : '▸'}</button>${esc(s.symbol)}<span class="ra-cnt"></span>`
+            + `<span class="ra-tag ${s.real ? 'real' : 'est'}">${s.real ? 'REAL PRICES' : '≈ ESTIMATE'}</span><small>#1: Score ${t}${(top.score || 0).toFixed(1)} · ${t}${sgn(top.net)} · win ${top.win} %</small>`
+            + `<small>${esc(s.start)} → ${esc(s.end)} · 1 lot × ${s.lot}${s.real && s.pending ? ' · ⏳ some prices still to fetch' : ''}</small></td></tr>`
+            + (!is ? '' : s.rows.map((r, n) => {
+                const y = yearly(r, s), at = from + n;
+                return `<tr><td><input type="checkbox" class="ra-tick" data-i="${at}" aria-label="${esc(s.symbol)} #${n + 1}"></td><td><button class="ra-use" data-i="${at}">USE</button></td><td>${n + 1}</td><td>${r.timeframe === '3minute' ? '3m' : '5m'}</td><td>${r.brick} %</td><td>${r.st_period} / ${r.st_mult}</td>`
+                    + `<td>${r.entry_rule === 'trend' ? 'flip + pullback' : 'flip'}</td><td>${esc(r.direction)}</td><td>${esc(filters(r))}</td><td>${r.sl_pct} %${+r.be_pct ? ` · +${r.be_pct} → +${r.lock_pct} %` : ''}</td>`
+                    + `<td class="r"><b>${t}${(r.score || 0).toFixed(1)}</b></td><td class="r"><b>${t}${sgn(r.net)}</b></td><td class="r">${r.trades}</td><td class="r">${r.win}</td><td class="r">${r.pf ?? '—'}</td>`
+                    + `<td class="r neg">−₹${R(r.dd)}</td><td class="r">${sgn(r.worst)}</td><td class="r">₹${R(r.capital)}</td><td class="r">${y == null ? '—' : Math.round(y * 100) + ' %'}</td><td class="r">${r.score_lo.toFixed(1)} – ${r.score_hi.toFixed(1)}</td></tr>`;
+            }).join(''));
+    }
+
+    // One button: it closes all while any listed symbol is open, else it opens all.
+    const anyOpen = () => blocks.some(b => opened.has(b.s.symbol));
+    function toggleText() { if ($('raToggle')) $('raToggle').textContent = anyOpen() ? '▾ Collapse all' : '▸ Expand all'; }
+    function toggle(list, open) {
+        list.forEach(i => {
+            opened[open ? 'add' : 'delete'](blocks[i].s.symbol);
+            $('raList').querySelector(`tbody[data-b="${i}"]`).innerHTML = blockHtml(blocks[i]);
+        });
+        toggleText();
         ticks();
     }
 
@@ -353,7 +392,7 @@
         if (!$('rsAllModal')) return;
         if (j?.success) {
             const at = j.at || Object.fromEntries(j.symbols.map(s => [s.symbol, s.at]));
-            Object.assign(data, { scan: j.scan, real: j.real, in_market: j.in_market });
+            Object.assign(data, { short: j.short, scan: j.scan, real: j.real, in_market: j.in_market });
             fresh = data.symbols.filter(s => (at[s.symbol] || '') !== (s.at || '')).length;
             if (fresh && !j.scan.running && !j.real.running) return load();
             paintBar();
@@ -377,6 +416,7 @@
 ${window.BtSlipBox('raSlip')}
 <span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about a minute a symbol. Symbols with real prices, and those scanned in the last 7 days, are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
 <button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, at any hour, until ICICI's own daily limit or Stop.">💰 Get real prices</button>
+<button id="raAgain" style="display:none" title="For the symbols that have only their best 5 saved: searches them again for up to 20 rows, real prices and estimates together. Estimates are scanned outside 09:14 to 15:45 only. Stop with the two buttons beside it. This button goes away when none is left.">🔄 Recalculate</button>
 <div class="ra-job"><span id="raJob"></span> <button id="raNew" style="display:none"></button></div></div><div class="ra-body" id="raBody">
 <div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
 <div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>
@@ -398,6 +438,7 @@ ${window.BtSlipBox('raSlip')}
         };
         window.BtSlipWire($('raSlip'), redraw);
         drawn = '';
+        opened.clear();
         report = window.BtCombinedReport({ box: $('raReport'), rows: () => book, groups: () => groups.slice(), maxLines: 10, csvName: 'renko_all_symbols.csv',
             meta: () => `${groups.length} row${groups.length === 1 ? '' : 's'}`, empty: () => 'No trades: tick rows in the list below.' });
         $('raOpt').onclick = optimize;
@@ -409,8 +450,21 @@ ${window.BtSlipBox('raSlip')}
         $('raList').onchange = onTick;
         bookBar();
         $('raScan').onclick = e => load({ action: data?.scan.running ? 'stop_scan' : 'scan', again: e.shiftKey });
+        $('raAgain').onclick = () => {
+            if (data.in_market && data.short.real && data.short.est) window.showNotification(`Real prices start now. Press 🔄 again after 15:45 for the ${data.short.est} estimated symbols`, 'info');
+            load({ action: 'recalc' });
+        };
         $('raReal').onclick = () => load({ action: data?.real.running ? 'stop_real' : 'real' });
         $('raBody').onclick = e => {
+            if (e.target.closest('#raToggle')) { toggle(blocks.map((_, i) => i), !anyOpen()); return; }
+            const line = e.target.closest('tr.ra-sym');
+            if (line) {
+                if (e.target.closest('td').cellIndex === 0) return;         // the tick box's cell
+                const i = +line.parentNode.dataset.b, focus = e.target.closest('.ra-tog');
+                toggle([i], !opened.has(blocks[i].s.symbol));
+                if (focus) $('raList').querySelector(`tbody[data-b="${i}"] .ra-tog`).focus();
+                return;
+            }
             const b = e.target.closest('.ra-use[data-i]');
             if (!b) return;
             const [s, r] = shown[+b.dataset.i];
