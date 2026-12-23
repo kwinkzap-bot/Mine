@@ -280,11 +280,9 @@
             + PICKS.map(([name, how], p) => !opt.sets[p].length ? '' : `<tr><td colspan="14" style="font-weight:700;padding-top:10px">${name} <span style="font-weight:400;opacity:.65">— ${how}</span></td></tr>` + opt.sets[p].map((c, i) => row(c, p, i)).join('')).join('') + '</tbody></table></div></details>';
     }
 
-    // Time left, from the pace so far.
-    function left(scan) {
-        if (scan.done < 6) return ', 6 at a time: the first ones take 2 to 6 minutes';
-        const min = (Date.now() - new Date(scan.since)) / 60000 / scan.done * (scan.total - scan.done);
-        return `, about ${min >= 90 ? Math.round(min / 60) + ' hours' : Math.max(1, Math.round(min)) + ' min'} left`;
+    function left({ left: min }) {
+        if (min == null) return ', 6 at a time: the first ones take 2 to 6 minutes';
+        return `, about ${min >= 90 ? Math.round(min / 60) + ' hours' : Math.max(1, min) + ' min'} left`;
     }
 
     // The buttons and the line on the two jobs; the list below is not touched.
@@ -296,12 +294,12 @@
         $('raScan').textContent = scan.running ? '■ Stop scan' : '▶ Scan all symbols';
         $('raScan').disabled = !scan.running && data.in_market;
         $('raReal').textContent = real.running ? (real.stop ? 'Stopping after this symbol…' : '■ Stop real prices') : '💰 Get real prices';
-        $('raReal').disabled = (real.running && real.stop) || (!real.running && data.in_market);
+        $('raReal').disabled = real.running && !!real.stop;
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done${left(scan)}. It goes on if you close this`);
         if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
-        if (data.in_market) jobs.push('Both run outside market hours only (before 09:00 or after 15:45; any time on a market holiday)');
+        if (data.in_market) jobs.push('Market hours (09:14 to 15:45): ▶ Scan is off. 💰 Get real prices runs, but leaves options that have not expired yet (⏳) for a run after 15:45');
         const short = have.filter(s => s.rows.length < per && s.kept <= 5).length;
         if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: more come from 💰 Get real prices (symbols with real prices) and ▶ Scan all symbols (≈ ones)`);
         $('raJob').textContent = jobs.join(' · ');
@@ -378,7 +376,7 @@
 <label>Min trades <input id="raMin" type="number" min="0" step="10" value="0" style="width:70px"></label>
 ${window.BtSlipBox('raSlip')}
 <span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about a minute a symbol. Symbols with real prices, and those scanned in the last 7 days, are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
-<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until ICICI's own daily limit, 09:00 on a trading day, or Stop.">💰 Get real prices</button>
+<button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, at any hour, until ICICI's own daily limit or Stop.">💰 Get real prices</button>
 <div class="ra-job"><span id="raJob"></span> <button id="raNew" style="display:none"></button></div></div><div class="ra-body" id="raBody">
 <div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
 <div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>

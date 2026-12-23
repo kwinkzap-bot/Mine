@@ -4,7 +4,8 @@ Two kinds of result, one file a symbol under .cache/renko_scan/:
   est/   scripts/renko_scan.py, a separate process on the stored candles alone. No broker, no request: the option's P&L
          is ESTIMATED from the stock's points (`estimate`). Off the live app, and never in market hours.
   real/  the Renko board itself (api._rs_board), priced on the option's own candles: every Find Best Params the user
-         runs saves its best rows here, and `💰 Get real prices` runs the board symbol after symbol, best estimates first.
+         runs saves its best rows here, and `💰 Get real prices` runs the board symbol after symbol, best estimates first,
+         in market hours too.
 The popup shows a symbol's real result when there is one, else the estimate. Up to TOP rows are kept; it shows its best 5, 10, 15 or 20
 (`show`, by each row's `pick`).
 
@@ -12,9 +13,11 @@ Why not real prices for all: a stock needs ~300-900 of ICICI's 5,000 requests a 
 """
 import json
 import os
+import pickle
 import signal
 import subprocess
 import sys
+import tempfile
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -34,9 +37,9 @@ EST_DELTA = 0.42
 
 
 def in_market(now: Optional[datetime] = None) -> bool:
-    """09:00-15:45 IST on a day the market is open (not weekends, not NSE holidays), when nothing here may run."""
+    """09:14-15:45 IST on a day the market is open (not weekends, not NSE holidays): the scan does not run, 💰 leaves Zerodha alone."""
     now = now or datetime.now(ZoneInfo('Asia/Kolkata'))
-    return is_trading_day(now.date()) and 9 * 60 <= now.hour * 60 + now.minute < 15 * 60 + 45
+    return is_trading_day(now.date()) and 9 * 60 + 14 <= now.hour * 60 + now.minute < 15 * 60 + 45
 
 
 def _days_to_expiry(day: date) -> int:
@@ -204,7 +207,7 @@ def start_scan(*args, **kw) -> int:
     if scan_pid():
         raise ValueError('The scan is already running')
     if in_market():
-        raise ValueError('The scan runs outside market hours only (before 09:00 or after 15:45)')
+        raise ValueError('The scan runs outside market hours only (before 09:14 or after 15:45)')
     j = job(*args, **kw)
     if j['symbols']:
         with open(_path('scan.log'), 'w') as log:
@@ -225,7 +228,38 @@ def scan_status() -> Dict[str, Any]:
     est = _all('est')
     todo = [x[0] for x in j.get('symbols') or []]
     done = sum(1 for s in todo if (est.get(s) or {}).get('at', '') >= j['at'])
-    return {'running': bool(scan_pid()), 'done': done, 'total': len(todo), 'since': j.get('at')}
+    return {'running': bool(scan_pid()), 'done': done, 'total': len(todo), 'left': _minutes_left(
+        [j['at']] + [a for a in ((est.get(s) or {}).get('at', '') for s in todo) if a >= j['at']], len(todo) - done) if done >= 6 else None}
+
+
+def _minutes_left(times: List[str], left: int) -> int:
+    """From the pace so far. A gap over 15 minutes counts as 15: the computer was asleep, or the market open."""
+    at = sorted(datetime.fromisoformat(t) for t in times)
+    spent = sum(min(15.0, (b - a).total_seconds() / 60) for a, b in zip(at, at[1:]))
+    return round(spent / (len(at) - 1) * left)
+
+
+def walk_apart(walk: Dict[str, Any], progress) -> Tuple:
+    """renko_supertrend_engine.board_walk(**walk) in a process of its own (scripts/renko_walk.py). `progress` may raise to end it."""
+    with tempfile.TemporaryDirectory() as d:
+        asked, answer = os.path.join(d, 'in'), os.path.join(d, 'out')
+        with open(asked, 'wb') as f:
+            pickle.dump(walk, f)
+        with open(os.path.join(d, 'err'), 'w+') as err, subprocess.Popen(
+                [sys.executable, os.path.join(os.path.dirname(os.path.abspath(SCRIPT)), 'renko_walk.py'), asked, answer],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True) as p:
+            try:
+                for line in p.stdout:
+                    done, total, unit = line.rstrip('\n').split(' ', 2)
+                    progress(int(done), int(total), unit)
+                code = p.wait()
+            finally:
+                p.kill()
+            if code:
+                err.seek(0)
+                raise RuntimeError(f'the search failed: {err.read()[-300:]}')
+        with open(answer, 'rb') as f:
+            return pickle.load(f)
 
 
 # ── the real-price queue's order and request count ───────────────────────────────────

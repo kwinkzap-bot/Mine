@@ -453,3 +453,32 @@ def min_trades(sessions: int) -> int:
 
 def trade_key(t: Dict[str, Any]) -> Tuple:
     return (t['entry_time'], t['direction'], t['exit_time'], t['exit_price'])
+
+
+def board_walk(minutes, bars, start: str, end: str, base: Dict[str, Any], top: int, star: Optional[Tuple[str, Dict[str, Any]]] = None,
+               event_for: Optional[Callable] = None, progress: Optional[Callable] = None) -> Tuple[List[Tuple], int, Dict, Dict]:
+    """The search of one Find Best Params board, before any option is priced: (rows, settings tried, pool, turn). `bars` = the candles
+    of each timeframe; `star` = (timeframe, the page's own settings). A row is (its settings, its trades' keys at each brick start);
+    `pool` = every trade by key; `turn` = the place of the first row that needs it."""
+    rows, tried, pool, turn = [], 0, {}, {}
+    for tf, mins in INTERVALS.items():
+        prep = Prep(bars[tf], minutes, mins)
+        unit = f"settings walked ({tf.replace('minute', ' min').strip()})"
+        best, n = sweep(prep, start, end, base, event_for=event_for, top=top,
+                        progress=(lambda d, t, _u=unit: progress(d, t, _u)) if progress else None)
+        tried += n
+        todo = [(r['d'], {'same': r['same'], 'index_net': r['points']['net']}) for r in best]
+        if star and tf == star[0]:
+            todo.append((star[1], {'star': True}))
+        for place, (d, extra) in enumerate(todo):
+            starts = []                                 # the row's trades at each brick start
+            for shift in SHIFTS:
+                trades = run(prep, start, end, event_for=event_for, **{**base, **d, 'shift': shift})
+                for t in trades:
+                    k = trade_key(t)
+                    pool.setdefault(k, t)
+                    turn[k] = min(turn.get(k, place), place)    # whole rows first, each timeframe's best row first
+                starts.append([trade_key(t) for t in trades])
+            rows.append(({**{k: d[k] for k in SWEPT}, 'brick_unit': d['brick_unit'], 'vote': d['vote'], 'timeframe': tf, **extra}, starts))
+        prep.forget()
+    return rows, tried, pool, turn

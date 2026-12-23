@@ -126,7 +126,8 @@ def test_the_scan_skips_what_is_fresh_and_never_runs_in_market_hours(monkeypatch
     assert [x[0] for x in ras.job(syms, '2020-01-01', '2026-12-18', {}, 1, False)['symbols']] == ['OIL']
     assert len(ras.job(syms, '2020-01-01', '2026-12-18', {}, 1, True)['symbols']) == 2
     assert ras.in_market(datetime(2026, 12, 21, 9, 30)) and not ras.in_market(datetime(2026, 12, 20, 9, 30))
-    assert ras.in_market(datetime(2026, 12, 21, 9, 0)) and not ras.in_market(datetime(2026, 12, 21, 8, 59))
+    assert ras.in_market(datetime(2026, 12, 21, 9, 14)) and not ras.in_market(datetime(2026, 12, 21, 9, 13))
+    assert not ras.in_market(datetime(2026, 12, 21, 15, 45))
     assert not ras.in_market(datetime(2026, 12, 25, 11, 0))         # Christmas, a Friday: no session
     monkeypatch.setattr(ras, 'in_market', lambda: True)
     with pytest.raises(ValueError, match='market'):
@@ -173,15 +174,19 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
     assert client.post(url, json={'action': 'x'}).status_code == 400
 
 
-def test_the_queue_stops_inside_a_symbol_at_market_hours(client, monkeypatch):      # noqa: F811
+def test_the_queue_runs_in_market_hours_up_to_the_day_before_and_stop_ends_it_inside_a_symbol(client, monkeypatch):      # noqa: F811
     import time
     from trading_app.app.routes import api
-    clock = iter([False, False] + [True] * 20)
+    from trading_app.app.utils.trading_calendar import previous_trading_day
     monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'ABB': 125})
-    monkeypatch.setattr(ras, 'in_market', lambda *_a: next(clock))
+    monkeypatch.setattr(ras, 'in_market', lambda *_a: True)
+    ends = []
 
     def board(q, progress, **k):
+        ends.append(q['end'])
         q['live'].update(requests=800, trades=400)
+        progress(50, 400, 'trades fetched from ICICI')
+        api._rs_queue['stop'] = True
         progress(100, 400, 'trades fetched from ICICI')
         raise AssertionError('not stopped')
     monkeypatch.setattr(api, '_rs_board', board)
@@ -191,7 +196,61 @@ def test_the_queue_stops_inside_a_symbol_at_market_hours(client, monkeypatch):  
         if not d['real']['running']:
             break
         time.sleep(0.05)
-    assert ras.used_today() == 200 and 'market' in d['real']['note']
+    assert ras.used_today() == 200 and d['real']['note'] == 'Stopped'
+    assert ends == [previous_trading_day(datetime.now().date()).isoformat()]
+
+
+@pytest.mark.parametrize('market, live, asks', [(True, True, 1), (False, True, 2), (True, False, 2)])
+def test_in_market_hours_the_queue_leaves_contracts_still_trading(monkeypatch, market, live, asks):
+    import pandas as pd
+    from datetime import timedelta
+    from trading_app.app.routes import api
+    from trading_app.Backtest import st_bb_rsi_engine as sbr
+    from trading_app.service import cpr_option_service as cos
+    today = datetime.now().date()
+    monkeypatch.setattr(ras, 'in_market', lambda *_a: market)
+    monkeypatch.setattr(cos, 'strike_step', lambda _s: 10)
+    monkeypatch.setattr(cos, 'contract', lambda _s, day, *_a: {'expiry': (day + timedelta(days=10)).isoformat()})
+    fetched = []
+
+    def legs(_s, rows, *_a, cache_only, **_k):
+        if not cache_only:
+            fetched.extend(t['entry_time'][:10] for t in rows)
+        return [], {'lot': 125, 'not_cached': list(range(len(rows)))}
+    monkeypatch.setattr(sbr, 'attach_option_legs', legs)
+    days = [today - timedelta(days=n) for n in (3, 30)]
+    trades = [{'entry_time': f'{d} 10:00', 'type': 'BUY', 'entry_price': 100.0} for d in days]
+    q = {'symbol': 'ABB', 'sl_pct': 0, 'be_pct': 0, 'lock_pct': 0, **({'live': {}} if live else {})}
+    _p, info = api._rs_price(q, trades, pd.DataFrame(index=pd.DatetimeIndex(days)), 900, lambda *_a: None)
+    assert len(fetched) == asks and str(days[1]) in fetched and info['pending'] == {0, 1}
+
+
+def test_the_search_in_its_own_process_is_the_same_search(minutes, monkeypatch):      # noqa: F811
+    from trading_app.app.utils import event_blackout as eb
+    monkeypatch.setattr(eb, 'PATH', os.path.join(os.path.dirname(eb.__file__), 'event_blackouts.json'))     # the file the process reads
+    m = minutes
+    from trading_app.Backtest import event_blackout_filter as ebf, renko_supertrend_engine as rse
+    bars = {}
+    for tf, mins in rse.INTERVALS.items():
+        bars[tf] = m.resample(f'{mins}min', origin='start_day', offset='15min').agg({'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last'}).dropna()
+    days = sorted({str(d) for d in m.index.date})
+    walk = {'minutes': m, 'bars': bars, 'start': days[1], 'end': days[-1], 'top': 2,
+            'base': {k: rse.DEFAULTS[k] for k in ('entry_start', 'entry_end', 'square_off')}, 'star': ('5minute', dict(rse.DEFAULTS))}
+    said = []
+    apart = ras.walk_apart(walk, lambda *a: said.append(a))
+    assert apart == rse.board_walk(**walk, event_for=ebf.event_for) and apart[2] and said and 'settings walked' in said[0][2]
+
+    def stop(*_a):
+        raise KeyError('stop')
+    with pytest.raises(KeyError):
+        ras.walk_apart(walk, stop)
+    with pytest.raises(RuntimeError, match='search failed'):
+        ras.walk_apart({**walk, 'bars': {}}, lambda *_a: None)
+
+
+def test_the_time_left_does_not_count_a_sleeping_computer():
+    t = ['2026-12-22T21:00:00', '2026-12-22T21:05:00', '2026-12-23T07:00:00', '2026-12-23T07:04:00']
+    assert ras._minutes_left(t, 10) == 80
 
 
 @pytest.mark.parametrize('refusal, says', [({'Status': 5, 'Error': 'Limit exceed: API call per day: '}, 'own limit'),

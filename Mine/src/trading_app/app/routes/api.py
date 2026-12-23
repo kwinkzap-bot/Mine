@@ -10513,7 +10513,7 @@ def _rs_price(q, trades, minutes, cap, progress, alt_exits=None, order=None):
     out: `info['unpriced']`. `info['pending']` = the places in `trades` of those whose candles
     are still not read (a later run can change them); the other unpriced ones have none at ICICI."""
     from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
-    from trading_app.service import cpr_option_service as cos
+    from trading_app.service import cpr_option_service as cos, renko_all_symbols as ras
     sessions = sorted(set(minutes.index.date))
     priced, info, lot = [], {}, None
 
@@ -10537,8 +10537,20 @@ def _rs_price(q, trades, minutes, cap, progress, alt_exits=None, order=None):
     if order:
         cold.sort(key=lambda t: order[t['_k']])
     step = 0 if _tst_premium(q['symbol']) else cos.strike_step(q['symbol'])
-    reads, asked, rest = set(), [], []
+    reads, asked, rest, listed, today = set(), [], [], {}, datetime.now().date()
+    icici_only = q.get('live') is not None and ras.in_market()          # 💰 in market hours: see _rs_queue_run
+
+    def _listed(t):
+        """Is the trade's contract still trading? ICICI has none of those: they come from Zerodha / Fyers."""
+        day = datetime.strptime(t['entry_time'][:10], '%Y-%m-%d').date()
+        if day not in listed:
+            con = cos.contract(q['symbol'], day, 'BUY', t['entry_price'], sessions) if day > today - timedelta(days=45) else None
+            listed[day] = bool(con) and con['expiry'] >= today.isoformat()
+        return listed[day]
     for t in cold:
+        if icici_only and _listed(t):
+            rest.append(t)
+            continue
         k = (t['entry_time'][:10], t['type'], round(t['entry_price'] / step)) if step else t['_k']
         if k in reads or len(reads) < cap:
             reads.add(k)
@@ -10665,26 +10677,11 @@ def _rs_board(q, progress, top=None, cap=None, star_row=True):
     stock = q['symbol'] not in _INDEX_SYMBOLS_CS
     top = top or (_RS_STOCK_ROWS if stock else 15)
     cap = min(_sc_option_leg_cap(), _RS_STOCK_REQUESTS if stock else 10 ** 6, 10 ** 6 if cap is None else cap)
-    rows, tried, pool, turn = [], 0, {}, {}
-    for tf in rse.INTERVALS:
-        prep = _rs_prep(minutes, tf, start)
-        best, n = rse.sweep(prep, start, end, base, event_for=_ebf.event_for, top=top,
-                            progress=lambda d, t, _tf=tf: progress(d, t, f"settings walked ({_tf.replace('minute', ' min').strip()})"))
-        tried += n
-        todo = [(r['d'], {'same': r['same'], 'index_net': r['points']['net']}) for r in best]
-        if star_row and tf == q['timeframe']:
-            todo.append((page, {'star': True}))
-        for place, (d, extra) in enumerate(todo):
-            starts = []                                 # the row's trades at each brick start
-            for shift in rse.SHIFTS:
-                trades = rse.run(prep, start, end, event_for=_ebf.event_for, **{**base, **d, 'shift': shift})
-                for t in trades:
-                    k = rse.trade_key(t)
-                    pool.setdefault(k, t)
-                    turn[k] = min(turn.get(k, place), place)    # whole rows first, each timeframe's best row first
-                starts.append([rse.trade_key(t) for t in trades])
-            rows.append(({**{k: d[k] for k in rse.SWEPT}, 'brick_unit': d['brick_unit'], 'vote': d['vote'], 'timeframe': tf, **extra}, starts))
-        prep.forget()
+    walk = {'minutes': minutes, 'bars': {tf: _sbr_bars(minutes, tf, start)[0].set_index('date') for tf in rse.INTERVALS},
+            'start': start, 'end': end, 'base': base, 'top': top, 'star': (q['timeframe'], page) if star_row else None}
+    # 💰 may run while the live algos trade, so its search is a process of its own
+    rows, tried, pool, turn = ras.walk_apart(walk, progress) if q.get('live') is not None else \
+        rse.board_walk(**walk, event_for=_ebf.event_for, progress=progress)
     keys = list(pool)
     page_exit = (q['sl_pct'], q['be_pct'], q['lock_pct'])
     exits = [page_exit] + [x for x in rse.PREMIUM_EXITS if x != page_exit]
@@ -10794,7 +10791,7 @@ _rs_queue = {'running': False, 'stop': False, 'symbol': None, 'step': None, 'spe
 
 
 class _RsQueueStop(Exception):
-    """Stop pressed, or the market's hours: ends the symbol being priced."""
+    """Stop pressed, or ICICI refusing: ends the symbol being priced."""
 _rs_queue_lock = threading.Lock()
 _RS_ALL_START = '2020-01-01'
 
@@ -10806,8 +10803,11 @@ def _rs_all_symbols():
 
 
 def _rs_queue_run(fyers, symbols, indices, start, end):
-    """💰 Get real prices: the board of one symbol after another, until ICICI refuses, the market's hours or Stop."""
+    """💰 Get real prices: the board of one symbol after another, until ICICI refuses or Stop, in market hours too (the user,
+    2026-12-23). In them it reads up to the day before, and leaves the contracts still trading (`_rs_price`) for a later run:
+    those come from Zerodha, whose requests the live orders wait on, or Fyers."""
     from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.app.utils.trading_calendar import previous_trading_day
     from trading_app.service import cpr_option_service as cos, icici_data_service as icici, renko_all_symbols as ras
     try:
         todo = ras.real_order(symbols, indices, start)
@@ -10816,7 +10816,7 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
 
         def _why():
             refused = icici.history_refused()
-            return ('Stopped' if _rs_queue['stop'] else 'Paused for market hours: continue after 15:45' if ras.in_market() else
+            return ('Stopped' if _rs_queue['stop'] else
                     "ICICI's own limit for today is reached: continue tomorrow" if refused == 'day' else
                     'ICICI is not answering: check its login, then press again' if refused else None)
         for symbol in todo:
@@ -10828,16 +10828,17 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
             _rs_queue.update(symbol=symbol, step='reading candles', spent=0)
 
             def _progress(done, total, unit, _live=live):
-                """Shows the step; counts the requests as they go; ends the symbol at Stop or 09:00."""
+                """Shows the step; counts the requests as they go; ends the symbol at Stop."""
                 if 'ICICI' in unit and _live.get('trades'):
                     _rs_queue['spent'] = round(_live['requests'] * min(done, _live['trades']) / _live['trades'])
                     unit = f"fetching option prices from ICICI, {_rs_queue['spent']:,} of {_live['requests']:,} requests"
                 elif total:
                     unit = f'{unit} {done:,} / {total:,}'
                 _rs_queue['step'] = unit
-                if _rs_queue['stop'] or ras.in_market() or icici.history_refused():
+                if _rs_queue['stop'] or icici.history_refused():
                     raise _RsQueueStop()
-            q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': end, 'asked': start, 'timeframe': '5minute',
+            upto = previous_trading_day(datetime.now().date()).isoformat() if ras.in_market() else end
+            q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': upto, 'asked': start, 'timeframe': '5minute',
                  'params': dict(rse.DEFAULTS), 'lots': 1, 'sl_pct': 0.0, 'be_pct': 0.0, 'lock_pct': 0.0, 'fyers': fyers, 'live': live}
             try:
                 got = _rs_board(q, _progress, top=ras.TOP // len(rse.INTERVALS), cap=_RS_STOCK_REQUESTS, star_row=False)
@@ -10892,8 +10893,6 @@ def renko_supertrend_all_symbols_api():
             elif action == 'stop_scan':
                 ras.stop_scan()
             elif action == 'real':
-                if ras.in_market():
-                    raise ValueError('Real prices are fetched outside market hours only (before 09:00 or after 15:45)')
                 fyers = get_fyers_adapter()
                 if fyers is None:
                     raise ValueError('Fyers is not logged in — run the daily Fyers login first.')

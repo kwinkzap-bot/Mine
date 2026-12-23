@@ -1,7 +1,7 @@
 """🏆 All symbols: the estimate scan of service/renko_all_symbols.py. Reads .cache/renko_scan/job.json, writes est/<SYMBOL>.json.
 
 Stored candles only: no app, no broker, no request. Runs at low priority beside the live app and stops by itself before
-the market opens. Normally started from the popup; by hand: PYTHONPATH=src ../.venv/bin/python scripts/renko_scan.py
+09:14 on a trading day. Normally started from the popup; by hand: PYTHONPATH=src ../.venv/bin/python scripts/renko_scan.py
 `renko_scan.py books` only adds the trades (books/est/) that saved estimates lack, no search: a few minutes for all.
 """
 import multiprocessing as mp
