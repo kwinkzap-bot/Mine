@@ -1,11 +1,12 @@
-"""🏆 All symbols on /backtest's Renko SuperTrend: the best 5 settings of every symbol in the list (2026-12-20).
+"""🏆 All symbols on /backtest's Renko SuperTrend: the best settings of every symbol in the list (2026-12-20).
 
 Two kinds of result, one file a symbol under .cache/renko_scan/:
   est/   scripts/renko_scan.py, a separate process on the stored candles alone. No broker, no request: the option's P&L
          is ESTIMATED from the stock's points (`estimate`). Off the live app, and never in market hours.
   real/  the Renko board itself (api._rs_board), priced on the option's own candles: every Find Best Params the user
-         runs saves its best 5 here, and `💰 Get real prices` runs the board symbol after symbol, best estimates first.
-The popup shows a symbol's real result when there is one, else the estimate.
+         runs saves its best rows here, and `💰 Get real prices` runs the board symbol after symbol, best estimates first.
+The popup shows a symbol's real result when there is one, else the estimate. Up to TOP rows are kept; it shows its best 5, 10, 15 or 20
+(`show`, by each row's `pick`).
 
 Why not real prices for all: a stock needs ~300-900 of ICICI's 5,000 requests a day, shared with the live algos.
 """
@@ -23,7 +24,8 @@ from trading_app.app.utils.trading_calendar import is_trading_day
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(_HERE, '..', '.cache', 'renko_scan')
 SCRIPT = os.path.join(_HERE, '..', '..', '..', 'scripts', 'renko_scan.py')
-TOP = 5
+TOP = 20                            # rows kept a symbol
+SHOW = (5, 10, 15, 20)              # the popup's Rows per symbol
 FRESH_DAYS = 7                      # ▶ Scan skips a symbol scanned this recently
 EST_EXIT = (25.0, 20.0, 3.0)        # the premium stop and profit lock an estimated row carries
 # Real option points against the stock's, 360ONE / ABB / SBIN / RELIANCE (5,773 trades, 2020-26): correlation 0.82-0.88;
@@ -57,15 +59,20 @@ def estimate(price: float, points: float, day: date, premium: Optional[float] = 
 
 
 def best(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The TOP of `rows` (best first), different settings before near-copies: rows that differ only in the exit, the
-    trades a day or the brick start count as one until the others run out."""
+    """The TOP of `rows` (best first), each with its `pick`: 0 is the first to show. Different settings are picked before
+    near-copies: rows that differ only in the exit, the trades a day or the brick start count as one until the others run out."""
     same = ('timeframe', 'brick', 'st_period', 'st_mult', 'entry_rule', 'direction', 'day_range', 'max_adx', 'fresh')
     seen, first, rest = set(), [], []
     for n, r in enumerate(rows):
         k = tuple(r.get(x) for x in same)
         (rest if k in seen else first).append(n)
         seen.add(k)
-    return [rows[n] for n in sorted((first + rest)[:TOP])]
+    return [{**rows[n], 'pick': p} for n, p in sorted((n, p) for p, n in enumerate((first + rest)[:TOP]))]
+
+
+def _shown(d: Dict[str, Any], show: int) -> List[int]:
+    """The places of the `show` best rows of a result. One saved before 2026-12-22 has 5 rows and no `pick`."""
+    return [n for n, r in enumerate(d.get('rows') or []) if r.get('pick', n) < show]
 
 
 # ── the files ─────────────────────────────────────────────────────────────────
@@ -110,15 +117,15 @@ def save_books(kind: str, symbol: str, at: str, books: List[List[list]]) -> None
     write(_path('books', kind, f'{symbol}.json'), {'at': at, 'reasons': list(why), 'rows': rows})
 
 
-def books(symbols: List[str]) -> Dict[str, Any]:
-    """{symbol: its saved trades, or None when they are not those of the result on show}."""
+def books(symbols: List[str], show: int = TOP) -> Dict[str, Any]:
+    """{symbol: the saved trades of the rows results(…, show) gives, or None when they are not those of the result on show}."""
     out = {}
     for s in symbols:
         real = _read(_path('real', f'{s}.json')) or {}
         kind = 'real' if real.get('rows') else 'est'
         res = real if kind == 'real' else _read(_path('est', f'{s}.json')) or {}
         got = _read(_path('books', kind, f'{s}.json'))
-        out[s] = got if got and got['at'] == res.get('at') else None
+        out[s] = {**got, 'rows': [got['rows'][n] for n in _shown(res, show)]} if got and got['at'] == res.get('at') else None
     return out
 
 
@@ -127,22 +134,45 @@ def _all(kind: str) -> Dict[str, Dict[str, Any]]:
         names = [n[:-5] for n in os.listdir(_path(kind)) if n.endswith('.json')]
     except OSError:
         return {}
-    got = {n: _read(_path(kind, f'{n}.json')) for n in names}
+    got = {n: _kept(_path(kind, f'{n}.json')) for n in names}
     return {n: d for n, d in got.items() if d}
 
 
-def results(symbols: List[str]) -> List[Dict[str, Any]]:
-    """Every symbol of the list with its result: {symbol, real, rows …}; rows [] when it has none yet."""
+_seen: Dict[str, Tuple[int, Any]] = {}
+
+
+def _kept(path: str) -> Any:
+    """_read, once per version of the file: the open popup asks for 400 of them every few seconds. Never change what it returns."""
+    try:
+        stamp = os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+    if (_seen.get(path) or (None,))[0] != stamp:
+        _seen[path] = (stamp, _read(path))
+    return _seen[path][1]
+
+
+def results(symbols: List[str], show: int = TOP) -> List[Dict[str, Any]]:
+    """Every symbol of the list with its result: {symbol, real, rows: its `show` best, kept: how many are saved, pending: how many
+    of those shown have prices to fetch …}; rows [] when it has none yet."""
     est, real = _all('est'), _all('real')
     out = []
     for s in symbols:
         kind = bool((real.get(s) or {}).get('rows'))
-        out.append({'rows': [], **((real if kind else est).get(s) or {}), 'symbol': s, 'real': kind})
+        d = (real if kind else est).get(s) or {}
+        rows = [d['rows'][n] for n in _shown(d, show)]
+        out.append({**d, 'rows': rows, 'kept': len(d.get('rows') or []), 'pending': sum((r.get('pending') or 0) > 0 for r in rows),
+                    'symbol': s, 'real': kind})
     return out
 
 
 def _fresh(d: Optional[Dict[str, Any]], start: str) -> bool:
     return bool(d) and d.get('asked') == start and d['at'][:10] > (date.today() - timedelta(days=FRESH_DAYS)).isoformat()
+
+
+def _deep(d: Dict[str, Any]) -> bool:
+    """Whether the search behind a result looked for TOP rows (`depth`); before 2026-12-22 it kept 5. A symbol may still have fewer."""
+    return (d.get('depth') or 0) >= TOP
 
 
 # ── the estimate scan (another process) ───────────────────────────────────────
@@ -160,9 +190,10 @@ def scan_pid() -> Optional[int]:
 
 def job(symbols: List[Tuple[str, int, Optional[float]]], start: str, end: str, base: Dict[str, str], lots: int,
         again: bool) -> Dict[str, Any]:
-    """What the scan is to do, filed as job.json. `symbols`: (name, lot, premium or None = ATM)."""
-    est = {} if again else _all('est')
-    todo = [x for x in symbols if not _fresh(est.get(x[0]), start)]
+    """What the scan is to do, filed as job.json. `symbols`: (name, lot, premium or None = ATM). A symbol with real prices is
+    left out, as the popup never shows its estimate; `again` takes every symbol."""
+    est, real = ({}, {}) if again else (_all('est'), _all('real'))
+    todo = [x for x in symbols if not ((real.get(x[0]) or {}).get('rows') or _fresh(est.get(x[0]), start) and _deep(est[x[0]]))]
     j = {'symbols': todo, 'start': start, 'end': end, 'base': base, 'lots': lots, 'at': datetime.now().isoformat(timespec='seconds')}
     write(_path('job.json'), j)
     return j
@@ -210,10 +241,10 @@ def spend(n: int) -> None:
 
 def real_order(symbols: List[str], indices: List[str], start: str) -> List[str]:
     """Symbols still without a finished real result. Those never run come first (indices, then best estimate first), then those
-    with prices still to fetch, fewest unfinished rows first: one slow symbol cannot hold the front of the queue every day."""
+    with prices still to fetch or fewer than TOP rows searched for, fewest unfinished rows first: one slow symbol cannot hold the front of the queue every day."""
     est, real = _all('est'), _all('real')
     best = lambda s: max([r.get('score') or 0 for r in (est.get(s) or {}).get('rows') or []] or [-1e9])
     kept = {s: _fresh(real.get(s), start) and books([s])[s] is not None for s in symbols}     # no saved trades: run it again
     run = kept.get
-    left = [s for s in symbols if not run(s) or real[s].get('pending')]
+    left = [s for s in symbols if not run(s) or real[s].get('pending') or not _deep(real[s])]
     return sorted(left, key=lambda s: (run(s), real[s]['pending'] if run(s) else 0, s not in indices, -best(s), s))

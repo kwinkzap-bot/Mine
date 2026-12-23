@@ -1,4 +1,4 @@
-// 🏆 All symbols on /backtest's Renko SuperTrend: the best 5 settings of every symbol in the list.
+// 🏆 All symbols on /backtest's Renko SuperTrend: the best 5, 10, 15 or 20 settings of every symbol in the list.
 // ≈ rows are estimates from the stock's own candles (scripts/renko_scan.py); REAL rows are priced on the option's candles,
 // saved by every Find Best Params and by 💰 Get real prices. Server: service/renko_all_symbols.py.
 // Above the list: the ticked rows as one book (every row starts ticked), the 🧩 Combined popups' own 💰 panel and report.
@@ -8,6 +8,8 @@
     const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
     const sgn = v => v == null ? '—' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+₹' : '−₹'}${R(v)}</span>`;
     let data = null, timer = null, shown = [];
+    let fresh = 0;                              // results made since the list was loaded
+    let per = 5;                                // Rows per symbol
     const off = new Set();                      // unticked rows (rowKey); a new row starts ticked
     let on = null;                              // after ⚡ Optimize: the ticked rows; a new row starts unticked
     const ticked = k => on ? on.has(k) : !off.has(k);
@@ -86,7 +88,7 @@
     const COLORS = ['#b91c1c', '#16a34a', '#6b21a8', '#2563eb', '#d97706', '#0f766e', '#db2777', '#4b5563', '#65a30d', '#0891b2'];
 
     // ── The ticked rows as one book ──────────────────────────────────────────────────────────────────
-    const stale = () => data.symbols.filter(s => (s.rows || []).length && trades.get(s.symbol)?.at !== s.at);
+    const stale = () => data.symbols.filter(s => (s.rows || []).length && trades.get(s.symbol)?.at !== s.key);
 
     async function fetchTrades() {
         if (loading) return;
@@ -96,14 +98,15 @@
         try {
             for (let i = 0; i < want.length && $('rsAllModal'); i += 24) {
                 const part = want.slice(i, i + 24);
-                const r = await fetch(URL_ + '?books=' + encodeURIComponent(part.map(s => s.symbol).join(','))).then(x => x.json());
+                const r = await fetch(`${URL_}?show=${part[0].show}&books=` + encodeURIComponent(part.map(s => s.symbol).join(','))).then(x => x.json());
                 if (!r.success || !r.books) throw new Error(r.error || 'restart the app to load the trades');
-                part.forEach(s => trades.set(s.symbol, { at: s.at, rows: unpack(s, r.books[s.symbol]) }));
+                part.forEach(s => trades.set(s.symbol, { at: s.key, rows: unpack(s, r.books[s.symbol]) }));
                 loading.done = Math.min(want.length, i + 24);
                 bookBar();
             }
         } catch (e) { bookNote = 'Could not load the trades: ' + e.message; loading = null; bookBar(); return; }
         loading = null;
+        if ($('rsAllModal') && stale().length) return fetchTrades();       // the list changed while they loaded
         drawBook();
     }
 
@@ -121,7 +124,7 @@
         const slip = window.BtSlip(), list = view(), rows = [];
         list.forEach(s => s.rows.forEach(r => { if (ticked(rowKey(s, r))) rows.push([s, r]); }));
         rows.sort((a, b) => rowKey(...a) < rowKey(...b) ? -1 : 1);        // trades of one minute keep this order, as in ⚡ Optimize: the same drawdown
-        const sig = rows.map(([s, r]) => rowKey(s, r) + s.at).sort().join('~') + slip + [...trades.values()].length;
+        const sig = rows.map(([s, r]) => rowKey(s, r) + s.key).sort().join('~') + slip + [...trades.values()].length;
         if (loading) { bookBar(); return; }
         if (sig === drawn && !force) { bookBar(); return; }
         drawn = sig;
@@ -211,7 +214,7 @@
         ['💰 Highest net', 'net ₹', (a, b) => b.net - a.net],
         ['🗓 Most months +', 'share of months positive, then score', (a, b) => b.upPct - a.upPct || b.sc - a.sc],
     ];
-    const say = t => { optBusy = t; if ($('raOptNote')) $('raOptNote').textContent = t; if ($('raOpt')) { $('raOpt').disabled = !!t; $('raOpt').textContent = t ? '⚡ Searching…' : '⚡ Optimize'; } };
+    const say = t => { optBusy = t; if ($('raOptNote')) $('raOptNote').textContent = t; if ($('raOpt')) { $('raOpt').disabled = !!t; $('raOpt').textContent = t ? '⚡ Searching…' : '⚡ Optimize'; $('raPer').disabled = !!t; } };
 
     async function optimize() {
         if (optBusy) return;
@@ -277,7 +280,15 @@
             + PICKS.map(([name, how], p) => !opt.sets[p].length ? '' : `<tr><td colspan="14" style="font-weight:700;padding-top:10px">${name} <span style="font-weight:400;opacity:.65">— ${how}</span></td></tr>` + opt.sets[p].map((c, i) => row(c, p, i)).join('')).join('') + '</tbody></table></div></details>';
     }
 
-    function paint() {
+    // Time left, from the pace so far.
+    function left(scan) {
+        if (scan.done < 6) return ', 6 at a time: the first ones take 2 to 6 minutes';
+        const min = (Date.now() - new Date(scan.since)) / 60000 / scan.done * (scan.total - scan.done);
+        return `, about ${min >= 90 ? Math.round(min / 60) + ' hours' : Math.max(1, Math.round(min)) + ' min'} left`;
+    }
+
+    // The buttons and the line on the two jobs; the list below is not touched.
+    function paintBar() {
         if (!$('rsAllModal') || !data) return;
         const { scan, real } = data, have = data.symbols.filter(s => (s.rows || []).length), reals = have.filter(s => s.real).length;
         $('raSub').innerHTML = `${have.length} of ${data.symbols.length} symbols have results: <b>${reals}</b> on real option prices, <b>${have.length - reals}</b> estimated (≈). `
@@ -287,11 +298,21 @@
         $('raReal').textContent = real.running ? (real.stop ? 'Stopping after this symbol…' : '■ Stop real prices') : '💰 Get real prices';
         $('raReal').disabled = (real.running && real.stop) || (!real.running && data.in_market);
         const jobs = [];
-        if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done`);
+        if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done${left(scan)}. It goes on if you close this`);
         if (real.running) jobs.push(`Real prices: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Both run outside market hours only (before 09:00 or after 15:45; any time on a market holiday)');
+        const short = have.filter(s => s.rows.length < per && s.kept <= 5).length;
+        if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: more come from 💰 Get real prices (symbols with real prices) and ▶ Scan all symbols (≈ ones)`);
         $('raJob').textContent = jobs.join(' · ');
+        $('raTitle').textContent = `🏆 Renko SuperTrend — best ${per} of every symbol`;
+        $('raNew').style.display = fresh ? '' : 'none';
+        $('raNew').textContent = `↻ Show ${fresh} new result${fresh === 1 ? '' : 's'}`;
+    }
+
+    function paint() {
+        if (!$('rsAllModal') || !data) return;
+        paintBar();
         const list = view();
         shown = [];
         const head = ['<input type="checkbox" id="raAll" aria-label="Tick every row in the list" title="Tick or untick every row in the list">', '', '#', 'TF', 'Brick', 'ST', 'Entry', 'Side', 'Filters / exits', 'SL · lock', ...['Score', 'Net ₹', 'Trades', 'Win %', 'PF', 'Max DD ₹', 'Worst ₹', 'Capital ₹', 'Return a year', 'Score low–high'].map(h => `>${h}`)];
@@ -310,16 +331,36 @@
     }
 
     async function load(body) {
-        const r = await fetch(URL_, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+        const want = per, r = await fetch(`${URL_}?show=${want}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
         const j = await r.json().catch(() => ({ success: false, error: 'The app did not answer (a restart may be needed)' }));
         if (!j.success) { window.showNotification(j.error || 'Could not load', 'error'); return; }
+        if (want !== per) return;                          // another number of rows was picked meanwhile
+        if (!j.show && per !== 5) { per = 5; if ($('raPer')) $('raPer').value = 5; window.showNotification('Restart the app to show more than 5 rows a symbol', 'warning'); }
         const top = $('raBody')?.scrollTop;
+        fresh = 0;
         data = j;
+        data.symbols.forEach(s => { s.show = per; s.key = `${s.at}|${per}`; });
         paint();
         if ($('raBody')) $('raBody').scrollTop = top || 0;
         fetchTrades();
-        clearTimeout(timer);
-        if ($('rsAllModal') && (j.scan.running || j.real.running)) timer = setTimeout(() => load(), 5000);
+        again();
+    }
+
+    const again = () => { clearTimeout(timer); if ($('rsAllModal') && (data.scan.running || data.real.running)) timer = setTimeout(poll, 5000); };
+
+    // While a job runs: its progress only. New results wait behind a button, so the list does not move or reload under the reader;
+    // they come in by themselves when the jobs end.
+    async function poll() {
+        const j = await fetch(URL_ + '?status=1').then(r => r.json()).catch(() => null);
+        if (!$('rsAllModal')) return;
+        if (j?.success) {
+            const at = j.at || Object.fromEntries(j.symbols.map(s => [s.symbol, s.at]));
+            Object.assign(data, { scan: j.scan, real: j.real, in_market: j.in_market });
+            fresh = data.symbols.filter(s => (at[s.symbol] || '') !== (s.at || '')).length;
+            if (fresh && !j.scan.running && !j.real.running) return load();
+            paintBar();
+        }
+        again();
     }
 
     function close() { clearTimeout(timer); $('rsAllModal')?.remove(); document.removeEventListener('keydown', onKey); }
@@ -328,26 +369,35 @@
     function open() {
         close();
         if (!$('rsAllCss')) document.head.insertAdjacentHTML('beforeend', `<style id="rsAllCss">${CSS}</style>`);
-        document.body.insertAdjacentHTML('beforeend', `<div id="rsAllModal"><div class="ra-box" role="dialog" aria-modal="true" aria-label="Best 5 settings of every symbol">
-<div class="ra-hdr"><div><div class="ra-title">🏆 Renko SuperTrend — best 5 of every symbol</div><div class="ra-sub" id="raSub">Loading…</div></div><button class="ra-x" id="raClose" aria-label="Close">✕</button></div>
+        document.body.insertAdjacentHTML('beforeend', `<div id="rsAllModal"><div class="ra-box" role="dialog" aria-modal="true" aria-label="Best settings of every symbol">
+<div class="ra-hdr"><div><div class="ra-title" id="raTitle"></div><div class="ra-sub" id="raSub">Loading…</div></div><button class="ra-x" id="raClose" aria-label="Close">✕</button></div>
 <div class="ra-bar"><input id="raFind" placeholder="🔍 Symbol" style="width:130px" aria-label="Find a symbol">
 <select id="raKind" aria-label="Which results"><option value="all">All results</option><option value="real">Real prices only</option><option value="est">Estimates only</option></select>
+<label title="How many of each symbol's best settings to list, tick and search">Rows per symbol <select id="raPer">${[5, 10, 15, 20].map(n => `<option${n === per ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
 <label>Sort by <select id="raSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
 <label>Min trades <input id="raMin" type="number" min="0" step="10" value="0" style="width:70px"></label>
 ${window.BtSlipBox('raSlip')}
-<span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about 3 hours for all. Symbols scanned in the last 7 days are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
+<span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about a minute a symbol. Symbols with real prices, and those scanned in the last 7 days, are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
 <button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, until ICICI's own daily limit, 09:00 on a trading day, or Stop.">💰 Get real prices</button>
-<div class="ra-job" id="raJob"></div></div><div class="ra-body" id="raBody">
+<div class="ra-job"><span id="raJob"></span> <button id="raNew" style="display:none"></button></div></div><div class="ra-body" id="raBody">
 <div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
 <div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>
 <div id="raBookIn"><div class="bc-cap" id="raCap" style="display:none"></div><div id="raReport"></div></div></div>
 <div class="ra-list" id="raList"><div class="ra-none">Loading…</div></div></div></div></div>`);
         document.addEventListener('keydown', onKey);
         $('raClose').onclick = close;
+        $('raNew').onclick = () => load();
         $('rsAllModal').onclick = e => { if (e.target.id === 'rsAllModal') close(); };
         ['raFind', 'raMin'].forEach(id => { $(id).oninput = () => { paint(); redraw(); }; });
         $('raKind').onchange = () => { paint(); redraw(); };
         $('raSort').onchange = paint;
+        $('raPer').onchange = e => {                       // another list: every row ticked again, the ⚡ sets go
+            per = +e.target.value;
+            on = first = opt = null; off.clear();
+            paintOpt();
+            $('raBookInfo').textContent = 'Loading…';
+            load();
+        };
         window.BtSlipWire($('raSlip'), redraw);
         drawn = '';
         report = window.BtCombinedReport({ box: $('raReport'), rows: () => book, groups: () => groups.slice(), maxLines: 10, csvName: 'renko_all_symbols.csv',

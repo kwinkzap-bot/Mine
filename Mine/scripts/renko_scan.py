@@ -107,7 +107,7 @@ def best_of(symbol, lot, premium, start, end, base, lots):
         prep.forget()
     out.sort(key=lambda r: (-r.get('score', 0), -r.get('net', 0)))
     rows = ras.best(out)
-    return {'rows': rows, 'end': str(m.index[-1].date())}, books_of(m, rows, start, end, base, lot, lots, premium)
+    return {'rows': rows, 'depth': ras.TOP, 'end': str(m.index[-1].date())}, books_of(m, rows, start, end, base, lot, lots, premium)
 
 
 def one(args):

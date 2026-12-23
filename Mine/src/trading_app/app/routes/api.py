@@ -10740,11 +10740,11 @@ def _rs_board(q, progress, top=None, cap=None, star_row=True):
     logger.info('[RenkoST optimise] %s %s..%s: %d settings, %d rows, %d of %d legs priced, %d still to fetch', q['symbol'],
                 start, end, tried, len(out), len(priced), len(keys), len(pending))
     try:
-        top5 = ras.best(out)
+        best_rows = ras.best(out)
         keep = [{**{k: v for k, v in r.items() if k != 'book'},
-                 'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in top5]
+                 'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in best_rows]
         ras.save('real', q['symbol'], {'start': start, 'asked': q['asked'], 'end': end, 'lot': info['lot'], 'lots': lots, 'base': base,
-                                       'pending': sum(r['pending'] > 0 for r in keep), 'rows': keep}, [r['book'] for r in top5])
+                                       'pending': sum(r['pending'] > 0 for r in keep), 'rows': keep, 'depth': top * len(rse.INTERVALS)}, [r['book'] for r in best_rows])
     except Exception as e:          # noqa: BLE001 — the board itself is fine
         logger.warning('[RenkoST optimise] %s not kept for All symbols: %s', q['symbol'], e)
     payload['meta']['requests'] = info['requests']
@@ -10789,7 +10789,7 @@ def optimise_renko_supertrend_api():
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
-# 🏆 All symbols: the best 5 settings of every symbol in the list (service/renko_all_symbols.py).
+# 🏆 All symbols: the best settings of every symbol in the list (service/renko_all_symbols.py).
 _rs_queue = {'running': False, 'stop': False, 'symbol': None, 'step': None, 'spent': 0, 'done': 0, 'total': 0, 'note': None}
 
 
@@ -10840,7 +10840,7 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
             q = {'symbol': symbol, 'start': cos.option_priced_from(symbol, start), 'end': end, 'asked': start, 'timeframe': '5minute',
                  'params': dict(rse.DEFAULTS), 'lots': 1, 'sl_pct': 0.0, 'be_pct': 0.0, 'lock_pct': 0.0, 'fyers': fyers, 'live': live}
             try:
-                got = _rs_board(q, _progress, top=ras.TOP, cap=_RS_STOCK_REQUESTS, star_row=False)
+                got = _rs_board(q, _progress, top=ras.TOP // len(rse.INTERVALS), cap=_RS_STOCK_REQUESTS, star_row=False)
                 _rs_queue['spent'] = got['meta']['requests']
             except _RsQueueStop:
                 pass                            # the candles fetched so far are saved: the symbol carries on next time
@@ -10862,7 +10862,8 @@ def _rs_queue_run(fyers, symbols, indices, start, end):
 @csrf.exempt
 @require_user_auth
 def renko_supertrend_all_symbols_api():
-    """🏆 All symbols. GET: every symbol with its best 5 rows, the two jobs' progress; ?books=ABB,OIL: those rows' trades.
+    """🏆 All symbols. GET: every symbol with its `show` best rows (5, 10, 15 or 20; default 5), the two jobs' progress; ?books=ABB,OIL:
+    those rows' trades; ?status=1: the jobs' progress and when each result was made, without the rows.
     POST {action}: 'scan' (estimates, those older than a week; again=true: all) | 'stop_scan' | 'real' (real prices) | 'stop_real'."""
     auth_error = check_auth()
     if auth_error:
@@ -10874,9 +10875,13 @@ def renko_supertrend_all_symbols_api():
     except FileNotFoundError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     symbols = indices + stocks
+    show = str(request.args.get('show') or 5)
+    if show not in map(str, ras.SHOW):
+        return jsonify({'success': False, 'error': 'show is 5, 10, 15 or 20'}), 400
+    show = int(show)
     if request.method == 'GET' and request.args.get('books'):
         asked = set(request.args['books'].split(','))
-        return jsonify({'success': True, 'books': ras.books([s for s in symbols if s in asked])})
+        return jsonify({'success': True, 'books': ras.books([s for s in symbols if s in asked], show)})
     if request.method == 'POST':
         body = request.get_json(silent=True) or {}
         action, end = body.get('action'), datetime.now().strftime('%Y-%m-%d')
@@ -10903,7 +10908,11 @@ def renko_supertrend_all_symbols_api():
                 raise ValueError('action is scan, stop_scan, real or stop_real')
         except ValueError as e:
             return jsonify({'success': False, 'error': str(e)}), 400
-    return jsonify({'success': True, 'symbols': ras.results(symbols), 'indices': indices, 'scan': ras.scan_status(),
+    if request.args.get('status'):                          # the open popup's poll: which results are new, not the results
+        listed = {'at': {s['symbol']: s.get('at') for s in ras.results(symbols, 1)}}
+    else:
+        listed = {'show': show, 'symbols': ras.results(symbols, show), 'indices': indices}
+    return jsonify({'success': True, **listed, 'scan': ras.scan_status(),
                     'real': {**_rs_queue, 'used': ras.used_today() + _rs_queue['spent']}, 'in_market': ras.in_market()})
 
 

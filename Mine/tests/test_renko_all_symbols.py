@@ -12,13 +12,55 @@ ROW = {'timeframe': '5minute', 'brick': 0.4, 'st_period': 7, 'st_mult': 2.0, 'en
 
 
 def _res(score=5.0, asked='2020-01-01', pending=0):
-    return {'start': asked, 'asked': asked, 'end': '2026-12-18', 'lot': 1, 'rows': [{**ROW, 'score': score}], 'pending': pending}
+    return {'start': asked, 'asked': asked, 'end': '2026-12-18', 'lot': 1, 'rows': [{**ROW, 'score': score}], 'pending': pending, 'depth': ras.TOP}
 
 
 def test_different_settings_come_before_near_copies():
     rows = [ROW, {**ROW, 'max_trades': 5}, {**ROW, 'exit_bricks': 2}, *({**ROW, 'brick': b} for b in (0.1, 0.2, 0.3))]
-    assert ras.best(rows) == [rows[0], rows[1], *rows[3:]]
-    assert ras.best(rows[:2]) == rows[:2]
+    got = ras.best(rows)
+    assert [{k: v for k, v in r.items() if k != 'pick'} for r in got] == rows           # in the board's order
+    assert [r['pick'] for r in got] == [0, 4, 5, 1, 2, 3]
+    assert len(ras.best([{**ROW, 'brick': n} for n in range(30)])) == ras.TOP == 20
+
+
+def test_the_popup_is_sent_only_the_rows_and_trades_it_shows(client, monkeypatch):      # noqa: F811
+    from trading_app.app.routes import api
+    monkeypatch.setattr(api, '_fno_lot_sizes', lambda: {'ABB': 125, 'OIL': 1})
+    copies = [{**ROW, 'exit_bricks': n, 'score': 50 - n, 'pending': int(n == 9)} for n in range(10)]      # near-copies rank first
+    rows = ras.best(copies + [{**ROW, 'brick': n, 'score': 30 - n, 'pending': 0} for n in range(1, 16)])
+    trade = lambda n: [[f'2026-12-{n + 1:02d} 10:15', '2026-12-01 11:05', 'PE', 1, 2.0, 3.0, 1, 'Target', n, n]]
+    ras.save('real', 'ABB', {**_res(), 'rows': rows}, [trade(n) for n in range(20)])
+    ras.save('est', 'OIL', _res(), [[]])                                   # an old result: 1 row, no `pick`
+    seen = []
+    for show in (5, 10, 15, 20):
+        url = f'/api/backtest/renko-supertrend/all?show={show}'
+        d = client.get(url).get_json()
+        abb = next(s for s in d['symbols'] if s['symbol'] == 'ABB')
+        assert d['show'] == show and len(abb['rows']) == show and abb['kept'] == 20
+        assert [r['score'] for r in abb['rows']] == sorted((r['score'] for r in abb['rows']), reverse=True)
+        books = client.get(url + '&books=ABB,OIL').get_json()['books']
+        assert [b[0][7] for b in books['ABB']['rows']] == [rows.index(r) for r in abb['rows']]      # each row with its own trades
+        assert books['OIL']['rows'] == [[]]
+        keys = {r['score'] for r in abb['rows']}
+        assert not seen or seen[-1] < keys                                  # 10 rows are the 5 and five more
+        seen.append(keys)
+    assert client.get('/api/backtest/renko-supertrend/all?show=7').status_code == 400
+    assert len(next(s for s in client.get('/api/backtest/renko-supertrend/all').get_json()['symbols'] if s['symbol'] == 'ABB')['rows']) == 5
+    poll = client.get('/api/backtest/renko-supertrend/all?status=1').get_json()
+    assert 'symbols' not in poll and poll['at']['ABB'] == abb['at'] and poll['at']['NIFTY'] is None and 'running' in poll['scan']
+    ras.save('real', 'ABB', {**_res(), 'rows': rows[:7]}, [trade(n) for n in range(7)])       # a changed file is read again
+    assert next(s for s in client.get(url).get_json()['symbols'] if s['symbol'] == 'ABB')['kept'] == 7
+
+
+def test_a_result_that_kept_only_five_rows_is_made_again_after_the_symbols_without_one():
+    old = {k: v for k, v in _res().items() if k != 'depth'}
+    ras.save('real', 'A', old, [[]])
+    ras.save('real', 'B', _res(), [[]])
+    ras.save('est', 'A', old)
+    assert ras.real_order(['A', 'B', 'C'], [], '2020-01-01') == ['C', 'A']
+    ras.save('est', 'D', old)
+    todo = lambda again: [x[0] for x in ras.job([('A', 1, None), ('D', 1, None)], '2020-01-01', '2026-12-18', {}, 1, again)['symbols']]
+    assert todo(False) == ['D'] and todo(True) == ['A', 'D']             # A has real prices: its estimate is never shown
 
 
 def test_a_real_result_replaces_the_estimate_and_a_shorter_one_does_not():
@@ -110,6 +152,7 @@ def test_the_route_lists_every_symbol_and_runs_the_real_queue(client, monkeypatc
     monkeypatch.setattr(ras, 'in_market', lambda *_a: False)
     def board(q, progress, **k):
         asked.append((q['symbol'], k['cap']))
+        assert k['top'] == 10                               # a timeframe: 20 a symbol
         n = k['cap']
         q['live'].update(requests=n, trades=300)
         progress(150, 300, 'trades fetched from ICICI')
