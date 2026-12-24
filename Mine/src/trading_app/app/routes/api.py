@@ -11148,6 +11148,142 @@ def optimise_rsi_vwap_api():
     return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
 
 
+# ── 🌙 Overnight Option Momentum, BTST (⛏️ Mine, 2026-12-24) ─────────────────────
+# 09:20: mark the weekly NIFTY CE and PE nearest ₹62.5 (inside ₹50-75); buy one once it is up 50 % that day; stop 50 % under
+# the buy; sell at 09:25 next session. Backtest/btst_momentum_engine.py, prices service/btst_momentum_data.py.
+# Polled on the 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>).
+_BM_DEFAULT_START = '2019-02-11'
+
+
+def _bm_params(data: dict) -> dict:
+    from trading_app.Backtest.btst_momentum_engine import DEFAULTS, EXPIRY_DAY, mins
+    p = dict(DEFAULTS)
+
+    def num(k, lo, hi):
+        v = float(data[k]) if data.get(k) not in (None, '') else p[k]
+        if not lo <= v <= hi:                   # NaN fails too
+            raise ValueError(f'{k} must be between {lo:g} and {hi:g}')
+        return v
+
+    def at(k):
+        v = str(data.get(k) or p[k])[:5]
+        if not re.fullmatch(r'\d\d:\d[05]', v):
+            raise ValueError(f'{k} must be HH:MM on a 5-minute mark')
+        return v
+
+    def pick(k, choices):
+        v = data.get(k) or p[k]
+        if v not in choices:
+            raise ValueError(f'{k} must be one of {", ".join(choices)}')
+        return v
+    p.update(premium_min=num('premium_min', 5, 1000), premium_max=num('premium_max', 5, 1000), rise_pct=num('rise_pct', 1, 500),
+             sl_pct=num('sl_pct', 0, 95), slippage_pct=num('slippage_pct', 0, 10), mark_at=at('mark_at'), buy_until=at('buy_until'),
+             sell_at=at('sell_at'), side=pick('side', ('both', 'ce', 'pe')), expiry_day=pick('expiry_day', EXPIRY_DAY))
+    if p['premium_min'] >= p['premium_max']:
+        raise ValueError('Premium from must be under Premium to')
+    if not mins('09:20') <= mins(p['mark_at']) < mins(p['buy_until']) <= mins('15:30'):
+        raise ValueError('Mark at must be 09:20 or later and before Buy until, which ends by 15:30')
+    if not mins('09:20') <= mins(p['sell_at']) <= mins('15:30'):
+        raise ValueError('Sell next day at must be 09:20-15:30')
+    return p
+
+
+@api_bp.route('/backtest/btst-momentum', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_btst_momentum_backtest_api():
+    """Start an Overnight Option Momentum backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<task_id>.
+
+    Body: start_date, end_date; premium_min / premium_max (50 / 75); mark_at ('09:20'); rise_pct (50); sl_pct (50, 0 = none);
+    buy_until ('15:25'); sell_at ('09:25', next session); side 'both' | 'ce' | 'pe'; expiry_day 'next' | 'skip' | 'same';
+    slippage_pct (0.5, on each side); lots (1)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    data = request.get_json(silent=True) or {}
+    start = (data.get('start_date') or _BM_DEFAULT_START)[:10]
+    end = (data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+    try:
+        first, last = (datetime.strptime(x, '%Y-%m-%d').date() for x in (start, end))
+        if first > last:
+            raise ValueError('From is after To')
+        params = _bm_params(data)
+        lots = int(data.get('lots') or 1)
+        if not 1 <= lots <= 27:
+            raise ValueError('lots must be between 1 and 27')
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0, 'unit': 'sessions read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        from trading_app.Backtest import btst_momentum_engine as bme
+        from trading_app.Backtest import index_contrib_engine as ice      # stats / score_of: the shared ₹ figures
+        from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+        from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+        from trading_app.service import btst_momentum_data as bmd
+        from trading_app.service.cpr_option_service import lot_size
+
+        def _prog(done, total):
+            task['progress'] = {'done': done, 'total': total, 'unit': 'sessions read'}
+        try:
+            days, info = bmd.load(first, last, params, progress=_prog)
+            res = bme.run_all(days, params)
+            trades, lot, brok = res['trades'], int(lot_size('NIFTY') or 65), brokerage_for(lots)
+            for t in trades:
+                qty = lots * lot
+                t.update(lot_size=lot, qty=qty, brokerage=brok, capital=round(t['entry_premium'] * qty, 2),
+                         sl_risk_rupees=round(t['entry_premium'] * qty, 2), gross_pnl_rupees=round(t['pnl'] * qty, 2),
+                         sl_price=None, target_price=None)
+                t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+                t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
+            n = len(trades)
+            st = ice.stats([t['pnl_rupees'] for t in trades])
+            gross = ice.stats([t['gross_pnl_rupees'] for t in trades])
+            sides = [w for d in res['days'] for w in d['sides'].values()]
+            warning = []
+            if info['missing_data']:
+                warning.append(f"{info['missing_data']} of {info['sessions']} sessions are not in this result: their option prices are not saved yet."
+                               + (' ICICI\'s request limit for one run is used up; run it again to read more.' if info['requests'] >= info['budget']
+                                  else ' Log in to ICICI and run it again.' if info['cache_only'] else ' Run it again to retry them.'))
+            if sides.count('no price next morning'):
+                warning.append(f"{sides.count('no price next morning')} trade(s) left out: the option has no price the next session.")
+            summary = summarize_trades(trades)
+            summary.update({
+                'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'],
+                'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
+                'avg_win_rupees': st['avg_win'], 'avg_loss_rupees': st['avg_loss'],
+                'profit_factor_rupees': st['pf'], 'max_drawdown_rupees': -st['dd'],
+                'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'],
+                'score': ice.score_of(st['net'], st['dd'], st['win']),
+                'capital_per_trade': round(sum(t['capital'] for t in trades) / n, 2) if n else 0.0,
+                'total_brokerage': round(brok * n, 2), 'pnl_basis': 'stock_option', 'lots': lots,
+                'stops': sum(1 for t in trades if t['exit_reason'].startswith('Stop')),
+                'stops_same_day': sum(1 for t in trades if t['exit_reason'].startswith('Stop') and not t['overnight']),
+                'targets': 0, 'time_exits': sum(1 for t in trades if not t['exit_reason'].startswith('Stop')),
+                'no_rise': sides.count('no rise'), 'no_strike': sides.count('none in the premium range'),
+                'avg_days_held': 0.0, 'avg_pnl_pct': round(sum(t['pnl_pct'] for t in trades) / n, 2) if n else 0.0,
+                'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0, 'symbols_no_data': 0, 'symbols_failed': 0,
+                'multi_symbol': True, 'sessions': info['sessions'], 'sessions_loaded': info['loaded'],
+                'waiting': info['waiting'], 'icici_requests': info['requests'], **params, 'cagr_pct': None,
+                'warning': ' '.join(warning) or None,
+            })
+            task['payload'] = {'trades': trades, 'summary': summary}
+            task['status'] = 'complete'
+            logger.info('[BTST] %s..%s: %d trades, %d of %d sessions, %d requests', start, end, n, info['loaded'],
+                        info['sessions'], info['requests'])
+        except Exception as e:
+            logger.error(f'[BTST] run failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+
+    threading.Thread(target=_run, name=f'bm-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
 _ICT_VERIFY_ROWS = 15            # the board's leaders re-priced on the stock options
 _ICT_MIN_COVER = 0.9             # a row ranks on the option only with ≥ 90 % of its trades priced
 _ICT_PREMIUM_LEAD = 25           # premium SL / target: the entry settings priced with every premium pair

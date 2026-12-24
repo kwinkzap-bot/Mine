@@ -3826,5 +3826,71 @@
   "pnl": -220.0,
   "charges": 103.0,
   "net": -323.0
+ },
+ {
+  "id": "2-bb0426be79-20261224151511",
+  "sid": "2-bb0426be79",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 368,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "TMPV",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <2 \u00b7 both \u00b7 ST 10/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 250.0,
+  "expiry": "2027-01-25",
+  "tsym": "TMPV27JAN250PE",
+  "contracts": [
+   "TMPV27JAN250PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1750,
+  "signal_candle": "2026-12-24 14:15",
+  "entry_time": "2026-12-24 15:15:11",
+  "exit_time": "2026-12-24 15:28:06",
+  "result": "ST stop",
+  "index_entry": 248.65,
+  "index_exit": 248.65,
+  "sl": 247.55,
+  "target": 245.36,
+  "entry_premium": 9.6,
+  "exit_premium": 9.25,
+  "gap_pct": 2.11,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1750,
+    "entry": 9.6,
+    "exit": 9.25,
+    "entry_time": "2026-12-24 15:15:11",
+    "exit_time": "2026-12-24 15:28:11",
+    "pnl": -612.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 15:15:11",
+      "tsym": "TMPV27JAN250PE",
+      "action": "BUY",
+      "qty": 1750,
+      "price": 9.6
+     },
+     {
+      "t": "2026-12-24 15:28:11",
+      "tsym": "TMPV27JAN250PE",
+      "action": "SELL",
+      "qty": 1750,
+      "price": 9.25
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -612.5,
+  "charges": 103.0,
+  "net": -715.5
  }
 ]

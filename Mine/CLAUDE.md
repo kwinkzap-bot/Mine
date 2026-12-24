@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 748 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 749 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -1782,6 +1782,25 @@ every leg. **Backtest only.** ₹50 an order, lot 65 throughout.
   under its own `:am:` key, since the slice cache never overwrites; ranges saved before are mended the next time they are read, one request each.
 
 Tests: `tests/test_double_calendar_engine.py`, the last two in `tests/test_icici_data_service.py`.
+
+## 🌙 Overnight Option Momentum backtest (`btst_momentum`, ⛏️ Mine, 2026-12-24)
+
+From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest/btst_momentum_engine.py` (pure), `service/btst_momentum_data.py`, route
+`POST /api/backtest/btst-momentum` (+1, api 659, inventory 749; polled on `/backtest/triple-supertrend/status/<id>`), params row `#btstMomentumParamsRow` (`bm*` ids), JS
+`runBtstMomentum`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only; no Find Best Params.** Needs a restart to serve.
+
+* **His rule**: 09:20, NIFTY weekly: the CE and the PE nearest ₹62.5 (each inside ₹50-75). Buy either when it is up 50 % on that price, any time that day (both may trade); stop 50 % under the buy; no
+  target; sold 09:25 next session. Slippage 0.5 % each side.
+* **Not in the video, my readings**: on expiry day next week's option (box: next / skip / same); the stop also works next morning, a gap fills at the open; one buy a side a day; bought until 15:25. The
+  RBI blackout is not applied. 5-minute bars: the bar it was bought in stops it only by closing at / under the stop (3 trades unclear).
+* **It matches his figures** (2019-02-11 → 2026-12-23, 1 lot of 65 throughout, ₹103 a trade, 1,892 of 1,942 days read): 1,359 trades, 41.6 % win, PF 1.29, +₹5.86 L, DD ₹50.7 k, worst −₹5.5 k; his 1,470, 43 %,
+  ≈ ₹6.17 L, ≈ ₹46 k. By year ₹k: 49 · 96 · 93 · 123 · 51 · 101 · 68 · 6. His "617,000 %" is on ≈ ₹3,500, one option's price; the money needed is at least the drawdown.
+* **Weak points**: the best 20 of ~1,360 trades made ₹4.35 L of the ₹5.9 L; 2026 is about zero and July-December lost ₹31 k. At 1 % slippage ₹5.05 L. CE only ₹3.57 L (2026 −₹40 k), PE only ₹2.34 L. Expiry-day
+  buys (my reading) made ₹1.51 L of it; the other days ₹4.41 L, DD ₹67 k, 2026 −₹3 k.
+* **Data**: whole contracts from ICICI at 5 minutes, saved for good (the full history took ~40 min and 3,500 requests, so the page settings now run from disk); 400 requests a run in market hours, 3,500 after. Days not read
+  are left out and counted. The search for the strike starts from the last day's, so other settings ask for a few other strikes. 2019's 50 missing days need one more run.
+
+Tests: `tests/test_btst_momentum_engine.py`.
 
 ## 🧱 Renko SuperTrend backtest (`renko_supertrend`, 🧪 Testing, 2026-12-20)
 

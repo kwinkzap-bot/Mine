@@ -886,7 +886,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
-        ['renkoStParamsRow', 'rsOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -1281,6 +1281,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2020-01-01';
+        } else if (val === 'btst_momentum') {
+            // NIFTY's weekly options, picked by the rule: no Symbol / Timeframe box.
+            const row = document.getElementById('btstMomentumParamsRow');
+            if (row) row.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2019-02-11';
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
@@ -1450,7 +1457,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'btst_momentum', 'double_calendar'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1878,6 +1885,14 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Which option', 'Auto: the one turning up at that close — its close above its SMA 6 and its RSI above its MA. Both or neither → no trade that day.'],
             ['Entry', 'At the open of the next minute, on the option (1-minute bars from ICICI Breeze; the running weekly from Kite / Fyers).'],
             ['Exit', 'A 5-minute option candle closing below its SMA 6 (at that close). A fixed stop 20 points under the fill that trails: each +20 points of best premium lifts it 20 (+20 → cost, +40 → +20 …), touched on 1-minute bars, a gap at the open. Square-off 15:15. ₹ = premium points × lot × lots − brokerage.']] },
+        btst_momentum: { sub: 'NIFTY weekly option up 50 % in the day, carried overnight and sold at 09:25 (Sanket Thakar, Upsurge Club)', steps: [
+            ['Idea', 'NIFTY has gained mostly between one day\'s close and the next day\'s open, not during the day. So an option that is already running is bought and carried to the next morning.'],
+            ['Pick', 'At 09:20, on the weekly expiry: the CE and the PE whose premium is nearest ₹62.5. It must be between ₹50 and ₹75, else that side is not traded that day. Nothing is bought yet.'],
+            ['Buy', 'Whichever option goes up 50 % on that price, at any time that day: ₹60 → bought at ₹90. Both can be bought on the same day. If neither rises that much there is no trade.'],
+            ['Stop loss', '50 % under the buy price (₹90 → ₹45), that day and the next morning. An opening price already under the stop is the price it is sold at.'],
+            ['Exit', 'No target. Sold at 09:25 on the next session, whatever the price.'],
+            ['Expiry day', 'The video does not say. An option expiring today cannot be sold tomorrow, so next week\'s option is picked; the box can also skip the day or take the expiring one and sell it at the close.'],
+            ['Costs', 'Slippage 0.5 % on the buy and again on the sale, as in the video, then brokerage. ₹ = premium points × lot × lots. Prices are 5-minute bars from ICICI; days whose prices are not saved yet are left out and counted.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
             ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
             ['Side', 'At Decide at (09:20 = stockmojo\'s 9:20 reading, the 09:20 minute\'s close included, so decided at 09:21:00): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
@@ -2053,6 +2068,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const BT_LOGIC_NO_CHART = {
         option_breakout: 'trades on the option’s own candles, not the index',
         atm_straddle: 'a two-leg monthly straddle, not a single chart',
+        btst_momentum: 'trades on the option’s own prices, not the index',
         double_calendar: 'a four-leg monthly option position, not a single chart',
         call_ratio: 'a three-leg monthly option position, not a single chart',
         swing_momentum: 'a monthly stock portfolio, not a single chart',
@@ -2408,6 +2424,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'renko_supertrend') {
             await runRenkoSt();
+            return;
+        }
+        if (_strat === 'btst_momentum') {
+            await runBtstMomentum();
             return;
         }
         if (_strat === 'rsi_vwap') {
@@ -4218,6 +4238,49 @@ document.addEventListener('DOMContentLoaded', function() {
         if (el) el.value = e.target.value === 'pts' ? 25 : 0.1;
     });
 
+    // ── 🌙 Overnight Option Momentum (BTST) — start + poll (polled on the 3 SuperTrend status route) ──
+    let _bmRun = 0;
+    async function runBtstMomentum() {
+        const v = id => document.getElementById(id)?.value;
+        const payload = {
+            start_date: v('startDate'), end_date: v('endDate'), mark_at: v('bmMark'), premium_min: v('bmMin'), premium_max: v('bmMax'),
+            rise_pct: v('bmRise'), buy_until: v('bmUntil'), sl_pct: v('bmSl'), sell_at: v('bmSell'), side: v('bmSide'),
+            expiry_day: v('bmExpiry'), slippage_pct: v('bmSlip'), lots: v('bmLots'),
+        };
+        const myRun = ++_bmRun;
+        const stale = () => myRun !== _bmRun || strategySelect?.value !== 'btst_momentum';
+        resultsArea.style.display = 'none';
+        ['btTradesSection', 'periodBreakdownSection'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        _showOptLoader('Running Overnight Option Momentum', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/btst-momentum', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (stale()) { if (myRun === _bmRun) _hideOptLoader(); return; }
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (stale()) { if (myRun === _bmRun) _hideOptLoader(); return; }
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader('Running Overnight Option Momentum', `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            const s = data.summary || {};
+            if (s.warning) window.showNotification(s.warning, 'info');
+            displayResults(data);
+        } catch (err) {
+            if (stale()) return;
+            _hideOptLoader();
+            console.error('Overnight Option Momentum error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
     // ── 📊 RSI VWAP Logic — start + poll (polled on the 3 SuperTrend status route) ──
     let _rvRun = 0;
     function rvPayload() {
@@ -5124,7 +5187,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'btst_momentum' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -5344,6 +5407,8 @@ document.addEventListener('DOMContentLoaded', function() {
                             : ` · ≤ ${summary.max_open} open at once (${summary.skipped_cap || 0} skipped)`);
                 else if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
                 if (isWcb && summary.pnl_basis === 'stock_option') sub += ' · ATM option P&L';
+                if (strategySelect.value === 'btst_momentum') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')} · ~₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')} a buy`
+                    + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`;
                 netSubEl.textContent = sub;
             }
 
@@ -5861,6 +5926,17 @@ document.addEventListener('DOMContentLoaded', function() {
     ];
     const RV_OPTION_COLS = [{ ...ICT_OPTION_COLS[0], label: 'Index' }, ...ICT_OPTION_COLS.slice(1, -1), RV_COLS_LAST];
 
+    // 🌙 Overnight Option Momentum: the option's own prices, from the pick at 09:20 to the sale next morning
+    const BM_OPTION_COLS = [
+        ...ICT_OPTION_COLS.slice(2, 4),
+        { key: 'mark_premium', label: 'Picked at ₹', sortable: true, format: v => (+v || 0).toFixed(2),
+          title: (_, t) => `Buy order at ${t.trigger} · stop ${t.stop_premium ?? 'none'} · highest while held ${t.best_premium}`
+              + (t.unclear ? ' · the 5-minute bar it was bought in also touched the stop; which came first is not known' : '') },
+        ...ICT_OPTION_COLS.slice(4, -1),
+        { label: 'NIFTY entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
+          format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}` },
+    ];
+
     // Weekly CPR Breakout booked on the stock's option: the Entry/Exit Price
     // columns stay the STOCK's (the signal), these show the contract bought
     // and its premiums, and the stock's own move beside the option P&L.
@@ -6152,6 +6228,9 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'rsi_vwap') {
             columns = RV_OPTION_COLS;
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
+                   && strategySelect && strategySelect.value === 'btst_momentum') {
+            columns = BM_OPTION_COLS;
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option') {
             // Option legs go in ahead of Quantity; "SL Risk" on a bought
             // option is the premium paid, so it is relabelled.

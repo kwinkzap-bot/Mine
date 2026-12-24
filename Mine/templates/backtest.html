@@ -40,6 +40,7 @@
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
+                <option value="btst_momentum">🌙 Overnight Option Momentum (NIFTY weekly, BTST)</option>
                 <option value="double_calendar">📅 NIFTY Monthly Double Calendar (put calendar + call diagonal)</option>
                 <option value="cpr_stack">🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
                 <option value="renko_supertrend" selected>🧱 Renko SuperTrend (bricks from candle closes)</option>
@@ -2500,6 +2501,20 @@
                 <div class="form-group"><label for="rsSquare">Square-off</label><input type="time" id="rsSquare" value="15:15" step="60"></div>
                 <div class="form-group"><label for="rsMax">Trades a day</label><input type="number" id="rsMax" value="3" min="1" max="20"></div>
                 <div class="form-group"><label for="rsLots">Lots</label><input type="number" id="rsLots" value="1" min="1" max="27"></div>
+            </div>
+            <!-- 🌙 Overnight Option Momentum (2026-12-24): Backtest/btst_momentum_engine.py, POST /api/backtest/btst-momentum -->
+            <div id="btstMomentumParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="bmMark" title="The time both options are picked: the weekly CE and PE nearest the middle of the premium range">Pick options at</label><input type="time" id="bmMark" value="09:20" min="09:20" max="15:00" step="300"></div>
+                <div class="form-group"><label for="bmMin" title="The option must cost at least this much when it is picked">Premium from (₹)</label><input type="number" id="bmMin" value="50" min="5" max="1000" step="0.5"></div>
+                <div class="form-group"><label for="bmMax" title="…and at most this much. The one nearest the middle (62.5) is taken; none in the range = no trade on that side">Premium to (₹)</label><input type="number" id="bmMax" value="75" min="5" max="1000" step="0.5"></div>
+                <div class="form-group"><label for="bmRise" title="Bought once the option is up this much on its price at the pick: ₹60 → ₹90">Buy when up (%)</label><input type="number" id="bmRise" value="50" min="1" max="500" step="1"></div>
+                <div class="form-group"><label for="bmUntil" title="No new buy from this time on">Buy until</label><input type="time" id="bmUntil" value="15:25" min="09:25" max="15:30" step="300"></div>
+                <div class="form-group"><label for="bmSl" title="Stop this far under the buy price, the same day and the next morning: ₹90 → ₹45 (0 = none)">Stop loss (%)</label><input type="number" id="bmSl" value="50" min="0" max="95" step="1"></div>
+                <div class="form-group"><label for="bmSell" title="Sold at this time on the next session, whatever the price">Sell next day at</label><input type="time" id="bmSell" value="09:25" min="09:20" max="15:30" step="300"></div>
+                <div class="form-group"><label for="bmSide">Buy</label><select id="bmSide"><option value="both" selected>CE and PE</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
+                <div class="form-group"><label for="bmExpiry" title="On expiry day the expiring option cannot be sold the next morning. The video does not say what to do; Next week's option is this page's choice.">On expiry day</label><select id="bmExpiry"><option value="next" selected>Use next week's option</option><option value="skip">No trade</option><option value="same">Expiring option, sold at the close</option></select></div>
+                <div class="form-group"><label for="bmSlip" title="Worse price on the buy and again on the sale (the video uses 0.5 %)">Slippage each side (%)</label><input type="number" id="bmSlip" value="0.5" min="0" max="10" step="0.1"></div>
+                <div class="form-group"><label for="bmLots">Lots</label><input type="number" id="bmLots" value="1" min="1" max="27"></div>
             </div>
             <!-- 📊 RSI VWAP Logic (2026-12-09): Backtest/rsi_vwap_engine.py, POST /api/backtest/rsi-vwap -->
             <div id="rsiVwapParamsRow" class="form-row" style="display:none">
