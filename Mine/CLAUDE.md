@@ -1814,6 +1814,30 @@ From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest
   targets 2-4×. Friday buys earn most (over the weekend), but alone they are 280 trades. The worst trades are overnight gaps through the stop: only a smaller position cuts those.
 * **Capital ₹ / Return a year** on the board, and capital in the BACKTEST card: most premium open at once (`peak_premium`, BtCapitalNeeder's rule) + max drawdown: ≈ ₹49.7 k a lot. Find Best Params tries each filter on / off (28,224 settings, ~2 s after reading).
   Picked on 2019-22, the best 20 had 12 profitable in 2023-26 (median +₹7 k; the page settings +₹3.83 L).
+* **SENSEX (same evening, the user)**: box **Index** (`bmSymbol`, `symbol`; `bme.INDEX`, `bmd.SINCE` / `EXCHANGE`, page `BM_INDEX`). Premium range ₹165-245 (mine: SENSEX ≈ 3.3 × NIFTY, so the same distance from
+  the price and about the same ₹ a lot), 100-step strikes, lot 20, from 2024-05-27 (ICICI has none before). Its expiry days are `bmd.expiry_from`, equal to every contract with saved prices (Fri 3 Jan 2025 did expire; Tue 2 Sep 2025 did
+  not exist); a contract is one 12-day request on BFO. 638 days, 1 lot: no filters 480 trades, 36 % win, PF 1.03, ₹22 k, DD ₹66 k; both filters 369, 40.7 %, PF 1.31, ₹1.74 L, DD ₹37.8 k, worst −₹5.3 k (NIFTY on the same dates: ₹1.28 L
+  → ₹2.66 L, DD ₹36 k). Weaker than NIFTY, and too short to check a Find Best Params row on unseen years. ₹100-150 was read on 258 days only: no better there.
+  `oi_momentum_data` readers now take a symbol / exchange (default NIFTY, unchanged). NIFTY's 1,072 trades came out identical.
+* **Gaps**: a stop the open has passed is sold at that open; slippage is the same 0.5 % there. On NIFTY 30 of 1,072 trades are next-morning gap stops: 10 % slippage on those costs ₹8 k. The 09:25 sale is what is sensitive (728 trades):
+  each extra 1 % there costs ~₹64 k.
+* **VIX limit + sale at 15:25 (same night, the user: "find any online and try to find improvement … different logic for NIFTY and SENSEX")**, not the video's, engine / route off: `vix_rise_pct` (skip a buy while India VIX is more
+  than that % over its average close of the 10 sessions before, last closed 5-minute bar; no stored VIX before 2020 = buys) opens at **5 on SENSEX, 0 on NIFTY** (`INDEX`, `BM_INDEX`); `book_pct` 150 on both (`PAGE_FILTERS`): an option that % over its buy at 15:25 is sold then.
+  Page, before → after: NIFTY ₹7.50 L → ₹8.00 L, PF 1.52 → 1.55, DD ₹36.3 k and win 45.3 % unchanged (22 trades); SENSEX 366 → 270 trades, 41.0 → 44.4 % win, ₹1.82 L → ₹2.03 L, PF 1.33 → 1.52, DD ₹37.8 k → ₹34.8 k, Score 4.0 → 5.2. Worst trade unchanged on both.
+  Judged on the average of 12 rise / stop pairs in NIFTY 2019-22, NIFTY 2023-26 and SENSEX. VIX 5: SENSEX better on 12 of 12 in both halves and from 1.02 to 1.06; NIFTY since 2023 mostly better, 2020-22 worse, so off there (at the page's own pair it reads ₹8.21 L, DD the same, Score 21.8).
+  The 15:25 sale rests on 22 + 9 trades, and 2 NIFTY years of 8 got worse. On SENSEX's second half alone net fell (₹86.5 k → ₹71.8 k), Score level.
+  Tried, not kept: selling at the close when the index closes weak, holding winners past 09:25 with a stop, half out, a second buy after a stop, option IV against realised, ADX, distance from the mark, first side only, no Thursday.
+* **One-side rows are period luck**: average ₹ a trade, NIFTY 2020-22 CE 824 / PE 467, since May 2024 CE 139 / PE 972. The best 20 NIFTY rows of 2019-22 were all CE only: median +₹61 k in 2023-26, against ₹4.02 L for the page's settings. SENSEX's leaders are all PE only.
+* Sweep now 112,896 settings, ~5 s after reading. Published studies (Muravyev & Ni; Pandey & Rao on NIFTY 2017-20): on average option BUYERS lose overnight, so this lives on the few big moves.
+* **🧩 Combined, NIFTY + SENSEX (same night, the user)**: the header's button on this strategy → `static/js/backtest_btst_combined.js` (`BtstCombined`), the shared `BtGroupCombined` with its own table on top: each index alone and both as one
+  account. No route. From opens on 27 May 2024 so both cover the same days. The form keeps a set of settings **for each index** (`window.BmSettings`; changing Index puts one away and brings the other back, start values the first time; lots, slippage and
+  To are shared), and the popup runs both sets. Page settings to 24 Dec 2026: 650 trades, 43.7 %, ₹4.79 L, PF 1.51, DD ₹67.3 k, capital ₹93 k (= a separate count in Python). The two fall together (₹36.0 k + ₹34.8 k alone), so SENSEX adds
+  size, not safety: Score 6.2 against NIFTY's 6.6. Tests: `tests/test_btst_combined.py`.
+* **⚡ Optimize in that popup (same night, the user: "add optimize button", "run both the NIFTY and SENSEX Best params list")**: Find Best Params for each index on the popup's dates (`books` / `both_sides` / `extra_cost` on the optimise route: 60 + 30
+  rows with their trades, ranked after the Slippage box), then every NIFTY row × every SENSEX row (8,100 pairs, exact, in the page). Tabs: Best pairs (Score, All-round, Balanced, net, return a year) · NIFTY Best Params · SENSEX Best Params. USE writes the
+  settings into the form (`BmApply`; a list row changes its index only) and backtests them. "Only settings that buy CE and PE" is on by default. ~20 s.
+  **It does not beat the page's settings on later months**: best pair chosen up to Feb 2025 / Aug 2025 / Feb 2026: Score 13.7 / 27.7 / 26.6 there, 6.0 / 1.6 / 0.2 after; the page's 4.7 / 2.2 / 1.1 after. The popup says so.
+* **The /backtest default selection since that evening** (the user; it replaced 🧱 Renko SuperTrend).
 
 Tests: `tests/test_btst_momentum_engine.py`.
 
@@ -1822,7 +1846,7 @@ Tests: `tests/test_btst_momentum_engine.py`.
 The user asked for a backtest of SuperTrend on Renko bricks, read on the candlestick chart. `Backtest/renko_supertrend_engine.py` (pure), routes
 `POST /api/backtest/renko-supertrend{,/optimise}` (+2, inventory 745; polled on `/backtest/triple-supertrend/status/<id>`), params row
 `#renkoStParamsRow` (`rs*` ids), JS `runRenkoSt` / `runRsOptimise` / `renderRsBoard`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default
-selection since the same day** (the user: "make this default"; the two `selected` options in `templates/backtest.html`, replacing 🧱 CPR Stack).
+selection 2026-12-20 → 24** (the user: "make this default"; the two `selected` options in `templates/backtest.html`, replacing 🧱 CPR Stack).
 
 * **Bricks come from candle closes** (1 / 3 / 5 min), size = % of the PREVIOUS session's close (or points), two bricks to turn, running on across
   sessions. SuperTrend runs on the bricks. **Fills are the candle's close, never the brick's level** (what makes Renko-chart backtests look too good).

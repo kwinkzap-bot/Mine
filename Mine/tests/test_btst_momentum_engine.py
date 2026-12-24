@@ -129,6 +129,7 @@ def _fake_store(monkeypatch, sessions):
     monkeypatch.setattr(bmd, '_index_closes', lambda a, b, s='NIFTY': {d: c for d, c in spot.items() if a <= d <= b})
     monkeypatch.setattr(bmd, '_listed', lambda s='NIFTY': ())
     monkeypatch.setattr(bmd, '_index_days', lambda s='NIFTY': {})
+    monkeypatch.setattr(bmd, '_vix_days', lambda a, b: {})
     monkeypatch.setattr(bmd.omd, '_top_up', lambda *a: None)
     kept = {}                                                    # never the real strike file
     monkeypatch.setattr(bmd, '_marks_read', lambda: dict(kept))
@@ -218,7 +219,8 @@ def _random_days(n=140):
             return b[rng.random(len(t)) > 0.1]
         day = date(2024, 1, 1) + timedelta(days=i)
         d = bme.DayData(day, day + timedelta(days=1), day, is_expiry=i % 5 == 1, prev_high=26000 * rng.uniform(0.99, 1.02), prev_low=26000 * rng.uniform(0.98, 1.01),
-                        avg5=None if i % 11 == 0 else 26000 * rng.uniform(0.98, 1.02), spot={day: {m: 26000.0 for m in range(555, 930, 5)}})
+                        avg5=None if i % 11 == 0 else 26000 * rng.uniform(0.98, 1.02), spot={day: {m: 26000.0 for m in range(555, 930, 5)}},
+                        vix={} if i % 13 == 0 else {m: 15 * rng.uniform(0.9, 1.15) for m in range(555, 930, 5)}, vix_avg=15.0)
         for s in bme.SIDES:
             tom = session(60 * rng.uniform(0.4, 2.5))
             d.marked[s] = bme.Marked(26000, round(float(rng.uniform(50, 75)), 2), session(60),
@@ -230,9 +232,10 @@ def _random_days(n=140):
 def test_every_board_row_is_the_backtest_of_its_settings():
     from trading_app.Backtest.index_contrib_engine import stats
     days, p = _random_days(), {**bme.DEFAULTS}
-    res = bme.sweep(days, p, 65, 103.0, keep=10 ** 6)
-    assert res['combos'] == 28224 and len(res['rows']) > 1000
-    for row in res['rows'][::97]:
+    res = bme.sweep(days, p, 65, 103.0, grid={'sell_at': ('09:20', '09:25', '10:15', '15:15'), 'rise_pct': (20.0, 40.0, 50.0, 100.0)}, keep=10 ** 6)
+    assert int(np.prod([len(v) for v in bme.SWEEP_GRID.values()])) == 112896 and res['combos'] == 36864 and len(res['rows']) > 1000
+    assert any(row['book_pct'] and row['vix_rise_pct'] for row in res['rows'][::131])
+    for row in res['rows'][::131]:
         q = bme.combo_params(row, p)
         trades = bme.run_all(bme.days_for(days, q), q)['trades']
         st = stats([round(round(t['pnl'] * 65, 2) - 103.0, 2) for t in trades])
@@ -374,3 +377,29 @@ def test_the_route_params_of_each_index():
     assert (p['symbol'], p['premium_min'], p['premium_max']) == ('SENSEX', 165.0, 245.0)
     with pytest.raises(ValueError):
         api._bm_params({'symbol': 'BANKNIFTY'})
+
+
+# ── India VIX and the 15:25 sale ──
+def test_a_buy_while_vix_is_well_over_its_average_is_skipped():
+    d = _filter_day()
+    d.vix, d.vix_avg = {bme.mins('09:50'): 14.0, bme.mins('09:55'): 15.8, bme.mins('10:00'): 10.0}, 15.0     # 5.3 % over at the last closed bar
+    assert bme.run_day(d, {**P, 'vix_rise_pct': 5.0})[1]['CE'] == 'filtered'
+    assert bme.run_day(d, {**P, 'vix_rise_pct': 6.0})[1]['CE'] == 'traded'
+    d.vix_avg = None                                            # not known: bought
+    assert bme.run_day(d, {**P, 'vix_rise_pct': 5.0})[1]['CE'] == 'traded'
+
+
+def test_a_big_winner_is_sold_at_1525_and_a_smaller_one_is_carried():
+    today = bars(MARK, ('10:00', 80, 95, 79, 92), ('15:20', 200, 240, 200, 226), ('15:25', 226, 300, 226, 290))
+    m = bme.Marked(26000, 60.0, today, bars(CALM))
+    got = bme.walk(m, {**P, 'book_pct': 150.0})                 # bought at 90; 226 is 151 % up
+    assert (got['exit'], got['exit_min'], got['next'], got['reason']) == (226.0, bme.mins('15:25'), False, 'Booked 15:25')
+    assert bme.walk(m, {**P, 'book_pct': 155.0})['next'] and bme.walk(m, P)['next']
+
+
+def test_the_vix_average_is_the_ten_sessions_before(monkeypatch):
+    from datetime import timedelta as td
+    days = [MON + td(days=n) for n in range(12)]
+    monkeypatch.setattr(bmd, '_index_closes', lambda a, b, s: {d: {555: 1.0, 925: float(i)} for i, d in enumerate(days)})
+    got = bmd._vix_days(MON, days[-1])
+    assert got[days[9]][1] is None and got[days[10]][1] == 4.5 and got[days[11]] == ({555: 1.0, 925: 11.0}, 5.5)

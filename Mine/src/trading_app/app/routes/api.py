@@ -11182,7 +11182,8 @@ def _bm_params(data: dict) -> dict:
     p.update(premium_min=num('premium_min', 5, 3000), premium_max=num('premium_max', 5, 3000), rise_pct=num('rise_pct', 1, 500),
              sl_pct=num('sl_pct', 0, 95), slippage_pct=num('slippage_pct', 0, 10), mark_at=at('mark_at'), buy_until=at('buy_until'),
              sell_at=at('sell_at'), side=pick('side', ('both', 'ce', 'pe')), expiry_day=pick('expiry_day', EXPIRY_DAY),
-             near_day_pct=num('near_day_pct', 0, 20), avg5_pct=num('avg5_pct', 0, 20))
+             near_day_pct=num('near_day_pct', 0, 20), avg5_pct=num('avg5_pct', 0, 20),
+             vix_rise_pct=num('vix_rise_pct', 0, 100), book_pct=num('book_pct', 0, 1000))
     if p['premium_min'] >= p['premium_max']:
         raise ValueError('Premium from must be under Premium to')
     if not mins('09:20') <= mins(p['mark_at']) < mins(p['buy_until']) <= mins('15:30'):
@@ -11201,7 +11202,8 @@ def run_btst_momentum_backtest_api():
     Body: start_date, end_date; symbol 'NIFTY' | 'SENSEX' (its options start 2024-05-27); premium_min / premium_max (50 / 75, SENSEX 165 / 245); mark_at ('09:20'); rise_pct (50); sl_pct (50, 0 = none);
     buy_until ('15:25'); sell_at ('09:25', next session); side 'both' | 'ce' | 'pe'; expiry_day 'next' | 'skip' | 'same';
     slippage_pct (0.5, on each side); near_day_pct / avg5_pct (0 = off: skip a buy while NIFTY is that % short of yesterday's high (CE) /
-    low (PE), or that % on the wrong side of its 5-day average); lots (1)."""
+    low (PE), or that % on the wrong side of its 5-day average); vix_rise_pct (0 = off: skip a buy while India VIX is
+    that % over its 10-day average); book_pct (0 = off: sell at 15:25 the same day an option that % up); lots (1)."""
     auth_error = check_auth()
     if auth_error:
         return auth_error
@@ -11270,7 +11272,7 @@ def run_btst_momentum_backtest_api():
                 'stops': sum(1 for t in trades if t['exit_reason'].startswith('Stop')),
                 'stops_same_day': sum(1 for t in trades if t['exit_reason'].startswith('Stop') and not t['overnight']),
                 'targets': 0, 'time_exits': sum(1 for t in trades if not t['exit_reason'].startswith('Stop')),
-                'filtered': sides.count('filtered'), 'premium_open': peak, 'capital_needed': round(peak + st['dd'], 2),
+                'booked': sum(1 for t in trades if t['exit_reason'].startswith('Booked')), 'filtered': sides.count('filtered'), 'premium_open': peak, 'capital_needed': round(peak + st['dd'], 2),
                 'no_rise': sides.count('no rise'), 'no_strike': sides.count('none in the premium range'),
                 'avg_days_held': 0.0, 'avg_pnl_pct': round(sum(t['pnl_pct'] for t in trades) / n, 2) if n else 0.0,
                 'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0, 'symbols_no_data': 0, 'symbols_failed': 0,
@@ -11298,7 +11300,10 @@ def optimise_btst_momentum_api():
     """⚡ Find Best Params for Overnight Option Momentum; body as the backtest, polled on /backtest/triple-supertrend/status/<id>.
 
     The page's pick time, premium range, slippage and lots are the rule; btst_momentum_engine.SWEEP_GRID (rise, stop, sale time,
-    buy until, CE / PE, expiry days, the two entry filters) is walked, every row equal to BACKTEST of its settings, ranked on Score."""
+    buy until, CE / PE, expiry days, the entry filters, booking at 15:25) is walked, every row equal to BACKTEST of its settings, ranked on Score.
+
+    `books` true (🧩 Combined's ⚡ Optimize, which pairs a NIFTY row with a SENSEX one): 60 + 30 rows, each with its trades;
+    `both_sides` true then tries CE + PE rows only, and `extra_cost` is ₹ taken off every trade before ranking (its Slippage box)."""
     auth_error = check_auth()
     if auth_error:
         return auth_error
@@ -11313,6 +11318,10 @@ def optimise_btst_momentum_api():
         lots = int(data.get('lots') or 1)
         if not 1 <= lots <= 27:
             raise ValueError('lots must be between 1 and 27')
+        books = data.get('books') is True
+        extra = float(data.get('extra_cost') or 0) if books else 0.0
+        if not 0 <= extra <= 10000:
+            raise ValueError('extra_cost must be between 0 and 10000')
         from trading_app.Backtest.btst_momentum_engine import SWEEP_GRID, mins
         if mins(params['mark_at']) >= mins(min(SWEEP_GRID['buy_until'])):
             raise ValueError(f"Pick options at must be before {min(SWEEP_GRID['buy_until'])} for Find Best Params")
@@ -11338,7 +11347,8 @@ def optimise_btst_momentum_api():
             wide = {**params, 'side': 'both', 'expiry_day': 'same' if params['expiry_day'] == 'same' else 'next'}
             days, info = bmd.load(first, last, wide, progress=_prog)
             qty, brok = lots * int(lot_size(params['symbol'])), brokerage_for(lots)
-            res = bme.sweep(days, wide, qty, brok, progress=_prog)
+            res = bme.sweep(days, wide, qty, brok + extra, progress=_prog, books=books,
+                            grid={'side': ('both',)} if data.get('both_sides') is True else None, **(dict(keep=60, keep_net=30) if books else {}))
             # ★ = the page's own settings, through BACKTEST's own walk
             star_trades = bme.run_all(bme.days_for(days, params), params)['trades']
             money = [round(round(t['pnl'] * qty, 2) - brok, 2) for t in star_trades]

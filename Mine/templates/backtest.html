@@ -2516,6 +2516,8 @@
                 <div class="form-group"><label for="bmExpiry" title="On expiry day the expiring option cannot be sold the next morning. The video does not say what to do; Next week's option is this page's choice.">On expiry day</label><select id="bmExpiry"><option value="next" selected>Use next week's option</option><option value="skip">No trade</option><option value="same">Expiring option, sold at the close</option></select></div>
                 <div class="form-group"><label for="bmNear" title="Filter, not from the video: skip the buy while the index is still more than this % below yesterday's high (CE) or above yesterday's low (PE). 0 = off">Max % from yesterday's high / low</label><input type="number" id="bmNear" value="1" min="0" max="20" step="0.25"></div>
                 <div class="form-group"><label for="bmAvg5" title="Filter, not from the video: skip the buy while the index is more than this % on the wrong side of its 5-day average (below it for a CE, above it for a PE). 0 = off">Max % wrong side of 5-day average</label><input type="number" id="bmAvg5" value="0.5" min="0" max="20" step="0.25"></div>
+                <div class="form-group"><label for="bmVix" title="Filter, not from the video: skip the buy while India VIX is more than this % above its 10-day average. 0 = off. Starts at 5 for SENSEX and off for NIFTY">Max % VIX above 10-day average</label><input type="number" id="bmVix" value="0" min="0" max="100" step="1"></div>
+                <div class="form-group"><label for="bmBook" title="Not from the video: an option up this much on its buy price at 15:25 is sold then, not carried overnight. 0 = off">Sell at 15:25 if up (%)</label><input type="number" id="bmBook" value="150" min="0" max="1000" step="25"></div>
                 <div class="form-group"><label for="bmSlip" title="Worse price on the buy and again on the sale (the video uses 0.5 %)">Slippage each side (%)</label><input type="number" id="bmSlip" value="0.5" min="0" max="10" step="0.1"></div>
                 <div class="form-group"><label for="bmLots">Lots</label><input type="number" id="bmLots" value="1" min="1" max="27"></div>
             </div>
@@ -3378,6 +3380,7 @@
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_combined.js') }}?v={{ sv('js/backtest_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/renko_all_symbols.js') }}?v={{ sv('js/renko_all_symbols.js') }}"></script>
+<script src="{{ url_for('static', filename='js/backtest_btst_combined.js') }}?v={{ sv('js/backtest_btst_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_saved_combined.js') }}?v={{ sv('js/backtest_saved_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_all_bestparams.js') }}?v={{ sv('js/backtest_all_bestparams.js') }}"></script>
 <script src="{{ url_for('static', filename='js/oi_indicators.js') }}?v={{ sv('js/oi_indicators.js') }}"></script>

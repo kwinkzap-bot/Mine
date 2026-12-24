@@ -1064,7 +1064,7 @@ window.BtCache = window.BtCache || (function () {
             $(P + 'Strats').style.display = 'none';
             ['From', 'To'].forEach(k => $(P + k).addEventListener('change', paintTop));
         }
-        $(P + 'Best').addEventListener('click', findBest);
+        $(P + 'Best').addEventListener('click', cfg.optimize || findBest);       // cfg.optimize: the popup's own search (backtest_btst_combined.js)
         if (cfg.capital) $(P + 'CapBtn').style.display = 'none';
         (cfg.hide || []).forEach(k => { const el = $(P + k); (el.closest('label') || el).style.display = 'none'; });
         if (cfg.picks) $(P + 'Picks').addEventListener('click', (e) => {
@@ -1314,7 +1314,7 @@ window.BtCache = window.BtCache || (function () {
                                 msg: state[d.id].msg || '', from: state[d.id].from, rows: state[d.id].trades }));
     }
 
-    return { open, openOn, tickOnly, refilter, remove, isOpen, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
+    return { open, openOn, tickOnly, isTicked: (id) => selected.has(id), forget: (ids) => ids.forEach(id => { state[id] = { status: 'idle', trades: [] }; }), refilter, remove, isOpen, fetchRows, run: () => runAll(), optimize: () => findBest(), busy: () => running };
     }
     window.BtGroupCombined = groupCombined;
     if (!btn) return;       // /algo's Backtest buttons (algo_backtest_popup.js): the rest is the Backtest page's own popups
@@ -1507,14 +1507,16 @@ window.BtCache = window.BtCache || (function () {
     const group = $('strategyStatusSelect'), strat = $('strategySelect');
     const isSc = () => !!strat && strat.value === 'second_candle';
     const isCs = () => !!strat && strat.value === 'cpr_stack';          // its own copy of the 🔖 Saved rows (backtest_saved_combined.js)
+    const isBm = () => !!strat && strat.value === 'btst_momentum';      // NIFTY + SENSEX (backtest_btst_combined.js)
     const isStb = () => !!stb && !!group && group.value === 'success' && !!strat && strat.value === 'st_touch_break';   // listed in ✅ Success since 2026-12-17
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
     const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() ? '' : 'none';
+        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
                   : isCs() ? 'List every saved CPR Stack strategy, backtest them all (5 min and 1 hour) and see the total capital they need'
+                  : isBm() ? 'Backtest NIFTY and SENSEX, each on its own settings, and see them as one book'
                   : isStb() ? 'Run every ST Touch Break row and see them merged into one book'
                   : isHs() ? 'Run every Hull Suite ★ row and see them merged into one book'
                   : isTst() ? 'Run every 3 SuperTrend ★ row and see them merged into one book'
@@ -1527,6 +1529,7 @@ window.BtCache = window.BtCache || (function () {
     syncVisibility();
     btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
         : isCs() && window.BtSavedCombined ? window.BtSavedCombined.open()
+        : isBm() && window.BtstCombined ? window.BtstCombined.open()
         : pfId() ? pfGroup(pfId()).open() : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
 })();
 

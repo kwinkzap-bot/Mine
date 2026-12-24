@@ -4,7 +4,7 @@
  */
 
 // 🌙 Overnight Option Momentum: what each index starts with (btst_momentum_engine.INDEX, btst_momentum_data.SINCE)
-const BM_INDEX = { NIFTY: { min: 50, max: 75, from: '2019-02-11' }, SENSEX: { min: 165, max: 245, from: '2024-05-27' } };
+const BM_INDEX = { NIFTY: { min: 50, max: 75, vix: 0, from: '2019-02-11' }, SENSEX: { min: 165, max: 245, vix: 5, from: '2024-05-27' } };
 document.addEventListener('DOMContentLoaded', function() {
     const symbolSearch = document.getElementById('symbolSearch');
     const symbolList = document.getElementById('symbolList');
@@ -1895,6 +1895,9 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Exit', 'No target. Sold at 09:25 on the next session, whatever the price.'],
             ['Expiry day', 'The video does not say. An option expiring today cannot be sold tomorrow, so next week\'s option is picked; the box can also skip the day or take the expiring one and sell it at the close.'],
             ['Filters', 'Not from the video, set 0 to switch off. When the option reaches its buy price, the buy is skipped if the index is still more than 1 % below yesterday\'s high (CE) or above yesterday\'s low (PE), or more than 0.5 % on the wrong side of its 5-day average. That side is then done for the day. Such buys are mostly a short bounce against the move.'],
+            ['VIX', 'Not from the video. The buy is also skipped while India VIX is more than 5 % above its 10-day average: options are then dear and often fall back. Used on SENSEX, off on NIFTY, where it did not help in the older years.'],
+            ['Both', '🧩 Combined runs NIFTY and SENSEX, each on its own settings, and shows each alone and both as one account.'],
+            ['Big winner', 'Not from the video. An option already up 150 % at 15:25 is sold then instead of being carried: that profit was given back overnight more often than it grew. This is only a few trades a year.'],
             ['Costs', 'Slippage 0.5 % on the buy and again on the sale, as in the video, then brokerage. ₹ = premium points × lot × lots. Prices are 5-minute bars from ICICI; days whose prices are not saved yet are left out and counted.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
             ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
@@ -4243,12 +4246,44 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ── 🌙 Overnight Option Momentum (BTST) — start + poll (polled on the 3 SuperTrend status route) ──
     let _bmRun = 0;
-    // The other index: its own premium range (as far out of the money) and the first day its options have prices.
+    // Each index keeps its own settings: picking the other one puts this one's away and brings that one's back, or its start values
+    // the first time. Lots, slippage and To are shared. 🧩 Combined (backtest_btst_combined.js) runs both sets.
+    const BM_OWN = { mark_at: 'bmMark', premium_min: 'bmMin', premium_max: 'bmMax', rise_pct: 'bmRise', buy_until: 'bmUntil', sl_pct: 'bmSl', sell_at: 'bmSell',
+                     side: 'bmSide', expiry_day: 'bmExpiry', near_day_pct: 'bmNear', avg5_pct: 'bmAvg5', vix_rise_pct: 'bmVix', book_pct: 'bmBook' };
+    const bmStart = (symbol) => {
+        const out = {}, x = BM_INDEX[symbol];
+        Object.entries(BM_OWN).forEach(([k, id]) => { const el = document.getElementById(id); if (el) out[k] = el.options ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value : el.defaultValue; });
+        return { ...out, premium_min: String(x.min), premium_max: String(x.max), vix_rise_pct: String(x.vix), start_date: x.from };
+    };
+    const bmKept = {};
+    let bmShown = document.getElementById('bmSymbol')?.value || 'NIFTY';
+    window.BmSettings = () => {
+        const { start_date, end_date, ...now } = bmPayload(), settings = {}, since = {};
+        Object.keys(BM_INDEX).forEach(symbol => {
+            const { start_date: _, ...own } = bmKept[symbol] || bmStart(symbol);
+            settings[symbol] = symbol === now.symbol ? now : { ...now, ...own, symbol };
+            since[symbol] = BM_INDEX[symbol].from;
+        });
+        return { settings, since };
+    };
+    // The Combined popup's ⚡ Optimize: these become that index's settings, on the form if it is the one shown.
+    window.BmApply = (symbol, own) => {
+        const shown = document.getElementById('bmSymbol').value === symbol;
+        if (!shown) bmKept[symbol] = { ...(bmKept[symbol] || bmStart(symbol)) };
+        Object.entries(BM_OWN).forEach(([k, id]) => {
+            if (own[k] == null) return;
+            if (shown) document.getElementById(id).value = String(own[k]); else bmKept[symbol][k] = String(own[k]);
+        });
+    };
     document.getElementById('bmSymbol')?.addEventListener('change', e => {
         const x = BM_INDEX[e.target.value];
         if (!x) return;
-        document.getElementById('bmMin').value = x.min; document.getElementById('bmMax').value = x.max;
-        document.getElementById('startDate').value = x.from;
+        const now = bmPayload();
+        if (bmShown !== now.symbol) bmKept[bmShown] = Object.fromEntries([...Object.keys(BM_OWN), 'start_date'].map(k => [k, now[k]]));
+        bmShown = now.symbol;
+        const own = bmKept[bmShown] || bmStart(bmShown);
+        Object.entries(BM_OWN).forEach(([k, id]) => { document.getElementById(id).value = own[k]; });
+        document.getElementById('startDate').value = own.start_date;
         const panel = document.getElementById('bmOptimisePanel');      // the board on show is the other index's
         if (panel) panel.style.display = 'none';
     });
@@ -4258,7 +4293,7 @@ document.addEventListener('DOMContentLoaded', function() {
             symbol: v('bmSymbol'), start_date: v('startDate'), end_date: v('endDate'), mark_at: v('bmMark'), premium_min: v('bmMin'), premium_max: v('bmMax'),
             rise_pct: v('bmRise'), buy_until: v('bmUntil'), sl_pct: v('bmSl'), sell_at: v('bmSell'), side: v('bmSide'),
             expiry_day: v('bmExpiry'), slippage_pct: v('bmSlip'), lots: v('bmLots'),
-            near_day_pct: v('bmNear') || 0, avg5_pct: v('bmAvg5') || 0,
+            near_day_pct: v('bmNear') || 0, avg5_pct: v('bmAvg5') || 0, vix_rise_pct: v('bmVix') || 0, book_pct: v('bmBook') || 0,
         };
     }
     async function runBtstMomentum() {
@@ -4340,8 +4375,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (meta) meta.textContent = `${m.symbol} · ${m.start} → ${m.end} · ${n(m.sessions)} sessions · picked at ${m.mark_at}, ₹${m.premium_min}-${m.premium_max} (from the form)`
             + ` · slippage ${m.slippage_pct} % each side · ${m.lots} lot, after brokerage · ${n(data.combos)} settings, ${n(data.different)} different ones with ≥ ${data.min_trades} trades, ${n(data.profitable)} of them profitable`
             + ` · halves split at ${data.half}` + ((m.notes || []).length ? ' · ⚠ ' + m.notes.join(' · ') : '')
-            + (m.symbol === 'SENSEX' ? ' · ⚠ A top row is not a promise: SENSEX option prices start in May 2024, too short a time to check one. Look for both halves in profit.'
-                : ' · ⚠ A top row is not a promise: of the best 20 settings of 2019-22, 8 lost money in 2023-26. Look for both halves and the last year in profit.');
+            + (m.symbol === 'SENSEX' ? ' · ⚠ A top row is not a promise: SENSEX option prices start in May 2024, too short a time to check one. Its leaders are all PE only, probably because the market suited PE in these years: on NIFTY, CE led in 2020-22 and PE after that. Prefer CE + PE rows with both halves in profit.'
+                : ' · ⚠ A top row is not a promise: the best 20 NIFTY settings of 2019-22 were all CE only and then made about ₹61,000 in 2023-26, against ₹4,02,000 for this page\'s own settings. Look for CE + PE rows with both halves and the last year in profit.');
         const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
         const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
         const cols = [
@@ -4354,6 +4389,8 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'expiry_day', label: 'Expiry day', sortable: true, format: v => ({ next: 'next week', skip: 'no trade', same: 'same day' })[v] || v },
             { key: 'near_day_pct', label: 'Yesterday H/L', sortable: true, format: v => +v ? `≤ ${v} %` : 'off', thTitle: 'Filter: skip a buy while the index is still further than this from yesterday\'s high (CE) / low (PE)' },
             { key: 'avg5_pct', label: '5-day avg', sortable: true, format: v => +v ? `≤ ${v} %` : 'off', thTitle: 'Filter: skip a buy while the index is further than this on the wrong side of its 5-day average' },
+            { key: 'vix_rise_pct', label: 'VIX', sortable: true, format: v => +v ? `≤ +${v} %` : 'off', thTitle: 'Filter: skip a buy while India VIX is further than this over its 10-day average' },
+            { key: 'book_pct', label: 'Sell 15:25', sortable: true, format: v => +v ? `up ${v} %` : 'off', thTitle: 'An option up this much at 15:25 is sold then, not carried overnight' },
             { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
             { key: 'trades', label: 'Trades', align: 'right', sortable: true },
             { key: 'win', label: 'Win %', align: 'right', sortable: true },
@@ -4381,8 +4418,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const r = rows[+b.dataset.i];
             Object.entries({ bmSymbol: m.symbol, bmMark: m.mark_at, bmMin: m.premium_min, bmMax: m.premium_max, bmSlip: m.slippage_pct, bmLots: m.lots, startDate: m.start, endDate: m.end,
                              bmRise: r.rise_pct, bmSl: r.sl_pct, bmSell: r.sell_at, bmUntil: r.buy_until, bmSide: r.side, bmExpiry: r.expiry_day,
-                             bmNear: r.near_day_pct, bmAvg5: r.avg5_pct })
+                             bmNear: r.near_day_pct, bmAvg5: r.avg5_pct, bmVix: r.vix_rise_pct, bmBook: r.book_pct })
                 .forEach(([id, val]) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); });
+            bmShown = m.symbol;
             window.showNotification('Settings filled, running BACKTEST on this row', 'success');
             runBtstMomentum().then(() => { if (resultsArea.offsetParent) resultsArea.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
         };
@@ -5515,7 +5553,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             : ` · ≤ ${summary.max_open} open at once (${summary.skipped_cap || 0} skipped)`);
                 else if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
                 if (isWcb && summary.pnl_basis === 'stock_option') sub += ' · ATM option P&L';
-                if (strategySelect.value === 'btst_momentum') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')} · ~₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')} a buy`
+                if (strategySelect.value === 'btst_momentum') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')} · ~₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')} a buy${summary.booked ? ` · ${summary.booked} sold at 15:25` : ''}`
                     + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
                     + ` · capital ≈ ₹${Math.round(summary.capital_needed || 0).toLocaleString('en-IN')} (premium open at once + max drawdown)`
                     + (summary.filtered ? ` · ${summary.filtered} buys skipped by the filters` : '');

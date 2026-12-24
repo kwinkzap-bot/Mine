@@ -87,6 +87,14 @@ def _index_closes(start: date, end: date, symbol: str = 'NIFTY') -> Dict[date, D
     return out
 
 
+def _vix_days(start: date, end: date) -> Dict[date, Tuple[Dict[int, float], Optional[float]]]:
+    """{session: (India VIX's 5-minute closes, its average close over the 10 sessions before)}. The stored VIX starts in 2020."""
+    closes = _index_closes(start - timedelta(days=30), end, 'INDIAVIX')
+    days = sorted(closes)
+    last = [closes[d][max(closes[d])] for d in days]
+    return {d: (closes[d], sum(last[i - 10:i]) / 10 if i >= 10 else None) for i, d in enumerate(days)}
+
+
 def _index_days(symbol: str = 'NIFTY') -> Dict[date, Tuple[float, float, float]]:
     """{session: (the session before's high, its low, the 5-day average of closes up to it)}, over every stored day, so a run's
     From date does not move them."""
@@ -238,10 +246,12 @@ def load(start: date, end: date, p: Dict[str, Any], budget: Optional[int] = None
     step = bme.INDEX[symbol]['step']
     start = max(start, SINCE[symbol])
     if not cache_only:
-        omd._top_up(symbol, min(end + timedelta(days=10), date.today()))
+        for s in (symbol, 'INDIAVIX'):
+            omd._top_up(s, min(end + timedelta(days=10), date.today()))
     # Past `end` for the last trades' sale and for where a holiday moved an expiry
     spot = _index_closes(start, end + timedelta(days=21), symbol)
     before, unknown = _index_days(symbol), (None, None, None)
+    vix = _vix_days(start, end)
     mark = bme.mins(p['mark_at'])
     sessions = sorted(d for d, c in spot.items() if bme.OPEN_MIN in c)       # an evening (Muhurat) session is not one
     listed = _listed(symbol)
@@ -268,6 +278,7 @@ def load(start: date, end: date, p: Dict[str, Any], budget: Optional[int] = None
         def one(day: date, sold: Optional[date]) -> bme.DayData:
             dd = bme.DayData(day=day, next_day=sold, expiry=expiry, is_expiry=expiry_from(symbol, day, sessions, listed) == day,
                              **dict(zip(('prev_high', 'prev_low', 'avg5'), before.get(day, unknown))),
+                             **dict(zip(('vix', 'vix_avg'), vix.get(day, ({}, None)))),
                              spot={d: spot.get(d) or {} for d in (day, sold) if d is not None})
             level = spot[day].get(mark - bme.BAR)
             years = max((expiry - day).days + 0.25, 0.25) / 365

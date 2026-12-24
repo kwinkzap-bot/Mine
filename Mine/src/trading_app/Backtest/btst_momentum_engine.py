@@ -15,7 +15,8 @@ Read here, because he does not say:
 * A stop touched next morning before 09:25 is taken (his stop order rests at the broker); an open under it fills at the open.
 * One buy per side per day: after a stop he waits for the next morning's mark.
 
-Added 2026-12-24, not his: two entry filters (`filtered`), off in DEFAULTS, on in the page's form.
+Added 2026-12-24, not his: three entry filters (`filtered`) and `book_pct` (sell at 15:25 the same day once the option is that % up),
+off in DEFAULTS; PAGE_FILTERS and INDEX say what the page's form opens with.
 
 Prices are 5-minute bars. A price "at" 09:20 is the close of the bar that ends then. Inside one bar the order of its high
 and low is unknown: the buy bar counts as stopped only when it also CLOSES at or under the stop (`unclear` marks a bar
@@ -36,7 +37,7 @@ import numpy as np
 STEP = 50
 # What differs by index. Premium range: the page's start values. SENSEX stands at ~3.3 × NIFTY, so its options as far out of the money
 # cost ~3.3 × the video's ₹50-75; ₹ at risk per lot is then about the same (20 × 200 against 65 × 62.5).
-INDEX = {'NIFTY': dict(step=50, premium_min=50.0, premium_max=75.0), 'SENSEX': dict(step=100, premium_min=165.0, premium_max=245.0)}
+INDEX = {'NIFTY': dict(step=50, premium_min=50.0, premium_max=75.0, vix_rise_pct=0.0), 'SENSEX': dict(step=100, premium_min=165.0, premium_max=245.0, vix_rise_pct=5.0)}
 BAR = 5
 OPEN_MIN, CLOSE_MIN = 9 * 60 + 15, 15 * 60 + 30
 SIDES = ('CE', 'PE')
@@ -44,9 +45,10 @@ EXPIRY_DAY = ('next', 'skip', 'same')
 
 DEFAULTS: Dict[str, Any] = dict(symbol='NIFTY', premium_min=50.0, premium_max=75.0, mark_at='09:20', rise_pct=50.0, sl_pct=50.0,
                                 buy_until='15:25', sell_at='09:25', side='both', expiry_day='next', slippage_pct=0.5,
-                                near_day_pct=0.0, avg5_pct=0.0)          # the two entry filters, off = the video's rule
-# What the page opens with: both filters on (2026-12-24)
-PAGE_FILTERS = dict(near_day_pct=1.0, avg5_pct=0.5)
+                                near_day_pct=0.0, avg5_pct=0.0, vix_rise_pct=0.0, book_pct=0.0)      # not the video's, so off
+# What the page opens with (2026-12-24); vix_rise_pct is each INDEX's own
+PAGE_FILTERS = dict(near_day_pct=1.0, avg5_pct=0.5, book_pct=150.0)
+BOOK_MIN = 15 * 60 + 25                 # book_pct is asked, and sold, at this time
 
 # One session of one contract: an (n, 5) array of minute-of-day, open, high, low, close
 Bars = np.ndarray
@@ -71,6 +73,8 @@ class DayData:
     prev_high: Optional[float] = None  # NIFTY's previous session, and the 5-day average of its closes up to it
     prev_low: Optional[float] = None
     avg5: Optional[float] = None
+    vix: Dict[int, float] = field(default_factory=dict)      # India VIX's 5-minute closes that day
+    vix_avg: Optional[float] = None    # its average close over the 10 sessions before
     is_expiry: bool = False            # a weekly expires this very day (what `expiry_day` is about)
 
 
@@ -204,6 +208,8 @@ def walk(m: Marked, p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if hit:
             return hit
         out['best'] = max(out['best'], float(r[2]))
+        if p['book_pct'] and r[0] == BOOK_MIN - BAR and r[4] >= fill * (1 + p['book_pct'] / 100):
+            return left(float(r[4]), BOOK_MIN, False, f'Booked {hm(BOOK_MIN)}')
     if m.tomorrow is None:                               # it expires today: the day's last price
         return left(float(rows[-1][4]), int(rows[-1][0]) + BAR, False, 'Expiry')
     sell = mins(p['sell_at'])
@@ -235,12 +241,19 @@ def index_at(d: DayData, side: str, minute: int) -> Tuple[float, float]:
 
 def filtered(d: DayData, side: str, minute: int, p: Dict[str, Any]) -> bool:
     """An entry filter says no: NIFTY is still more than `near_day_pct` % short of yesterday's high (CE) / low (PE), or more than
-    `avg5_pct` % on the wrong side of its 5-day average. Asked once, when the option reaches its buy price: that side is then
+    `avg5_pct` % on the wrong side of its 5-day average, or India VIX is over its 10-day average by more than `vix_rise_pct` %. Asked once, when the option reaches its buy price: that side is then
     done for the day."""
-    if not p['near_day_pct'] and not p['avg5_pct']:
+    if not p['near_day_pct'] and not p['avg5_pct'] and not p['vix_rise_pct']:
         return False
     room, lean = index_at(d, side, minute)
-    return bool(p['near_day_pct'] and room < -p['near_day_pct'] or p['avg5_pct'] and lean < -p['avg5_pct'])
+    return bool(p['near_day_pct'] and room < -p['near_day_pct'] or p['avg5_pct'] and lean < -p['avg5_pct']
+                or p['vix_rise_pct'] and vix_rise(d, minute) > p['vix_rise_pct'])
+
+
+def vix_rise(d: DayData, minute: int) -> float:
+    """How far India VIX stands over its 10-day average (%), on its last closed 5-minute bar. NaN = not known (no VIX before 2020)."""
+    at = max((m for m in d.vix if m <= minute - BAR), default=None)
+    return (d.vix[at] / d.vix_avg - 1) * 100 if at is not None and d.vix_avg else math.nan
 
 
 def _spot(d: DayData, day: date, minute: int) -> Optional[float]:
@@ -308,8 +321,11 @@ SWEEP_GRID: Dict[str, Sequence] = {
     'expiry_day': ('next', 'skip'),
     'near_day_pct': (0.0, 1.0),
     'avg5_pct': (0.0, 0.5),
+    'vix_rise_pct': (0.0, 5.0),
+    'book_pct': (0.0, 150.0),
 }
 MIN_TRADES = 30
+_EPOCH = date(1970, 1, 1).toordinal() * 1440
 
 
 def min_trades(sessions: int) -> int:
@@ -343,6 +359,9 @@ def _outcomes(m: Marked, p: Dict[str, Any], rise: float, sls: Sequence[float], s
         k = int(np.searchsorted(tom[:, 0], s))           # bars before the sale time
         held.append((booked(float(tom[k - 1, 4])), s, True) if k
                     else (booked(float(tom[0, 1])), int(tom[0, 0]), True) if len(tom) else (math.nan, s, True))
+    bar = np.flatnonzero(rest[:, 0] == BOOK_MIN - BAR) if p['book_pct'] else ()
+    sold = float(rest[int(bar[0]), 4]) if len(bar) else 0.0
+    early = (booked(sold), BOOK_MIN, False) if len(bar) and sold >= fill * (1 + p['book_pct'] / 100) else None
     pts, stopped, when, nxts = [], [], [], []
     for sl in sls:
         stop = tick(fill * (1 - sl / 100)) if sl else -math.inf
@@ -357,7 +376,10 @@ def _outcomes(m: Marked, p: Dict[str, Any], rise: float, sls: Sequence[float], s
                     out = (booked(float(r[1]) if r[1] <= stop else stop), int(r[0]), nxt)
                     break
         cut = [out is not None and (not out[2] or out[1] < s) for s in sells]
-        row = [out if c else h for c, h in zip(cut, held)]
+        if early and not (out is not None and not out[2] and out[1] < BOOK_MIN):
+            cut, row = [False] * len(sells), [early] * len(sells)
+        else:
+            row = [out if c else h for c, h in zip(cut, held)]
         pts.append([x[0] for x in row])                  # type: ignore[index]
         when.append([x[1] for x in row])                 # type: ignore[index]
         nxts.append([x[2] for x in row])                 # type: ignore[index]
@@ -377,9 +399,11 @@ def peak_premium(opened: Sequence[float], closed: Sequence[float], cost: Sequenc
 
 
 def sweep(days: Sequence[DayData], p: Dict[str, Any], qty: int, brokerage: float, grid: Optional[Dict[str, Sequence]] = None,
-          progress: Optional[Callable[[int, int, str], None]] = None, keep: int = 100, keep_net: int = 50) -> Dict[str, Any]:
+          progress: Optional[Callable[[int, int, str], None]] = None, keep: int = 100, keep_net: int = 50,
+          books: bool = False) -> Dict[str, Any]:
     """Every combination of `grid` on `days` (read with both sides), each equal to BACKTEST of its settings. ₹ = points × qty −
-    brokerage. Best `keep` by Score and `keep_net` by net; settings that book the same trades are one row (`same`)."""
+    brokerage. Best `keep` by Score and `keep_net` by net; settings that book the same trades are one row (`same`).
+    `books`: each row carries its trades, [bought, sold, ₹, premium paid], the times in minutes since 1970 (IST), in entry order."""
     from trading_app.Backtest.index_contrib_engine import score_of, stats
     g = {**SWEEP_GRID, **(grid or {})}
     if p['expiry_day'] == 'same':
@@ -396,10 +420,11 @@ def sweep(days: Sequence[DayData], p: Dict[str, Any], qty: int, brokerage: float
     late = ordinal >= (half.toordinal() if half else 0)
     recent = ordinal > (days[-1].day.toordinal() - 365 if days else 0)
     need = min_trades(len(days))
-    combos, tested, found, kept = 0, 0, {}, []
+    combos, tested, found, kept = 0, 0, {}, []           # found: {trades' hash: [net, score, same, settings, where]}
+    entries = list(itertools.product(rises, g['book_pct']))
     shape = (len(legs), len(sls), len(sells))
 
-    def picked(ri: int, until: str, side: str, ed: str, near: float, avg: float) -> np.ndarray:
+    def picked(ri: int, until: str, side: str, ed: str, near: float, avg: float, vix: float) -> np.ndarray:
         """The legs these settings buy, in BACKTEST's order (which the drawdown is read in)."""
         q = kept[ri]
         ok = q['entry'] < mins(until)
@@ -411,21 +436,24 @@ def sweep(days: Sequence[DayData], p: Dict[str, Any], qty: int, brokerage: float
             ok = ok & ~(q['room'] < -near)               # NaN = not known: bought, as run_day does
         if avg:
             ok = ok & ~(q['lean'] < -avg)
+        if vix:
+            ok = ok & ~(q['vix'] > vix)
         return q['order'][ok[q['order']]]
 
-    for ri, rise in enumerate(rises):
+    for ri, (rise, book) in enumerate(entries):
         q = dict(entry=np.full(len(legs), 10 ** 6), buy=np.zeros(len(legs)), room=np.full(len(legs), math.nan),
-                 lean=np.full(len(legs), math.nan), pts=np.full(shape, math.nan), cut=np.zeros(shape, bool),
+                 lean=np.full(len(legs), math.nan), vix=np.full(len(legs), math.nan), pts=np.full(shape, math.nan), cut=np.zeros(shape, bool),
                  when=np.zeros(shape, int), nxt=np.zeros(shape, bool))
         for n, (_, d, k, m) in enumerate(legs):
-            got = _outcomes(m, p, rise, sls, sells)
+            got = _outcomes(m, {**p, 'book_pct': book}, rise, sls, sells)
             if got:
                 q['entry'][n], q['buy'][n], q['pts'][n], q['cut'][n], q['when'][n], q['nxt'][n] = got
                 q['room'][n], q['lean'][n] = index_at(d, SIDES[k], got[0])
+                q['vix'][n] = vix_rise(d, got[0])
         q['rs'] = np.round(np.round(q['pts'] * qty, 2) - brokerage, 2)
         q['order'] = np.lexsort((side_i, q['entry'], day_i))
         kept.append(q)
-        for picks in itertools.product(g['buy_until'], g['side'], g['expiry_day'], g['near_day_pct'], g['avg5_pct']):
+        for picks in itertools.product(g['buy_until'], g['side'], g['expiry_day'], g['near_day_pct'], g['avg5_pct'], g['vix_rise_pct']):
             pick = picked(ri, *picks)
             for a, sl in enumerate(sls):
                 for b, sell in enumerate(g['sell_at']):
@@ -438,34 +466,36 @@ def sweep(days: Sequence[DayData], p: Dict[str, Any], qty: int, brokerage: float
                     tested += 1
                     key = hash((ids.tobytes(), q['entry'][ids].tobytes(), v.tobytes()))
                     if key in found:
-                        found[key]['same'] += 1
+                        found[key][2] += 1
                         continue
                     st = stats(v)
-                    until, side, ed, near, avg = picks
-                    found[key] = {'rise_pct': rise, 'sl_pct': sl, 'sell_at': sell, 'buy_until': until, 'side': side, 'expiry_day': ed,
-                                  'near_day_pct': near, 'avg5_pct': avg, **st, 'score': score_of(st['net'], st['dd'], st['win']),
-                                  'same': 1, '_at': (ri, a, b)}
+                    found[key] = [st['net'], score_of(st['net'], st['dd'], st['win']), 1, picks, (ri, a, b)]
         if progress:
-            progress(ri + 1, len(rises), 'rises tried')
-    rows = sorted(found.values(), key=lambda r: (-r['score'], -r['net']))
-    best = rows[:keep]
-    best += [r for r in sorted(rows[keep:], key=lambda r: -r['net'])[:keep_net] if r['net'] > 0]
-    for r in best:                                       # the figures only a listed row needs
-        ri, a, b = r['_at']
+            progress(ri + 1, len(entries), 'groups of settings tried')
+    rows = sorted(found.values(), key=lambda r: (-r[1], -r[0]))
+    listed = rows[:keep]
+    listed += [r for r in sorted(rows[keep:], key=lambda r: -r[0])[:keep_net] if r[0] > 0]
+    best = []
+    for _, score, same, picks, (ri, a, b) in listed:     # the figures only a listed row needs
         q = kept[ri]
-        ids = picked(ri, r['buy_until'], r['side'], r['expiry_day'], r['near_day_pct'], r['avg5_pct'])
+        r = {'rise_pct': entries[ri][0], 'sl_pct': sls[a], 'sell_at': g['sell_at'][b],
+             **dict(zip(('buy_until', 'side', 'expiry_day', 'near_day_pct', 'avg5_pct', 'vix_rise_pct'), picks)), 'book_pct': entries[ri][1]}
+        ids = picked(ri, *picks)
         ids = ids[~np.isnan(q['rs'][ids, a, b])]
         v = q['rs'][ids, a, b]
+        r.update(**stats(v), score=score, same=same)
+        best.append(r)
         years = [float(v[year[ids] == y].sum()) for y in np.unique(year[ids])]
         out_day = np.where(q['nxt'][ids, a, b], sold_on[ids], ordinal[ids])
-        peak = peak_premium((ordinal[ids] * 1440 + q['entry'][ids]).tolist(), (out_day * 1440 + q['when'][ids, a, b]).tolist(),
-                            np.round(q['buy'][ids] * qty, 2).tolist())
+        opened, closed = (ordinal[ids] * 1440 + q['entry'][ids]).tolist(), (out_day * 1440 + q['when'][ids, a, b]).tolist()
+        cost = np.round(q['buy'][ids] * qty, 2).tolist()
+        peak = peak_premium(opened, closed, cost)
+        if books:
+            r['book'] = [[o - _EPOCH, c - _EPOCH, x, m] for o, c, x, m in zip(opened, closed, v.tolist(), cost)]
         r.update(h1=round(float(v[~late[ids]].sum()), 2), h2=round(float(v[late[ids]].sum()), 2),
                  last_year=round(float(v[recent[ids]].sum()), 2), stops=int(q['cut'][ids, a, b].sum()),
                  years_up=sum(1 for y in years if y > 0), years=len(years), premium_open=peak, capital=round(peak + r['dd'], 2))
-    profitable = sum(1 for r in rows if r['net'] > 0)
-    for r in rows:
-        del r['_at']
+    profitable = sum(1 for r in rows if r[0] > 0)
     return {'rows': best, 'combos': combos, 'tested': tested, 'different': len(rows), 'half': half.isoformat() if half else None,
             'min_trades': need, 'profitable': profitable}
 
