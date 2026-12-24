@@ -1,0 +1,21 @@
+{# 📊 Dashboard (2026-12-24): the day's total, then a card per algo (click = its trades), or History. Read-only.
+   Filled by static/js/algo_dashboard.js; styled by static/css/algo_dashboard.css. #}
+<div class="ag-panel adb" id="algo-dashboard-panel">
+    <section class="adb-card adb-top">
+        <div class="adb-bar">
+            <div id="adbSum"></div>
+            <div class="adb-pickers">
+                <div class="adb-seg" id="adbBooks" role="group" aria-label="Real money or paper"></div>
+                <div class="adb-groups" id="adbGroups" role="group" aria-label="Groups to count"></div>
+            </div>
+        </div>
+        <div class="adb-warn" id="adbWarn" hidden></div>
+    </section>
+    <section class="adb-card">
+        <div class="adb-views" id="adbViews" role="group" aria-label="What to list"></div>
+        <div id="adbList"></div>
+    </section>
+    <div class="adb-grids" id="adbGrids"></div>
+    <p class="adb-foot" id="adbFoot"></p>
+    <div class="adb-tip" id="adbTip" hidden></div>
+</div>

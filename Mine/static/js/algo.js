@@ -2,7 +2,7 @@
 'use strict';
 
 let _activeTimer       = null;
-const _ALGO_TABS = ['active', 'tmf', 'straddle', 'stock-option',
+const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
@@ -429,13 +429,18 @@ function _activeRender(rows) {
         ? `${rows.length} active trade${rows.length > 1 ? 's' : ''}`
         : 'No active trades';
 
+    body.innerHTML = _activeOpenGrid(_activeByTab(rows));
+}
+
+// The grid of open trades, here and on the 📊 Dashboard. Rows come in group order.
+function _activeOpenGrid(rows) {
     // '…' means the live price has not answered yet — distinct from '—',
     // which the grid uses for "no value" (a level this algo does not have).
     const px  = v => v == null ? '—' : '₹' + _num(v);
     const ltp = v => v === undefined ? '…' : px(v);
 
-    body.innerHTML = DataGrid.render({
-        rows: _activeByTab(rows),
+    return DataGrid.render({
+        rows,
         empty: 'No active trades',
         group: { by: r => r.tab, head: (tab, g) => `<b>${DataGrid.escape(tab)}</b><span>${g.length} open</span>`
             + `<span>Capital ${_capInr(_capSum(g), g.some(r => r.capAbout))}</span>`
@@ -526,8 +531,13 @@ function _activeRenderHistory(trades) {
     if (countEl) countEl.textContent = trades.length
         ? trades.length + ' trade' + (trades.length > 1 ? 's' : '') : '';
 
-    body.innerHTML = DataGrid.render({
-        rows:  _activeByTab(trades),
+    body.innerHTML = _activeDoneGrid(_activeByTab(trades));
+}
+
+// The grid of finished trades, here and on the 📊 Dashboard. Rows come in group order.
+function _activeDoneGrid(rows) {
+    return DataGrid.render({
+        rows,
         empty: 'No trades executed today',
         group: { by: r => r.tab, head: (tab, g) => `<b>${DataGrid.escape(tab)}</b><span>${g.length} trade${g.length > 1 ? 's' : ''}</span>`
             + `<span>${g.filter(t => t.net != null && t.net >= 0).length} won</span>`
@@ -848,10 +858,14 @@ function agxRunSw(id, on) {
 // ── Tab switching ─────────────────────────────────────────────────────────────
 
 // Show the group's tabs, light its button, title the Active Trade panel.
+// 📊 Dashboard spans every group: while it is open no group is lit and the group's own row is hidden.
+let _algoDash = false;
 function _algoSyncGroupUi() {
+    document.querySelector('.agx-tabbar').classList.toggle('agx-dash', _algoDash);
     _ALGO_GROUPS.forEach(g => {
         const b = document.getElementById('algo-grp-' + g);
-        if (b) { b.classList.toggle('active', g === _algoGroup); b.setAttribute('aria-pressed', g === _algoGroup ? 'true' : 'false'); }
+        const on = g === _algoGroup && !_algoDash;
+        if (b) { b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     });
     document.querySelectorAll('.ag-tab-bar .ag-tab[data-grp]').forEach(b =>
         b.classList.toggle('ag-grp-hidden', b.dataset.grp !== _algoGroup));
@@ -873,7 +887,8 @@ function algoSetGroup(g) {
 }
 
 function algoSwitch(tab) {
-    if (tab !== 'active' && algoGroupOf(tab) !== _algoGroup) {
+    _algoDash = tab === 'dashboard';
+    if (tab !== 'active' && !_algoDash && algoGroupOf(tab) !== _algoGroup) {
         _algoGroup = algoGroupOf(tab);
         _activeLast = { rows: [], trades: [] };
         try { localStorage.setItem('algo_group', _algoGroup); } catch { /* per-browser only */ }
@@ -899,7 +914,10 @@ function algoSwitch(tab) {
     if (typeof _soClearTimers === 'function') _soClearTimers();
     if (typeof _stbbClearTimers === 'function') _stbbClearTimers();
     if (typeof _emacClearTimers === 'function') _emacClearTimers();
-    if (tab === 'active') {
+    if (window.AlgoDash && !_algoDash) AlgoDash.hide();
+    if (_algoDash) {
+        AlgoDash.show();
+    } else if (tab === 'active') {
         _activeFetchAll();
     } else if (tab === 'tmf') {
         _tmfFetchStatus();

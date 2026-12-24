@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v={{ sv('css/dashboard.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/backtest_combined.css') }}?v={{ sv('css/backtest_combined.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/algo_v2.css') }}?v={{ sv('css/algo_v2.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/algo_dashboard.css') }}?v={{ sv('css/algo_dashboard.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -29,6 +30,7 @@
     <div class="ag-tab-bar agx-tabbar">
         <div class="agx-row1">
         <div class="agx-groups" role="group" aria-label="Algo group">
+            <button class="ag-grp"        id="algo-tab-dashboard" onclick="algoSwitch('dashboard')" title="Every algo on one screen: today, open trades, finished trades and history">📊 Dashboard</button>
             <button class="ag-grp active" id="algo-grp-option" onclick="algoSetGroup('option')">Option <span class="agx-cnt" data-grp-cnt="option"></span></button>
             <button class="ag-grp"        id="algo-grp-stock"  onclick="algoSetGroup('stock')">Stock <span class="agx-cnt" data-grp-cnt="stock"></span></button>
             <button class="ag-grp"        id="algo-grp-selling" onclick="algoSetGroup('selling')">Selling <span class="agx-cnt" data-grp-cnt="selling"></span></button>
@@ -54,6 +56,8 @@
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')"><s class="agx-dot"></s>Swing Momentum</button>
         </div>
     </div>
+
+    {% include 'algo_dashboard.html' %}
 
     <!-- ════════════════════════════════════════════════════════ -->
     <!-- Active Trade panel (all live algos consolidated)         -->
@@ -195,6 +199,7 @@
 <script src="{{ url_for('static', filename='js/algo_simple_combined.js') }}?v={{ sv('js/algo_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_ema_confluence.js') }}?v={{ sv('js/algo_ema_confluence.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo.js') }}?v={{ sv('js/algo.js') }}"></script>
+<script src="{{ url_for('static', filename='js/algo_dashboard.js') }}?v={{ sv('js/algo_dashboard.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_rail.js') }}?v={{ sv('js/algo_rail.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_tabbar.js') }}?v={{ sv('js/algo_tabbar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/event_blackout.js') }}?v={{ sv('js/event_blackout.js') }}"></script>

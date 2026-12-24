@@ -3166,5 +3166,203 @@
   "pnl": -1875.0,
   "charges": 103.0,
   "net": -1978.0
+ },
+ {
+  "id": "2-82cf8eb5c7-20261222152809",
+  "sid": "2-82cf8eb5c7",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 356,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "TATAPOWER",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <1 \u00b7 both \u00b7 ST side \u00b7 ST 10/2 \u00b7 1.5 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 320.0,
+  "expiry": "2027-01-25",
+  "tsym": "TATAPOWER27JAN320PE",
+  "contracts": [
+   "TATAPOWER27JAN320PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1450,
+  "signal_candle": "2026-12-22 15:15",
+  "entry_time": "2026-12-22 15:28:09",
+  "exit_time": "2026-12-24 10:00:03",
+  "result": "Target",
+  "index_entry": 321.6,
+  "index_exit": 316.4,
+  "sl": 325.27,
+  "target": 316.09,
+  "entry_premium": 7.6,
+  "exit_premium": 9.65,
+  "gap_pct": 2.67,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1450,
+    "entry": 7.6,
+    "exit": 9.65,
+    "entry_time": "2026-12-22 15:28:10",
+    "exit_time": "2026-12-24 10:00:06",
+    "pnl": 2972.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 15:28:10",
+      "tsym": "TATAPOWER27JAN320PE",
+      "action": "BUY",
+      "qty": 1450,
+      "price": 7.6
+     },
+     {
+      "t": "2026-12-24 10:00:06",
+      "tsym": "TATAPOWER27JAN320PE",
+      "action": "SELL",
+      "qty": 1450,
+      "price": 9.65
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 2972.5,
+  "charges": 103.0,
+  "net": 2869.5
+ },
+ {
+  "id": "2-93f9ffcf97-20261222101509",
+  "sid": "2-93f9ffcf97",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 252,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "MUTHOOTFIN",
+  "timeframe": "60minute",
+  "label": "near 0.5 \u00b7 narrow <0.75 \u00b7 excl >3 \u00b7 both \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 2400.0,
+  "expiry": "2027-01-25",
+  "tsym": "MUTHOOTFIN27JAN2400PE",
+  "contracts": [
+   "MUTHOOTFIN27JAN2400PE"
+  ],
+  "rolls": 0,
+  "lot_size": 275,
+  "signal_candle": "2026-12-22 09:15",
+  "entry_time": "2026-12-22 10:15:09",
+  "exit_time": "2026-12-24 10:15:03",
+  "result": "ST stop",
+  "index_entry": 2424.7,
+  "index_exit": 2509.9,
+  "sl": 2495.46,
+  "target": 2212.41,
+  "entry_premium": 79.5,
+  "exit_premium": 40.95,
+  "gap_pct": 1.07,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 275,
+    "entry": 79.5,
+    "exit": 40.95,
+    "entry_time": "2026-12-22 10:15:09",
+    "exit_time": "2026-12-24 10:15:10",
+    "pnl": -10601.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 10:15:09",
+      "tsym": "MUTHOOTFIN27JAN2400PE",
+      "action": "BUY",
+      "qty": 275,
+      "price": 79.5
+     },
+     {
+      "t": "2026-12-24 10:15:10",
+      "tsym": "MUTHOOTFIN27JAN2400PE",
+      "action": "SELL",
+      "qty": 275,
+      "price": 40.95
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -10601.25,
+  "charges": 103.0,
+  "net": -10704.25
+ },
+ {
+  "id": "2-8b220ab1ab-20261224092008",
+  "sid": "2-8b220ab1ab",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 157,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "HINDPETRO",
+  "timeframe": "5minute",
+  "label": "near 0.1 \u00b7 narrow <0.1 \u00b7 both \u00b7 ST side \u00b7 ST 10/2 \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 395.0,
+  "expiry": "2026-12-29",
+  "tsym": "HINDPETRO26DEC395CE",
+  "contracts": [
+   "HINDPETRO26DEC395CE"
+  ],
+  "rolls": 0,
+  "lot_size": 2025,
+  "signal_candle": "2026-12-24 09:15",
+  "entry_time": "2026-12-24 09:20:08",
+  "exit_time": "2026-12-24 10:35:06",
+  "result": "ST stop",
+  "index_entry": 394.0,
+  "index_exit": 392.05,
+  "sl": 391.07,
+  "target": null,
+  "entry_premium": 3.7,
+  "exit_premium": 2.6,
+  "gap_pct": 2.74,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 2025,
+    "entry": 3.7,
+    "exit": 2.6,
+    "entry_time": "2026-12-24 09:20:08",
+    "exit_time": "2026-12-24 10:35:09",
+    "pnl": -2227.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 09:20:08",
+      "tsym": "HINDPETRO26DEC395CE",
+      "action": "BUY",
+      "qty": 2025,
+      "price": 3.7
+     },
+     {
+      "t": "2026-12-24 10:35:09",
+      "tsym": "HINDPETRO26DEC395CE",
+      "action": "SELL",
+      "qty": 2025,
+      "price": 2.6
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2227.5,
+  "charges": 103.0,
+  "net": -2330.5
  }
 ]

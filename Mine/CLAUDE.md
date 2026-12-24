@@ -1360,6 +1360,32 @@ everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` 
   assigned-but-paper strategies as live (44 for 7). Today's live and paper ₹ are never added together. The Live / Paper switch stays on the tab.
   Checked on a stand-in with an in-memory env file (add, re-size, refused 99 lots, remove), ocean and dark themes, phone width.
 
+## 📊 Dashboard tab on /algo (2026-12-24)
+
+The user: "add the new tab like Dashboard … explain visually … today, History, trade done today and still active". First top tab
+(`#dashboard`; /algo still opens on Active trades), over every group. `templates/algo_dashboard.html`, `static/js/algo_dashboard.js` + `.css`; no route.
+
+* **Simplified the same day (the user: "looks complicated")**: All (default, the user) | Real money | Paper, today's total (All also shows each part, and tags real-money rows `Real`), and ONE list at a time (Still open ·
+  Finished today · History), rows under their algo's name and total. The first version's day line, per-algo bars and time bars were removed.
+  Then compact: one strip on top, one ~27 px line a trade (two or three on a phone).
+* **Algo cards (same day, the user's pick of four mockups)** replaced the Still open / Finished lists: Today = one card per algo (`cardsHtml`: total, open, won / lost,
+  `Real` tag, "N near stop"), in the page's own order, after an **All** card that is picked by default; the
+  picked card's open and finished trades are listed below. Each trade has a BUY / SELL tag = the Active trades tab's direction (BUY → CE, SELL → PE bought).
+  The trades below the cards (and a picked History day's) are the Active trades tab's OWN two grids, `_activeOpenGrid` / `_activeDoneGrid` in algo.js (the user: "grid
+  design should be same"), so a column changed there changes here; `#adbGrids` sits outside the `.adb` text styles. A custom table was tried first and dropped. `nearStop` = at or past the stop, or within a tenth of the
+  way from stop to target (no target: stop to entry). History is the second view.
+* **Top and History redone (same day, the user's pick)**: the top is one total and one sentence; groups are buttons, and an unticked one that traded today shows its ₹ on
+  its own button (no "Not counted" line). History = running total over each day's bar on the left (`dayChart`), each algo's bar on the right; one column under 820 px.
+* **Group ticks** Option · Stock · Selling · Stock Option (`algo_dash_groups`, this browser): **Stock is off by default**. An unticked group that traded
+  today still shows its ₹, so real money there is never hidden.
+* Rows are the Active trades tab's own (`_ACTIVE_SOURCES` readers); the ATM Straddle's two readers are in the dashboard file. Finished = after charges, on the
+  day it was SOLD; open = before charges, from its own entry. Swing Momentum is not in it; a retired spec's history is not read.
+* Light on the server: `StratBrokers.load` says which specs traded today, so a spec's `/history` is read once and again only when its trades change, and
+  `/status` only while it holds a trade. Every 15 s while the tab is open. A failed read is named on the page and keeps its last known rows.
+* `_algoDash` (algo.js) unlights the groups and hides their row while it is open.
+
+Tests: `tests/test_algo_dashboard.py` (the page's own code under node).
+
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
 The Active Trade tab on /algo reads every intraday algo: 30-Min Fakeout,

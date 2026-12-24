@@ -1,0 +1,88 @@
+/* /algo → 📊 Dashboard. Colours are the page's --ag-* variables, so every theme follows; green and red always carry a sign. */
+.agx-tabbar.agx-dash .agx-row2 { display: none; }
+.adb { color: var(--ag-text); font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.adb.active { display: flex; flex-direction: column; gap: 8px; }
+.adb button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.adb button:focus-visible, .adb input:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 2px; }
+.adb .pos { color: var(--ag-pos); fill: var(--ag-pos); }
+.adb .neg { color: var(--ag-neg); fill: var(--ag-neg); }
+.adb small:not(:where(.adb-grids *)), .adb span:not(:where(.adb-grids *)), .adb-foot { color: var(--ag-text-2); font-size: 12px; font-weight: 400; }
+.adb-card { min-width: 0; padding: 10px 14px; background: var(--ag-surface); border: 1px solid var(--ag-border); border-radius: 10px; box-shadow: var(--ag-shadow-card); }
+
+/* top: the day in one number and one line · which money and which groups */
+.adb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+.adb-seg { display: inline-flex; border: 1px solid var(--ag-border); border-radius: 8px; overflow: hidden; }
+.adb .adb-seg button { padding: 5px 11px; font-size: 12px; font-weight: 600; color: var(--ag-text-2); }
+.adb .adb-seg button.on { background: var(--ag-accent-dim); color: var(--ag-accent); }
+.adb-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-left: auto; }
+.adb-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.adb .adb-groups button { padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--ag-text-2); border: 1px solid var(--ag-border); border-radius: 8px; }
+.adb .adb-groups button.on { color: var(--ag-accent); border-color: var(--ag-accent); background: var(--ag-accent-dim); }
+.adb .adb-groups button.on::before { content: "✓ "; }
+.adb-big { display: block; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; }
+.adb p { margin: 2px 0 0; font-size: 13px; color: var(--ag-text-2); }
+.adb-warn { margin-top: 8px; padding: 6px 10px; font-size: 12px; border: 1px solid var(--ag-warning); border-radius: 8px; background: color-mix(in srgb, var(--ag-warning) 10%, var(--ag-surface)); }
+.adb-warn[hidden], .adb-tip[hidden] { display: none; }
+
+.adb-views { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-bottom: 8px; border-bottom: 1px solid var(--ag-border); }
+.adb .adb-views button { padding: 0 0 6px; margin-bottom: -1px; font-weight: 600; color: var(--ag-text-2); border-bottom: 2px solid transparent; }
+.adb .adb-views button.on { color: var(--ag-text); border-color: var(--ag-accent); }
+.adb-views em { font-style: normal; font-weight: 400; }
+.adb-none { padding: 18px 8px; text-align: center; color: var(--ag-text-2); }
+.adb-bar .adb-none { padding: 6px 0; }
+
+.adb .adb-real { flex: none; padding: 0 6px; font-size: 11px; font-style: normal; font-weight: 700; color: var(--ag-accent); border: 1px solid var(--ag-accent); border-radius: 4px; }
+
+/* the trades: the Active trades tab's own grids, so nothing of the grid is styled here */
+.adb-grids { display: flex; flex-direction: column; gap: 12px; line-height: normal; font-variant-numeric: normal; }
+.adb-grids:empty { display: none; }
+.adb .adb-grids .dg-card-hdr button { margin-left: 10px; font-size: 11px; font-weight: 600; color: var(--ag-accent); }
+
+/* All, then a card per algo; the picked one's trades are listed below */
+.adb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.adb .adb-algo { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--ag-border); border-radius: 10px; background: var(--ag-bg); color: var(--ag-text); }
+.adb .adb-algo:hover { border-color: var(--ag-text-3); }
+.adb .adb-algo.on { border-color: var(--ag-accent); box-shadow: inset 0 0 0 1px var(--ag-accent); }
+.adb-algo-t { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.adb-algo-t b { font-size: 13px; color: var(--ag-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adb-algo strong { font-size: 20px; line-height: 1.2; }
+.adb-algo.pos strong { color: var(--ag-pos); }
+.adb-algo.neg strong { color: var(--ag-neg); }
+.adb .adb-near { font-weight: 600; color: var(--ag-text); }
+.adb-near::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--ag-warning); }
+/* History: the days on the left, the algos on the right */
+.adb-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 12px; }
+.adb-h p { margin: 0; }
+.adb-h .adb-seg { margin-left: auto; }
+.adb-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+.adb-two.one { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.adb .adb-two h4 { margin: 0 0 4px; }
+.adb .adb-bar-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 84px; gap: 12px; align-items: center; width: 100%; padding: 4px 6px; border-radius: 6px; }
+.adb .adb-bar-row:hover { background: var(--ag-row-hover); }
+.adb-bar-row > b { text-align: right; }
+.adb-nm { display: flex; flex-direction: column; min-width: 0; }
+.adb-nm b { font-size: 13px; color: var(--ag-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adb-track i { display: block; height: 10px; min-width: 2px; border-radius: 2px; background: var(--ag-text-3); }
+.adb-track i.pos { background: var(--ag-pos); }
+.adb-track i.neg { background: var(--ag-neg); }
+.adb h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 700; color: var(--ag-text); }
+.adb svg { display: block; max-width: 100%; }
+.adb svg text { fill: var(--ag-text-2); font-size: 11px; }
+.adb svg .grid { stroke: var(--ag-border); }
+.adb svg .zero { stroke: var(--ag-text-3); }
+.adb svg .cap { font-size: 13px; font-weight: 700; fill: var(--ag-text); }
+.adb svg .run { fill: none; stroke: var(--ag-accent); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+.adb svg .run-end { fill: var(--ag-accent); stroke: var(--ag-surface); stroke-width: 2; }
+.adb svg .hit { fill: transparent; }
+.adb svg .day { cursor: pointer; }
+.adb svg .day:hover .hit, .adb svg .day.on .hit { fill: var(--ag-accent-dim); }
+.adb-foot { margin: 0 6px 6px; }
+.adb-tip { position: fixed; z-index: 9999; max-width: 300px; padding: 7px 10px; font-size: 13px; line-height: 1.5; white-space: pre-line; pointer-events: none; color: var(--ag-text); background: var(--ag-surface); border: 1px solid var(--ag-border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
+
+@media (max-width: 700px) {
+    .adb-cards { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+    .adb-card { padding: 10px; }
+    .adb-pickers { margin-left: 0; }
+    .adb-h .adb-seg { margin-left: 0; }
+    .adb .adb-bar-row { grid-template-columns: 132px minmax(0, 1fr) 74px; gap: 8px; padding: 4px 0; }
+}
