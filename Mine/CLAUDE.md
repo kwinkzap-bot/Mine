@@ -1837,7 +1837,8 @@ From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest
   rows with their trades, ranked after the Slippage box), then every NIFTY row × every SENSEX row (8,100 pairs, exact, in the page). Tabs: Best pairs (Score, All-round, Balanced, net, return a year) · NIFTY Best Params · SENSEX Best Params. USE writes the
   settings into the form (`BmApply`; a list row changes its index only) and backtests them. "Only settings that buy CE and PE" is on by default. ~20 s.
   **It does not beat the page's settings on later months**: best pair chosen up to Feb 2025 / Aug 2025 / Feb 2026: Score 13.7 / 27.7 / 26.6 there, 6.0 / 1.6 / 0.2 after; the page's 4.7 / 2.2 / 1.1 after. The popup says so.
-* **The /backtest default selection since that evening** (the user; it replaced 🧱 Renko SuperTrend).
+* **Its ⛏️ Mine entry was removed the same night (the user)**. The engine, routes, form and Find Best Params stay: the 🌙 Overnight Momentum group (its only place on /backtest now) and the live algo below run on
+  them. /backtest opens on that group.
 
 Tests: `tests/test_btst_momentum_engine.py`.
 
@@ -1860,7 +1861,7 @@ NIFTY: up 50 %, sold 09:20, no trade on expiry day; SENSEX: up 20 %, sold 11:15,
 * **Replayed on saved prices** (`tests/overnight_replay.py`, 5-minute bars opened into minutes, a poll every 15 s): the 217 trades replayed with the final rule left at the backtest's reason and day but for 2 buys
   gone past 30 % and 2 sales (the 15:25 mark missed by a point or two). Points were lower than the backtest's before slippage: fast rises are bought above the level.
 * **/backtest group 🌙 Overnight Momentum** (after 📈): the two rows (`window.BM_LIVE`, options `data-bm-row`). Picking one fills the form for both indexes (`BmLiveRow`), so 🧩 Combined runs this
-  pair; leaving the group brings the form's own settings back.
+  pair.
 * Chosen on the past: pairs picked this way on earlier months scored 13.7 / 27.7 / 26.6 there and 6.0 / 1.6 / 0.2 after.
 
 Tests: `tests/test_overnight_momentum_algo.py`, `tests/test_algo_overnight_page.py`.

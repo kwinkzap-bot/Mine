@@ -1460,7 +1460,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'btst_momentum', 'double_calendar'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1584,7 +1584,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     // 🌙 Overnight Momentum (2026-12-24): the NIFTY + SENSEX pair the /algo tab of that name trades (service/overnight_momentum_set.py), one entry
-    // an index. Picking one fills the form for BOTH, so 🧩 Combined runs exactly this pair; leaving the group brings the form's own settings back.
+    // an index: the strategy's only place since its ⛏️ Mine entry went (same day). Picking one fills the form for BOTH, so 🧩 Combined runs this pair.
     const BM_LIVE = window.BM_LIVE && (window.BM_LIVE.rows || []).length ? window.BM_LIVE : null;
     if (BM_LIVE && strategySelect && strategyStatusSelect) {
         PF_GROUP.overnight = 'ovn';
@@ -1596,7 +1596,7 @@ document.addEventListener('DOMContentLoaded', function() {
             strategySelect.appendChild(o);
         });
         const last = [...strategyStatusSelect.options].filter(o => /^pf_/.test(o.value)).pop() || [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
-        last.after(new Option(BM_LIVE.name, 'overnight'));
+        last.after(new Option(BM_LIVE.name, 'overnight', true, true));          // the page opens on it
     }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
@@ -1903,15 +1903,15 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Which option', 'Auto: the one turning up at that close — its close above its SMA 6 and its RSI above its MA. Both or neither → no trade that day.'],
             ['Entry', 'At the open of the next minute, on the option (1-minute bars from ICICI Breeze; the running weekly from Kite / Fyers).'],
             ['Exit', 'A 5-minute option candle closing below its SMA 6 (at that close). A fixed stop 20 points under the fill that trails: each +20 points of best premium lifts it 20 (+20 → cost, +40 → +20 …), touched on 1-minute bars, a gap at the open. Square-off 15:15. ₹ = premium points × lot × lots − brokerage.']] },
-        btst_momentum: { sub: 'NIFTY or SENSEX weekly option up 50 % in the day, carried overnight and sold at 09:25 (Sanket Thakar, Upsurge Club)', steps: [
+        btst_momentum: { sub: 'NIFTY or SENSEX weekly option that is up in the morning, carried overnight and sold the next session (from Sanket Thakar, Upsurge Club)', steps: [
             ['Idea', 'NIFTY has gained mostly between one day\'s close and the next day\'s open, not during the day. So an option that is already running is bought and carried to the next morning.'],
             ['Pick', 'At 09:20, on the weekly expiry: the CE and the PE whose premium is nearest ₹62.5. It must be between ₹50 and ₹75, else that side is not traded that day. Nothing is bought yet. SENSEX (not in the video) uses ₹165 to ₹245: its options cost about 3.3 times as much for the same distance.'],
-            ['Buy', 'Whichever option goes up 50 % on that price, at any time that day: ₹60 → bought at ₹90. Both can be bought on the same day. If neither rises that much there is no trade.'],
+            ['Buy', 'Whichever option goes up enough on that price before 10:30: 50 % on NIFTY (₹60 → bought at ₹90), 20 % on SENSEX. The video buys at 50 % at any time that day. Both can be bought on the same day. If neither rises that much there is no trade.'],
             ['Stop loss', '50 % under the buy price (₹90 → ₹45), that day and the next morning. An opening price already under the stop is the price it is sold at.'],
-            ['Exit', 'No target. Sold at 09:25 on the next session, whatever the price.'],
-            ['Expiry day', 'The video does not say. An option expiring today cannot be sold tomorrow, so next week\'s option is picked; the box can also skip the day or take the expiring one and sell it at the close.'],
+            ['Exit', 'No target. Sold on the next session whatever the price: 09:20 on NIFTY, 11:15 on SENSEX (09:25 in the video).'],
+            ['Expiry day', 'The video does not say. An option expiring today cannot be sold tomorrow, so SENSEX takes next week\'s option and NIFTY does not trade that day. The box can also take the expiring one and sell it at the close.'],
             ['Filters', 'Not from the video, set 0 to switch off. When the option reaches its buy price, the buy is skipped if the index is still more than 1 % below yesterday\'s high (CE) or above yesterday\'s low (PE), or more than 0.5 % on the wrong side of its 5-day average. That side is then done for the day. Such buys are mostly a short bounce against the move.'],
-            ['VIX', 'Not from the video. The buy is also skipped while India VIX is more than 5 % above its 10-day average: options are then dear and often fall back. Used on SENSEX, off on NIFTY, where it did not help in the older years.'],
+            ['VIX', 'Not from the video. The buy is also skipped while India VIX is more than 5 % above its 10-day average: options are then dear and often fall back.'],
             ['Both', '🧩 Combined runs NIFTY and SENSEX, each on its own settings, and shows each alone and both as one account.'],
             ['Big winner', 'Not from the video. An option already up 150 % at 15:25 is sold then instead of being carried: that profit was given back overnight more often than it grew. This is only a few trades a year.'],
             ['Costs', 'Slippage 0.5 % on the buy and again on the sale, as in the video, then brokerage. ₹ = premium points × lot × lots. Prices are 5-minute bars from ICICI; days whose prices are not saved yet are left out and counted.']] },
@@ -4292,15 +4292,10 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     };
     // The 🌙 Overnight Momentum group: its row's settings on the form, the other index's kept beside them for 🧩 Combined.
-    let bmMine = null;          // the form as it was before the group was opened
     const bmShow = (symbol) => { const el = document.getElementById('bmSymbol'); if (el.value !== symbol) { el.value = symbol; el.dispatchEvent(new Event('change')); } };
     window.BmLiveRow = () => {
         const row = strategySelect?.selectedOptions[0]?.dataset.bmRow, live = window.BM_LIVE, start = document.getElementById('startDate');
-        if (!row) {
-            if (bmMine) { const was = bmMine; bmMine = null; Object.entries(was.settings).forEach(([s, own]) => window.BmApply(s, own)); bmShow(was.symbol); start.value = was.start; ['bmLots', 'bmSlip'].forEach(id => { document.getElementById(id).value = was[id]; }); }
-            return;
-        }
-        if (!bmMine) bmMine = { settings: window.BmSettings().settings, symbol: document.getElementById('bmSymbol').value, start: start.value, bmLots: document.getElementById('bmLots').value, bmSlip: document.getElementById('bmSlip').value };
+        if (!row) return;
         live.rows.forEach(r => window.BmApply(r.symbol, r.params));
         bmShow(row);
         start.value = live.since;
