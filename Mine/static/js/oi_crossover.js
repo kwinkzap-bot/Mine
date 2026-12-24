@@ -1156,13 +1156,11 @@
         const btn = $('oixRefresh');
         if (btn.disabled) return;
         btn.disabled = true;
-        btn.classList.add('oix-refreshing');
         state.atmAt = 0;
         try {
             await loadSnapshot();
         } finally {
             btn.disabled = false;
-            btn.classList.remove('oix-refreshing');
         }
     }
 

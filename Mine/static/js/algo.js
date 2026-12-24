@@ -1722,13 +1722,13 @@ function _smLiveLoadSignal(id) {
 // header/group totals and each card's meta row all repaint from one click.
 function _smLiveRefreshAll() {
     const btn = document.getElementById('smLiveRefreshAll');
-    if (btn) { btn.disabled = true; btn.classList.add('sm-refreshing'); }
+    if (btn) { btn.disabled = true; }
 
     _smConfigIds.forEach(id => _smLiveLoadSignal(id));
 
     const done = Promise.all(_smConfigIds.map(id => _smCache[id]?.signal).filter(Boolean));
     done.finally(() => {
-        if (btn) { btn.disabled = false; btn.classList.remove('sm-refreshing'); }
+        if (btn) { btn.disabled = false; }
         const upd = document.getElementById('smLiveLastUpd');
         if (upd) upd.textContent = new Date().toLocaleTimeString('en-IN',
             { hour: '2-digit', minute: '2-digit', second: '2-digit' });

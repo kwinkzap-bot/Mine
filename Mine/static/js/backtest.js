@@ -924,8 +924,14 @@ document.addEventListener('DOMContentLoaded', function() {
         if (crParamsRow)   crParamsRow.style.display   = 'none';
         const crResultsEl   = document.getElementById('crResults');
         if (crResultsEl)   crResultsEl.style.display   = 'none';
+        const dcParamsRow   = document.getElementById('doubleCalendarParamsRow');
+        if (dcParamsRow)   dcParamsRow.style.display   = 'none';
+        const dcFillsBox    = document.getElementById('dcFillsBox');
+        if (dcFillsBox)    dcFillsBox.style.display    = 'none';
         const crOptPanel    = document.getElementById('callRatioOptimisePanel');
         if (crOptPanel)    crOptPanel.style.display    = 'none';
+        const dcOptPanel    = document.getElementById('doubleCalendarOptimisePanel');
+        if (dcOptPanel)    dcOptPanel.style.display    = 'none';
         const osOptPanel    = document.getElementById('optionSellingOptimisePanel');
         const sbrOptPanel   = document.getElementById('stBbRsiOptimisePanel');
         if (sbrOptPanel)   sbrOptPanel.style.display   = 'none';
@@ -956,7 +962,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1320,6 +1326,17 @@ document.addEventListener('DOMContentLoaded', function() {
             const osStart = new Date(); osStart.setFullYear(osStart.getFullYear() - 1);
             if (startDateInput) startDateInput.value = osStart.toISOString().slice(0, 10);
             if (osEnd) osEnd.value = localToday();
+        } else if (val === 'double_calendar') {
+            if (dcParamsRow) dcParamsRow.style.display = 'grid';
+            // NIFTY only, monthly options on 5-minute premiums: no Symbol / Timeframe.
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            selectedSymbol = 'NIFTY';
+            symbolSearch.value = 'NIFTY';
+            const dcEnd = document.getElementById('endDate');
+            const dcStart = new Date(); dcStart.setFullYear(dcStart.getFullYear() - 1);
+            if (startDateInput) startDateInput.value = dcStart.toISOString().slice(0, 10);
+            if (dcEnd) dcEnd.value = localToday();
         } else if (val === 'call_ratio') {
             if (crParamsRow) crParamsRow.style.display = 'grid';
             // NIFTY only, monthly options on 1-minute premiums: no Symbol / Timeframe.
@@ -1433,7 +1450,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1891,6 +1908,14 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Wings', 'Optional. Buy the CE Wings points above and the PE Wings points below the sold strike at the entry (an iron fly). The loss is capped at the wing width less the credit; Target / Stop / Lock are % of the net credit.'],
             ['Profit lock', 'Optional. Once the trade is up Lock At % of the premium, a stop rests at Lock To % (0 = break-even) — a winner cannot become a loss.'],
             ['Exit', 'A position trade — no exit time. Only if neither level is hit by expiry does it close at the expiry day\'s last close.']] },
+        double_calendar: { sub: 'NIFTY monthly put calendar + call diagonal, held for weeks (The Option School)', steps: [
+            ['Entry', 'First session of the month at 09:30. SELL this month\'s CE near 0.38 delta and PE near 0.30 delta; BUY next month\'s CE 100 points above the sold one and next month\'s PE at the same strike. 5 lots each.'],
+            ['Idea', 'The sold month loses value faster than the bought one, so the position earns while NIFTY stays between the two breakevens. The call is bought 100 higher to give more room on the way down.'],
+            ['Part booking', 'At +4% of capital, 2 of the 5 lots are closed to lock some profit.'],
+            ['Decay', 'A sold option down to ₹20 has nothing left to earn while the bought one can still lose: it is bought back and sold again 200 points nearer the market. If that happens twice, that side is closed.'],
+            ['Breakeven crossed', 'Everything is closed. The two breakevens come from the prices at the entry and are worked out again after a part booking or a roll. The video only calls them "adjustment points" and keeps its rule to the paid course, so closing is this backtest\'s own choice.'],
+            ['Exit', 'Everything at +6% of capital, or 15:15 on the sold month\'s expiry day. The video gives no stop loss; the Stop % box is off.'],
+            ['Reading', 'The rules are read once a day at 09:30, as the video does. "Every 5 minutes" reads each 5-minute close.']] },
         call_ratio: { sub: 'NIFTY monthly 1:2 call ratio with a far hedge, zero adjustment', steps: [
             ['Entry', 'Last Friday of the month at 15:16, on NEXT month\'s expiry: BUY 1 CE 300 pts above the ATM, SELL 2 CE 300 above that, BUY 1 CE 1,000 above the sold strike.'],
             ['Strikes', 'If NIFTY falling to zero would leave more than 1% of capital as credit, the strikes are too close — move all three out 100 pts and check again. A downside debit above 1% is not traded.'],
@@ -2026,6 +2051,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const BT_LOGIC_NO_CHART = {
         option_breakout: 'trades on the option’s own candles, not the index',
         atm_straddle: 'a two-leg monthly straddle, not a single chart',
+        double_calendar: 'a four-leg monthly option position, not a single chart',
         call_ratio: 'a three-leg monthly option position, not a single chart',
         swing_momentum: 'a monthly stock portfolio, not a single chart',
     };
@@ -2351,6 +2377,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'atm_straddle') {
             await runOptionSelling();
+            return;
+        }
+        if (_strat === 'double_calendar') {
+            await runDoubleCalendar();
             return;
         }
         if (_strat === 'call_ratio') {
@@ -3310,6 +3340,139 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? `≈ Not final: ${s.bars_unchecked} of ${s.bars_unchecked + s.bars_checked} bars across ${s.trades_unchecked} trades have no ${s.exit_check} data yet and read the 5-minute close. These figures will move until a run has them all, so they can differ from a board or Saved row. Each run fetches more (${s.second_requests}/${s.second_budget} requests this time).`
                 : '';
         }
+    }
+
+    // ── NIFTY Monthly Double Calendar — start + poll ───────────────────
+    // One position a month (Backtest/double_calendar_engine.py), on the call ratio's task table, status route and panel.
+    let _dcRun = 0;
+    function _dcPayload() {
+        const val = id => document.getElementById(id)?.value;
+        const num = (id, d) => { const v = parseFloat(val(id)); return Number.isFinite(v) ? v : d; };
+        return {
+            start_date: val('startDate'), end_date: val('endDate'),
+            entry_day: val('dcEntryDay'), entry_time: val('dcEntryTime'), exit_time: val('dcExitTime'), check: val('dcCheck'),
+            call_delta: num('dcCallDelta', 0.38), put_delta: num('dcPutDelta', 0.30), call_shift: num('dcCallShift', 100),
+            partial_pct: num('dcPartial', 4), partial_lots_pct: num('dcPartialLots', 40),
+            target_pct: num('dcTarget', 6), stop_pct: num('dcStop', 0),
+            decay_px: num('dcDecay', 20), decay_action: val('dcDecayAction'), roll_pts: num('dcRollPts', 200), max_rolls: num('dcMaxRolls', 1),
+            on_breach: val('dcBreach'), exit_sessions_before_expiry: num('dcExitBefore', 0),
+            lots: num('dcLots', 5), capital_per_lot: num('dcCapital', 100000), slippage: num('dcSlippage', 0),
+        };
+    }
+
+    async function runDoubleCalendar() {
+        const title = 'Running NIFTY Monthly Double Calendar';
+        const myRun = ++_dcRun;
+        const stale = () => myRun !== _dcRun || strategySelect?.value !== 'double_calendar';
+        ['resultsArea', 'crResults', 'btTradesSection', 'periodBreakdownSection'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+        _showOptLoader(title, 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/double-calendar', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(_dcPayload()),
+            })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 2000));
+                if (stale()) break;
+                data = await (await fetch(`/api/backtest/call-ratio/status/${taskId}`)).json();
+                if (stale() || data.status !== 'running') break;
+                _showOptLoader(title, _crProgress(data.progress || {}, data, 'months'));
+            }
+            if (myRun !== _dcRun) return;
+            _hideOptLoader();
+            if (stale()) return;
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Backtest failed');
+            renderDoubleCalendar(data);
+        } catch (err) {
+            if (myRun !== _dcRun) return;
+            _hideOptLoader();
+            console.error('Double Calendar error:', err);
+            window.showNotification(err.message || 'Backtest failed', 'error');
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph) ph.style.display = '';
+        }
+    }
+
+    function renderDoubleCalendar(data) {
+        const s = data.summary || {}, rows = data.trades || [];
+        const inr = v => (v >= 0 ? '+' : '−') + '₹' + Math.abs(Math.round(v)).toLocaleString('en-IN');
+        const pct = v => (v == null ? '—' : (v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%');
+        const num = d => v => (v == null ? '—' : Number(v).toFixed(d));
+        const time = v => (v ? v.replace('T', ' ').slice(0, 16) : '—');
+        const card = (lbl, text, accent, sub, tone) => `<div class="stat-card ${accent}">
+            <span class="stat-card__lbl">${lbl}</span><span class="stat-card__val ${tone || ''}">${text}</span><small>${sub}</small></div>`;
+        const tone = v => (v >= 0 ? 'stat-val-green' : 'stat-val-red');
+        const reasons = Object.entries(s.exit_reasons || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
+        document.getElementById('crStats').innerHTML = [
+            card('Months Traded', String(s.total_trades || 0), 'ac-blue',
+                 `${s.skipped_months || 0} skipped · ${s.open_trades || 0} open · of ${s.months_scanned || 0}`),
+            card('Win Rate', `${(s.win_rate || 0).toFixed(1)}%`, 'ac-green', `${s.wins || 0} W / ${s.losses || 0} L`),
+            card('Net P&L', inr(s.total_pnl_rupees || 0), 'ac-blue',
+                 `${pct(s.total_pnl_pct)} of ₹${Math.round(s.capital || 0).toLocaleString('en-IN')} · avg ${pct(s.avg_pnl_pct)} / month`,
+                 tone(s.total_pnl_rupees || 0)),
+            card('Profit Factor', String(s.profit_factor ?? 0), 'ac-blue',
+                 `avg win ${inr(s.avg_win_rupees || 0)} · avg loss −₹${Math.round(s.avg_loss_rupees || 0).toLocaleString('en-IN')}`),
+            card('Max Drawdown', '−₹' + Math.round(s.max_drawdown_rupees || 0).toLocaleString('en-IN'), 'ac-red',
+                 `worst month ${inr(s.worst_rupees || 0)}`, 'stat-val-red'),
+            card('Exits', reasons || '—', 'ac-blue',
+                 `${s.part_booked || 0} part booked · ${s.rolled || 0} rolled · ${s.lots} × ${s.lot_size}`),
+        ].join('');
+        const leg = (k, label) => [
+            { key: `${k}_strike`, label, sortable: true, format: v => v ?? '—' },
+            { key: `${k}_entry`, label: `${label} ₹`, sortable: true, format: num(2) },
+        ];
+        // What was done between the entry and the exit (the exit has its own column)
+        rows.forEach(r => { r.steps = (r.events || []).slice(0, -1).map(e => `${e.time.slice(5, 16).replace('T', ' ')} ${e.what}`).join(' · '); });
+        DataGrid.mountSortable('crGrid', {
+            rows,
+            columns: [
+                { key: 'date', label: 'Entry', sortable: true },
+                { key: 'spot', label: 'Spot', sortable: true, format: num(2) },
+                { key: 'expiry', label: 'Sold Expiry', sortable: true },
+                ...leg('sc', 'Sell CE'), ...leg('sp', 'Sell PE'),
+                { key: 'far_expiry', label: 'Bought Expiry', sortable: true },
+                ...leg('bc', 'Buy CE'), ...leg('bp', 'Buy PE'),
+                { key: 'be_low', label: 'Lower BE', sortable: true, format: num(0) },
+                { key: 'be_high', label: 'Upper BE', sortable: true, format: num(0) },
+                { key: 'steps', label: 'On the way', sortable: false, format: v => v || '—' },
+                { key: 'exit_time', label: 'Exit', sortable: true, format: time },
+                { key: 'exit_spot', label: 'Exit Spot', sortable: true, format: num(2) },
+                { key: 'sessions_held', label: 'Days', sortable: true, format: v => v ?? '—' },
+                { key: 'exit_reason', label: 'Outcome', sortable: true },
+                { key: 'trough_pct', label: 'Worst', sortable: true, format: pct, tone: DataGrid.sign },
+                { key: 'pnl_pct', label: 'P&L %', sortable: true, format: pct, tone: DataGrid.sign },
+                { key: 'pnl_rupees', label: 'Net P&L', sortable: true, format: v => (v == null ? '—' : DataGrid.inr(v)), tone: DataGrid.sign },
+            ],
+            empty: s.last_breeze_error
+                ? `No months could be priced — ICICI Breeze said: ${s.last_breeze_error}. Retry later.`
+                : 'No entry days in this range',
+            defaultSort: { key: 'date', dir: 'desc' },
+        });
+        DataGrid.mountSortable('dcFillsGrid', {
+            rows: rows.flatMap(r => (r.fills || []).map(f => ({ ...f, month: r.date }))),
+            columns: [
+                { key: 'month', label: 'Trade', sortable: true },
+                { key: 'leg', label: 'Leg', sortable: true },
+                { key: 'strike', label: 'Strike', sortable: true },
+                { key: 'expiry', label: 'Expiry', sortable: true },
+                { key: 'lots', label: 'Lots', sortable: true },
+                { key: 'entry_time', label: 'In', sortable: true, format: time },
+                { key: 'entry', label: 'In ₹', sortable: true, format: num(2) },
+                { key: 'exit_time', label: 'Out', sortable: true, format: time },
+                { key: 'exit', label: 'Out ₹', sortable: true, format: num(2) },
+                { key: 'why', label: 'Why', sortable: true },
+                { key: 'pnl', label: 'P&L (before charges)', sortable: true, format: v => DataGrid.inr(v), tone: DataGrid.sign },
+            ],
+            empty: 'No trades', defaultSort: { key: 'month', dir: 'desc' },
+        });
+        document.getElementById('dcFillsBox').style.display = '';
+        document.getElementById('crResults').style.display = '';
+        if (s.breeze_errors) window.showNotification(
+            `${s.breeze_errors} ICICI request${s.breeze_errors === 1 ? '' : 's'} failed (${s.last_breeze_error}) — affected months may be skipped or mis-priced`, 'warning');
     }
 
     // ── NIFTY Monthly Call Ratio — start + poll ────────────────────────
@@ -4582,7 +4745,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         _showOptLoader('Finding best params…', 'Naming the contracts…');
 
@@ -6316,7 +6479,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         _showOptLoader('Finding best params…', 'Sweeping direction / target combos…');
 
@@ -6498,7 +6661,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
 
         cancelScOptimise();
@@ -6557,7 +6720,7 @@ document.addEventListener('DOMContentLoaded', function() {
         function tick() {
             if (myRun !== _scOptRun) return;
             const elapsed = Math.round((Date.now() - startMs) / 1000);
-            if (activeBtn) activeBtn.textContent = `⏳ ${elapsed}s…`;
+            if (activeBtn) activeBtn.textContent = (recalculate ? '' : '⏳ ') + `${elapsed}s…`;
             _showOptLoader('Finding best params…', stage ? `${stage} · ${elapsed}s elapsed` : `${elapsed}s elapsed`);
             if (Date.now() - startMs > MAX_WAIT_MS) {
                 window.showNotification('Still running on the server — click Find Best Params again to rejoin it', 'error');
@@ -6702,7 +6865,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const origText  = activeBtn ? activeBtn.textContent : '';
         // Button just shows a simple, static loading state — the live
         // elapsed-time/progress count goes on the loader card instead.
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
 
         cancelTmfOptimise();   // cancel any prior in-flight run (also clears its loader)
@@ -6831,6 +6994,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'oi_momentum') runOmOptimise();
         else if (strat === 'atm_straddle') runOsOptimise(false);
         else if (strat === 'call_ratio') runCrOptimise(false);
+        else if (strat === 'double_calendar') runDcOptimise(false);
         else if (strat === 'simpler_trader') runSbrOptimise(true);
         else if (strat === 'hilega_milega' || strat === 'ma_htf' || strat === 'hull_suite') runSbrOptimise(false, strat);
         else if (SIMPLE_STRATS.includes(strat)) runSbrOptimise(false, strat);
@@ -8938,7 +9102,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         resultsArea.style.display = 'none';
         const myRun = ++_osOptRun;
@@ -9054,7 +9218,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         const myRun = ++_crOptRun;
         const done = () => { if (activeBtn) { activeBtn.textContent = origText; activeBtn.disabled = false; } };
@@ -9099,6 +9263,108 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     const crRecalcBtn = document.getElementById('crRecalcOptBtn');
     if (crRecalcBtn) crRecalcBtn.addEventListener('click', () => runCrOptimise(true));
+
+    // ── NIFTY Monthly Double Calendar — Find Best Params ────────────────
+    // double_calendar_engine.STRUCTURE_GRID × EXIT_GRID; every row is the backtest's own trades. Best 100 by Score, best 50 by net.
+    let _dcOptRun = 0;
+    const _DC_DECAY = { roll: 'Roll', close: 'Close side', none: 'Leave' };
+    const DC_OPT_COLS = [
+        { label: '#',             key: null,          fmt: (r, i) => r._current ? '★ Page' : i + 1 },
+        { label: 'Entry',         key: 'entry_day',   fmt: r => r.entry_day === 'after_expiry' ? 'After expiry' : 'First session' },
+        { label: 'Call Δ',        key: 'call_delta',  fmt: r => Number(r.call_delta).toFixed(2) },
+        { label: 'Put Δ',         key: 'put_delta',   fmt: r => Number(r.put_delta).toFixed(2) },
+        { label: 'Bought CE',     key: 'call_shift',  fmt: r => `+${r.call_shift}` },
+        { label: 'Read',          key: 'check',       fmt: r => r.check === '5m' ? '5 min' : 'Daily' },
+        { label: 'Breakeven',     key: 'on_breach',   fmt: r => r.on_breach === 'hold' ? 'Hold' : 'Exit' },
+        { label: 'Low premium',   key: 'decay_action', fmt: r => _DC_DECAY[r.decay_action] || r.decay_action },
+        { label: 'Part at',       key: 'partial_pct', fmt: r => r.partial_pct ? `${r.partial_pct}%` : 'Off' },
+        { label: 'Target',        key: 'target_pct',  fmt: r => r.target_pct ? `${r.target_pct}%` : 'Off' },
+        { label: 'Stop',          key: 'stop_pct',    fmt: r => r.stop_pct ? `${r.stop_pct}%` : 'Off' },
+        { label: 'Exit before',   key: 'exit_sessions_before_expiry', fmt: r => `${r.exit_sessions_before_expiry} d` },
+        { label: 'Months',        key: 'total_trades', fmt: r => `${r.total_trades} of ${r.months}` },
+        { label: 'Win%',          key: 'win_rate',    fmt: r => `${(r.win_rate ?? 0).toFixed(1)}%` },
+        { label: 'Net P&L (₹)',   key: 'net_pnl_rupees', fmt: r => _rs(r.net_pnl_rupees) },
+        { label: 'Max DD (₹)',    key: 'max_drawdown_rupees', fmt: r => `<span class="pnl-negative">₹${Math.round(r.max_drawdown_rupees || 0).toLocaleString('en-IN')}</span>` },
+        { label: 'Worst (₹)',     key: 'worst_rupees', fmt: r => _rs(r.worst_rupees) },
+        { label: 'Prof. Factor',  key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
+        { label: 'Score',         key: 'score',       fmt: r => Number(r.score).toFixed(2) },
+        { label: '1st half (₹)',  key: 'net_first',   fmt: r => _rs(r.net_first) },
+        { label: '2nd half (₹)',  key: 'net_second',  fmt: r => _rs(r.net_second) },
+        { label: 'Years +',       key: 'years_up',    fmt: r => `${r.years_up} / ${r.years}` },
+        { label: 'Same',          key: 'same',        fmt: r => r.same },
+        { label: '',              key: null,          fmt: () => '' },   // Use button
+    ];
+
+    function applyDcOptResult(r) {
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+        set('dcEntryDay', r.entry_day);
+        set('dcCallDelta', r.call_delta);
+        set('dcPutDelta', r.put_delta);
+        set('dcCallShift', r.call_shift);
+        set('dcCheck', r.check);
+        set('dcBreach', r.on_breach);
+        set('dcDecayAction', r.decay_action);
+        set('dcPartial', r.partial_pct);
+        set('dcTarget', r.target_pct);
+        set('dcStop', r.stop_pct);
+        set('dcExitBefore', r.exit_sessions_before_expiry);
+        window.showNotification?.(`Applied: ${r.entry_day === 'after_expiry' ? 'after expiry' : 'first session'} · Δ ${r.call_delta} / ${r.put_delta} · `
+            + `net ₹${Math.round(r.net_pnl_rupees).toLocaleString('en-IN')} · win ${(r.win_rate ?? 0).toFixed(0)}%`, 'success');
+    }
+
+    function renderDcBoard(data) {
+        const s = data.summary || {};
+        const day = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+        const parts = [
+            `${(data.total_combos_tested || 0).toLocaleString('en-IN')} settings · ${(data.total || 0).toLocaleString('en-IN')} different results with ≥ ${data.min_trades} closed months`,
+            `${data.months} months from ${day(data.priced_from)}, 2nd half from ${day(data.middle)}`,
+            `${data.lots} × ${data.lot_size} on ₹${Math.round(data.capital || 0).toLocaleString('en-IN')}`,
+        ];
+        if (data.months_left) parts.push(`⏳ ${data.months_left} older months not read yet: the ${data.budget.toLocaleString('en-IN')}-request limit was reached. Press Recalculate to go further back`);
+        if (s.breeze_errors) parts.push(`⚠ ${s.breeze_errors} ICICI requests failed: ${s.last_breeze_error || ''}`);
+        const meta = document.getElementById('dcOptMeta');
+        if (meta) meta.textContent = parts.join(' · ');
+        _mountSingleOptGrid('dcOptGrid', data.results || [], DC_OPT_COLS, 'score', applyDcOptResult);
+        document.getElementById('doubleCalendarOptimisePanel').style.display = '';
+        document.getElementById('dcRecalcOptBtn').style.display = '';
+    }
+
+    async function runDcOptimise(recalculate) {
+        const btn = document.getElementById(recalculate ? 'dcRecalcOptBtn' : 'runOptimiseBtn');
+        const text = btn.textContent;
+        const myRun = ++_dcOptRun;
+        const stale = () => myRun !== _dcOptRun || strategySelect?.value !== 'double_calendar';
+        btn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; btn.disabled = true;
+        document.getElementById('doubleCalendarOptimisePanel').style.display = 'none';
+        _showOptLoader('Finding best params…', 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/double-calendar/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(_dcPayload()),
+            })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Optimisation failed');
+            const taskId = data.task_id;
+            do {
+                await new Promise(r => setTimeout(r, 2500));
+                if (stale()) return;
+                data = await (await fetch(`/api/backtest/call-ratio/status/${taskId}`)).json();
+                if (stale()) return;
+                const p = data.progress || {};
+                if (data.status === 'running') _showOptLoader('Finding best params…', !p.total ? `${p.stage || ''} · ${data.elapsed || 0}s`
+                    : `${p.done || 0} of ${p.total} entry days, newest first · ${p.requests || 0} ICICI requests${p.stage === 'scoring' ? ' · scoring' : ''} · ${data.elapsed || 0}s`);
+            } while (data.status === 'running');
+            if (!data.success) throw new Error(data.error || 'Optimisation failed');
+            renderDcBoard(data);
+            if (data.best) applyDcOptResult(data.best);
+        } catch (err) {
+            if (stale()) return;
+            console.error('Double Calendar optimise error:', err);
+            window.showNotification(err.message || 'Optimisation failed', 'error');
+        } finally {
+            btn.textContent = text; btn.disabled = false;
+            if (myRun === _dcOptRun) _hideOptLoader();
+        }
+    }
+    document.getElementById('dcRecalcOptBtn')?.addEventListener('click', () => runDcOptimise(true));
 
     // ── Weekly CPR Breakout — Find Best Params ──────────────────────────
     // Sweeps Target × W CPR Width × Min 1H Range × Direction (192 combos)
@@ -9435,7 +9701,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         const myRun = ++_tstOptRun;
         const done = () => { if (activeBtn) { activeBtn.textContent = origText; activeBtn.disabled = false; } };
@@ -9490,7 +9756,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const optimBtn  = document.getElementById('runOptimiseBtn');
         const activeBtn = recalculate ? recalcBtn : optimBtn;
         const origText  = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ Running…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + 'Running…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         const myRun = ++_wcbOptRun;
         const done = () => { if (activeBtn) { activeBtn.textContent = origText; activeBtn.disabled = false; } };
@@ -9551,7 +9817,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const recalcBtn  = document.getElementById('smRecalcOptBtn');
         const activeBtn  = recalculate ? recalcBtn : optimiseBtn;
         const origText   = activeBtn ? activeBtn.textContent : '';
-        if (activeBtn) { activeBtn.textContent = '⏳ 0s…'; activeBtn.disabled = true; }
+        if (activeBtn) { activeBtn.textContent = (recalculate ? '' : '⏳ ') + '0s…'; activeBtn.disabled = true; }
         if (panel) panel.style.display = 'none';
         _showOptLoader('Finding best params…', 'Sweeping index / Top-N / exit-rank combos…');
 
@@ -9596,7 +9862,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         function tick() {
             const elapsed = Math.round((Date.now() - startMs) / 1000);
-            if (activeBtn) activeBtn.textContent = `⏳ ${elapsed}s…`;
+            if (activeBtn) activeBtn.textContent = (recalculate ? '' : '⏳ ') + `${elapsed}s…`;
             _showOptLoader('Finding best params…', `${elapsed}s elapsed`);
 
             if (Date.now() - startMs > MAX_WAIT_MS) {

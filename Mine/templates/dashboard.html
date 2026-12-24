@@ -48,7 +48,7 @@
     <div class="fin-topbar">
       <span class="fin-title">💰 Finance</span>
       <span class="fin-updated" id="finUpdated"></span>
-      <button class="fin-refresh-btn" id="finRefreshBtn" onclick="financeLoad(true)">⟳ Refresh</button>
+      <button class="fin-refresh-btn rf-btn" id="finRefreshBtn" title="Refresh" aria-label="Refresh" onclick="financeLoad(true)"></button>
     </div>
     <div id="finBody">
       <div class="fin-msg">Select the Finance tab to load data.</div>
@@ -93,7 +93,7 @@
         <option value="BANKNIFTY">BANKNIFTY</option>
         <option value="FINNIFTY">FINNIFTY</option>
       </select>
-      <button id="pcrRefreshBtn" class="oip-btn" type="button" onclick="pcrRefresh()">&#8635; Refresh</button>
+      <button id="pcrRefreshBtn" class="oip-btn rf-btn" type="button" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, pcrRefresh())"></button>
       <span id="pcrLastUpd" class="pcr-last-upd"></span>
     </div>
 
@@ -212,8 +212,8 @@
     <div class="fii-topbar">
       <span class="fii-title">FII/FPI Sector-wise Investment (CDSL)</span>
       <span class="fii-updated" id="fiiSectorUpdated"></span>
-      <button class="fii-refresh-btn" onclick="_fiiUpdate()">↑ Update</button>
-      <button class="fii-refresh-btn fii-sync-btn" onclick="_fiiStartBulkSync()">⟳ Sync History</button>
+      <button class="fii-refresh-btn rf-btn" onclick="_fiiUpdate()">Update</button>
+      <button class="fii-refresh-btn fii-sync-btn rf-btn rf-idle" onclick="_fiiStartBulkSync()">Sync History</button>
     </div>
     <div id="fiiSyncBarWrap" style="display:none">
       <div class="fii-sync-wrap">
@@ -311,7 +311,7 @@
           <option value="NIFTY MIDSMALL IT TELECOM">Nifty MidSmall IT &amp; Telecom</option>
         </optgroup>
       </select>
-      <button class="sw-refresh-btn" onclick="swLoadStocks(true)">↺ Refresh</button>
+      <button class="sw-refresh-btn rf-btn" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, swLoadStocks(true))"></button>
     </div>
     <div class="sw-table-wrap">
       <table class="sw-table" id="swTable">
@@ -525,7 +525,7 @@ async function _fiiRenderGrids(period) {
             return;
         }
         if (!d.success || !d.data || !d.data.length) {
-            if (wrap) wrap.innerHTML = '<p class="fii-empty">No data available. Use ⟳ Sync History to load historic records.</p>';
+            if (wrap) wrap.innerHTML = '<p class="fii-empty">No data available. Use Sync History to load historic records.</p>';
             return;
         }
         rows = d.data;
@@ -1378,7 +1378,7 @@ function _fiiBuildGrid(title, rows, kind, maxNI, maxAuc) {
         tbody.innerHTML = '<tr><td colspan="10" class="sw-empty">Loading…</td></tr>';
         document.getElementById('swUpdated').textContent = '';
 
-        fetch(`/api/swing-trade/stocks?index=${encodeURIComponent(idx)}${force ? '&_t=' + Date.now() : ''}`)
+        return fetch(`/api/swing-trade/stocks?index=${encodeURIComponent(idx)}${force ? '&_t=' + Date.now() : ''}`)
             .then(r => r.json())
             .then(d => {
                 if (!d.success) {

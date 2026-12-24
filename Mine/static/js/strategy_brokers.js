@@ -162,7 +162,7 @@
             const nLive = d.strategies.filter(s => s.mode === 'live').length;
             const stale = accts.filter(b => !usableAt(b) && sets.some(st => setAt(st, b.instance).length));
             o.box.innerHTML = hdr('🧾 Brokers', `${strat(nLive)} live · ${d.strategies.length - nLive} on paper`).replace('<button type="button" class="sbk-x"',
-                    '<button type="button" class="sbk-btn sbk-refresh" data-refresh>↻ Refresh</button><button type="button" class="sbk-x"')
+                    '<button type="button" class="sbk-btn sbk-refresh rf-btn" data-refresh title="Refresh" aria-label="Refresh"></button><button type="button" class="sbk-x"')
                 + `<div class="sbk-tblwrap"><table class="sbk-tbl"><thead><tr><th scope="col">Tab</th><th scope="col">Mode</th>${accts.map(b =>
                     `<th scope="col" class="${usableAt(b) ? '' : 'sbk-off'}">${esc(b.name)}<small>${esc(b.type)} · B${b.instance}${!b.eligible ? ' · cannot trade' : b.active ? '' : ' · off'}</small></th>`).join('')}<th scope="col" class="sbk-r">Today</th></tr></thead>
                   <tbody>${sets.map(row).join('')}</tbody></table></div>
@@ -193,7 +193,7 @@
         o.box.addEventListener('click', async e => {
             const t = e.target, hit = k => t.closest(`[data-${k}]`);
             if (hit('x')) return o.close();
-            if (hit('refresh')) return paint(true);
+            if (hit('refresh')) return rfSpin(hit('refresh'), paint(true));
             if (hit('cancel')) { adding = ''; return paint(false); }
             if (hit('plus')) { adding = hit('plus').dataset.plus; return paint(false); }
             if (hit('add')) return add(hit('add').dataset.add);
@@ -260,7 +260,7 @@
                 + `<div class="sbk-body">
                     <div class="sbk-set-status">${status}
                         <span class="sbk-set-paper" title="Today on paper across the tab">Paper today <b class="${pnlCls(paperT.pnl)}">${inr(paperT.pnl)}</b></span>
-                        <button type="button" class="sbk-btn" data-refresh title="Reload">↻</button></div>
+                        <button type="button" class="sbk-btn rf-btn" data-refresh title="Refresh" aria-label="Refresh"></button></div>
                     ${stopped ? `<div class="sbk-warn">⚠ ${stopped} of the ${N} strategies are STOPPED on their sub-tab — they take no entries until ▶ Start.</div>` : ''}
                     <div class="sbk-set-list">${accts.map(row).join('') || '<div class="sbk-warn">No zerodha / fyers account is configured.</div>'}</div>
                     <div class="sbk-sub" style="margin-top:10px">Only zerodha / fyers accounts can trade these. Remove every account to go back to paper.</div></div>`;
@@ -268,7 +268,7 @@
         o.box.addEventListener('click', async e => {
             const t = e.target;
             if (t.closest('[data-x]')) return o.close();
-            if (t.closest('[data-refresh]')) return paint(true);
+            if (t.closest('[data-refresh]')) return rfSpin(t.closest('[data-refresh]'), paint(true));
             const add = t.closest('[data-setadd]'), rm = t.closest('[data-setrm]');
             if (!add && !rm) return;
             const d = await load(), st = pfGroups(d).find(x => x.id === pf);

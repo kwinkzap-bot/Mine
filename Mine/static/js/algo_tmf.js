@@ -47,7 +47,7 @@ function _tmfClearTimers() {
 // ── Status (summary + per-stock) ────────────────────────────────────────────
 
 function _tmfFetchStatus() {
-    fetch('/api/algo/thirty-min-fakeout/status')
+    return fetch('/api/algo/thirty-min-fakeout/status')
         .then(r => r.json())
         .then(data => {
             _tmfRenderStatus(data);

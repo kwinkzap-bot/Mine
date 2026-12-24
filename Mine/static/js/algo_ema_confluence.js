@@ -58,7 +58,7 @@ function _emacClearTimers() {
 // ── Status (summary + per-symbol) ───────────────────────────────────────────
 
 function _emacFetchStatus() {
-    fetch('/api/algo/ema-confluence/status')
+    return fetch('/api/algo/ema-confluence/status')
         .then(r => r.json())
         .then(data => {
             _emacRenderStatus(data);

@@ -119,7 +119,7 @@ function _finIsPastEnd(endDate) {
 async function financeLoad(force = false) {
     const btn = document.getElementById('finRefreshBtn');
     const body = document.getElementById('finBody');
-    if (btn) { btn.disabled = true; btn.textContent = '⟳ Loading…'; }
+    if (btn) { btn.disabled = true; }
     if (!window._finLoaded && body) {
         body.innerHTML = '<div class="fin-msg">Loading finance data from Google Sheets…</div>';
     }
@@ -139,7 +139,7 @@ async function financeLoad(force = false) {
     } catch (e) {
         _finRenderError({ error: e.message }, 0);
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '⟳ Refresh'; }
+        if (btn) { btn.disabled = false; }
     }
 }
 

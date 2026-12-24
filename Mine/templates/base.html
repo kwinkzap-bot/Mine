@@ -31,6 +31,8 @@
          still override a --dg-* token for its own surface. -->
     <link rel="stylesheet"
         href="{{ url_for('static', filename='css/components/data-grid.css') }}?v={{ sv('css/components/data-grid.css') }}">
+    <link rel="stylesheet"
+        href="{{ url_for('static', filename='css/components/refresh-button.css') }}?v={{ sv('css/components/refresh-button.css') }}">
     <!-- Shared fluid-layout layer. Last of the shared sheets and before every
          page stylesheet: its selectors are :where()-wrapped (zero specificity)
          so a page always wins, and it documents the four canonical breakpoints. -->
@@ -53,6 +55,9 @@
         <!-- --> normally, so naming a block tag there would open a real block. #}
         <script
             src="{{ url_for('static', filename='js/components/data-grid.js') }}?v={{ sv('js/components/data-grid.js') }}"></script>
+        <!-- The one refresh icon (button class rf-btn): spins into a loader while its load runs. -->
+        <script
+            src="{{ url_for('static', filename='js/components/refresh-button.js') }}?v={{ sv('js/components/refresh-button.js') }}"></script>
         <!-- Shared theme-switching logic (getActiveTheme/setTheme/cycleTheme) —
          functions only, safe to load before <body> exists. -->
         <script src="{{ url_for('static', filename='js/theme.js') }}?v={{ sv('js/theme.js') }}"></script>

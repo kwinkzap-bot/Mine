@@ -328,7 +328,7 @@
         const few = data.short || { real: 0, est: 0 }, n = few.real + few.est;          // 🔄 is there only while some symbol has 5 rows
         const realOn = real.running && real.short, estOn = scan.running;
         $('raAgain').style.display = n ? '' : 'none';
-        $('raAgain').textContent = `🔄 Recalculate 20 rows (${n} left)`;
+        $('raAgain').textContent = `Recalculate 20 rows (${n} left)`;
         $('raAgain').disabled = (!few.real || realOn) && (!few.est || estOn || data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done${left(scan)}. It goes on if you close this`);
@@ -338,11 +338,11 @@
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Market hours (09:14 to 15:45): ▶ Scan is off. 💰 Get real prices runs, but leaves options that have not expired yet (⏳) for a run after 15:45');
         const short = have.filter(s => s.rows.length < per && s.kept <= 5).length;
-        if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: press 🔄 Recalculate 20 rows`);
+        if (per > 5 && short) jobs.push(`${short} symbols have only their best 5 saved so far: press Recalculate 20 rows`);
         $('raJob').textContent = jobs.join(' · ');
         $('raTitle').textContent = `🏆 Renko SuperTrend — best ${per} of every symbol`;
         $('raNew').style.display = fresh ? '' : 'none';
-        $('raNew').textContent = `↻ Show ${fresh} new result${fresh === 1 ? '' : 's'}`;
+        $('raNew').textContent = `Show ${fresh} new result${fresh === 1 ? '' : 's'}`;
     }
 
     function paint() {
@@ -437,8 +437,8 @@
 ${window.BtSlipBox('raSlip')}
 <span style="flex:1"></span><button id="raScan" title="Estimates from the saved candles of every symbol: no ICICI request, about a minute a symbol. Symbols with real prices, and those scanned in the last 7 days, are skipped; Shift-click scans all again.">▶ Scan all symbols</button>
 <button id="raReal" title="Runs Find Best Params on one symbol after another, best estimates first, at any hour, until ICICI's own daily limit or Stop.">💰 Get real prices</button>
-<button id="raAgain" style="display:none" title="For the symbols that have only their best 5 saved: searches them again for up to 20 rows, real prices and estimates together. Estimates are scanned outside 09:14 to 15:45 only. Stop with the two buttons beside it. This button goes away when none is left.">🔄 Recalculate</button>
-<div class="ra-job"><span id="raJob"></span> <button id="raNew" style="display:none"></button></div></div><div class="ra-body" id="raBody">
+<button id="raAgain" class="rf-btn rf-idle" style="display:none" title="For the symbols that have only their best 5 saved: searches them again for up to 20 rows, real prices and estimates together. Estimates are scanned outside 09:14 to 15:45 only. Stop with the two buttons beside it. This button goes away when none is left.">Recalculate</button>
+<div class="ra-job"><span id="raJob"></span> <button id="raNew" class="rf-btn rf-idle" style="display:none"></button></div></div><div class="ra-body" id="raBody">
 <div id="raBook"><div class="ra-sec">📊 The ticked rows together <button id="raOpt" title="Searches every profitable row the list below shows (search box and filters apply, ticks do not) for the best sets, with at most ONE row of each symbol, and ticks the best all-round one">⚡ Optimize</button><button id="raFold"></button><button id="raJump">↓ Go to the list</button><small id="raBookInfo">Loading…</small></div>
 <div id="raOptNote" role="status" style="padding-bottom:6px"></div><div id="raOptBox"></div>
 <div id="raBookIn"><div class="bc-cap" id="raCap" style="display:none"></div><div id="raReport"></div></div></div>
@@ -472,7 +472,7 @@ ${window.BtSlipBox('raSlip')}
         bookBar();
         $('raScan').onclick = e => load({ action: data?.scan.running ? 'stop_scan' : 'scan', again: e.shiftKey });
         $('raAgain').onclick = () => {
-            if (data.in_market && data.short.real && data.short.est) window.showNotification(`Real prices start now. Press 🔄 again after 15:45 for the ${data.short.est} estimated symbols`, 'info');
+            if (data.in_market && data.short.real && data.short.est) window.showNotification(`Real prices start now. Press it again after 15:45 for the ${data.short.est} estimated symbols`, 'info');
             load({ action: 'recalc' });
         };
         $('raReal').onclick = () => load({ action: data?.real.running ? 'stop_real' : 'real' });

@@ -157,15 +157,8 @@
 }
 .wl-btn-primary:hover { color: #fff; opacity: .9; }
 
-/* The glyph spins while a refresh is in flight; the label must not, so the
-   animation is on the icon rather than the button. */
-.wl-refresh-icon { display: inline-block; }
+/* A load in flight (the icon itself is the shared rf-btn). */
 .wl-refreshing { opacity: .7; }
-.wl-refreshing .wl-refresh-icon { animation: wl-spin .8s linear infinite; }
-@keyframes wl-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-    .wl-refreshing .wl-refresh-icon { animation: none; }
-}
 
 .wl-asof {
     font-size: 11px;
@@ -241,8 +234,6 @@
     cursor: pointer;
 }
 .wl-tab-act:hover { opacity: 1; }
-/* The reload glyph spins while the account is being read. */
-.wl-tab-act.wl-spinning { animation: wl-spin .8s linear infinite; display: inline-block; }
 
 .wl-tab-add {
     padding: 5px 10px;

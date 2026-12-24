@@ -650,7 +650,7 @@ window.BtCache = window.BtCache || (function () {
     });
 
     // ── cfg.cache (🔎 All Find Best Params): each row's BACKTEST is kept in BtCache on its endpoint + full payload, so a
-    // row already backtested on these dates and numbers is read back instead of run; 🔄 Recalculate runs and overwrites.
+    // row already backtested on these dates and numbers is read back instead of run; Recalculate runs and overwrites.
     const payloadOf = (def, from, to) => ({ symbol: def.symbol, interval: def.interval,
         start_date: def.minStart && from < def.minStart ? def.minStart : from, end_date: to, ...def.build() });
     const cacheKey = (def, from, to) => `bt|v1|${def.ep}|${JSON.stringify(payloadOf(def, from, to))}`;
@@ -1004,7 +1004,7 @@ window.BtCache = window.BtCache || (function () {
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
                 <button type="button" id="${P}CapBtn" class="bc-run bc-run-alt" title="The money needed to run the ticked strategies live: the most premium ever open at once, plus the combined book's worst drawdown — and why">💰 Capital needed</button>
                 <button type="button" id="${P}Run" class="bc-run"${cfg.runTitle ? ` title="${esc(cfg.runTitle)}"` : ''}>${esc(cfg.runLabel || 'Run combined')}</button>
-                ${cfg.cache ? `<button type="button" id="${P}Recalc" class="bc-run bc-run-alt" title="BACKTEST every ticked row again, ignoring the cached results, and overwrite them — after new candles, changed RBI dates or an updated strategy">🔄 Recalculate</button>` : ''}
+                ${cfg.cache ? `<button type="button" id="${P}Recalc" class="bc-run bc-run-alt rf-btn" title="BACKTEST every ticked row again, ignoring the cached results, and overwrite them — after new candles, changed RBI dates or an updated strategy">Recalculate</button>` : ''}
               </div>
               <button class="bt-modal-close" id="${P}Close" type="button">✕</button>
             </div>

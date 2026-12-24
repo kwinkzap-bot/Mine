@@ -1186,10 +1186,7 @@
 
         $('opReload').addEventListener('click', () => {
             state.bookSig = state.signalSig = null;
-            loadConfig();
-            loadContract();
-            loadBook();
-            loadSignals();
+            rfSpin($('opReload'), Promise.all([loadConfig(), loadContract(), loadBook(), loadSignals()]));
         });
 
         renderPriceField();

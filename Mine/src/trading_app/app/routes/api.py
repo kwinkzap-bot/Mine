@@ -11644,7 +11644,7 @@ def _cr_parse(data: dict):
 
 
 def _cr_start(data: dict, worker, name: str, parse=None, background: bool = False,
-              one_at_a_time: bool = False):
+              one_at_a_time: bool = False, tail_days: int = 45):
     """Validate, check the logins, and start `worker(ctx, task)` on a thread.
     ctx carries the NIFTY 5-minute spot, the sessions and a cached
     frame_for(expiry, strike, right='CE'). `parse` reads the page's boxes
@@ -11710,7 +11710,7 @@ def _cr_start(data: dict, worker, name: str, parse=None, background: bool = Fals
         try:
             # A trade entered at the end of the range runs into the next month.
             today = datetime.now().date()
-            spot_end = min(end_dt + timedelta(days=45), today)
+            spot_end = min(end_dt + timedelta(days=tail_days), today)
             minutes = get_minute_history(fyers, _WCB_INDEX_TOKENS['NIFTY'], 'NIFTY',
                                          start_dt.isoformat(), spot_end.isoformat(),
                                          provider_tag=_provider_tag(fyers), retain=False)
@@ -12024,6 +12024,170 @@ def call_ratio_status(task_id):
     if task['status'] == 'error':
         return jsonify({'success': False, 'status': 'error', 'error': task.get('error', 'Unknown error')}), 500
     return jsonify({'success': True, 'status': 'complete', 'elapsed': elapsed, **task['payload']})
+
+
+# ── NIFTY Monthly Double Calendar backtest (📅, ⛏️ Mine) ────────────────────
+# First session of the month, 09:30: sell this month's 0.38-delta CE and 0.30-delta PE, buy next month's CE 100 above and
+# the same PE. The rule is Backtest/double_calendar_engine.py; it runs on _cr_start and is polled on the call ratio's status route.
+def _dc_parse(data: dict):
+    """The page's boxes → (start, end, params, lots, capital per lot), or raises ValueError."""
+    from trading_app.Backtest import double_calendar_engine as dce
+    start_dt = datetime.strptime(str(data.get('start_date') or ''), '%Y-%m-%d').date()
+    end_dt = datetime.strptime(str(data.get('end_date') or ''), '%Y-%m-%d').date()
+    if end_dt < start_dt:
+        raise ValueError('end_date is before start_date')
+    d = dce.DEFAULTS
+
+    def num(key, lo, hi, kind=float):
+        v = kind(float(data.get(key, d[key])))
+        if not lo <= v <= hi:
+            raise ValueError(f'{key} must be between {lo} and {hi}')
+        return v
+
+    def one_of(key, choices):
+        v = str(data.get(key) or d[key])
+        if v not in choices:
+            raise ValueError(f'{key} must be one of {", ".join(choices)}')
+        return v
+
+    def bar_time(key, name, lo, hi):        # on a 5-minute close: the bars are 5-minute
+        h, m = _os_hm(data.get(name), d[key])
+        return min(max((h, m // 5 * 5), lo), hi)
+    params = {
+        'entry_day': one_of('entry_day', dce.ENTRY_DAYS), 'check': one_of('check', dce.CHECKS),
+        'decay_action': one_of('decay_action', dce.DECAY_ACTIONS), 'on_breach': one_of('on_breach', dce.BREACH_ACTIONS),
+        'entry_hm': bar_time('entry_hm', 'entry_time', (9, 20), (15, 15)),
+        'exit_hm': bar_time('exit_hm', 'exit_time', (9, 20), (15, 25)),
+        'call_delta': num('call_delta', 0.05, 0.6), 'put_delta': num('put_delta', 0.05, 0.6),
+        'call_shift': num('call_shift', 0, 1000, int) // 100 * 100,
+        'partial_pct': num('partial_pct', 0, 100), 'partial_lots_pct': num('partial_lots_pct', 0, 95),
+        'target_pct': num('target_pct', 0, 100), 'stop_pct': num('stop_pct', 0, 100),
+        'decay_px': num('decay_px', 0, 200), 'roll_pts': num('roll_pts', 100, 1000, int) // 100 * 100,
+        'max_rolls': num('max_rolls', 0, 5, int),
+        'exit_sessions_before_expiry': num('exit_sessions_before_expiry', 0, 10, int),
+        'slippage': num('slippage', 0, 20),
+    }
+    lots = int(data.get('lots', 5) or 5)
+    if not 1 <= lots <= 27:
+        raise ValueError('lots must be between 1 and 27')
+    return start_dt, end_dt, params, lots, max(10000.0, float(data.get('capital_per_lot', 100000)))
+
+
+@api_bp.route('/backtest/double-calendar', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_double_calendar_backtest_api():
+    """Start a NIFTY monthly double calendar backtest; returns {'task_id'} to poll at /backtest/call-ratio/status/<task_id>.
+
+    Body: start_date, end_date; the keys of double_calendar_engine.DEFAULTS (entry_time / exit_time for the two *_hm);
+    lots (5); capital_per_lot (₹, 100000)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+
+    def worker(ctx, task):
+        from trading_app.Backtest import double_calendar_engine as dce
+        p, lots = ctx['params'], ctx['sets']
+        listed = p.get('listed_expiries', ())
+        entries = dce.entry_days(dce.full_sessions(ctx['spot5'], p['entry_hm']), ctx['start'], ctx['end'], p['entry_day'])
+        task['progress']['total'] = len(entries)
+
+        def one(entry):
+            near, far = dce.expiries_for(entry, ctx['sessions'], listed)
+
+            def frame_for(expiry, strike, right):
+                return ctx['frame_for'](expiry, strike, right, window=None if expiry == near else dce.far_window(near))
+            row = dce.trade_row(dce.run_trade(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'],
+                                              ctx['capital'], p),
+                                lots, ctx['lot_size'], ctx['capital'], _OS_BROKERAGE_PER_LEG / 2)
+            if row['status'] != 'skipped':
+                task['progress']['traded'] += 1
+            return row
+
+        rows = sorted(_cr_pool(entries, one, task), key=lambda r: r['date'])
+        summary = dce.summarise(rows)
+        summary.update({'months_scanned': len(entries), 'lots': lots, 'lot_size': ctx['lot_size'], 'capital': ctx['capital']})
+        logger.info('[DoubleCalendar] %s..%s: %d months, %d traded, %d skipped, %d contracts', ctx['start'], ctx['end'],
+                    len(entries), summary['total_trades'], summary['skipped_months'], task['progress']['contracts'])
+        task['payload'] = {'trades': rows, 'summary': summary}
+
+    # The bought month expires up to two months after the entry, and only the sessions say where a holiday moved it
+    return _cr_start(request.get_json(silent=True) or {}, worker, 'dc', parse=_dc_parse, tail_days=75)
+
+
+def _dc_sweep_budget() -> int:
+    """ICICI requests one double calendar Find Best Params may spend; the months it has no room for are left for the next
+    press, which reads these from disk."""
+    return 1000 if _cr_in_market() else 3500
+
+
+@api_bp.route('/backtest/double-calendar/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_double_calendar_optimise_api():
+    """Find Best Params for the double calendar: the backtest's own body, polled on the same status route.
+
+    Every STRUCTURE_GRID × EXIT_GRID combination on the page's times, lots, capital, slippage, part-booked lots, ₹ level and
+    roll. Months are taken newest first; when _dc_sweep_budget runs out the older ones are left (`priced_from`), so every
+    row is read on the same months."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+
+    def worker(ctx, task):
+        from concurrent.futures import ThreadPoolExecutor
+        from trading_app.Backtest import double_calendar_engine as dce
+        p, lots, per_order = ctx['params'], ctx['sets'], _OS_BROKERAGE_PER_LEG / 2
+        listed, budget = p.get('listed_expiries', ()), _dc_sweep_budget()
+        full = dce.full_sessions(ctx['spot5'], p['entry_hm'])
+        by_day: dict = {}
+        for rule in dce.ENTRY_DAYS:
+            for d in dce.entry_days(full, ctx['start'], ctx['end'], rule):
+                by_day.setdefault(d, []).append(rule)
+        task['progress']['total'] = len(by_day)
+
+        def one(entry):
+            ctx['check_stopped']()
+            if ctx['state']['breeze_requests'] >= budget:
+                return entry, None, None
+            near, far = dce.expiries_for(entry, ctx['sessions'], listed)
+
+            def frame_for(expiry, strike, right):
+                return ctx['frame_for'](expiry, strike, right, window=None if expiry == near else dce.far_window(near))
+
+            def pause():                    # the live algos run in this process: let them in between strikes
+                ctx['check_stopped']()
+                _time.sleep(0.005)
+            nets = dce.score_entry(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'], ctx['capital'], p,
+                                   per_order, pause)
+            mine = None
+            if p['entry_day'] in by_day[entry]:
+                row = dce.trade_row(dce.run_trade(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'],
+                                                  ctx['capital'], p), lots, ctx['lot_size'], ctx['capital'], per_order)
+                mine = row['pnl_rupees'] if row['status'] == 'traded' else float('nan')
+            task['progress']['done'] += 1
+            return entry, nets, mine
+
+        with ThreadPoolExecutor(max_workers=_cr_workers()) as pool:
+            got = [g for g in pool.map(one, sorted(by_day, reverse=True)) if g[1] is not None]
+        task['progress']['stage'] = 'scoring'
+        found = dce.board({d: {rule: nets for rule in by_day[d]} for d, nets, _ in got}, p,
+                          {d: mine for d, _, mine in got if mine is not None})
+        rows = found['rows']
+        task['payload'] = {
+            'results': rows, 'best': next((r for r in rows if not r.get('_current')), None), 'total': found['scored'],
+            'total_combos_tested': dce.sweep_size(), 'months': found['months'], 'min_trades': found['min_trades'],
+            'middle': found['middle'].isoformat() if found['middle'] else None,
+            'months_left': len({(d.year, d.month) for d in by_day} - {(d.year, d.month) for d, _, _ in got}),
+            'priced_from': min((d for d, _, _ in got), default=None) and min(d for d, _, _ in got).isoformat(),
+            'requests': ctx['state']['breeze_requests'], 'budget': budget,
+            'lots': lots, 'lot_size': ctx['lot_size'], 'capital': ctx['capital'], 'summary': {},
+        }
+        logger.info('[DoubleCalendarOptimise] %s..%s: %d of %d entry days, %d rows, %d requests', ctx['start'], ctx['end'],
+                    len(got), len(by_day), found['scored'], ctx['state']['breeze_requests'])
+
+    return _cr_start(request.get_json(silent=True) or {}, worker, 'dc-opt', parse=_dc_parse, background=True,
+                     one_at_a_time=True, tail_days=75)
 
 
 # Find Best Params grid for Weekly CPR Breakout. Only the target changes how a

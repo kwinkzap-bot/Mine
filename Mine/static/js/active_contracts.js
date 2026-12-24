@@ -60,7 +60,7 @@
 
         $('acRefreshBtn').addEventListener('click', () => {
             window._acLoaded = false;
-            fetchContracts();
+            rfSpin($('acRefreshBtn'), fetchContracts());
         });
 
         $('acClearBtn').addEventListener('click', () => {
@@ -87,7 +87,7 @@
         });
         if (_expiry) params.set('expiry', _expiry);
 
-        fetch('/api/active-contracts?' + params)
+        return fetch('/api/active-contracts?' + params)
             .then(r => r.json())
             .then(data => {
                 $('acLoading').classList.add('hidden');

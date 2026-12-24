@@ -258,10 +258,8 @@ async function initOrdersPage() {
     const refreshBtn = document.getElementById('ordersRefreshBtn');
     if (refreshBtn) {
         refreshBtn.addEventListener('click', async () => {
-            refreshBtn.style.opacity = '0.5';
             refreshBtn.disabled = true;
             await renderOrdersGrid();
-            refreshBtn.style.opacity = '';
             refreshBtn.disabled = false;
         });
     }

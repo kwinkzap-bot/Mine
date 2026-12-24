@@ -136,7 +136,7 @@
 
     // ── Loading ─────────────────────────────────────────────────────────────────────────────
     async function loadAll() {
-        $('bcRun').disabled = true; $('bcRun').textContent = 'Loading…';
+        $('bcRun').disabled = true;
         await Promise.all(DEFS.map(async d => {
             const st = state[d.id];
             st.status = 'loading'; st.msg = '';
@@ -148,7 +148,7 @@
             } catch (e) { st.status = 'error'; st.msg = e.message || String(e); }
         }));
         paintAccounts(); rebuild(); applyBasis();
-        $('bcRun').disabled = false; $('bcRun').textContent = 'Refresh';
+        $('bcRun').disabled = false;
         page = 0; paintStatus(); paintResults();
     }
 
@@ -170,7 +170,7 @@
                 <label>Book <select id="bcBook"><option value="all">Paper + Live</option><option value="paper">Paper only</option><option value="live">Live only</option></select></label>
                 <label>Account <select id="bcAcct"><option value="all">All accounts</option></select></label>
                 <label>P&amp;L <select id="bcBasis"><option value="net">Net of charges</option><option value="gross">Gross</option></select></label>
-                <button type="button" id="bcRun" class="bc-run">Refresh</button>
+                <button type="button" id="bcRun" class="bc-run rf-btn" title="Refresh" aria-label="Refresh"></button>
               </div>
               <button class="bt-modal-close" id="bcClose" type="button">✕</button>
             </div>

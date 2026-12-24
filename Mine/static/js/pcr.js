@@ -67,9 +67,7 @@ function pcrLoad() {
 function pcrRefresh() {
     if (!_pcrChart1 || !_pcrChart2 || !_pcrChart3) { pcrLoad(); return; }
     const symbol = document.getElementById('pcrSymbol')?.value || 'NIFTY';
-    const btn = document.getElementById('pcrRefreshBtn');
-    if (btn) btn.textContent = '↻ Loading…';
-    fetch('/api/pcr/history?symbol=' + encodeURIComponent(symbol))
+    return fetch('/api/pcr/history?symbol=' + encodeURIComponent(symbol))
         .then(r => r.json())
         .then(d => {
             if (!d.success) { console.warn('[PCR]', d.error); return; }
@@ -81,8 +79,7 @@ function pcrRefresh() {
             if (isMarketOpen()) _pcrTimer = setTimeout(pcrRefresh, 5000);
             if (typeof vegaRefresh === 'function') vegaRefresh();
         })
-        .catch(e => console.error('[PCR] fetch error', e))
-        .finally(() => { if (btn) btn.textContent = '↻ Refresh'; });
+        .catch(e => console.error('[PCR] fetch error', e));
 }
 
 // ── Theme helpers ──────────────────────────────────────────────────────────

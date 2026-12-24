@@ -37,7 +37,7 @@
         bar.className = 'tt-embed-bar';
         bar.innerHTML = `<span class="tt-embed-url">${comp.url}</span>
             <span class="tt-embed-acts">
-                <button class="tt-embed-btn" data-act="reload" title="Reload">↻</button>
+                <button class="tt-embed-btn rf-btn" data-act="reload" title="Refresh" aria-label="Refresh"></button>
                 <a class="tt-embed-btn" href="${comp.url}" target="_blank" title="Open full page">↗</a>
             </span>`;
 
@@ -51,7 +51,8 @@
         panel.body.appendChild(bar);
         panel.body.appendChild(frame);
 
-        bar.querySelector('[data-act="reload"]').addEventListener('click', () => {
+        bar.querySelector('[data-act="reload"]').addEventListener('click', e => {
+            rfSpin(e.currentTarget, new Promise(done => frame.addEventListener('load', done, { once: true })));
             frame.src = frame.src;
         });
     }

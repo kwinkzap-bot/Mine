@@ -40,6 +40,7 @@
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
+                <option value="double_calendar">📅 NIFTY Monthly Double Calendar (put calendar + call diagonal)</option>
                 <option value="cpr_stack">🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
                 <option value="renko_supertrend" selected>🧱 Renko SuperTrend (bricks from candle closes)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
@@ -2256,6 +2257,90 @@
                 </div>
             </div>
 
+            <!-- NIFTY Monthly Double Calendar: a put calendar + a call diagonal, one position a month. Rule: Backtest/double_calendar_engine.py -->
+            <div id="doubleCalendarParamsRow" class="form-row" style="display:none">
+                <div class="form-group">
+                    <label for="dcEntryDay" title="First session of the month, as in the video, or the session after the monthly expiry.">Entry Day</label>
+                    <select id="dcEntryDay"><option value="first_session" selected>First session of month</option><option value="after_expiry">Day after monthly expiry</option></select>
+                </div>
+                <div class="form-group">
+                    <label for="dcEntryTime" title="On a 5-minute close.">Entry Time</label>
+                    <input type="time" id="dcEntryTime" value="09:30" step="300">
+                </div>
+                <div class="form-group">
+                    <label for="dcCallDelta" title="This month's CE whose delta is nearest this is sold.">Sold Call Delta</label>
+                    <input type="number" id="dcCallDelta" value="0.38" min="0.05" max="0.6" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label for="dcPutDelta" title="This month's PE whose delta is nearest this is sold. The video says about the same as the call, but the put it sells is a 0.29 delta.">Sold Put Delta</label>
+                    <input type="number" id="dcPutDelta" value="0.30" min="0.05" max="0.6" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label for="dcCallShift" title="Next month's CE is bought this far above the sold CE. 0 = a plain double calendar.">Bought Call Above (pts)</label>
+                    <input type="number" id="dcCallShift" value="100" min="0" max="1000" step="100">
+                </div>
+                <div class="form-group">
+                    <label for="dcPartial" title="Profit as % of capital at which part of the lots is closed, once. 0 = off.">Part Book at %</label>
+                    <input type="number" id="dcPartial" value="4" min="0" step="0.5">
+                </div>
+                <div class="form-group">
+                    <label for="dcPartialLots" title="40% of 5 lots = 2 lots.">Part Book Lots %</label>
+                    <input type="number" id="dcPartialLots" value="40" min="0" max="95" step="10">
+                </div>
+                <div class="form-group">
+                    <label for="dcTarget" title="Everything is closed at this profit, as % of capital. 0 = off.">Target %</label>
+                    <input type="number" id="dcTarget" value="6" min="0" step="0.5">
+                </div>
+                <div class="form-group">
+                    <label for="dcStop" title="Everything is closed at this loss, as % of capital. The video gives no stop: 0 = off.">Stop %</label>
+                    <input type="number" id="dcStop" value="0" min="0" step="0.5">
+                </div>
+                <div class="form-group">
+                    <label for="dcDecay" title="A sold option at or under this premium has nothing left to earn while the bought one can still lose.">Sold Option Down To ₹</label>
+                    <input type="number" id="dcDecay" value="20" min="0" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="dcDecayAction" title="Roll: buy it back and sell a strike nearer the market; when no roll is left, or none is possible, that side is closed.">Then</label>
+                    <select id="dcDecayAction"><option value="roll" selected>Roll it nearer</option><option value="close">Close that side</option><option value="none">Do nothing</option></select>
+                </div>
+                <div class="form-group">
+                    <label for="dcRollPts" title="How much nearer the market the new sold strike is.">Roll by (pts)</label>
+                    <input type="number" id="dcRollPts" value="200" min="100" max="1000" step="100">
+                </div>
+                <div class="form-group">
+                    <label for="dcMaxRolls" title="">Max Rolls / Side</label>
+                    <input type="number" id="dcMaxRolls" value="1" min="0" max="5" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="dcBreach" title="NIFTY beyond either breakeven. The video shows no rule for it (its course has one): getting out is this backtest's own choice.">Breakeven Crossed</label>
+                    <select id="dcBreach"><option value="exit" selected>Exit</option><option value="hold">Hold</option></select>
+                </div>
+                <div class="form-group">
+                    <label for="dcCheck" title="Once a day at the entry time, as the video steps, or on every 5-minute close.">Rules Read</label>
+                    <select id="dcCheck"><option value="daily" selected>Once a day</option><option value="5m">Every 5 minutes</option></select>
+                </div>
+                <div class="form-group">
+                    <label for="dcExitBefore" title="0 = on the sold month's expiry day, at Exit Time.">Exit Sessions Before Expiry</label>
+                    <input type="number" id="dcExitBefore" value="0" min="0" max="10" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="dcExitTime" title="">Exit Time</label>
+                    <input type="time" id="dcExitTime" value="15:15" step="300">
+                </div>
+                <div class="form-group">
+                    <label for="dcLots" title="Lots of each of the four legs.">Lots</label>
+                    <input type="number" id="dcLots" value="5" min="1" max="27" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="dcCapital" title="Every % is on this × lots. The video allots ₹5 L to 5 lots; its simulator shows ₹4.2 L of margin. There is no historical margin data.">Capital ₹ / Lot</label>
+                    <input type="number" id="dcCapital" value="100000" min="10000" step="5000">
+                </div>
+                <div class="form-group">
+                    <label for="dcSlippage" title="Taken off every fill: 4 to enter, 4 to leave, 4 for a part booking, 2 a roll.">Slippage (pts / fill)</label>
+                    <input type="number" id="dcSlippage" value="0" min="0" max="20" step="0.25">
+                </div>
+            </div>
+
             <!-- NIFTY Monthly Call Ratio ("No-Brainer") — last Friday of the month,
                  buy 1 CE / sell 2 CE / buy 1 far CE of next month's expiry, held to
                  +2.5 % / −3 % of the capital. See Backtest/call_ratio_engine.py. -->
@@ -2689,7 +2774,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">⚡ Swing Momentum Optimisation Results</h4>
-                        <button id="smRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="smRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="smOptMeta"></small>
                 </div>
@@ -2704,7 +2789,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">⚡ EMA Confluence Breakout Parameter Optimisation Results</h4>
-                        <button id="emaRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="emaRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="emaOptMeta"></small>
                 </div>
@@ -2719,7 +2804,7 @@
                 <div class="opt-header" data-collapse="#scOptGrids">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">⚡ Candle Breakout Best Params</h4>
-                        <button id="scRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="scRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="scOptMeta"></small>
                 </div>
@@ -2734,7 +2819,7 @@
                 <div class="opt-header" data-collapse="#obOptGrid">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">⚡ Option Breakout Best Params</h4>
-                        <button id="obRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="obRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="obOptMeta"></small>
                 </div>
@@ -2747,7 +2832,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">⚡ 30-Min Fakeout Best Params</h4>
-                        <button id="tmfRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="tmfRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="tmfOptMeta"></small>
                 </div>
@@ -2771,7 +2856,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 id="tstOptTitle" style="margin:0;">🟢 3 SuperTrend Touch Best Params</h4>
-                        <button id="tstRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="tstRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                         <label style="font-size:12px;display:flex;align-items:center;gap:4px;" title="Low DD + max profit = the lower of a row's net and low-drawdown percentiles: high only when it is near the top on BOTH. ★ = no other row earns more with the same or less drawdown.">Rank by
                             <select id="tstOptRank" style="font-size:12px;padding:2px 4px;">
                                 <option value="net">Max profit (Net ₹)</option>
@@ -2794,7 +2879,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">🧱 CPR Stack Reversal Best Params</h4>
-                        <button id="csRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                        <button id="csRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
                     </div>
                     <small id="csOptMeta"></small>
                 </div>
@@ -2807,7 +2892,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 id="rsOptTitle" style="margin:0;">🧱 Renko SuperTrend Best Params</h4>
-                        <button id="rsRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                        <button id="rsRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
                     </div>
                     <small id="rsOptMeta"></small>
                 </div>
@@ -2819,7 +2904,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">📊 RSI VWAP Logic Best Params</h4>
-                        <button id="rvRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                        <button id="rvRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
                     </div>
                     <small id="rvOptMeta"></small>
                 </div>
@@ -2831,7 +2916,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">🧮 Index Contribution Top 5 Best Params</h4>
-                        <button id="ictRecalcOptBtn" class="btn-recalculate">↻ Recalculate</button>
+                        <button id="ictRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
                         <span style="position:relative;display:inline-block;">
                             <button id="ictColsBtn" type="button" class="btn-recalculate" title="Show / hide columns (remembered in this browser)">☰ Columns</button>
                             <div id="ictColsMenu" style="display:none;position:absolute;z-index:50;top:110%;left:0;background:var(--card-bg,#fff);border:1px solid var(--border-color,#d0d7de);border-radius:8px;padding:8px 10px;box-shadow:0 6px 20px rgba(0,0,0,.15);max-height:360px;overflow:auto;"></div>
@@ -2848,7 +2933,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">📐 Weekly CPR Breakout Best Params</h4>
-                        <button id="wcbRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="wcbRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="wcbOptMeta"></small>
                 </div>
@@ -2861,7 +2946,7 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 id="osOptTitle" style="margin:0;">⚖️ NIFTY Monthly ATM Straddle Best Params</h4>
-                        <button id="osRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="osRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="osOptMeta"></small>
                 </div>
@@ -2875,12 +2960,26 @@
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <h4 style="margin:0;">🧠 NIFTY Monthly Call Ratio Best Params</h4>
-                        <button id="crRecalcOptBtn" class="btn-recalculate" style="display:none;">↻ Recalculate</button>
+                        <button id="crRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
                     </div>
                     <small id="crOptMeta"></small>
                 </div>
                 <div class="opt-table-wrap">
                     <div id="crOptGrid"></div>
+                </div>
+            </div>
+
+            <!-- NIFTY Monthly Double Calendar Find Best Params (double_calendar_engine.STRUCTURE_GRID × EXIT_GRID) -->
+            <div id="doubleCalendarOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">🧠 NIFTY Monthly Double Calendar Best Params</h4>
+                        <button id="dcRecalcOptBtn" class="btn-recalculate rf-btn" style="display:none;">Recalculate</button>
+                    </div>
+                    <small id="dcOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="dcOptGrid"></div>
                 </div>
             </div>
 
@@ -3002,6 +3101,8 @@
                 <div class="results-section">
                     <div class="results-row results-row-6" id="crStats"></div>
                     <div style="margin-top:8px;"><div id="crGrid"></div></div>
+                    <!-- Double Calendar only: every leg's fills, month by month -->
+                    <div id="dcFillsBox" style="display:none;margin-top:14px;"><h4 style="margin:0 0 6px;">Every leg</h4><div id="dcFillsGrid"></div></div>
                 </div>
             </div>
 

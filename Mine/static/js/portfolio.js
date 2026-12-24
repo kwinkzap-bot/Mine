@@ -184,7 +184,7 @@
         if (!silent) setLoading(true);
         if (flash) {
             const btn = $('pfRefreshBtn');
-            if (btn) { btn.style.opacity = '0.4'; btn.disabled = true; }
+            if (btn) { btn.disabled = true; }
         }
         try {
             const res = await fetch(`/api/portfolio/all?broker_id=${encodeURIComponent(_activeBroker)}`);
@@ -199,7 +199,7 @@
             if (!silent) setLoading(false);
             if (flash) {
                 const btn = $('pfRefreshBtn');
-                if (btn) { btn.style.opacity = ''; btn.disabled = false; }
+                if (btn) { btn.disabled = false; }
             }
         }
     }

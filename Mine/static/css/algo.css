@@ -271,7 +271,6 @@ body.ocean-theme .sm-gl-overlay {
     border-color: var(--ag-text-3);
 }
 .sm-refresh-all-btn:disabled { cursor: default; opacity: .7; }
-.sm-refresh-all-btn.sm-refreshing { animation: sm-spin .8s linear infinite; }
 @keyframes sm-spin { to { transform: rotate(360deg); } }
 
 /* ── Lock toggle for the per-card destructive actions ── */

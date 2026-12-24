@@ -15,7 +15,7 @@
  * Params is saved as it finishes in this browser (window.BtCache, IndexedDB) on its endpoint + the whole body it posted
  * (index, dates, lots, the strategy's boxes), with the rows that carry a book; hand-set ticks beside it; the popup's own
  * boxes in localStorage. Opening the popup, or changing a box, shows what is cached for those inputs at once; ⚡ Find Best
- * Params runs only what is missing; 🔄 Recalculate runs everything ticked again and overwrites. The Combined popup keeps
+ * Params runs only what is missing; Recalculate runs everything ticked again and overwrites. The Combined popup keeps
  * each row's BACKTEST the same way (cfg.cache). The server's boards are the same for the same body until candles, RBI
  * dates or engine code change — that is what 🔄 is for.
  *
@@ -143,7 +143,7 @@
                 boards: boardsOf(g, data, job.sub).map(({ name, dir, tf, swept, rows }) => ({ name, dir, tf, swept, rows })),
                 start_date: data.start_date, elapsed: data.elapsed || Math.round((Date.now() - t0) / 1000),
                 note: data.option_error ? `option pricing unavailable: ${data.option_error}`
-                    : left ? `${left.toLocaleString('en-IN')} trades had no option candles yet — 🔄 Recalculate carries on` : '',
+                    : left ? `${left.toLocaleString('en-IN')} trades had no option candles yet — Recalculate carries on` : '',
             };
             job.ticks = {};
             show(job, rec, Date.now(), false);
@@ -329,7 +329,7 @@
             prefix: 'bcf' + combinedN, defs, title: 'Combined — All Find Best Params', basis: 'net', from, to,
             lazy: true, grouped: true, compact: true, cache: true, minReturn: 2.5, runLabel: '▶ Backtest all rows',
             runTitle: 'BACKTEST every ticked row on these dates, each with its own index, timeframe and numbers — a row already backtested on them is read from the cache (the others open with the trades their Find Best Params board priced)',
-            subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ✅ Success: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows runs each as BACKTEST (kept in this browser; 🔄 Recalculate runs them again). ₹ = premium points × lots × lot size.',
+            subtitle: 'The best rows of every Find Best Params board (🎓 Simple Trader 1-7 and ✅ Success: ST Touch Break, Hull Suite, 3 SuperTrend Touch, ALL Indicators × NIFTY, BANKNIFTY, SENSEX). Each row opens with the trades its board priced on the option; ▶ Backtest all rows runs each as BACKTEST (kept in this browser; Recalculate runs them again). ₹ = premium points × lots × lot size.',
             csvName: 'combined_all_find_best_params.csv',
         });
         combined.open();
@@ -356,7 +356,7 @@
                 <label title="How many of each board's best rows to list (a board = one direction / timeframe of one group on one index)">Rows / board
                   <select id="bafTop"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option><option value="all">All</option></select></label>
                 <button type="button" id="bafFind" class="bc-run" title="Run each ticked strategy's Find Best Params on each ticked index, one after another — those already cached for these dates and settings are not run again">⚡ Find Best Params</button>
-                <button type="button" id="bafRecalc" class="bc-run bc-run-alt" title="Run every ticked Find Best Params again, ignoring the cache, and overwrite it as each finishes — after new candles, changed RBI dates or an updated strategy">🔄 Recalculate</button>
+                <button type="button" id="bafRecalc" class="bc-run bc-run-alt rf-btn" title="Run every ticked Find Best Params again, ignoring the cache, and overwrite it as each finishes — after new candles, changed RBI dates or an updated strategy">Recalculate</button>
                 <button type="button" id="bafRun" class="bc-run bc-run-alt" disabled title="Open the ticked rows in one Combined popup and BACKTEST each of them again">▶ Backtest rows</button>
                 <button type="button" id="bafOpt" class="bc-run bc-run-alt" disabled title="Open the ticked rows in one Combined popup and search the combinations that merge best (best 5 of each pick)">⚡ Optimize</button>
               </div>
@@ -432,7 +432,7 @@
         return out;
     }
 
-    // force = 🔄 Recalculate: every ticked sweep is run; otherwise only those with nothing cached.
+    // force = Recalculate: every ticked sweep is run; otherwise only those with nothing cached.
     async function findAll(force) {
         if (running) { cancelled = true; $('bafFind').textContent = 'Stopping…'; return; }
         const list = selectedJobs();
@@ -466,7 +466,7 @@
         running = false;
         lock(false);
         const done = jobs.filter(j => j.status === 'done').length;
-        $('bafNote').innerHTML = !todo.length ? `All ${done} Find Best Params are from the cache · ${rows.length} rows listed (${picked.size} ticked). 🔄 Recalculate runs them again.`
+        $('bafNote').innerHTML = !todo.length ? `All ${done} Find Best Params are from the cache · ${rows.length} rows listed (${picked.size} ticked). Recalculate runs them again.`
             : cancelled ? `Stopped — ${ran} of ${todo.length} run; ${done} of ${jobs.length} on show (the rest of what was cached is unchanged).`
             : `${done} of ${jobs.length} Find Best Params finished · ${rows.length} rows listed (${picked.size} ticked — rows that lost money are listed unticked). ▶ Backtest rows runs the ticked rows as BACKTEST (cached ones are read back); ⚡ Optimize finds the set that merges best.`;
         paintJobs(); paintRows();

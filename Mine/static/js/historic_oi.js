@@ -143,7 +143,7 @@ function _hoiRenderAll(records) {
                   cellClass: (_, r) => !hasOHLC(r) ? 'hoi-flat' : Number(r.close) >= Number(r.open) ? 'hoi-up' : 'hoi-down',
                   format: (_, r) => !hasOHLC(r) ? '—' : Number(r.close) >= Number(r.open) ? '▲' : '▼' },
                 { label: '', align: 'center', render: (_, r) => {
-                    const refresh = `<button class="hoi-refresh-btn" title="Refresh this row from all sources (OI, OHLC, Fut OI, FII)" onclick="refreshHistoricOI('${r.date}','${r.symbol}',this)">&#x21bb;</button>`;
+                    const refresh = `<button class="hoi-refresh-btn rf-btn" aria-label="Refresh" title="Refresh this row from all sources (OI, OHLC, Fut OI, FII)" onclick="refreshHistoricOI('${r.date}','${r.symbol}',this)"></button>`;
                     const del = r.date === _today
                         ? `<button class="hoi-del-btn" title="Delete" onclick="deleteHistoricOI('${r.date}','${r.symbol}')">&#x2715;</button>`
                         : '';
@@ -306,13 +306,13 @@ function hoiFetchLatest() {
     const btn = document.getElementById('hoiFetchLatestBtn');
     const status = document.getElementById('hoiStatus');
     btn.disabled = true;
-    btn.textContent = '⏳ Fetching…';
+    btn.textContent = 'Fetching…';
     status.textContent = '';
     fetch('/api/oi-historic/record', { method: 'POST' })
         .then(r => r.json())
         .then(d => {
             btn.disabled = false;
-            btn.textContent = '⟳ Fetch Latest';
+            btn.textContent = 'Fetch Latest';
             if (d.success) {
                 _hoiRenderAll(d.records);
                 _hoiUpdateLiveBadge();
@@ -325,7 +325,7 @@ function hoiFetchLatest() {
         })
         .catch(() => {
             btn.disabled = false;
-            btn.textContent = '⟳ Fetch Latest';
+            btn.textContent = 'Fetch Latest';
             status.textContent = '❌ Network error';
         });
 }
@@ -343,7 +343,6 @@ function deleteHistoricOI(date, symbol) {
 function refreshHistoricOI(date, symbol, btn) {
     const status = document.getElementById('hoiStatus');
     btn.disabled = true;
-    btn.innerHTML = '⏳';
     status.textContent = `Refreshing ${symbol} ${date}…`;
     fetch('/api/oi-historic/refresh', {
         method: 'POST',
@@ -357,13 +356,11 @@ function refreshHistoricOI(date, symbol, btn) {
             status.textContent = `✅ Refreshed ${symbol} ${date}`;
         } else {
             btn.disabled = false;
-            btn.innerHTML = '↻';
             status.textContent = '❌ ' + (d.error || 'Refresh failed');
         }
     })
     .catch(() => {
         btn.disabled = false;
-        btn.innerHTML = '↻';
         status.textContent = '❌ Network error';
     });
 }

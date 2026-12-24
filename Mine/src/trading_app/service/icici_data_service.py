@@ -344,8 +344,19 @@ _BREEZE_BAR_SECONDS = {'1second': 1, '1minute': 60, '5minute': 300,
 # 1second is absent on purpose: it is windowed inside the day instead.
 _CHUNK_DAYS = {'1minute': 2, '5minute': 10, '30minute': 60, '1day': 500}
 # historical_option_range's own windows: 17 calendar days hold at most 13
-# sessions = 975 five-minute bars, inside _BREEZE_MAX_ROWS.
+# sessions = 975 five-minute bars, inside _BREEZE_MAX_ROWS — before the few bars Breeze adds
+# outside 09:15-15:29, which push a 13-session chunk over it and lose its FIRST morning
+# (2026-12-01 09:15-10:25 of every December contract): _lost_morning finds those.
 _RANGE_CHUNK_DAYS = {'5minute': 17}
+_FULL_CHUNK_BARS = 950
+
+
+def _lost_morning(part: List[Dict[str, Any]]) -> Optional[dt_date]:
+    """The first session of a chunk so full that Breeze's row cap cut its opening bars, else None."""
+    if len(part) < _FULL_CHUNK_BARS:
+        return None
+    first = min(c['date'] for c in part)
+    return first.date() if (first.hour, first.minute) > _SESSION_OPEN else None
 # An expired contract's empty Breeze answer is cached only once the contract
 # is this many days past expiry (historical_option_minutes).
 _EMPTY_SETTLE_DAYS = 3
@@ -1041,10 +1052,11 @@ class IciciDataServiceAdapter:
                   f"{'call' if str(option_type).upper() in ('CE', 'CALL') else 'put'}")
         ckey = f"{symbol}:{interval}:r:{from_day.isoformat()}:{to_day.isoformat()}"
         cached = _slice_cache_get(ckey)
-        if cached is not None:
-            _HIST_ERROR.msg = None
-            return cached
         step = _RANGE_CHUNK_DAYS.get(interval)
+        if cached is not None:
+            if step is None or len(cached) < _FULL_CHUNK_BARS:
+                _HIST_ERROR.msg = None
+                return cached
         if step is None:
             # Only the 5-minute window is sized here; anything else keeps the
             # shared chunking (and its in-memory chunk cache).
@@ -1076,20 +1088,49 @@ class IciciDataServiceAdapter:
         raw: List[Dict[str, Any]] = []
         failed = False
         today = datetime.now(IST).date()
+
+        def ask(start: dt_date, end: dt_date) -> Tuple[List[Dict[str, Any]], bool]:
+            if before_request is not None:
+                before_request()
+            _HIST_ERROR.empty_answer = False
+            got = self._history_chunk(info, interval, start, end)
+            return got, bool(got) or bool(getattr(_HIST_ERROR, 'empty_answer', False))
+
+        def whole(part: List[Dict[str, Any]], start: dt_date) -> Tuple[List[Dict[str, Any]], bool]:
+            """`part` with its lost morning put back: asked for once, then kept under its own key
+            (the cache never overwrites an entry, so a range saved with the hole keeps it)."""
+            day = _lost_morning(part)
+            if day is None:
+                return part, True
+            key = f"{symbol}:{interval}:am:{start.isoformat()}:{day.isoformat()}"
+            got, ok = _slice_cache_get(key), True
+            if got is None:
+                got, ok = ask(day, day)
+                if ok and day < today:
+                    _slice_cache_put(key, got)
+            return sorted({c['date']: c for c in [*part, *got]}.values(), key=lambda c: c['date']), ok
+
+        if cached is not None:
+            grid: Dict[int, List[Dict[str, Any]]] = {}
+            for c in cached:
+                grid.setdefault((_as_date(c['date']) - from_day).days // step, []).append(c)
+            parts = [whole(grid[n], from_day + timedelta(days=n * step)) for n in sorted(grid)]
+            if all(ok for _, ok in parts):
+                _HIST_ERROR.msg = None
+            return [c for part, _ in parts for c in part]
         cursor = from_day
         while cursor <= to_day:
             chunk_end = min(cursor + timedelta(days=step - 1), to_day)
             chunk_key = f"{symbol}:{interval}:rc:{cursor.isoformat()}:{chunk_end.isoformat()}"
             part = _slice_cache_get(chunk_key)
             if part is None:
-                if before_request is not None:
-                    before_request()
-                _HIST_ERROR.empty_answer = False
-                part = self._history_chunk(info, interval, cursor, chunk_end)
-                if not part and not getattr(_HIST_ERROR, 'empty_answer', False):
+                part, ok = ask(cursor, chunk_end)
+                if not ok:
                     failed = True
                 elif chunk_end < today <= to_day:
                     _slice_cache_put(chunk_key, part)
+            part, ok = whole(part, cursor)
+            failed = failed or not ok
             raw.extend(part)
             cursor = chunk_end + timedelta(days=1)
         deduped = {c['date']: c for c in raw}

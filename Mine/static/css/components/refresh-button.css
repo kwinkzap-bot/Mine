@@ -1,0 +1,51 @@
+/* The one refresh icon. Put class "rf-btn" on a button and leave the arrow out of its text:
+     <button class="ag-btn rf-btn" title="Refresh" aria-label="Refresh"></button>     icon only
+     <button class="ag-btn rf-btn">Recalculate</button>                               icon + label
+   It is drawn by ::before, so a script may change the button's text without losing it, and it takes the text's colour.
+   While the button is disabled, or carries .rf-busy (rfSpin in js/components/refresh-button.js), the arrow becomes a
+   turning ring. "rf-idle" = this button is also disabled for other reasons: ring only on .rf-busy. */
+.rf-btn {
+    --rf-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5'/%3E%3Cpath d='M20.5 3v5.5H15'/%3E%3C/svg%3E");
+    --rf-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9' opacity='.25'/%3E%3Cpath d='M12 3a9 9 0 0 1 9 9'/%3E%3C/svg%3E");
+}
+.rf-btn::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    vertical-align: -2.5px;
+    background: currentColor;
+    -webkit-mask: var(--rf-arrow) center / contain no-repeat;
+    mask: var(--rf-arrow) center / contain no-repeat;
+    transition: transform .3s ease;
+}
+.rf-btn:not(:empty)::before { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1.5px; }
+.rf-btn:hover::before { transform: rotate(60deg); }
+
+/* Pages fade a disabled button to 35-60 %, which hides the ring; loading is not "unavailable". */
+.rf-btn.rf-busy, .rf-btn:disabled:not(.rf-idle) { cursor: progress; opacity: .9 !important; }
+.rf-btn.rf-busy::before, .rf-btn.wl-refreshing::before, .rf-btn.refreshing::before, .rf-btn:disabled:not(.rf-idle)::before {
+    -webkit-mask-image: var(--rf-ring);
+    mask-image: var(--rf-ring);
+    transition: none;
+    animation: rf-spin .75s linear infinite;
+}
+@keyframes rf-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* The Scanner's scan buttons keep their own picture; while they scan it gives way to the same ring. */
+.refresh-btn.loading .refresh-icon {
+    width: 12px;
+    height: 12px;
+    font-size: 0;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: rf-spin .75s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rf-btn::before { transition: none; }
+    .rf-btn.rf-busy::before, .rf-btn.wl-refreshing::before, .rf-btn.refreshing::before,
+    .rf-btn:disabled:not(.rf-idle)::before, .refresh-btn.loading .refresh-icon { animation-duration: 2.5s; }
+}

@@ -3364,5 +3364,71 @@
   "pnl": -2227.5,
   "charges": 103.0,
   "net": -2330.5
+ },
+ {
+  "id": "2-bb0426be79-20261217101513",
+  "sid": "2-bb0426be79",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 368,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "TMPV",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <2 \u00b7 both \u00b7 ST 10/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 255.0,
+  "expiry": "2026-12-29",
+  "tsym": "TMPV26DEC255PE",
+  "contracts": [
+   "TMPV26DEC255PE"
+  ],
+  "rolls": 0,
+  "lot_size": 1600,
+  "signal_candle": "2026-12-17 09:15",
+  "entry_time": "2026-12-17 10:15:13",
+  "exit_time": "2026-12-24 11:15:07",
+  "result": "ST stop",
+  "index_entry": 253.35,
+  "index_exit": 252.7,
+  "sl": 263.76,
+  "target": 222.12,
+  "entry_premium": 6.25,
+  "exit_premium": 3.95,
+  "gap_pct": 1.61,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1600,
+    "entry": 6.25,
+    "exit": 3.95,
+    "entry_time": "2026-12-17 10:15:14",
+    "exit_time": "2026-12-24 11:15:13",
+    "pnl": -3680.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 10:15:14",
+      "tsym": "TMPV26DEC255PE",
+      "action": "BUY",
+      "qty": 1600,
+      "price": 6.25
+     },
+     {
+      "t": "2026-12-24 11:15:13",
+      "tsym": "TMPV26DEC255PE",
+      "action": "SELL",
+      "qty": 1600,
+      "price": 3.95
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3680.0,
+  "charges": 103.0,
+  "net": -3783.0
  }
 ]

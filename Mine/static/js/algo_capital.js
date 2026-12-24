@@ -128,7 +128,7 @@
               </div>
               ${failed.length ? `<div class="bc-warn">${strategies(failed.length)} failed and ${failed.length === 1 ? 'is' : 'are'} not in this figure, so the real need is higher: ${[...new Set(failed.map(ctx.msg))].map(m =>
                   `${esc(failed.filter(id => ctx.msg(id) === m).map(id => of.get(id).r.name).join(', '))} (${esc(m || 'no reason given')})`).join('; ')}</div>` : ''}
-              ${bad.length ? `<div class="bc-warn">${strategies(bad.length)} ran without option prices, so the premium is missing and the figure is too low. Log in to ICICI and press 🔄 Recalculate.</div>` : ''}
+              ${bad.length ? `<div class="bc-warn">${strategies(bad.length)} ran without option prices, so the premium is missing and the figure is too low. Log in to ICICI and press Recalculate.</div>` : ''}
               ${accts.length > 1 ? `<div class="bc-scroll"><table class="bc-tbl acap-tbl"><thead><tr><th>Account</th><th class="r">Strategies</th><th class="r">① Premium at once</th><th class="r">② Drawdown</th><th class="r">Capital needed</th><th class="r">Profit a year</th><th class="r">Return a year</th></tr></thead>
                 <tbody>${accts.map(a => `<tr><td><b>${esc(a.name)}</b>${a.i ? '' : ' <span class="acap-dim">1 lot each</span>'}</td><td class="r">${a.n}</td><td class="r">${inr(a.peak)}</td><td class="r">${inr(a.dd)}</td><td class="r"><b>${inr(a.cap)}</b></td>${yearCells(a, ctx.from, ctx.to)}</tr>`).join('')}</tbody></table></div>` : ''}`;
         }

@@ -27,7 +27,7 @@ const _strNum = v => v == null ? '—' : Number(v).toLocaleString('en-IN', { max
 
 function _strFetchStatus() {
     _strClearTimers();
-    fetch('/api/algo/straddle/status')
+    return fetch('/api/algo/straddle/status')
         .then(r => r.json())
         .then(d => { if (d.success) _strRender(d); })
         .catch(() => {})

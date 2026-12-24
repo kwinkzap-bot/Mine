@@ -153,7 +153,7 @@
             <span class="ag-card-title">Today</span>
             <span id="{{ p }}Spot" class="agx-spot"></span>
             <span class="ag-card-hdr-actions" style="margin-left:auto">
-                <button class="ag-btn ag-btn-strikes" onclick="_stbbFetchStatus('{{ key }}')">↻ Refresh</button>
+                <button class="ag-btn ag-btn-strikes rf-btn" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, _stbbFetchStatus('{{ key }}'))"></button>
             </span>
         </div>
         <div class="ag-card-body">

@@ -41,22 +41,6 @@
     border-color: var(--pf-accent);
 }
 
-/* The glyph spins while a refresh is in flight — the label must not, so the
-   animation is on the icon rather than the button. */
-.oix-refresh-icon {
-    display: inline-block;
-}
-.oix-refreshing { opacity: .7; }
-.oix-refreshing .oix-refresh-icon {
-    animation: oix-spin 0.8s linear infinite;
-}
-@keyframes oix-spin {
-    to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .oix-refreshing .oix-refresh-icon { animation: none; }
-}
-
 .oix-asof {
     font-size: 11px;
     color: var(--pf-text-3);

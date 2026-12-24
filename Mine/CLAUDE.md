@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 732 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 748 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -91,6 +91,8 @@ touches it, the public API moved.** Regenerate only deliberately, with
 
 Use these before writing another copy:
 
+* **Refresh buttons (2026-12-24)**: class `rf-btn` (`static/css/components/refresh-button.css` + `.js`, loaded by base.html) draws the one arrow and turns it into the
+  loading ring while the button is disabled or `rfSpin(btn, promise)` runs. Empty button = icon only (give it `title` + `aria-label`); never type ↻ in the text. `rf-idle` = also disabled for other reasons.
 * `app/routes/api.py`, before `_sbr_opt_tasks`: `_sbr_route`, `_sbr_form`, `_sbr_read`, `_sbr_price_legs`, `_sbr_reply` … the one path
   behind the 12 ST + BB + RSI-style backtest routes; a new one of that family is a form, an engine and a reply. `_start_strategy_sweep` is the
   same for a Find Best Params that runs one `optimise` + `verify_on_option` module (Hilega Milega, MA + HTF, Hull Suite).
@@ -1725,6 +1727,39 @@ with the 3 SuperTrend option columns (`summary.timeframe` + `pnl_basis 'option'`
   price. Old and new payloads of the sweep and both backtests were equal on OIL (cached options).
 
 Tests: `tests/test_cpr_stack_engine.py`.
+
+## 📅 NIFTY Monthly Double Calendar backtest (`double_calendar`, ⛏️ Mine, 2026-12-24)
+
+From The Option School's video (youtube FHXnbL04CJc, one trade on a simulator, 1-19 Oct 2026). `Backtest/double_calendar_engine.py` (pure; the rule
+and every reading are in its docstring), route `POST /api/backtest/double-calendar` (+1, inventory 747; runs on `_cr_start`, polled on
+`/backtest/call-ratio/status/<id>`), params row `#doubleCalendarParamsRow` (`dc*` ids), JS `runDoubleCalendar`, results in the Call Ratio's panel plus
+every leg. **Backtest only.** ₹50 an order, lot 65 throughout.
+
+* **Rule**: first session of the month 09:30: SELL this month's 0.38-delta CE + 0.30-delta PE, BUY next month's CE 100 above + the same PE. +4 % of
+  capital → book 2 of 5 lots; +6 % → out; a sold option at ≤ ₹20 → rolled 200 nearer, once a side, then that side closed. Capital ₹1 L a lot, his figure.
+* **Not his rule**: getting out when a breakeven is crossed (`on_breach`). He keeps his to the paid course and names no stop. Not built: the weekly hedges he
+  mentions, any VIX filter (he gives no number).
+* **Checked on his month** (fixture of real bars): same strikes, breakevens 21,984 / 23,242 (his 21,984 / 23,244), part booked 12 Oct 09:30, target 19 Oct
+  09:30, ₹30,361 before charges (his ₹30,371).
+* **It does not earn over the years** (2019-01 → 2026-12, 5 lots on ₹5 L, after ₹50 an order, no slippage; 88 closed trades, 7 months skipped because ICICI has no
+  price for the bought contract at the entry). His settings, read once a day: 46.6 % win, PF 0.89, **−₹1.15 L**, DD ₹2.76 L, worst −₹98 k (April 2025). His October was one of 19
+  target months. Read every 5 minutes: 42 %, PF 1.14, +₹97 k, DD ₹1.63 L, and **zero** with 0.5 point of slippage a leg. Closing the ₹20 side instead of rolling it: PF 1.05,
+  +₹40 k. A 4 % stop, no part booking, leaving the ₹20 option alone: PF 0.88-0.98. 51 of 88 trades end on a crossed breakeven, so that rule (mine) decides
+  much of it; holding through was only part-priced and is not quoted. The upside swap he hints at (bought CE back to the sold strike) was tried and dropped: it
+  moved the breakeven by almost nothing.
+* **⚡ Find Best Params (same day)**: `POST /api/backtest/double-calendar/optimise` (+1, inventory 748), same status route, panel `#doubleCalendarOptimisePanel`, JS
+  `runDcOptimise`. 34,992 settings: `STRUCTURE_GRID` (entry day, both deltas, how far above the bought CE) × `EXIT_GRID` (read daily / 5 min, breakeven, ₹20 option, exit days before, stop,
+  part, target); everything else is the page's. `score_entry` shares each stretch between two changes (`_State`) but changes the position through `_manage`, the
+  backtest's own code, so a row = BACKTEST (tests, and 2,146 real figures compared, none different); ~0.2 s an entry day. Best 100 by Score + 50 by net, settings that book the same trades as one row,
+  ★ Page = the form; a row needs 80 % of the months. Months are read newest first and stop at `_dc_sweep_budget` ICICI requests (1,000 in market hours, 3,500
+  after; ~30 an entry day the first time, none after), then the board says how many months are left: ↻ goes further back. All of 2019-26 takes more than one press.
+* **Its best rows did not hold** (the video's strikes, 648 exits, 2019-26 on saved prices): the 20 best of 2019-22 had a median +₹2.98 L there and **−₹65 k in 2023-26, 2 of 20
+  positive** (0 of 20 with 0.5 point of slippage). Read the 1st half / 2nd half columns before using a row.
+* **Breeze's row cap ate mornings (every user of `historical_option_range`: Call Ratio, ATM Straddle, this)**: 13 full sessions plus a few odd bars pass 1,000
+  rows and the chunk's FIRST morning is dropped (2026-12-01 09:15-10:00 of the December contracts). `_lost_morning` asks for that one session again and keeps it
+  under its own `:am:` key, since the slice cache never overwrites; ranges saved before are mended the next time they are read, one request each.
+
+Tests: `tests/test_double_calendar_engine.py`, the last two in `tests/test_icici_data_service.py`.
 
 ## 🧱 Renko SuperTrend backtest (`renko_supertrend`, 🧪 Testing, 2026-12-20)
 

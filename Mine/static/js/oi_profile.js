@@ -215,7 +215,7 @@ const oipElems = {
     spotHigh: null, spotLow: null, step: null, multiplier: null,
     view: null, showVwapInt: null, showVwapGroup: null, showCVWAP: null, showPVWAP: null, show3AvgVWAP: null,
     showCpr: null, showEMA: null, showOIBars: null, showVolume: null, autoHL: null, chartWrap: null, canvas: null,
-    tooltip: null, refreshIcon: null, itmCE: null, itmPE: null,
+    tooltip: null, itmCE: null, itmPE: null,
     hdrPrice: null, hdrPcr: null, hdrPcrCard: null, hdrMaxPain: null, hdrCeOI: null,
     hdrPeOI: null,
     hdrTrend: null, hdrAtm: null, hdrVwapBias: null, hdrAtmCeOiBias: null, brokerSelect: null,
@@ -256,7 +256,6 @@ function oipInitElems() {
     oipElems.chartWrap = document.getElementById('oipChartWrap');
     oipElems.canvas = document.getElementById('oipOICanvas');
     oipElems.tooltip = document.getElementById('oipTooltip');
-    oipElems.refreshIcon = document.getElementById('oipRefreshIcon');
     oipElems.itmCE = document.getElementById('oipLegendCE');
     oipElems.itmPE = document.getElementById('oipLegendPE');
     oipElems.hdrPrice = document.getElementById('hdrPrice');
@@ -1283,7 +1282,6 @@ async function oipFullRefresh(resetZoom = false) {
 async function oipRefreshAll() {
     if (oipIsRefreshing) return;
     oipIsRefreshing = true;
-    setRefreshBtn(true);
     if (oipElems.refreshAllBtn) oipElems.refreshAllBtn.disabled = true;
     try {
         // force=true so the click always reaches the broker: /oi-profile/candles
@@ -1295,7 +1293,6 @@ async function oipRefreshAll() {
     } finally {
         oipForceNextFetch = false;
         oipIsRefreshing = false;
-        setRefreshBtn(false);
         if (oipElems.refreshAllBtn) oipElems.refreshAllBtn.disabled = false;
     }
 }
@@ -2088,7 +2085,6 @@ function fmtS(n) {
     return String(Math.round(abs));
 }
 
-function setRefreshBtn(l) { oipElems.refreshIcon?.classList.toggle('spin', l); }
 
 /**
  * Calculates the sum of CE and PE premiums for Straddle/Strangle tracking.

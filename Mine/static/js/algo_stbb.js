@@ -70,7 +70,7 @@ const _stbbInr = v => v == null ? '—' : (v < 0 ? '−' : '') + '₹' + Math.ab
 function _stbbFetchStatus(key) {
     const c = _STBB[key];
     clearTimeout(c.timer);
-    fetch(c.api + '/status')
+    return fetch(c.api + '/status')
         .then(r => r.json())
         .then(d => { if (d.success) _stbbRender(c, key, d); })
         .catch(() => {})

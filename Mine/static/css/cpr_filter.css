@@ -641,9 +641,6 @@ body.ocean-theme {
     transition: transform 0.4s ease;
 }
 
-.refresh-btn.loading .refresh-icon {
-    animation: spin 0.8s linear infinite;
-}
 
 /* ─── Premium Dark Theme Dashboard Custom Style Overrides ─── */
 body.dark-theme .scanner-header-row,

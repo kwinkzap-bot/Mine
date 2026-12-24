@@ -144,9 +144,9 @@
                             // rather than being deleted. Rename is still
                             // offered — it is the deliberate way to detach a
                             // tab from its account.
-                            ? `<span class="wl-tab-act" data-act="reload" data-tab="${t.id}"
+                            ? `<span class="wl-tab-act rf-btn" data-act="reload" data-tab="${t.id}"
                                      role="button" tabindex="0"
-                                     title="Reload ${DataGrid.escape(t.broker.name)}'s positions">↻</span>`
+                                     title="Reload ${DataGrid.escape(t.broker.name)}'s positions"></span>`
                             : `<span class="wl-tab-act" data-act="delete" data-tab="${t.id}"
                                      role="button" tabindex="0" title="Delete this tab">✕</span>`}` : ''}
                     </button>`;
@@ -1395,7 +1395,7 @@
                 const tab = state.tabs.find((t) => t.id === Number(act.dataset.tab));
                 if (!tab) return;
                 if (act.dataset.act === 'rename') openModal(tab);
-                else if (act.dataset.act === 'reload') importHoldings(false);
+                else if (act.dataset.act === 'reload') rfSpin(act, importHoldings(false));
                 else deleteTab(tab);
                 return;
             }

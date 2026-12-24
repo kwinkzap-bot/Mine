@@ -999,3 +999,49 @@ def test_a_real_option_series_is_kept(monkeypatch, strike, right, prices):
     adapter.breeze = _Breeze()
     day = datetime(2023, 11, 2).date()
     assert [b['close'] for b in adapter._history_chunk(_option_info(strike, right), '1minute', day, day)] == prices
+
+
+# ── Breeze's row cap cuts the first morning of a 13-session chunk (2026-12-24) ──
+
+def _full_chunk(start, end, late_first=True):
+    """13 weekday sessions of 75 bars, the first one opening at 10:25 as the cap leaves it."""
+    bars, day = [], start
+    while day <= end:
+        if day.weekday() < 5:
+            opening = datetime(day.year, day.month, day.day, 9, 15)
+            skip = 14 if late_first and not bars else 0
+            bars += [{'date': opening + timedelta(minutes=5 * n), 'close': 10.0} for n in range(skip, 75)]
+        day += timedelta(days=1)
+    return bars
+
+
+def _capped(monkeypatch):
+    from datetime import date
+    calls = []
+    monkeypatch.setattr(master, 'stock_code', lambda root, exch='NFO': 'NIFTY')
+    adapter = ids.IciciDataServiceAdapter(api_key="test")
+
+    def chunk(info, interval, start, end):
+        calls.append((start.isoformat(), end.isoformat()))
+        return _full_chunk(start, end, late_first=start != end)
+    monkeypatch.setattr(adapter, '_history_chunk', chunk)
+    return (lambda: adapter.historical_option_range('NIFTY', date(2026, 2, 24), 25000, 'CE',
+                                                    date(2026, 1, 27), date(2026, 2, 12))), calls
+
+
+def test_a_capped_chunk_asks_for_its_first_morning_again(slice_store, monkeypatch):
+    fetch, calls = _capped(monkeypatch)
+    bars = fetch()
+    assert calls == [('2026-01-27', '2026-02-12'), ('2026-01-27', '2026-01-27')]
+    assert bars[0]['date'] == datetime(2026, 1, 27, 9, 15) and len(bars) == 13 * 75
+    assert fetch() == bars and len(calls) == 2
+
+
+def test_a_range_saved_with_the_hole_is_repaired_once(slice_store, monkeypatch):
+    """On the real cache, which never overwrites an entry."""
+    from datetime import date
+    fetch, calls = _capped(monkeypatch)
+    ids._slice_cache_put('NIFTY:2026-02-24:25000:call:5minute:r:2026-01-27:2026-02-12',
+                         _full_chunk(date(2026, 1, 27), date(2026, 2, 12)))
+    assert len(fetch()) == 13 * 75 and calls == [('2026-01-27', '2026-01-27')]
+    assert len(fetch()) == 13 * 75 and len(calls) == 1

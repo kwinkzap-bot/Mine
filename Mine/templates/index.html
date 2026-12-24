@@ -17,7 +17,7 @@
     </div>
 
     <div style="margin-top: 20px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-        <button class="btn" id="refreshBtn" style="background: #28a745;">🔄 Refresh</button>
+        <button class="btn rf-btn" id="refreshBtn" style="background: #28a745;">Refresh</button>
     </div>
 </div>
 {% endblock %}
@@ -260,16 +260,12 @@
     document.getElementById('refreshBtn').addEventListener('click', () => {
         const button = document.getElementById('refreshBtn');
         button.disabled = true;
-        button.style.opacity = '0.5';
-        button.innerHTML = '⏳ Refreshing...';
 
         setTimeout(() => {
             loadAvailableBrokers(true);
             if (window.loadBrokersIntoDropdown) window.loadBrokersIntoDropdown(true);
             
             button.disabled = false;
-            button.style.opacity = '1';
-            button.innerHTML = '🔄 Refresh';
         }, 500);
     });
 </script>
