@@ -7,7 +7,7 @@
    Polls every 15 s while the tab is open. A read that fails is named on the page, never counted as ₹0. */
 (function () {
     'use strict';
-    const POLL_MS = 15000;
+    const POLL_MS = 15000, RETRY_MS = 5000, QUIET_MS = 40000;    // every poll / the next one after a failed read / how long a failed read stays quiet while its last figures are shown
     const GROUPS = [['option', 'Option'], ['stock', 'Stock'], ['selling', 'Selling'], ['sopt', 'Stock Option']];
     const $ = id => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,7 +58,8 @@
     const keep = (k, v) => { try { localStorage.setItem('algo_dash_' + k, v); } catch (e) { /* this browser only */ } };
     let book = pref('money', 'all'), range = pref('range', '30'), view = 'today', picked = '', card = '';   // card '' = the All card
     const shown = new Set(pref('groups', 'option,selling,sopt').split(',').filter(Boolean));   // Stock is off until ticked
-    let timer = null, busy = false, loaded = false, readDay = '';
+    let timer = null, busy = null, lastOv = null, loaded = false, readDay = '';
+    const failAt = {};     // name → when its reads began to fail
     const hist = {}, sig = {}, lastOpen = {};   // source url → its finished rows / the trades-today mark they were read at / its open rows
     let D = { open: [], done: [], bad: [] };
     const isPaper = r => String(r.mode || 'live').toLowerCase() === 'paper';
@@ -98,10 +99,13 @@
     }
     const place = (s, r) => Object.assign({ tab: s.tab || s.label, go: s.go, grp: s.group || 'option' }, r);
 
-    const miss = (bad, s) => bad.push({ grp: s.group || 'option', name: s.label });
+    // `known` = its last good figures are still on the page. A busy or restarting app misses a read now and then; that is said only
+    // when there is nothing to show for it, or it goes on.
+    const miss = (bad, s, known) => bad.push({ grp: s.group || 'option', name: s.label, known: !!known, since: failAt[s.label] = failAt[s.label] || Date.now() });
+    const tell = b => !b.known || Date.now() - b.since > QUIET_MS;
     async function readHistory(s, bad) {
         const h = await getJson(s.histUrl);
-        if (!h || !Array.isArray(h.trades)) { miss(bad, s); return false; }
+        if (!h || !Array.isArray(h.trades)) { miss(bad, s, hist[s.histUrl]); return false; }
         const out = [];
         h.trades.forEach(t => {
             let rows = [];
@@ -117,13 +121,14 @@
         return true;
     }
 
-    async function load() {
-        if (busy) return;
-        busy = true;
+    // one read at a time; asking again while it runs waits for the same one
+    const load = fresh => busy = busy || read(fresh).finally(() => { busy = null; });
+    async function read(fresh) {
         const today = _activeTodayStr(), bad = [], jobs = [], open = [];
         try {
             let ov = null;
-            try { ov = await window.StratBrokers.load(false, 9000); } catch (e) { miss(bad, { label: 'Simple Trader and the 🏆 ⭐ 📈 tabs' }); }
+            try { ov = await window.StratBrokers.load(fresh === true, 9000); lastOv = { day: today, ov }; }
+            catch (e) { ov = lastOv && lastOv.day === today ? lastOv.ov : null; miss(bad, { label: 'Simple Trader and the 🏆 ⭐ 📈 tabs' }, ov); }
             const by = {};
             ((ov && ov.strategies) || []).forEach(x => { by[x.n] = x; });
             if (readDay !== today) { Object.keys(sig).forEach(k => delete sig[k]); readDay = today; }
@@ -139,19 +144,19 @@
                     jobs.push(async () => { if (await readHistory(s, bad)) sig[src.histUrl] = mark; });
                 if (!src.n || accs.some(a => a.open)) jobs.push(async () => {
                     const d = await getJson(s.url);
-                    if (!d || d.success === false) { miss(bad, s); open.push(...(lastOpen[s.url] || [])); return; }   // the last known ones stay
+                    if (!d || d.success === false) { miss(bad, s, lastOpen[s.url]); open.push(...(lastOpen[s.url] || [])); return; }   // the last known ones stay
                     try { open.push(...(lastOpen[s.url] = s.open(s, d).filter(r => !r.endIso).map(r => place(s, r)))); }
                     catch (e) { console.warn('[dashboard]', s.label, e); miss(bad, s); }
                 });
             });
             await pool(jobs, 6);
             D = { open, done: Object.values(hist).flat(), bad };
+            Object.keys(failAt).forEach(k => { if (!bad.some(b => b.name === k)) delete failAt[k]; });
             loaded = true;
             paint();
         } finally {
-            busy = false;
             clearTimeout(timer);
-            if (visible()) timer = setTimeout(load, POLL_MS);
+            if (visible()) timer = setTimeout(load, bad.length ? RETRY_MS : POLL_MS);
         }
     }
     const visible = () => !document.hidden && !!$('algo-dashboard-panel') && $('algo-dashboard-panel').classList.contains('active');
@@ -225,10 +230,10 @@
         const total = keepRow => sum(t.filter(keepRow), r => r.net) + sum(D.open.filter(keepRow), r => r.pnl);
         const o = D.open.filter(r => inBook(r) && inGroup(r)), d = t.filter(r => inBook(r) && inGroup(r)), won = d.filter(r => r.net > 0).length;
         $('adbBooks').innerHTML = seg('book', [['all', 'All'], ['live', 'Real money'], ['paper', 'Paper']], book);
-        // an unticked group that traded today shows its ₹ on its own button, so the total is never read as everything
+        // every group shows its ₹ today, ticked or not, so a click never changes a button's width and nothing left out is hidden
         $('adbGroups').innerHTML = GROUPS.map(([k, n]) => {
-            const f = r => inBook(r) && r.grp === k, on = shown.has(k), has = !on && (t.some(f) || D.open.some(f));
-            return `<button data-group="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}"${tipAttr(on ? 'Counted. Click to leave it out' : has ? 'Traded today but not counted. Click to add it' : 'Not counted. Click to add it')}>${n}${has ? ' ' + money(total(f)) : ''}</button>`;
+            const f = r => inBook(r) && r.grp === k, on = shown.has(k), has = t.some(f) || D.open.some(f), unread = D.bad.some(b => b.grp === k && !b.known);
+            return `<button data-group="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}"${tipAttr(on ? 'Counted. Click to leave it out' : has ? 'Traded today but not counted. Click to add it' : 'Not counted. Click to add it')}>${n} ${money(unread ? null : total(f))}</button>`;
         }).join('');
         const v = total(r => inBook(r) && inGroup(r)), part = p => r => inGroup(r) && isPaper(r) === p, any = f => D.open.some(f) || t.some(f);
         const say = [];
@@ -237,9 +242,9 @@
         if (o.length) say.push(`${o.length} open ${money(sum(o, r => r.pnl))}`);
         say.push(d.length ? `${d.length} finished ${money(sum(d, r => r.net))} (${won} won, ${d.length - won} lost)` : o.length ? 'none finished' : 'no trade yet');
         $('adbSum').innerHTML = !shown.size ? '<p>Pick a group on the right to see its trades.</p>' : `<b class="adb-big ${tone(v)}">${inr(v)}</b><p>Today · ${say.join(' · ')}</p>`;
-        const bad = [...new Set(D.bad.filter(b => shown.has(b.grp)).map(b => b.name))], w = $('adbWarn');
+        const bad = [...new Set(D.bad.filter(b => shown.has(b.grp) && tell(b)).map(b => b.name))], w = $('adbWarn');
         w.hidden = !bad.length;
-        w.textContent = bad.length ? `Could not read ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}. Figures may be out of date; trying again every 15 seconds.` : '';
+        w.textContent = bad.length ? `Could not read ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}. The app is busy or has just restarted, so some figures are missing or old. Trying again every few seconds.` : '';
         $('adbViews').innerHTML = seg('view', [['today', `Today <em>${many(o.length + d.length, 'trade')}</em>`], ['hist', 'History']], view);
         $('adbGrids').innerHTML = '';
         $('adbList').innerHTML = view === 'today' ? (o.length || d.length ? cardsHtml(o, d) : none('No trade yet today in the ticked groups.'))
@@ -281,6 +286,7 @@
         let wide = 0;
         new ResizeObserver(() => { const w = root.clientWidth; if (loaded && w && w !== wide) { wide = w; paint(); } }).observe(root);
         document.addEventListener('visibilitychange', () => { if (visible()) load(); });
+        $('adbRefresh').addEventListener('click', e => rfSpin(e.currentTarget, load(true)));
     }
     window.AlgoDash = { show() { paint(); load(); }, hide() { clearTimeout(timer); }, gauge, nearStop, history, stamp };
     if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start(); }

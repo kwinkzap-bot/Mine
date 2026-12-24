@@ -109,7 +109,7 @@ def test_a_fall_exits_and_hold_does_not():
     r = _month(lambda n: 25000 - 110 * n, partial_pct=0, target_pct=0, decay_action='none')
     assert r['reason'] == 'Breakeven crossed (down)' and r['exit_spot'] < r['be_low']
     held = _month(lambda n: 25000 - 110 * n, partial_pct=0, target_pct=0, decay_action='none', on_breach='hold')
-    assert held['reason'] == 'Time exit' and held['exit_ts'] == pd.Timestamp('2026-07-28 15:15')
+    assert held['reason'] == 'Time exit' and held['exit_ts'] == pd.Timestamp('2026-07-27 15:15')
 
 
 def test_a_quiet_month_earns_and_a_stop_is_read():
@@ -136,6 +136,36 @@ def test_entry_days():
     assert dce.full_sessions(evening) == [date(2024, 11, 4)]
 
 
+# ── capital ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('legs, zerodha', [         # its margin calculator for one lot, 2026-12-24, NIFTY 25,319.5
+    ((288.7, 497.2, 160.55, 274.2), 98504), ((382.05, 594.2, 216.1, 334.3), 100201), ((25.6, 247.45, 11.6, 160.55), 105889),
+    ((692.35, 914, 52.4, 133), 101761), ((84, 239.4, 420, 533.05), 93523)])
+def test_the_margin_is_zerodhas_or_a_little_more(legs, zerodha):
+    pos = dce._Position(NEAR, FAR, None, pd.DatetimeIndex(['2026-10-01']), 65, 0.0)
+    for role, px in zip(('sc', 'bc', 'sp', 'bp'), legs):
+        pos.open(role, 25000, 1, px, 0)
+    usual, expiry = dce.locked(pos.held(), np.array([25319.5]), 0, 0, 1)
+    assert zerodha <= usual <= zerodha * 1.12 and expiry == 0
+    usual, expiry = dce.locked(pos.held(), np.array([25319.5]), 0, 0, 0)
+    assert usual == 0 and 2.7 < expiry / zerodha < 3.6         # SENSEX on its own expiry that day: 2.9 to 3.5 lakh a lot
+
+
+def test_the_expiry_day_is_what_needs_the_money(october):
+    quiet = {'partial_pct': 0, 'target_pct': 0, 'decay_action': 'none', 'on_breach': 'hold'}
+    held, early = _month(lambda n: 25000, exit_sessions_before_expiry=0, **quiet), _month(lambda n: 25000, **quiet)     # 1 = the default
+    assert held['margin'] == early['margin'] and early['margin_expiry'] == 0 and held['margin_expiry'] > 2.5 * held['margin']
+    video = _run(october)
+    assert video['margin'] == pytest.approx(420000, rel=0.1) and video['margin_expiry'] == 0       # his simulator: 4.2 lakh
+
+
+def test_a_holiday_before_the_expiry_is_not_the_exit_day():
+    spot, _ = _market(lambda n: 25000)
+    spot = spot[spot.index.date != date(2026, 7, 27)]
+    assert dce._last_day(SOLD, sorted(set(spot.index.date)), 1, spot, (15, 15)) == date(2026, 7, 24)
+    assert dce._last_day(SOLD, DAYS, 0, spot, (15, 15)) == SOLD
+
+
 # ── Find Best Params ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('path, slippage', [(lambda n: 25000 + 120 * np.sin(n / 3), 0), (lambda n: 25000 + 45 * n, 0.5),
@@ -143,19 +173,21 @@ def test_entry_days():
 def test_every_row_of_the_sweep_is_the_backtests_trade(path, slippage):
     spot, frame_for = _market(path)
     base = {**dce.DEFAULTS, 'listed_expiries': (SOLD, BOUGHT), 'slippage': slippage}
-    nets = dce.score_entry(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, base, 50)
+    nets, needs = dce.score_entry(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, base, 50)
     assert np.isfinite(nets).all() and nets.size * 2 == dce.sweep_size()
     rng = np.random.default_rng(7)
     for s, e in zip(rng.integers(0, len(dce.STRUCTURES), 60), rng.integers(0, len(dce.EXITS), 60)):
         p = {**base, **dict(zip(list(dce.STRUCTURE_GRID)[1:], dce.STRUCTURES[s])), **dict(zip(dce.EXIT_GRID, dce.EXITS[e]))}
         row = dce.trade_row(dce.run_trade(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, p), 5, 65, 500000, 50)
         assert row['pnl_rupees'] == pytest.approx(nets[s, e], abs=0.011), p
+        assert max(row['margin'], row['margin_expiry']) == pytest.approx(needs[s, e], abs=1), p
 
 
 def test_a_month_still_open_has_no_figure_in_the_sweep():
     spot, frame_for = _market(lambda n: 25000)
-    nets = dce.score_entry(date(2026, 7, 1), DAYS, spot[:'2026-07-03'], frame_for, 5, 65, 500000,
+    nets, needs = dce.score_entry(date(2026, 7, 1), DAYS, spot[:'2026-07-03'], frame_for, 5, 65, 500000,
                            {'listed_expiries': (SOLD, BOUGHT)}, 50)
+    assert (needs[np.isnan(nets)] > 0).all()                    # it is held, so its margin counts
     assert np.isnan(nets).any() and nets.shape == (len(dce.STRUCTURES), len(dce.EXITS))
 
 
@@ -167,7 +199,7 @@ def test_the_boards_figures_are_summarises():
     stats = dce.column_stats(nets, np.arange(20) < 10, [d.year for d in days])
     for k in range(6):
         rows = [{'status': 'traded', 'pnl_rupees': x, 'exit_reason': '', 'gross_pnl_rupees': x, 'brokerage': 0, 'pnl_pct': 0,
-                 'sessions_held': 1, 'part_booked': False, 'rolls': 0} for x in nets[:, k] if not np.isnan(x)]
+                 'sessions_held': 1, 'part_booked': False, 'rolls': 0, 'margin': 0, 'margin_expiry': 0} for x in nets[:, k] if not np.isnan(x)]
         want = dce.summarise(rows)
         for name, key in (('total_trades', 'total_trades'), ('win_rate', 'win_rate'), ('net_pnl_rupees', 'total_pnl_rupees'),
                           ('max_drawdown_rupees', 'max_drawdown_rupees'), ('profit_factor', 'profit_factor'), ('worst_rupees', 'worst_rupees')):
@@ -182,11 +214,13 @@ def test_the_board_drops_thin_rows_and_folds_equal_ones():
         nets = np.full(shape, 100.0 * (1 if m % 3 else -1))     # every setting books the same trades …
         nets[0, 0] = 5000.0 if m < 5 else np.nan                # … but this one, on 4 months of 10
         nets[1, 1] = 400.0
-        scored[date(2025, m, 3)] = {'first_session': nets}
-    out = dce.board(scored, dce.DEFAULTS, {d: -1.0 for d in scored})
+        scored[date(2025, m, 3)] = {'first_session': (nets, np.full(shape, 1000.0 * m))}
+    out = dce.board(scored, dce.DEFAULTS, {d: (-1.0, 70.0) for d in scored})
     assert out['min_trades'] == 8 and out['scored'] == 2
     best, rest, page = out['rows']
     assert best['net_pnl_rupees'] == 4000 and (best['call_delta'], best['put_delta'], best['call_shift']) == dce.STRUCTURES[1]
+    assert best['margin'] == best['capital_needed'] == 10000 and best['return_year'] == 48.0      # ₹4,000 in 10 months
+    assert page['capital_needed'] == 80                          # 70 held + 10 of drawdown
     assert rest['same'] == shape[0] * shape[1] - 2
     assert page['_current'] and page['net_pnl_rupees'] == -10 and page['target_pct'] == dce.DEFAULTS['target_pct']
 
@@ -263,6 +297,7 @@ def test_a_board_row_sent_to_the_backtest_gives_its_own_figures(routes, monkeypa
     for row in (rows[0], rows[len(rows) // 2], page):
         run = wait(post('run_double_calendar_backtest_api', **{**body, **{k: row[k] for k in dce.SWEEP_KEYS}}))['summary']
         assert run['total_pnl_rupees'] == pytest.approx(row['net_pnl_rupees'], abs=0.011)
+        assert all(run[k] == pytest.approx(row[k], abs=1) for k in ('capital_needed', 'return_year'))
         assert (run['total_trades'], run['win_rate']) == (row['total_trades'], row['win_rate'])
     # No requests left: nothing is scored, and the page is told
     monkeypatch.setattr(api_mod, '_dc_sweep_budget', lambda: 0)

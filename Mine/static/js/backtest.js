@@ -1914,7 +1914,8 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Part booking', 'At +4% of capital, 2 of the 5 lots are closed to lock some profit.'],
             ['Decay', 'A sold option down to ₹20 has nothing left to earn while the bought one can still lose: it is bought back and sold again 200 points nearer the market. If that happens twice, that side is closed.'],
             ['Breakeven crossed', 'Everything is closed. The two breakevens come from the prices at the entry and are worked out again after a part booking or a roll. The video only calls them "adjustment points" and keeps its rule to the paid course, so closing is this backtest\'s own choice.'],
-            ['Exit', 'Everything at +6% of capital, or 15:15 on the sold month\'s expiry day. The video gives no stop loss; the Stop % box is off.'],
+            ['Exit', 'Everything at +6% of capital, or 15:15 one session before the sold month\'s expiry (the video holds to the expiry day itself, which needs about three times the margin). The video gives no stop loss; the Stop % box is off.'],
+            ['Capital', 'Highest broker margin + max drawdown. Margin follows today\'s Zerodha rules at each month\'s NIFTY, about ₹1 lakh a lot at 25,300. On the sold month\'s expiry day the bought options no longer count as a hedge and it is about three times that. Place the two buys first: selling first needs far more.'],
             ['Reading', 'The rules are read once a day at 09:30, as the video does. "Every 5 minutes" reads each 5-minute close.']] },
         call_ratio: { sub: 'NIFTY monthly 1:2 call ratio with a far hedge, zero adjustment', steps: [
             ['Entry', 'Last Friday of the month at 15:16, on NEXT month\'s expiry: BUY 1 CE 300 pts above the ATM, SELL 2 CE 300 above that, BUY 1 CE 1,000 above the sold strike.'],
@@ -3355,7 +3356,7 @@ document.addEventListener('DOMContentLoaded', function() {
             partial_pct: num('dcPartial', 4), partial_lots_pct: num('dcPartialLots', 40),
             target_pct: num('dcTarget', 6), stop_pct: num('dcStop', 0),
             decay_px: num('dcDecay', 20), decay_action: val('dcDecayAction'), roll_pts: num('dcRollPts', 200), max_rolls: num('dcMaxRolls', 1),
-            on_breach: val('dcBreach'), exit_sessions_before_expiry: num('dcExitBefore', 0),
+            on_breach: val('dcBreach'), exit_sessions_before_expiry: num('dcExitBefore', 1),
             lots: num('dcLots', 5), capital_per_lot: num('dcCapital', 100000), slippage: num('dcSlippage', 0),
         };
     }
@@ -3406,6 +3407,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const card = (lbl, text, accent, sub, tone) => `<div class="stat-card ${accent}">
             <span class="stat-card__lbl">${lbl}</span><span class="stat-card__val ${tone || ''}">${text}</span><small>${sub}</small></div>`;
         const tone = v => (v >= 0 ? 'stat-val-green' : 'stat-val-red');
+        const rs = v => '₹' + Math.round(v || 0).toLocaleString('en-IN');
         const reasons = Object.entries(s.exit_reasons || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
         document.getElementById('crStats').innerHTML = [
             card('Months Traded', String(s.total_trades || 0), 'ac-blue',
@@ -3418,6 +3420,12 @@ document.addEventListener('DOMContentLoaded', function() {
                  `avg win ${inr(s.avg_win_rupees || 0)} · avg loss −₹${Math.round(s.avg_loss_rupees || 0).toLocaleString('en-IN')}`),
             card('Max Drawdown', '−₹' + Math.round(s.max_drawdown_rupees || 0).toLocaleString('en-IN'), 'ac-red',
                  `worst month ${inr(s.worst_rupees || 0)}`, 'stat-val-red'),
+            card('Capital Needed', rs(s.capital_needed), 'ac-blue',
+                 `highest margin ${rs(Math.max(s.margin || 0, s.margin_expiry || 0))} + max drawdown ${rs(s.max_drawdown_rupees)}`),
+            card('Broker Margin', rs(s.margin), 'ac-blue', s.margin_expiry
+                 ? `<b>${rs(s.margin_expiry)} on expiry day</b> (${s.expiry_months} month${s.expiry_months === 1 ? '' : 's'}) · set Exit Sessions Before Expiry to 1 to avoid it`
+                 : 'never held into the sold expiry day'),
+            card('Return a Year', pct(s.return_year), 'ac-blue', 'net P&L a year ÷ capital needed', tone(s.return_year || 0)),
             card('Exits', reasons || '—', 'ac-blue',
                  `${s.part_booked || 0} part booked · ${s.rolled || 0} rolled · ${s.lots} × ${s.lot_size}`),
         ].join('');
@@ -3436,6 +3444,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 ...leg('sc', 'Sell CE'), ...leg('sp', 'Sell PE'),
                 { key: 'far_expiry', label: 'Bought Expiry', sortable: true },
                 ...leg('bc', 'Buy CE'), ...leg('bp', 'Buy PE'),
+                { key: 'margin', label: 'Margin ₹', sortable: true, format: v => (v ? rs(v) : '—') },
+                { key: 'margin_expiry', label: 'Expiry-day Margin ₹', sortable: true, format: v => (v ? rs(v) : '—') },
                 { key: 'be_low', label: 'Lower BE', sortable: true, format: num(0) },
                 { key: 'be_high', label: 'Upper BE', sortable: true, format: num(0) },
                 { key: 'steps', label: 'On the way', sortable: false, format: v => v || '—' },
@@ -9286,6 +9296,8 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Net P&L (₹)',   key: 'net_pnl_rupees', fmt: r => _rs(r.net_pnl_rupees) },
         { label: 'Max DD (₹)',    key: 'max_drawdown_rupees', fmt: r => `<span class="pnl-negative">₹${Math.round(r.max_drawdown_rupees || 0).toLocaleString('en-IN')}</span>` },
         { label: 'Worst (₹)',     key: 'worst_rupees', fmt: r => _rs(r.worst_rupees) },
+        { label: 'Capital (₹)',   key: 'capital_needed', fmt: r => '₹' + Math.round(r.capital_needed || 0).toLocaleString('en-IN') },
+        { label: 'Return a year', key: 'return_year', fmt: r => _crPct(r.return_year) },
         { label: 'Prof. Factor',  key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
         { label: 'Score',         key: 'score',       fmt: r => Number(r.score).toFixed(2) },
         { label: '1st half (₹)',  key: 'net_first',   fmt: r => _rs(r.net_first) },

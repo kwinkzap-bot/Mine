@@ -21,9 +21,16 @@ holds this engine to that trade's prices, breakevens and P&L.
   hint, moving the bought CE back to the sold strike, was tried and dropped: by the time the upper breakeven is crossed
   the swap costs what it would bring, so the breakeven hardly moves.
 * **Target** — profit ≥ `target_pct` (6 %, his ₹30,000 on ₹5 L) of capital. `stop_pct` is not in the video: 0 = off.
-* **Time** — else out at `exit_hm` on the sold month's expiry day, or `exit_sessions_before_expiry` sessions earlier.
+* **Time** — else out at `exit_hm`, `exit_sessions_before_expiry` sessions before the sold expiry: 1 by default (the user, 2026-12-24;
+  the video holds to the expiry day, 0, which needs about three times the margin — see Capital).
 
 `check` = how often the rules are read: `daily`, once a session at the entry time, as the video steps; `5m`, every 5-minute close.
+
+**Capital** — `held` / `locked`: the money the broker holds back, by TODAY'S rules at each month's own NIFTY (nobody keeps
+old margins). Fitted on Zerodha's margin calculator, 2026-12-24: a sold option's exposure is 2 % of its contract value, the
+hedged position's risk 0.7-1.2 % of one lot's, and the net premium paid is on top (~₹1 L a lot at NIFTY 25,320; the video's
+simulator shows ₹4.2 L for 5 lots, this reads ₹4.5 L). **On the sold month's expiry day the bought month no longer counts as a
+hedge**: 4 % a sold option + 7-10 % risk, about three times as much (measured on SENSEX's expiry that day).
 
 Bars are 5-MINUTE (ICICI Breeze). A price "at" a time is the close of the bar that has FINISHED by then (09:25 bar for
 09:30), and every fill is a close, less `slippage` points. The module is pure: callers hand in the bars.
@@ -45,6 +52,8 @@ RATE = 0.065
 BAR = pd.Timedelta(minutes=5)
 MAX_STALE = pd.Timedelta(minutes=30)      # a far-month strike can miss a few bars; older than this is not a price
 MAX_STRIKE_STEPS = 25
+# Of one lot's contract value (NIFTY × lot size), the high end of what the calculator answered: (each sold option, the risk)
+MARGIN, MARGIN_EXPIRY_DAY = (0.02, 0.012), (0.04, 0.10)
 
 ENTRY_DAYS = ('first_session', 'after_expiry')
 CHECKS = ('daily', '5m')
@@ -56,7 +65,7 @@ DEFAULTS = {
     'call_delta': 0.38, 'put_delta': 0.30, 'call_shift': 100, 'strike_step': 100,
     'partial_pct': 4.0, 'partial_lots_pct': 40.0, 'target_pct': 6.0, 'stop_pct': 0.0,
     'decay_px': 20.0, 'decay_action': 'roll', 'roll_pts': 200, 'max_rolls': 1,
-    'on_breach': 'exit', 'exit_sessions_before_expiry': 0, 'check': 'daily', 'slippage': 0.0,
+    'on_breach': 'exit', 'exit_sessions_before_expiry': 1, 'check': 'daily', 'slippage': 0.0,
 }
 LEG_LABEL = {'sc': 'Sell CE', 'sp': 'Sell PE', 'bc': 'Buy CE', 'bp': 'Buy PE'}
 SIDE = {'sc': -1, 'sp': -1, 'bc': 1, 'bp': 1}
@@ -94,6 +103,16 @@ def expiries_for(entry: date, sessions: Sequence[date], listed: Sequence[date] =
     """(the month sold, the month bought)."""
     near = contract_expiry(entry, sessions, 14, listed)
     return near, (contract_expiry(near, sessions, 14, listed) if near else None)
+
+
+def _last_day(near: date, sessions: Sequence[date], n_before: int, spot5: pd.Series, exit_hm) -> date:
+    """The session `n_before` ahead of the sold expiry. Once that expiry has traded, only days that did trade at the exit
+    time are counted: exit_day takes a holiday just before it for one (25 Dec 2019, 27 Aug 2025), and nothing closes then."""
+    if n_before > 0 and len(spot5) and spot5.index[-1].date() >= near:
+        days = [d for d in full_sessions(spot5[pd.Timestamp(near - timedelta(days=45)):pd.Timestamp(near)], exit_hm) if d < near]
+        if len(days) >= n_before:
+            return days[-n_before]
+    return exit_day(near, sessions, n_before)
 
 
 def far_window(near: date) -> Tuple[date, date]:
@@ -263,6 +282,11 @@ class _Position:
         if not leg['lots']:
             self.legs.remove(leg)
 
+    def held(self) -> Tuple[int, int, float]:
+        """What `locked` needs to know: units sold in all, units on the bigger side, net ₹ of premium paid."""
+        sold = [g['lots'] * self.lot for g in self.legs if g['role'] in ('sc', 'sp')]
+        return sum(sold), max(sold, default=0), max(0.0, sum(SIDE[g['role']] * g['entry'] * g['lots'] * self.lot for g in self.legs))
+
     def leg(self, role: str) -> Optional[Dict]:
         return next((g for g in self.legs if g['role'] == role), None)
 
@@ -322,6 +346,16 @@ def _manage(pos: _Position, i: int, s: float, p: Dict, rolls: Dict[str, int], bo
     return changed
 
 
+def locked(held: Tuple[int, int, float], spots: np.ndarray, i: int, j: int, expiry_i: int) -> Tuple[float, float]:
+    """The most ₹ the broker holds back on a position kept from reading `i` to `j`: (before the sold expiry's day, on it).
+    `expiry_i` = that day's first reading."""
+    sold, side, paid = held
+
+    def need(a, b, rates):
+        return float(spots[a:b + 1].max()) * (rates[0] * sold + rates[1] * side) + paid if b >= a and sold else 0.0
+    return need(i, min(j, expiry_i - 1), MARGIN), need(max(i, expiry_i), j, MARGIN_EXPIRY_DAY)
+
+
 def _month_grid(spot5: pd.Series, entry_ts: pd.Timestamp, cut: pd.Timestamp) -> pd.Series:
     """NIFTY at every time a trade can be read, by the time its bar ends."""
     known = spot5.copy()
@@ -344,7 +378,7 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
     if near is None or far is None:
         return skip('No monthly expiries resolved')
     entry_ts = _at(entry, p['entry_hm'])
-    cut = _at(exit_day(near, sessions, int(p['exit_sessions_before_expiry'])), p['exit_hm'])
+    cut = _at(_last_day(near, sessions, int(p['exit_sessions_before_expiry']), spot5, p['exit_hm']), p['exit_hm'])
     known = _month_grid(spot5, entry_ts, cut)
     if known.empty or known.index[0] != entry_ts:
         return skip('No NIFTY bar at the entry time')
@@ -389,6 +423,8 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
     peak = trough = 0.0
     daily = p['check'] == 'daily'
     reason, last = None, 0
+    expiry_i = int(grid.searchsorted(pd.Timestamp(near)))
+    held, since, margins = pos.held(), 0, []
 
     for i in range(1, len(grid)):
         ts, s = grid[i], float(spots[i])
@@ -411,12 +447,16 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
         book_part = not done_partial and partial_at is not None and pnl >= partial_at
         done_partial = done_partial or book_part
         changed = _manage(pos, i, s, p, rolls, book_part, note)
+        if changed:
+            margins.append(locked(held, spots, since, i, expiry_i))
+            held, since = pos.held(), i
         if not pos.legs:
             reason = 'Both sides closed'
             break
         if changed:
             be = pos.breakevens(s, i)
 
+    margins.append(locked(held, spots, since, last, expiry_i))
     status = 'traded'
     if reason is None:
         if last and grid[last].date() == cut.date():
@@ -429,7 +469,7 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
     out.update({'status': status, 'reason': reason, 'exit_ts': grid[last], 'exit_spot': float(spots[last]),
                 'gross': pos.booked, 'orders': pos.orders, 'fills': pos.fills, 'peak': peak, 'trough': trough,
                 'sessions_held': len(set(grid[:last + 1].date)), 'rolls': sum(rolls.values()),
-                'part_booked': done_partial})
+                'part_booked': done_partial, 'margin': max(m for m, _ in margins), 'margin_expiry': max(m for _, m in margins)})
     return out
 
 
@@ -457,6 +497,7 @@ def trade_row(res: Dict, lots: int, lot_size: int, capital: float, brokerage_per
         'be_low': edge(res['be_low']), 'be_high': edge(res['be_high']), 'max_profit': round(res['max_profit']),
         'entry_time': res['entry_ts'].isoformat(), 'exit_time': res['exit_ts'].isoformat(),
         'exit_spot': round(res['exit_spot'], 2), 'sessions_held': res['sessions_held'],
+        'margin': round(res['margin']), 'margin_expiry': round(res['margin_expiry']),
         'part_booked': res['part_booked'], 'rolls': res['rolls'], 'orders': res['orders'],
         'gross_pnl_rupees': round(res['gross'], 2), 'brokerage': round(brokerage, 2),
         'pnl_rupees': round(net, 2), 'pnl_pct': round(100 * net / capital, 2),
@@ -467,12 +508,24 @@ def trade_row(res: Dict, lots: int, lot_size: int, capital: float, brokerage_per
     return row
 
 
+def _return_year(net, capital, months):
+    """Net a year as % of the capital needed."""
+    return np.round(100.0 * net / np.maximum(capital, 1.0) / max(months / 12, 1 / 12), 1).item() if np.ndim(net) == 0 else (
+        np.round(100.0 * net / np.maximum(capital, 1.0) / max(months / 12, 1 / 12), 1))
+
+
 def summarise(rows: List[Dict]) -> Dict:
     """Stats on the closed months (call_ratio_engine's own), plus the worst month and what was done along the way."""
     from trading_app.Backtest import call_ratio_engine as cre
     closed = [r for r in rows if r['status'] == 'traded']
     out = cre.summarise(rows)
-    out.update({'worst_rupees': min((r['pnl_rupees'] for r in closed), default=0.0),
+    held = [r for r in rows if r['status'] != 'skipped']
+    usual, expiry = (max((r[k] for r in held), default=0) for k in ('margin', 'margin_expiry'))
+    capital = max(usual, expiry) + out['max_drawdown_rupees']
+    out.update({'margin': usual, 'margin_expiry': expiry, 'capital_needed': round(capital),
+                'expiry_months': sum(1 for r in held if r['margin_expiry']),
+                'return_year': _return_year(out['total_pnl_rupees'], capital, len(rows)),
+                'worst_rupees': min((r['pnl_rupees'] for r in closed), default=0.0),
                 'part_booked': sum(1 for r in closed if r['part_booked']),
                 'rolled': sum(1 for r in closed if r['rolls'])})
     return out
@@ -482,7 +535,7 @@ def summarise(rows: List[Dict]) -> Dict:
 # Every combination on the page's own times, lots, capital, slippage, part-booked lots, ₹ level and roll distance.
 STRUCTURE_GRID = {'entry_day': ENTRY_DAYS, 'call_delta': (0.38, 0.30, 0.45), 'put_delta': (0.30, 0.20, 0.38), 'call_shift': (100, 0, 200)}
 EXIT_GRID = {'check': ('daily', '5m'), 'on_breach': ('exit', 'hold'), 'decay_action': ('roll', 'close', 'none'),
-             'exit_sessions_before_expiry': (0, 5), 'stop_pct': (0.0, 3.0, 6.0), 'partial_pct': (4.0, 0.0),
+             'exit_sessions_before_expiry': (0, 1, 5), 'stop_pct': (0.0, 3.0, 6.0), 'partial_pct': (4.0, 0.0),
              'target_pct': (6.0, 4.0, 8.0, 10.0, 0.0)}
 SWEEP_KEYS = (*STRUCTURE_GRID, *EXIT_GRID)
 STRUCTURES = tuple(itertools.product(*(v for k, v in STRUCTURE_GRID.items() if k != 'entry_day')))
@@ -499,12 +552,13 @@ def sweep_size() -> int:
 class _State:
     """The position between two changes. Every combination that got here by the same steps shares it, so a level's first
     crossing is looked up once."""
-    __slots__ = ('pos', 'rolls', 'part_done', 'shared', 'at', 'be_from', '_be', '_pnl', '_hits', '_kids')
+    __slots__ = ('pos', 'rolls', 'part_done', 'shared', 'at', 'be_from', '_be', '_pnl', '_hits', '_kids', '_held')
 
     def __init__(self, pos, rolls, part_done, shared, at, be_from=None):
         self.pos, self.rolls, self.part_done, self.shared, self.at = pos, rolls, part_done, shared, at
         self.be_from = be_from              # the state whose breakevens still stand (nothing changed since)
         self._be, self._pnl, self._hits, self._kids = _NEVER, {}, {}, {}
+        self._held = pos.held()
 
     def be(self):
         if self.be_from is not None:
@@ -565,6 +619,12 @@ class _State:
             self._hits[key] = round(total - per_order * (pos.orders + len(pos.legs)), 2)
         return self._hits[key]
 
+    def locked_to(self, i: int) -> float:
+        key = ('locked', i, 0.0)
+        if key not in self._hits:
+            self._hits[key] = max(locked(self._held, self.shared['spots'], self.at, i, self.shared['expiry_i']))
+        return self._hits[key]
+
     def after(self, i: int, book_part: bool, decay: Optional[str], params: Dict) -> '_State':
         key = (i, book_part, decay)
         if key not in self._kids:
@@ -575,19 +635,19 @@ class _State:
 
 
 def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for: FrameFor, lots: int, lot_size: int,
-                capital: float, params: Dict, per_order: float, pause: Callable[[], None] = lambda: None) -> np.ndarray:
-    """One entry day under every STRUCTURES × EXITS combination: the net ₹ run_trade + trade_row give, NaN where the month
-    is skipped or still open."""
+                capital: float, params: Dict, per_order: float, pause: Callable[[], None] = lambda: None) -> Tuple[np.ndarray, np.ndarray]:
+    """One entry day under every STRUCTURES × EXITS combination, what run_trade + trade_row give: (net ₹, NaN where the month is
+    skipped or still open; the most ₹ the broker held back, 0 where skipped)."""
     p = {**DEFAULTS, **params}
-    out = np.full((len(STRUCTURES), len(EXITS)), np.nan)
+    nets, needs = np.full((len(STRUCTURES), len(EXITS)), np.nan), np.zeros((len(STRUCTURES), len(EXITS)))
     near, far = expiries_for(entry, sessions, p.get('listed_expiries', ()))
     if near is None or far is None:
-        return out
+        return nets, needs
     entry_ts = _at(entry, p['entry_hm'])
-    cuts = {n: _at(exit_day(near, sessions, n), p['exit_hm']) for n in EXIT_GRID['exit_sessions_before_expiry']}
+    cuts = {n: _at(_last_day(near, sessions, n, spot5, p['exit_hm']), p['exit_hm']) for n in EXIT_GRID['exit_sessions_before_expiry']}
     known = _month_grid(spot5, entry_ts, max(cuts.values()))
     if known.empty or known.index[0] != entry_ts:
-        return out
+        return nets, needs
     grid, spots = known.index, known.to_numpy(dtype=float)
     spot, step = float(spots[0]), int(p['strike_step'])
     # (the first reading the time exit comes before, where it closes or None while the month is still running)
@@ -600,7 +660,7 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
             ends[n] = (k, k - 1 if k > 1 and grid[k - 1].date() == cut.date() else None)
     index = np.arange(1, len(grid))
     hm = grid[1:].hour * 60 + grid[1:].minute
-    shared = {'spots': spots, 'reads': {'5m': index, 'daily': index[hm == p['entry_hm'][0] * 60 + p['entry_hm'][1]]}}
+    shared = {'spots': spots, 'expiry_i': int(grid.searchsorted(pd.Timestamp(near))), 'reads': {'5m': index, 'daily': index[hm == p['entry_hm'][0] * 60 + p['entry_hm'][1]]}}
     first = _Position(near, far, frame_for, grid, lot_size, float(p['slippage']))
     picks: Dict[tuple, Optional[Dict]] = {}
 
@@ -619,7 +679,7 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
             continue
         strikes = (call['strike'], put['strike'], shift)
         if strikes in done:
-            out[row] = out[done[strikes]]
+            nets[row], needs[row] = nets[done[strikes]], needs[done[strikes]]
             continue
         done[strikes] = row
         pause()
@@ -635,10 +695,10 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
         if root.be() is None:
             continue
         for col, (check, breach, decay, limit, last, stop, part, target) in enumerate(exits):
-            st = root
+            st, need = root, 0.0
             while True:
                 if not st.pos.legs:                             # both sides closed
-                    out[row, col] = round(st.pos.booked - per_order * st.pos.orders, 2)
+                    nets[row, col] = round(st.pos.booked - per_order * st.pos.orders, 2)
                     break
                 leave = min(st.first(check, 'up', target) if target is not None else _NEVER,
                             st.first(check, 'down', stop) if stop is not None else _NEVER,
@@ -648,13 +708,16 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
                 change = min(book, worn)
                 if min(leave, change) >= limit:
                     if last is not None:
-                        out[row, col] = st.closed_at(last, per_order)
+                        nets[row, col] = st.closed_at(last, per_order)
+                    need = max(need, st.locked_to(min(limit, len(grid) - 1) if last is None else last))
                     break
+                need = max(need, st.locked_to(min(leave, change)))
                 if leave <= change:
-                    out[row, col] = st.closed_at(leave, per_order)
+                    nets[row, col] = st.closed_at(leave, per_order)
                     break
                 st = st.after(change, book == change, decay if worn == change else None, p)
-    return out
+            needs[row, col] = round(need)
+    return nets, needs
 
 
 def score_of(net, dd, win):
@@ -686,11 +749,11 @@ def _halves(days: Sequence[date], middle: date) -> np.ndarray:
     return np.array([d < middle for d in days], dtype=bool)
 
 
-def board(scored: Dict[date, Dict[str, np.ndarray]], params: Dict, current: Optional[Dict[date, float]] = None,
+def board(scored: Dict[date, Dict[str, tuple]], params: Dict, current: Optional[Dict[date, tuple]] = None,
           top: int = 100, top_net: int = 50) -> Dict:
     """The board of {entry day: {entry rule: score_entry's answer}}: the `top` rows by Score and `top_net` by net ₹ among those
     with enough closed months, settings that book the same trades as one row (`same`). `current` = the page's own settings,
-    {entry day: net ₹ or NaN}, always listed."""
+    {entry day: (net ₹ or NaN, ₹ held back)}, always listed."""
     kept, all_days = [], sorted(d for d in scored)
     if not all_days:
         return {'rows': [], 'scored': 0, 'min_trades': 0, 'months': 0, 'middle': None}
@@ -699,15 +762,22 @@ def board(scored: Dict[date, Dict[str, np.ndarray]], params: Dict, current: Opti
     def pack(stats, k):
         return {name: (int(v[k]) if name in ('total_trades', 'years', 'years_up') else round(float(v[k]), 3 if name == 'score' else 2))
                 for name, v in stats.items()}
+
+    def figures(nets, needs, days):
+        stats = column_stats(nets, _halves(days, middle), [d.year for d in days])
+        stats['margin'] = needs.max(axis=0)
+        stats['capital_needed'] = np.round(stats['margin'] + stats['max_drawdown_rupees'])
+        stats['return_year'] = _return_year(stats['net_pnl_rupees'], stats['capital_needed'], len(days))
+        return stats
     tables = {}
     for rule in ENTRY_DAYS:
         days = [d for d in all_days if rule in scored[d]]
         if days:
-            tables[rule] = (days, np.stack([scored[d][rule].reshape(-1) for d in days]))
+            tables[rule] = (days, *(np.stack([scored[d][rule][n].reshape(-1) for d in days]) for n in (0, 1)))
     # An entry day needs its own bar: the later rule can have a month less in the range
-    floor = {rule: max(1, math.ceil(MIN_TRADED * int((~np.isnan(m)).any(axis=1).sum()))) for rule, (_, m) in tables.items()}
-    for rule, (days, nets) in tables.items():
-        stats = column_stats(nets, _halves(days, middle), [d.year for d in days])
+    floor = {rule: max(1, math.ceil(MIN_TRADED * int((~np.isnan(m)).any(axis=1).sum()))) for rule, (_, m, _) in tables.items()}
+    for rule, (days, nets, needs) in tables.items():
+        stats = figures(nets, needs, days)
         seen: Dict[bytes, Dict] = {}
         for k in np.flatnonzero(stats['total_trades'] >= floor[rule]):
             key = np.nan_to_num(nets[:, k], nan=1e18).tobytes()
@@ -724,7 +794,7 @@ def board(scored: Dict[date, Dict[str, np.ndarray]], params: Dict, current: Opti
     rows += [r for r in sorted(kept, key=lambda r: -r['net_pnl_rupees'])[:top_net] if id(r) not in chosen]
     if current:
         days = sorted(current)
-        stats = column_stats(np.array([[current[d]] for d in days], dtype=float), _halves(days, middle), [d.year for d in days])
+        stats = figures(*(np.array([[current[d][n]] for d in days], dtype=float) for n in (0, 1)), days)
         rows.append({**{k: params[k] for k in SWEEP_KEYS}, **pack(stats, 0), 'months': len(days), 'same': 1, '_current': True})
     return {'rows': rows, 'scored': len(kept), 'min_trades': min(floor.values(), default=0), 'middle': middle,
-            'months': max((len(days) for days, _ in tables.values()), default=0)}
+            'months': max((len(days) for days, _, _ in tables.values()), default=0)}

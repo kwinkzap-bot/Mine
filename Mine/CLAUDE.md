@@ -1377,13 +1377,13 @@ The user: "add the new tab like Dashboard … explain visually … today, Histor
   design should be same"), so a column changed there changes here; `#adbGrids` sits outside the `.adb` text styles. A custom table was tried first and dropped. `nearStop` = at or past the stop, or within a tenth of the
   way from stop to target (no target: stop to entry). History is the second view.
 * **Top and History redone (same day, the user's pick)**: the top is one total and one sentence; groups are buttons, and an unticked one that traded today shows its ₹ on
-  its own button (no "Not counted" line). History = running total over each day's bar on the left (`dayChart`), each algo's bar on the right; one column under 820 px.
+  its own button (no "Not counted" line; since 24 Dec every group button always shows its ₹ and a tick box, so ticking moves nothing). History = running total over each day's bar on the left (`dayChart`), each algo's bar on the right; one column under 820 px.
 * **Group ticks** Option · Stock · Selling · Stock Option (`algo_dash_groups`, this browser): **Stock is off by default**. An unticked group that traded
   today still shows its ₹, so real money there is never hidden.
 * Rows are the Active trades tab's own (`_ACTIVE_SOURCES` readers); the ATM Straddle's two readers are in the dashboard file. Finished = after charges, on the
   day it was SOLD; open = before charges, from its own entry. Swing Momentum is not in it; a retired spec's history is not read.
 * Light on the server: `StratBrokers.load` says which specs traded today, so a spec's `/history` is read once and again only when its trades change, and
-  `/status` only while it holds a trade. Every 15 s while the tab is open. A failed read is named on the page and keeps its last known rows.
+  `/status` only while it holds a trade. Every 15 s while the tab is open. A failed read keeps its last known figures and is tried again after 5 s; the page says so only when it has no figures for it (the group's button then reads …) or it has failed for 40 s.
 * `_algoDash` (algo.js) unlights the groups and hides their row while it is open.
 
 Tests: `tests/test_algo_dashboard.py` (the page's own code under node).
@@ -1741,18 +1741,25 @@ every leg. **Backtest only.** ₹50 an order, lot 65 throughout.
   mentions, any VIX filter (he gives no number).
 * **Checked on his month** (fixture of real bars): same strikes, breakevens 21,984 / 23,242 (his 21,984 / 23,244), part booked 12 Oct 09:30, target 19 Oct
   09:30, ₹30,361 before charges (his ₹30,371).
-* **It does not earn over the years** (2019-01 → 2026-12, 5 lots on ₹5 L, after ₹50 an order, no slippage; 88 closed trades, 7 months skipped because ICICI has no
+* **It does not earn over the years** (2019-01 → 2026-12, 5 lots on ₹5 L, after ₹50 an order, no slippage, held to the expiry day; 88 closed trades, 7 months skipped because ICICI has no
   price for the bought contract at the entry). His settings, read once a day: 46.6 % win, PF 0.89, **−₹1.15 L**, DD ₹2.76 L, worst −₹98 k (April 2025). His October was one of 19
   target months. Read every 5 minutes: 42 %, PF 1.14, +₹97 k, DD ₹1.63 L, and **zero** with 0.5 point of slippage a leg. Closing the ₹20 side instead of rolling it: PF 1.05,
   +₹40 k. A 4 % stop, no part booking, leaving the ₹20 option alone: PF 0.88-0.98. 51 of 88 trades end on a crossed breakeven, so that rule (mine) decides
   much of it; holding through was only part-priced and is not quoted. The upside swap he hints at (bought CE back to the sold strike) was tried and dropped: it
   moved the breakeven by almost nothing.
 * **⚡ Find Best Params (same day)**: `POST /api/backtest/double-calendar/optimise` (+1, inventory 748), same status route, panel `#doubleCalendarOptimisePanel`, JS
-  `runDcOptimise`. 34,992 settings: `STRUCTURE_GRID` (entry day, both deltas, how far above the bought CE) × `EXIT_GRID` (read daily / 5 min, breakeven, ₹20 option, exit days before, stop,
+  `runDcOptimise`. 52,488 settings: `STRUCTURE_GRID` (entry day, both deltas, how far above the bought CE) × `EXIT_GRID` (read daily / 5 min, breakeven, ₹20 option, exit days before, stop,
   part, target); everything else is the page's. `score_entry` shares each stretch between two changes (`_State`) but changes the position through `_manage`, the
   backtest's own code, so a row = BACKTEST (tests, and 2,146 real figures compared, none different); ~0.2 s an entry day. Best 100 by Score + 50 by net, settings that book the same trades as one row,
   ★ Page = the form; a row needs 80 % of the months. Months are read newest first and stop at `_dc_sweep_budget` ICICI requests (1,000 in market hours, 3,500
   after; ~30 an entry day the first time, none after), then the board says how many months are left: ↻ goes further back. All of 2019-26 takes more than one press.
+* **Capital needed (same day, the user)**: cards Capital Needed (highest margin + max drawdown) · Broker Margin · Return a Year, margin columns on each trade, Capital / Return a year on the
+  board. No source keeps old margins, so it is TODAY'S rules at each month's NIFTY (`MARGIN`, `MARGIN_EXPIRY_DAY`, `locked`), fitted on Zerodha's margin calculator on 2026-12-24
+  (0-10 % above its answers): 2 % of contract value a sold option + 1.2 % risk + net premium paid ≈ ₹1.04 L a lot at 25,320. **On the sold month's expiry day the bought month is
+  no hedge: ~3× that** (read on SENSEX's expiry). 2019-26, 5 lots: ₹17.6 L held into expiry day (17 of 89 months), **₹8.3 L with Exit Sessions Before Expiry 1**, whose net was better too
+  (−₹42 k against −₹1.15 L). **1 is the default since that afternoon** (the user; the video holds to expiry, 0); Find Best Params tries 0 / 1 / 5. Change the two constants when SEBI / NSE change the rules.
+* `_last_day`: the shared `exit_day` counts a holiday just before an expiry as a session (25 Dec 2019, 27 Aug 2025), so a trade never closed. Mended here only;
+  the Call Ratio (5 sessions before) still uses `exit_day` and may leave a session late in such months.
 * **Its best rows did not hold** (the video's strikes, 648 exits, 2019-26 on saved prices): the 20 best of 2019-22 had a median +₹2.98 L there and **−₹65 k in 2023-26, 2 of 20
   positive** (0 of 20 with 0.5 point of slippage). Read the 1st half / 2nd half columns before using a row.
 * **Breeze's row cap ate mornings (every user of `historical_option_range`: Call Ratio, ATM Straddle, this)**: 13 full sessions plus a few odd bars pass 1,000

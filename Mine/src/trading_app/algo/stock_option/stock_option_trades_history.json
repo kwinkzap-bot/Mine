@@ -3430,5 +3430,137 @@
   "pnl": -3680.0,
   "charges": 103.0,
   "net": -3783.0
+ },
+ {
+  "id": "2-0f158759eb-20261224095508",
+  "sid": "2-0f158759eb",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 13,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "ADANIPORTS",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.3 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1800.0,
+  "expiry": "2026-12-29",
+  "tsym": "ADANIPORTS26DEC1800PE",
+  "contracts": [
+   "ADANIPORTS26DEC1800PE"
+  ],
+  "rolls": 0,
+  "lot_size": 475,
+  "signal_candle": "2026-12-24 09:50",
+  "entry_time": "2026-12-24 09:55:08",
+  "exit_time": "2026-12-24 12:40:05",
+  "result": "ST stop",
+  "index_entry": 1801.9,
+  "index_exit": 1799.4,
+  "sl": 1827.02,
+  "target": 1726.54,
+  "entry_premium": 11.55,
+  "exit_premium": 11.5,
+  "gap_pct": 2.19,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 475,
+    "entry": 11.55,
+    "exit": 11.5,
+    "entry_time": "2026-12-24 09:55:08",
+    "exit_time": "2026-12-24 12:40:10",
+    "pnl": -23.75,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 09:55:08",
+      "tsym": "ADANIPORTS26DEC1800PE",
+      "action": "BUY",
+      "qty": 475,
+      "price": 11.55
+     },
+     {
+      "t": "2026-12-24 12:40:10",
+      "tsym": "ADANIPORTS26DEC1800PE",
+      "action": "SELL",
+      "qty": 475,
+      "price": 11.5
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -23.75,
+  "charges": 103.0,
+  "net": -126.75
+ },
+ {
+  "id": "2-1e07006e79-20261224103005",
+  "sid": "2-1e07006e79",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 385,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "VBL",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.1 \u00b7 excl >3 \u00b7 buy \u00b7 ST side \u00b7 ST 7/3 \u00b7 1/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 430.0,
+  "expiry": "2026-12-29",
+  "tsym": "VBL26DEC430CE",
+  "contracts": [
+   "VBL26DEC430CE"
+  ],
+  "rolls": 0,
+  "lot_size": 1275,
+  "signal_candle": "2026-12-24 10:25",
+  "entry_time": "2026-12-24 10:30:05",
+  "exit_time": "2026-12-24 12:50:03",
+  "result": "ST stop",
+  "index_entry": 428.15,
+  "index_exit": 422.45,
+  "sl": 422.44,
+  "target": null,
+  "entry_premium": 3.85,
+  "exit_premium": 1.35,
+  "gap_pct": 3.97,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 1275,
+    "entry": 3.85,
+    "exit": 1.35,
+    "entry_time": "2026-12-24 10:30:05",
+    "exit_time": "2026-12-24 12:50:06",
+    "pnl": -3187.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 10:30:05",
+      "tsym": "VBL26DEC430CE",
+      "action": "BUY",
+      "qty": 1275,
+      "price": 3.85
+     },
+     {
+      "t": "2026-12-24 12:50:06",
+      "tsym": "VBL26DEC430CE",
+      "action": "SELL",
+      "qty": 1275,
+      "price": 1.35
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3187.5,
+  "charges": 103.0,
+  "net": -3290.5
  }
 ]

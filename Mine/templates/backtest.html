@@ -2320,8 +2320,8 @@
                     <select id="dcCheck"><option value="daily" selected>Once a day</option><option value="5m">Every 5 minutes</option></select>
                 </div>
                 <div class="form-group">
-                    <label for="dcExitBefore" title="0 = on the sold month's expiry day, at Exit Time.">Exit Sessions Before Expiry</label>
-                    <input type="number" id="dcExitBefore" value="0" min="0" max="10" step="1">
+                    <label for="dcExitBefore" title="1 = the session before the sold expiry, at Exit Time. 0 = the expiry day itself, as the video: about three times the margin.">Exit Sessions Before Expiry</label>
+                    <input type="number" id="dcExitBefore" value="1" min="0" max="10" step="1">
                 </div>
                 <div class="form-group">
                     <label for="dcExitTime" title="">Exit Time</label>
@@ -2332,7 +2332,7 @@
                     <input type="number" id="dcLots" value="5" min="1" max="27" step="1">
                 </div>
                 <div class="form-group">
-                    <label for="dcCapital" title="Every % is on this × lots. The video allots ₹5 L to 5 lots; its simulator shows ₹4.2 L of margin. There is no historical margin data.">Capital ₹ / Lot</label>
+                    <label for="dcCapital" title="Every % is on this × lots. The video allots ₹5 L to 5 lots; its simulator shows ₹4.2 L of margin. It does not set the Capital Needed card, which is worked out from the trades.">Capital ₹ / Lot</label>
                     <input type="number" id="dcCapital" value="100000" min="10000" step="5000">
                 </div>
                 <div class="form-group">

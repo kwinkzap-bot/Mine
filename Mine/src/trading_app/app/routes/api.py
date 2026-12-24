@@ -12158,20 +12158,21 @@ def run_double_calendar_optimise_api():
             def pause():                    # the live algos run in this process: let them in between strikes
                 ctx['check_stopped']()
                 _time.sleep(0.005)
-            nets = dce.score_entry(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'], ctx['capital'], p,
-                                   per_order, pause)
+            scored = dce.score_entry(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'], ctx['capital'], p,
+                                     per_order, pause)
             mine = None
             if p['entry_day'] in by_day[entry]:
                 row = dce.trade_row(dce.run_trade(entry, ctx['sessions'], ctx['spot5'], frame_for, lots, ctx['lot_size'],
                                                   ctx['capital'], p), lots, ctx['lot_size'], ctx['capital'], per_order)
-                mine = row['pnl_rupees'] if row['status'] == 'traded' else float('nan')
+                mine = (row['pnl_rupees'] if row['status'] == 'traded' else float('nan'),
+                        max(row.get('margin', 0), row.get('margin_expiry', 0)))
             task['progress']['done'] += 1
-            return entry, nets, mine
+            return entry, scored, mine
 
         with ThreadPoolExecutor(max_workers=_cr_workers()) as pool:
             got = [g for g in pool.map(one, sorted(by_day, reverse=True)) if g[1] is not None]
         task['progress']['stage'] = 'scoring'
-        found = dce.board({d: {rule: nets for rule in by_day[d]} for d, nets, _ in got}, p,
+        found = dce.board({d: {rule: scored for rule in by_day[d]} for d, scored, _ in got}, p,
                           {d: mine for d, _, mine in got if mine is not None})
         rows = found['rows']
         task['payload'] = {

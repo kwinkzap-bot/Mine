@@ -1,4 +1,5 @@
 /* /algo → 📊 Dashboard. Colours are the page's --ag-* variables, so every theme follows; green and red always carry a sign. */
+html { scrollbar-gutter: stable; }     /* a shorter list drops the scrollbar; its space stays, so nothing shifts */
 .agx-tabbar.agx-dash .agx-row2 { display: none; }
 .adb { color: var(--ag-text); font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .adb.active { display: flex; flex-direction: column; gap: 8px; }
@@ -11,14 +12,19 @@
 
 /* top: the day in one number and one line · which money and which groups */
 .adb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+#adbSum { flex: 1 1 300px; min-width: 0; }     /* its text length must not push the buttons to another line */
 .adb-seg { display: inline-flex; border: 1px solid var(--ag-border); border-radius: 8px; overflow: hidden; }
 .adb .adb-seg button { padding: 5px 11px; font-size: 12px; font-weight: 600; color: var(--ag-text-2); }
 .adb .adb-seg button.on { background: var(--ag-accent-dim); color: var(--ag-accent); }
 .adb-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-left: auto; }
 .adb-groups { display: flex; flex-wrap: wrap; gap: 6px; }
-.adb .adb-groups button { padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--ag-text-2); border: 1px solid var(--ag-border); border-radius: 8px; }
+.adb .adb-groups button { display: inline-flex; align-items: center; gap: 6px; line-height: 16px; padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--ag-text-2); border: 1px solid var(--ag-border); border-radius: 8px; }
 .adb .adb-groups button.on { color: var(--ag-accent); border-color: var(--ag-accent); background: var(--ag-accent-dim); }
-.adb .adb-groups button.on::before { content: "✓ "; }
+.adb .adb-refresh { padding: 5px 9px; line-height: 16px; color: var(--ag-accent); border: 1px solid var(--ag-border); border-radius: 8px; }
+.adb .adb-refresh:hover { border-color: var(--ag-accent); }
+/* the tick box is always there, so ticking moves nothing */
+.adb .adb-groups button::before { content: "✓"; color: transparent; flex: none; width: 12px; height: 12px; border: 1px solid var(--ag-text-3); border-radius: 3px; font-size: 10px; line-height: 12px; text-align: center; box-sizing: content-box; }
+.adb .adb-groups button.on::before { color: #fff; background: var(--ag-accent); border-color: var(--ag-accent); }
 .adb-big { display: block; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; }
 .adb p { margin: 2px 0 0; font-size: 13px; color: var(--ag-text-2); }
 .adb-warn { margin-top: 8px; padding: 6px 10px; font-size: 12px; border: 1px solid var(--ag-warning); border-radius: 8px; background: color-mix(in srgb, var(--ag-warning) 10%, var(--ag-surface)); }
@@ -79,7 +85,7 @@
 .adb-foot { margin: 0 6px 6px; }
 .adb-tip { position: fixed; z-index: 9999; max-width: 300px; padding: 7px 10px; font-size: 13px; line-height: 1.5; white-space: pre-line; pointer-events: none; color: var(--ag-text); background: var(--ag-surface); border: 1px solid var(--ag-border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
 
-@media (max-width: 700px) {
+@media (max-width: 768px) {
     .adb-cards { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
     .adb-card { padding: 10px; }
     .adb-pickers { margin-left: 0; }
