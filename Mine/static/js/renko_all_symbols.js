@@ -9,6 +9,7 @@
     const sgn = v => v == null ? '—' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+₹' : '−₹'}${R(v)}</span>`;
     let data = null, timer = null, shown = [];
     let fresh = 0;                              // results made since the list was loaded
+    let made = {};                              // when each result was made, from the last poll
     let per = 5;                                // Rows per symbol
     const off = new Set();                      // unticked rows (rowKey); a new row starts ticked
     let on = null;                              // after ⚡ Optimize: the ticked rows; a new row starts unticked
@@ -295,7 +296,23 @@
 
     function left({ left: min }) {
         if (min == null) return ', 6 at a time: the first ones take 2 to 6 minutes';
-        return `, about ${min >= 90 ? Math.round(min / 60) + ' hours' : Math.max(1, min) + ' min'} left`;
+        return `, ${lasts(min)}`;
+    }
+
+    // 'about 24 hours left (until about Fri, 8:30 am)'
+    function lasts(min) {
+        const day = new Date(Date.now() + min * 60000), h = { hour: 'numeric', minute: '2-digit' };
+        const till = day.toLocaleString('en-IN', day.toDateString() === new Date().toDateString() ? h : { weekday: 'short', day: 'numeric', month: 'short', ...h });
+        return `about ${min >= 90 ? Math.round(min / 60) + ' hours' : Math.max(1, Math.round(min)) + ' min'} left (until about ${till})`;
+    }
+
+    // Time left for 💰, from when the last 20 real results were made. A gap over 30 minutes is a pause (the computer asleep, nothing running).
+    function realLeft(at, real, now = Date.now()) {
+        const t = at.map(a => +new Date(a)).filter(Boolean).sort((a, b) => a - b).slice(-21);
+        const gaps = t.slice(1).map((x, i) => (x - t[i]) / 60000).filter(g => g <= 30);
+        if (gaps.length < 3 || !real.total) return null;
+        const each = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+        return { each, min: Math.max(1, each * (real.total - real.done) - Math.min(each, (now - t[t.length - 1]) / 60000)) };
     }
 
     // The buttons and the line on the two jobs; the list below is not touched.
@@ -315,6 +332,8 @@
         $('raAgain').disabled = (!few.real || realOn) && (!few.est || estOn || data.in_market);
         const jobs = [];
         if (scan.running) jobs.push(`Scanning: ${scan.done} of ${scan.total} symbols done${left(scan)}. It goes on if you close this`);
+        const when = real.running && realLeft(have.filter(s => s.real || (made[s.symbol] || s.at) !== s.at && !scan.running).map(s => made[s.symbol] || s.at), real);
+        if (when) jobs.push(`⏱ Real prices: ${lasts(when.min)}, at about ${Math.max(1, Math.round(when.each))} min a symbol, if the computer stays awake and ICICI's daily limit does not stop it`);
         if (real.running) jobs.push(`${real.short ? 'Recalculating real prices' : 'Real prices'}: ${real.symbol || 'starting'}${real.step ? ' — ' + real.step : ''} (${real.done} of ${real.total} symbols done), ${real.used.toLocaleString('en-IN')} ICICI requests used today`);
         else if (real.note) jobs.push(`Real prices: ${real.note}`);
         if (data.in_market) jobs.push('Market hours (09:14 to 15:45): ▶ Scan is off. 💰 Get real prices runs, but leaves options that have not expired yet (⏳) for a run after 15:45');
@@ -375,6 +394,7 @@
         if (!j.show && per !== 5) { per = 5; if ($('raPer')) $('raPer').value = 5; window.showNotification('Restart the app to show more than 5 rows a symbol', 'warning'); }
         const top = $('raBody')?.scrollTop;
         fresh = 0;
+        made = {};
         data = j;
         data.symbols.forEach(s => { s.show = per; s.key = `${s.at}|${per}`; });
         paint();
@@ -393,6 +413,7 @@
         if (j?.success) {
             const at = j.at || Object.fromEntries(j.symbols.map(s => [s.symbol, s.at]));
             Object.assign(data, { short: j.short, scan: j.scan, real: j.real, in_market: j.in_market });
+            made = at;
             fresh = data.symbols.filter(s => (at[s.symbol] || '') !== (s.at || '')).length;
             if (fresh && !j.scan.running && !j.real.running) return load();
             paintBar();
