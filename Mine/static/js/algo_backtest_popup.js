@@ -1,7 +1,7 @@
 /* 🧪 Backtest on a live strategy's header (/algo, 2026-12-10, the user: "Instead of backtest button link, if we click its
  * open the popup with combined popup and display the data as per that live algo").
  *
- * algoBacktestOpen(set) — set = the tab (simple · ar1 · bs1 · hr1 · straddle).
+ * algoBacktestOpen(set) — set = the tab (simple · ar1 · bs1 · hr1 · straddle · ovn).
  * Opens the Backtest page's Combined popup (backtest_combined.js, BtGroupCombined) with EVERY strategy of the tab ticked and
  * BACKTESTs them one after another, the 💰 capital panel filling in as they finish (the same evening, the user: "start run the
  * Run logic for all 18 … remove the Capital needed button"). "Choose strategies" unfolds the ticks. Each row's request
@@ -31,6 +31,7 @@
             id: r.id, n: r.n, name: r.name, group: r.group, ep: r.ep, statusEp: r.status_ep, symbol: r.symbol, interval: r.interval,
             lot: r.lot, side: r.side, about: r.about, notes: r.notes || [], live: { spec: r.n }, build: () => r.body,
             ...(r.min_start ? { minStart: r.min_start } : {}),
+            ...(r.ep === 'btst-momentum' ? { native: true, adapt: t => ({ ...t, lots: t.qty / t.lot_size }), warnOf: d => (d.summary && d.summary.warning) || '' } : {}),
             ...(one ? { adapt: straddleTrade, native: true, warnOf: straddleNote } : {}),
         };
     }

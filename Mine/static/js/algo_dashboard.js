@@ -32,7 +32,7 @@
         const idx = r.entrySpot != null, sl = Number(r.sl), now = idx ? r.liveSpot : r.ltp;
         const tgt = r.target != null && Number(r.target) > 0 ? Number(r.target) : null;
         if (!(sl > 0) || now == null) return null;
-        const s = (tgt != null ? tgt > sl : r.direction !== 'SELL') ? 1 : -1, live = Number(now);
+        const s = (tgt != null ? tgt > sl : r.bought || r.direction !== 'SELL') ? 1 : -1, live = Number(now);
         return { room: +(s * (live - sl)).toFixed(2), toTarget: tgt == null ? null : +(s * (tgt - live)).toFixed(2),
                  at: tgt == null || tgt === sl ? null : Math.min(1, Math.max(0, (live - sl) / (tgt - sl))) };
     }
@@ -94,7 +94,7 @@
         (window.PF_SETS || []).forEach(s => s.tabs.forEach(m => { names[m.n] = m.key; }));
         return [..._ACTIVE_SOURCES.map(s => {
             const m = /simple-trader-(\d+)\//.exec(s.url), n = m ? +m[1] : 0;
-            return Object.assign({ n, go: n ? names[n] || 'simple-' + n : s.label === '30-Min Fakeout' ? 'tmf' : s.label === 'EMA Confluence' ? 'ema-confluence' : 'stock-option' }, s);
+            return Object.assign({ n, go: n ? names[n] || 'simple-' + n : s.label === '30-Min Fakeout' ? 'tmf' : s.label === 'EMA Confluence' ? 'ema-confluence' : s.go || 'stock-option' }, s);
         }), STR];
     }
     const place = (s, r) => Object.assign({ tab: s.tab || s.label, go: s.go, grp: s.group || 'option' }, r);

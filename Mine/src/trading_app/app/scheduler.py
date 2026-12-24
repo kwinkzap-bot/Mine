@@ -287,6 +287,24 @@ class MarketScheduler:
             misfire_grace_time=60,
         )
 
+        # 🌙 Overnight Momentum (NIFTY + SENSEX, paper by default): up before the open to read yesterday's figures.
+        self.scheduler.add_job(
+            self._start_overnight,
+            CronTrigger(day_of_week='mon-fri', hour=8, minute=50, second=20, timezone='Asia/Kolkata'),
+            id='overnight_momentum_start',
+            name='Overnight Momentum Algo Start',
+            replace_existing=True,
+            misfire_grace_time=600,
+        )
+        self.scheduler.add_job(
+            self._watchdog_overnight,
+            CronTrigger(day_of_week='mon-fri', hour='9-15', minute='*/5', second=45, timezone='Asia/Kolkata'),
+            id='overnight_momentum_watchdog',
+            name='Overnight Momentum Algo Watchdog',
+            replace_existing=True,
+            misfire_grace_time=60,
+        )
+
         # ST + BB + RSI (the Backtest page's strategy run live on NIFTY options,
         # paper by default): up at 09:05 so it is watching before the first
         # 3-minute candle closes at 09:18, with the same watchdog shape.
@@ -875,6 +893,24 @@ class MarketScheduler:
     def _watchdog_stock_option(self) -> None:
         self._ensure_stock_option_running(source='Watchdog')
 
+    # ── 🌙 Overnight Momentum ────────────────────────────────────────────────
+
+    def _ensure_overnight_running(self, source: str = '') -> None:
+        """Start the Overnight Momentum thread on a trading day when it may buy or holds a position."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.algo.overnight_momentum import overnight_momentum_algo
+            overnight_momentum_algo.ensure_running(self._algo_username(), source=source)
+        except Exception as e:
+            logger.error(f"[Overnight {source}] _ensure_overnight_running failed: {e}", exc_info=True)
+
+    def _start_overnight(self) -> None:
+        self._ensure_overnight_running(source='Scheduler')
+
+    def _watchdog_overnight(self) -> None:
+        self._ensure_overnight_running(source='Watchdog')
+
     # ── ST + BB + RSI ────────────────────────────────────────────────────────
 
     def _ensure_stbb_running(self, source: str = '') -> None:
@@ -1292,6 +1328,7 @@ def init_scheduler(app):
         market_scheduler._ensure_ema_confluence_running(source='Startup')
         market_scheduler._ensure_straddle_running(source='Startup')
         market_scheduler._ensure_stock_option_running(source='Startup')
+        market_scheduler._ensure_overnight_running(source='Startup')
         market_scheduler._ensure_stbb_running(source='Startup')
         # And the Telegram-call engine, for the case this restart is exactly
         # what it has to survive: a live position with a stop resting at the

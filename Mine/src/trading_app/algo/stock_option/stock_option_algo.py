@@ -153,8 +153,13 @@ def paper_flags(username, sid: str) -> Dict[str, str]:
 
 def accounts(username, sid: str = '1') -> List[Dict[str, Any]]:
     """Every zerodha account, and whether this algo trades there (`active`); `why` = active but it cannot."""
+    return accounts_under(username, prefix(sid))
+
+
+def accounts_under(username, so: str) -> List[Dict[str, Any]]:
+    """`accounts` for the flags BROKER_<i>_<so>_ACTIVE / _LOTS (algo/overnight_momentum has its own)."""
     from trading_app.app.routes.api import is_broker_active
-    out, so = [], prefix(sid)
+    out = []
     for i in range(1, 21):
         b_type = _uvar(username, f'BROKER_{i}_TYPE').lower()
         on = _truthy(_uvar(username, f'BROKER_{i}_{so}_ACTIVE', 'false'))
@@ -253,10 +258,19 @@ class StockOptionAlgo:
         self._manual.update(ids)
         return len(ids)
 
+    # Where this algo keeps its books: algo/overnight_momentum runs this order code on files of its own.
+    def _state_file(self) -> str:
+        return STATE_FILE
+
+    def _add_history(self, row: Dict[str, Any]) -> None:
+        hist = load_history()
+        hist.append(row)
+        _write_json(HISTORY_FILE, hist)
+
     def _save_state(self) -> None:
         with self._lock:
             try:
-                _write_json(STATE_FILE, self.state)
+                _write_json(self._state_file(), self.state)
             except Exception as e:
                 logger.error(f'[StockOption] state save failed: {e}')
 
@@ -1148,9 +1162,7 @@ class StockOptionAlgo:
                    'index_entry': p['px'], 'index_exit': p['exit'].get('spot'), 'sl': p['sl'], 'target': p['target'],
                    'entry_premium': one['entry'], 'exit_premium': one['exit'], 'gap_pct': p.get('gap_pct'), 'legs': legs,
                    'pnl': round(gross, 2), 'charges': round(charges, 2), 'net': round(gross - charges, 2)}
-            hist = load_history()
-            hist.append(row)
-            _write_json(HISTORY_FILE, hist)
+            self._add_history(row)
             self._alert('stock_option_exit', f"{p['set_name']} ({p['mode']}): SOLD {p['tsym']} @ {one['exit']}",
                         f"{p['exit']['reason']} · ₹{row['net']:,.0f} after charges")
         self._save_state()

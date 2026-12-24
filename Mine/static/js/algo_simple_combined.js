@@ -617,6 +617,17 @@
         pfOpen[pf]();
     };
 
+    // 🌙 Overnight Momentum: one history, split by index.
+    let ovnOpen = null;
+    window.ovnCombinedOpen = function () {
+        ovnOpen = ovnOpen || makeCombined({
+            title: 'Combined — 🌙 Overnight Momentum (Live Algos)', subtitle: 'Every booked trade of the 2 strategies merged into one book.', csvName: 'combined_overnight_live.csv',
+            defs: ['NIFTY', 'SENSEX'].map((sym, i) => ({ id: 'ovn-' + sym, n: i + 1, name: `${i + 1}. ${sym}`, symbol: sym, side: 'CE', group: 'Overnight',
+                                                         api: '/api/algo/overnight-momentum/history', adapt: t => t.symbol === sym ? t : null })),
+        });
+        ovnOpen();
+    };
+
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
     // One index's or every index's (the strategy list's 🧩 Combined), as ST Touch Break's.
     const tstOpen = {};
@@ -696,6 +707,7 @@
                 { id: 'str', name: 'ATM Straddle', symbol: 'NIFTY', side: 'Short Straddle', group: 'Positional',
                   api: '/api/algo/straddle/history', adapt: ADAPT.str },
                 ...(window.SO_SETS || []).map(x => ({ id: 'so-' + x.id, so: 1, name: x.name, symbol: 'Stocks', side: 'CE', group: 'Stock Option', api: '/api/algo/stock-option/history?set=' + x.id })),
+                { id: 'ovn', name: 'Overnight Momentum', symbol: 'NIFTY + SENSEX', side: 'CE', group: '🌙 Overnight Momentum', api: '/api/algo/overnight-momentum/history' },
                 { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',
                   api: '/api/algo/ema-confluence/history', adapt: ADAPT.ema },
                 ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ n, name: 'ST ' + n + '. ' + NAMES[n], symbol: n > 5 ? 'SENSEX' : 'NIFTY',

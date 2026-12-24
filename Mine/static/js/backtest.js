@@ -1290,6 +1290,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = BM_INDEX[document.getElementById('bmSymbol')?.value || 'NIFTY'].from;
+            window.BmLiveRow?.();
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
@@ -1581,6 +1582,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 after = g;
             }
         });
+    }
+    // 🌙 Overnight Momentum (2026-12-24): the NIFTY + SENSEX pair the /algo tab of that name trades (service/overnight_momentum_set.py), one entry
+    // an index. Picking one fills the form for BOTH, so 🧩 Combined runs exactly this pair; leaving the group brings the form's own settings back.
+    const BM_LIVE = window.BM_LIVE && (window.BM_LIVE.rows || []).length ? window.BM_LIVE : null;
+    if (BM_LIVE && strategySelect && strategyStatusSelect) {
+        PF_GROUP.overnight = 'ovn';
+        BM_LIVE.rows.forEach((r, i) => {
+            const p = r.params, o = new Option(`🌙 ${i + 1}. ${r.symbol} · up ${p.rise_pct} %, stop ${p.sl_pct} %, sold ${p.sell_at}`, 'btst_momentum');
+            o.dataset.pf = 'ovn';
+            o.dataset.bmRow = r.symbol;
+            o.title = `Trades live on /algo → ${BM_LIVE.name}`;
+            strategySelect.appendChild(o);
+        });
+        const last = [...strategyStatusSelect.options].filter(o => /^pf_/.test(o.value)).pop() || [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
+        last.after(new Option(BM_LIVE.name, 'overnight'));
     }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
@@ -4275,6 +4291,23 @@ document.addEventListener('DOMContentLoaded', function() {
             if (shown) document.getElementById(id).value = String(own[k]); else bmKept[symbol][k] = String(own[k]);
         });
     };
+    // The 🌙 Overnight Momentum group: its row's settings on the form, the other index's kept beside them for 🧩 Combined.
+    let bmMine = null;          // the form as it was before the group was opened
+    const bmShow = (symbol) => { const el = document.getElementById('bmSymbol'); if (el.value !== symbol) { el.value = symbol; el.dispatchEvent(new Event('change')); } };
+    window.BmLiveRow = () => {
+        const row = strategySelect?.selectedOptions[0]?.dataset.bmRow, live = window.BM_LIVE, start = document.getElementById('startDate');
+        if (!row) {
+            if (bmMine) { const was = bmMine; bmMine = null; Object.entries(was.settings).forEach(([s, own]) => window.BmApply(s, own)); bmShow(was.symbol); start.value = was.start; ['bmLots', 'bmSlip'].forEach(id => { document.getElementById(id).value = was[id]; }); }
+            return;
+        }
+        if (!bmMine) bmMine = { settings: window.BmSettings().settings, symbol: document.getElementById('bmSymbol').value, start: start.value, bmLots: document.getElementById('bmLots').value, bmSlip: document.getElementById('bmSlip').value };
+        live.rows.forEach(r => window.BmApply(r.symbol, r.params));
+        bmShow(row);
+        start.value = live.since;
+        document.getElementById('bmLots').value = 1;
+        document.getElementById('bmSlip').value = 0.5;
+    };
+    window.BmLiveRow();
     document.getElementById('bmSymbol')?.addEventListener('change', e => {
         const x = BM_INDEX[e.target.value];
         if (!x) return;

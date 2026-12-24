@@ -56,7 +56,7 @@ GROUPS = [
     ('tmf', '30-Min Fakeout'),
     ('st', 'Simple Trader'), ('ar1', '🏆 All-round #1'), ('bs1', '⭐ Best score #1'),
     ('hr1', '📈 Highest return #1'),
-    ('so', 'Stock Option'), ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
+    ('ovn', '🌙 Overnight Momentum'), ('so', 'Stock Option'), ('straddle', 'ATM Straddle'), ('tg', 'Telegram calls'),
 ]
 _GROUP_KEYS = {k for k, _ in GROUPS}
 
@@ -71,6 +71,8 @@ def group_of(who: str) -> Optional[str]:
         return 'straddle'
     if head == 'STOCKOPTION':
         return 'so'
+    if head == 'OVERNIGHT':
+        return 'ovn'
     if head.startswith('TGCALL'):
         return 'tg'
     m = re.match(r'^ST(\d+)$', head)

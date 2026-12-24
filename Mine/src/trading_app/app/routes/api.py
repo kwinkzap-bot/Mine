@@ -11,7 +11,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from typing import Dict, List, Any, Optional, Tuple, Union
+from typing import Callable, Dict, List, Any, Optional, Tuple, Union
 
 import pandas as pd
 from collections import OrderedDict
@@ -15779,6 +15779,125 @@ def algo_stock_option_set() -> EndpointResponse:
     except Exception as e:
         logger.error(f'[stock-option/set] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ── 🌙 Overnight Momentum (algo/overnight_momentum): the ticked NIFTY + SENSEX pair of /backtest's Overnight Option Momentum ──
+
+def _ovn_answer(what: str, fn: Callable[[Any, str], Any]) -> EndpointResponse:
+    """One reply for its routes: a ValueError is the user's to mend (400), anything else is ours (500)."""
+    try:
+        from trading_app.algo.overnight_momentum import overnight_momentum_algo as ov
+        return jsonify({'success': True, **fn(ov, _so_user())})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[overnight-momentum/{what}] {e}', exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@api_bp.route('/algo/overnight-momentum/status', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_status() -> EndpointResponse:
+    """Its settings, accounts, what each index's CE and PE is doing today, and the open positions."""
+    def read(ov, username):
+        inst = ov.get_instance(username)
+        running = bool(inst and inst.is_running())
+        state = inst.state if running else ov.load_state()
+        day = state.get('day') or {}
+        fresh = day.get('date') == datetime.now().strftime('%Y-%m-%d')
+        positions = []
+        for p in list((state.get('positions') or {}).values()):
+            legs = [{'key': a['key'], 'name': a['name'], 'lots': a['lots'], 'held': sum(int(h) for h in a['held'].values()),
+                     'cash': round(float(a['cash']), 2), 'unconfirmed': a.get('unconfirmed')} for a in p['accounts'].values()]
+            mark = p.get('mark')
+            positions.append({k: p.get(k) for k in ('id', 'symbol', 'mode', 'right', 'strike', 'expiry', 'tsym', 'px', 'sl', 'trigger', 'entry_time',
+                                                    'entry_premium', 'spot', 'mark', 'exit', 'lot_size')}
+                             | {'legs': legs, 'sell_at': p['params']['sell_at'], 'pnl': round(sum(a['cash'] + a['held'] * mark for a in legs), 2) if mark else None})
+        sides = (day.get('sides') or {}) if fresh else {}
+        return {'running': running, 'name': ov.NAME, 'settings': ov.settings(username), 'mode': ov.mode(username), 'accounts': ov.accounts(username),
+                'rows': [{**r, 'sides': {s: {k: v for k, v in x.items() if k not in ('token', 'read')} for s, x in (sides.get(r['symbol']) or {}).items()}} for r in ov.ROWS],
+                'positions': positions, 'log': (state.get('log') or [])[-60:], 'updated': state.get('updated') if fresh else None}
+    return _ovn_answer('status', read)
+
+
+@api_bp.route('/algo/overnight-momentum/settings', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_settings() -> EndpointResponse:
+    """{mode} | {lots} (paper) | {broker, active, lots} (one account). Read at the next entry: no restart."""
+    def save(ov, username):
+        from trading_app.app.utils.user_env import UserEnvManager
+        saves = ov.clean_settings(request.get_json(silent=True) or {})
+        if saves and not UserEnvManager.save_user_vars(username, saves):
+            raise RuntimeError('Settings could not be saved')
+        logger.warning(f'[overnight-momentum/settings] {username}: {saves}')
+        return {'saved': saves, 'mode': ov.mode(username)}
+    return _ovn_answer('settings', save)
+
+
+@api_bp.route('/algo/overnight-momentum/history', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_history() -> EndpointResponse:
+    """Every closed trade, paper and live, newest first."""
+    def read(ov, _):
+        rows = ov.load_history()[::-1]
+        return {'trades': rows, 'count': len(rows)}
+    return _ovn_answer('history', read)
+
+
+def _ovn_enable(on: bool) -> EndpointResponse:
+    def save(ov, username):
+        from trading_app.app.utils.user_env import UserEnvManager
+        if not UserEnvManager.save_user_vars(username, {f'{ov.PREFIX}_ENABLED': 'true' if on else 'false'}):
+            raise RuntimeError('Settings could not be saved')
+        if on:
+            return {'message': 'Started' if ov.ensure_running(username, source='start-button') else 'Enabled. It runs 08:45-15:30 on trading days'}
+        n = len(ov.load_state().get('positions') or {})
+        return {'message': f'No new entries. {n} open position(s) still managed' if n else 'Stopped'}
+    return _ovn_answer('start' if on else 'stop', save)
+
+
+@api_bp.route('/algo/overnight-momentum/start', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_start() -> EndpointResponse:
+    """Allow new entries and start the thread (OVN_ENABLED)."""
+    return _ovn_enable(True)
+
+
+@api_bp.route('/algo/overnight-momentum/stop', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_stop() -> EndpointResponse:
+    """No new entries until Start. Open positions are still managed until they are sold."""
+    return _ovn_enable(False)
+
+
+@api_bp.route('/algo/overnight-momentum/square-off', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_overnight_square_off() -> EndpointResponse:
+    """Close one open position ({id}) or all of them ({all: true}) on the next poll."""
+    def close(ov, username):
+        data = request.get_json(silent=True) or {}
+        if not data.get('id') and data.get('all') is not True:
+            raise ValueError('Say which position')
+        inst = ov.get_instance(username)
+        if not inst or not inst.is_running():
+            raise ValueError('The algo is not running (it runs 08:45-15:30 on trading days)')
+        n = inst.request_square_off(data.get('id'), '1')
+        if not n:
+            raise ValueError('No such open position')
+        return {'message': f'Closing {n} position(s)'}
+    return _ovn_answer('square-off', close)
 
 
 @api_bp.route('/algo/straddle/status', methods=['GET'])

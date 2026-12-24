@@ -301,7 +301,7 @@ def test_groups_are_read_from_each_callers_tag():
     assert eb.group_of('ST78') == 'ar1' and eb.group_of('ST89') == 'ar1' and eb.group_of('ST110') == 'ar1'
     assert eb.group_of('ST111') == 'bs1' and eb.group_of('ST139') == 'bs1'
     assert eb.group_of('ST150') == 'hr1' and eb.group_of('ST167') == 'hr1'
-    assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'hr1', 'so', 'straddle', 'tg']
+    assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'hr1', 'ovn', 'so', 'straddle', 'tg']
 
 
 def test_a_stale_switch_in_the_file_is_ignored(rbi):
@@ -309,7 +309,7 @@ def test_a_stale_switch_in_the_file_is_ignored(rbi):
     eb.save(eb.load(), allow={'tmf': True, 'stb': True, 'sc': True, 'cpr': True})
     try:
         assert eb.allowed() == {'tmf': True, 'st': False, 'ar1': False, 'bs1': False, 'hr1': False,
-                                'so': False, 'straddle': False, 'tg': False}
+                                'ovn': False, 'so': False, 'straddle': False, 'tg': False}
         assert eb.blocked(at('2027-02-05', '10:05'), 'ST78')                # a Touch Break copy on 🏆: blocked
     finally:
         eb.save(eb.load(), allow={})                                       # the scratch file is shared

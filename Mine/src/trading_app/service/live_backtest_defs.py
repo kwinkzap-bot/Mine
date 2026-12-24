@@ -17,7 +17,7 @@ SENSEX_FROM = '2023-10-24'
 # Simple Trader 1-7 → its route, by Spec.strategy (a portfolio copy keeps its original's).
 SIMPLE_EP = {1: 'st-bb-rsi', 2: 'st-ema-rsi-cci', 3: 'st-rsi-pp-bb', 4: 'st-rsi-pp-bb-fut', 5: 'st-rsi-cci-wr-pp-bb-fut',
              6: 'st-rsi-cpr-bb-sx', 7: 'st-rsi-cpr-bb-wr-sx'}
-KEYS = tuple(sim.SETS) + ('straddle',)
+KEYS = tuple(sim.SETS) + ('straddle', 'ovn')
 
 _LABEL = {'premium': 'premium', 'max_trades': 'trades a day', 'sl_pct': 'premium SL %', 'tsl_x': 'TSL X %', 'tsl_y': 'TSL Y %',
           'direction': 'direction', 'outside_bar': 'outside bar', 'vwap_side': 'VWAP side', 'min_adx': 'min ADX', 'color': 'candle colour'}
@@ -124,8 +124,21 @@ def straddle_def(s: Dict[str, Any]) -> Dict[str, Any]:
             'notes': ['the backtest reads target, stop and lock on 1-minute closes; live reads them every few seconds']}
 
 
+def overnight_def(r: Dict[str, Any]) -> Dict[str, Any]:
+    """One 🌙 Overnight Momentum row → the /backtest/btst-momentum request."""
+    p = r['params']
+    return {'id': f"ovn-{r['id'].lower()}", 'n': r['n'], 'name': f"{r['symbol']} overnight", 'group': 'Overnight', 'ep': 'btst-momentum',
+            'status_ep': 'triple-supertrend/status', 'symbol': r['symbol'], 'interval': '5minute', 'lot': LOT[r['symbol']], 'side': 'CE+PE',
+            'min_start': '2024-05-27' if r['symbol'] == 'SENSEX' else None, 'body': {**p, 'slippage_pct': 0.5, 'lots': 1},
+            'about': f"Weekly CE and PE near ₹{p['premium_min']:g}-{p['premium_max']:g} at {p['mark_at']}, bought when up {p['rise_pct']:g} % before {p['buy_until']}, "
+                     f"stop {p['sl_pct']:g} %, sold {p['sell_at']} next session or 15:25 the same day if up {p['book_pct']:g} %", 'notes': []}
+
+
 def defs(username: str, key: str) -> Dict[str, Any]:
-    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle. KeyError for anything else."""
+    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle | ovn. KeyError for anything else."""
+    if key == 'ovn':
+        from trading_app.service import overnight_momentum_set as oms
+        return {'title': oms.NAME, 'rows': [overnight_def(r) for r in oms.ROWS]}
     if key == 'straddle':
         from trading_app.algo.straddle import straddle_algo as sa
         return {'title': 'ATM Straddle', 'rows': [straddle_def(sa.settings(username))]}

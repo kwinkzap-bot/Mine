@@ -3373,7 +3373,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }};</script>
+<script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }}; window.BM_LIVE = {{ (bm_live or {}) | tojson }};</script>
 <script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">

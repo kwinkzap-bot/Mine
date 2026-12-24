@@ -2,7 +2,7 @@
 'use strict';
 
 let _activeTimer       = null;
-const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option',
+const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option', 'overnight',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
@@ -279,6 +279,8 @@ const _ACTIVE_SOURCES = [
       histUrl: '/api/algo/ema-confluence/history', open: _emacOpen, done: _emacDone },
     { label: 'Stock Option', group: 'sopt', url: '/api/algo/stock-option/status',
       histUrl: '/api/algo/stock-option/history', open: (s, d) => _soOpen(s, d), done: (s, t) => _soDone(s, t) },
+    { label: '🌙 Overnight Momentum', go: 'overnight', url: '/api/algo/overnight-momentum/status',
+      histUrl: '/api/algo/overnight-momentum/history', open: (s, d) => _ovnOpen(s, d), done: (s, t) => _ovnDone(s, t) },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
         label: `Simple Trader ${n}`, tab: 'Simple Trader', url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
@@ -912,6 +914,7 @@ function algoSwitch(tab) {
     if (typeof _tmfClearTimers === 'function') _tmfClearTimers();
     if (typeof _strClearTimers === 'function') _strClearTimers();
     if (typeof _soClearTimers === 'function') _soClearTimers();
+    if (typeof _ovnClearTimers === 'function') _ovnClearTimers();
     if (typeof _stbbClearTimers === 'function') _stbbClearTimers();
     if (typeof _emacClearTimers === 'function') _emacClearTimers();
     if (window.AlgoDash && !_algoDash) AlgoDash.hide();
@@ -927,6 +930,8 @@ function algoSwitch(tab) {
         _strFetchHistory();
     } else if (tab === 'stock-option') {
         _soActivate();
+    } else if (tab === 'overnight') {
+        _ovnActivate();
     } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
         _stbbActivate(tab);
     } else if (tab === 'ema-confluence') {

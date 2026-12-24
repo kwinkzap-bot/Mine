@@ -1841,6 +1841,30 @@ From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest
 
 Tests: `tests/test_btst_momentum_engine.py`.
 
+## 🌙 Overnight Momentum live algo (/algo → Option, 2026-12-24)
+
+The pair the user ticked in 🧩 Combined — NIFTY + SENSEX → ⚡ Optimize (All-round #2), live. **Paper by default; the live order path has only met a
+made-up broker.** `service/overnight_momentum_set.py` holds the two rows (one source for the thread, the tab, 🧪 Backtest and the /backtest group);
+NIFTY: up 50 %, sold 09:20, no trade on expiry day; SENSEX: up 20 %, sold 11:15, next week's option on expiry day; both: stop 50 %, bought until 10:30, filters 1 / 0.5 / VIX 5, 15:25 sale at +150 %.
+
+* `algo/overnight_momentum/overnight_momentum_algo.py` = the rule over **Stock Option's order code** (a subclass: a change to `_trade` / `_resolve` / `_flatten` / `_reconcile` there
+  changes this one). Routes `/api/algo/overnight-momentum/{status,settings,history,start,stop,square-off}` (+6, api 666, inventory 756), jobs `overnight_momentum_start|watchdog`, startup
+  recovery. State `overnight_momentum_state.json` (ignored), trades `overnight_momentum_trades_history.json` (**to be tracked**).
+* Env: `OVN_MODE` `OVN_ENABLED` `OVN_LOTS` (paper); `BROKER_<i>_OVN_ACTIVE|LOTS`, zerodha only. Live = `OVN_MODE=live` AND such an account. Read at each entry. NRML, LIMIT.
+* The tab has the Simple Trader tabs' layout (same evening, the user): list, header, 📜 Rule / 🧾 Brokers popups, Today, Trade History. `templates/algo_overnight.html` + `algo_overnight.js` draw it
+  themselves; its list rows carry `data-ovn` (algo_rail.js → `_ovnShow`). Today also lists watched and filtered sides, and an open trade's Sell now.
+* 09:20:02 picks the options on the 09:19 minute's close (as the backtest), from Zerodha's candles. Prices each second; each closed minute's high / low is read too, so a touch between
+  polls counts. A rise found > 120 s late, or a price > 30 % past the buy price, is missed. **A filter that cannot be read blocks the buy** (the backtest lets it pass).
+* The stop is `sl_pct` under the BUY PRICE (as the backtest), not under the fill. Nothing rests at the broker.
+* 📅 Events blocks it (group `ovn`, switch there); its backtest does not. Not in ⚖ Compare, the evening check, 💰 Capital or 🧾 Brokers (the tab has its own accounts).
+* **Replayed on saved prices** (`tests/overnight_replay.py`, 5-minute bars opened into minutes, a poll every 15 s): the 217 trades replayed with the final rule left at the backtest's reason and day but for 2 buys
+  gone past 30 % and 2 sales (the 15:25 mark missed by a point or two). Points were lower than the backtest's before slippage: fast rises are bought above the level.
+* **/backtest group 🌙 Overnight Momentum** (after 📈): the two rows (`window.BM_LIVE`, options `data-bm-row`). Picking one fills the form for both indexes (`BmLiveRow`), so 🧩 Combined runs this
+  pair; leaving the group brings the form's own settings back.
+* Chosen on the past: pairs picked this way on earlier months scored 13.7 / 27.7 / 26.6 there and 6.0 / 1.6 / 0.2 after.
+
+Tests: `tests/test_overnight_momentum_algo.py`, `tests/test_algo_overnight_page.py`.
+
 ## 🧱 Renko SuperTrend backtest (`renko_supertrend`, 🧪 Testing, 2026-12-20)
 
 The user asked for a backtest of SuperTrend on Renko bricks, read on the candlestick chart. `Backtest/renko_supertrend_engine.py` (pure), routes

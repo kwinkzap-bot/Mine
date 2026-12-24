@@ -134,7 +134,8 @@ def dashboard():
 @login_required
 def backtest():
     """Backtest Strategy page."""
-    return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows())
+    from trading_app.service import overnight_momentum_set as oms
+    return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows(), bm_live={'name': oms.NAME, 'since': oms.SINCE, 'rows': oms.ROWS})
 
 
 def _mine_live_tabs():

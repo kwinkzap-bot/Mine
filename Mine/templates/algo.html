@@ -52,6 +52,7 @@
         <span id="soTabs" style="display:contents">{% for s in so_sets or [] %}<button class="ag-tab" data-so-set="{{ s.id }}" data-grp="sopt" data-tb="so:{{ s.id }}" onclick="soOpenSet('{{ s.id }}')" title="{{ s.count }} CPR Stack strategies sent from the Backtest page's 🧩 Combined popup, each on its stock's own option"><s class="agx-dot"></s>📈 {{ s.name }}<em class="agx-tpnl"></em></button>{% endfor %}</span>
         <button class="ag-tab"        id="algo-tab-simple" data-grp="option" data-tb="set:simple"          onclick="_stbbShowAll('simple-1')"><s class="agx-dot"></s>Simple Trader <span class="agx-cnt">7</span><em class="agx-tpnl"></em></button>
         {% for s in pf_sets or [] %}<button class="ag-tab"        id="algo-tab-{{ s.id }}" data-grp="option" data-tb="set:{{ s.id }}"             onclick="_stbbShowAll('{{ s.tabs[0].key }}')" title="{% if s.id == 'hr1' %}/backtest → 🔎 All Best Params → Combined, the ⚡ Optimize Highest return a year #1 set (10 Dec 2026): {{ s.tabs|length }} strategies with their own books and brokers{% else %}The 🧩 All groups popup's ⚡ Optimize {{ s.title }} set: {{ s.tabs|length }} strategies, each a copy with its own books and brokers{% endif %}"><s class="agx-dot"></s>{{ s.title }} <span class="agx-cnt">{{ s.tabs|length }}</span><em class="agx-tpnl"></em></button>{% endfor %}
+        <button class="ag-tab"        id="algo-tab-overnight" data-grp="option" data-tb="ovn" onclick="algoSwitch('overnight')" title="NIFTY and SENSEX weekly options up 50 % / 20 % in the morning, held overnight"><s class="agx-dot"></s>🌙 Overnight Momentum <span class="agx-cnt">2</span><em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-ema-confluence" data-grp="stock" data-tb="ema"  onclick="algoSwitch('ema-confluence')"><s class="agx-dot"></s>EMA Confluence<em class="agx-tpnl"></em></button>
         <button class="ag-tab"        id="algo-tab-swing-momentum" data-grp="stock"   onclick="algoSwitch('swing-momentum')"><s class="agx-dot"></s>Swing Momentum</button>
         </div>
@@ -126,6 +127,7 @@
 
     {% include 'algo_straddle.html' %}
     {% include 'algo_stock_option.html' %}
+    {% include 'algo_overnight.html' %}
     {% with key='simple-1', p='sim1', n=1, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='NIFTY', pfx='ST1' %}{% include 'algo_simple.html' %}{% endwith %}
     {% with key='simple-2', p='sim2', n=2, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='NIFTY', pfx='ST2' %}{% include 'algo_simple.html' %}{% endwith %}
     {% with key='simple-3', p='sim3', n=3, names={1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB (PE)', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut', 5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2'}, symbol='NIFTY', pfx='ST3' %}{% include 'algo_simple.html' %}{% endwith %}
@@ -185,6 +187,7 @@
 <script src="{{ url_for('static', filename='js/algo_tmf.js') }}?v={{ sv('js/algo_tmf.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_stock_option.js') }}?v={{ sv('js/algo_stock_option.js') }}"></script>
+<script src="{{ url_for('static', filename='js/algo_overnight.js') }}?v={{ sv('js/algo_overnight.js') }}"></script>
 <script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }}; window.SO_SETS = {{ (so_sets or [])|tojson }};</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>

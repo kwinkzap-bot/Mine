@@ -330,3 +330,8 @@ button.agx-total:hover { background: var(--ag-row-hover); }
 .so-box.bad small { color: var(--ag-neg); }
 .so-none { font-size: 12px; color: var(--ag-text-3); }
 @media (max-width: 600px) { .so-set { grid-template-columns: minmax(0, 1fr); gap: 4px; } .so-set-v { margin-bottom: 6px; } .so-cap > .ag-btn { margin-left: 0; } }
+
+/* 🌙 Overnight Momentum: four columns in its Brokers popup */
+.agx-pop-box.ovn-bk { width: min(720px, 100%); }
+.ovn-bk .sbk-set-row { grid-template-columns: minmax(140px, 1fr) 120px 120px 130px; }
+@media (max-width: 768px) { .ovn-bk .sbk-set-row { grid-template-columns: 1fr 1fr; } }

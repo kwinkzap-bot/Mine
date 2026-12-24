@@ -95,13 +95,12 @@ def _vix_days(start: date, end: date) -> Dict[date, Tuple[Dict[int, float], Opti
     return {d: (closes[d], sum(last[i - 10:i]) / 10 if i >= 10 else None) for i, d in enumerate(days)}
 
 
-def _index_days(symbol: str = 'NIFTY') -> Dict[date, Tuple[float, float, float]]:
-    """{session: (the session before's high, its low, the 5-day average of closes up to it)}, over every stored day, so a run's
-    From date does not move them."""
+def _sessions(symbol: str = 'NIFTY') -> Optional[pd.DataFrame]:
+    """Every stored session's high, low, close and the 5-day average of closes up to it."""
     from trading_app.Backtest import minute_candle_store as store
     entry = store._load_disk(store._cache_key('fyers', symbol))
     if entry is None:
-        return {}
+        return None
     df = entry['df'][['high', 'low', 'close']].astype(float)
     if getattr(df.index, 'tz', None) is not None:
         df = df.tz_localize(None)
@@ -111,8 +110,37 @@ def _index_days(symbol: str = 'NIFTY') -> Dict[date, Tuple[float, float, float]]
     t = pd.DataFrame({'high': by['high'].max(), 'low': by['low'].min(), 'close': by['close'].last()})
     t = t[(first.dt.hour == 9) & (first.dt.minute < 20)]                    # not an evening (Muhurat) session
     t['avg5'] = t['close'].ewm(span=5).mean()
+    return t
+
+
+def _index_days(symbol: str = 'NIFTY') -> Dict[date, Tuple[float, float, float]]:
+    """{session: (the session before's high, its low, the 5-day average of closes up to it)}, over every stored day, so a run's
+    From date does not move them."""
+    t = _sessions(symbol)
+    if t is None:
+        return {}
     t = t.shift(1).dropna()
     return {ts.date(): (float(h), float(l), float(a)) for ts, h, l, a in zip(t.index, t['high'], t['low'], t['avg5'])}
+
+
+def before(symbol: str, day: date) -> Tuple[date, float, float, float]:
+    """What the entry filters know on the morning of `day` (algo/overnight_momentum): (the last session stored before it, that
+    session's high, low, the 5-day average up to it). LookupError without one."""
+    t = _sessions(symbol)
+    t = t[t.index < pd.Timestamp(day)] if t is not None else None
+    if t is None or t.empty:
+        raise LookupError(f'no stored {symbol} candles')
+    r = t.iloc[-1]
+    return t.index[-1].date(), float(r['high']), float(r['low']), float(r['avg5'])
+
+
+def vix_before(day: date) -> Tuple[date, float]:
+    """(the last session with India VIX before `day`, its average close over the 10 sessions up to it)."""
+    closes = _index_closes(day - timedelta(days=30), day - timedelta(days=1), 'INDIAVIX')
+    days = sorted(closes)
+    if len(days) < 10:
+        raise LookupError('no stored India VIX candles')
+    return days[-1], sum(closes[d][max(closes[d])] for d in days[-10:]) / 10
 
 
 def _by_day(raw: Any) -> Dict[date, bme.Bars]:

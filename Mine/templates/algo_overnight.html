@@ -1,0 +1,101 @@
+    <!-- 🌙 Overnight Momentum: static/js/algo_overnight.js · algo/overnight_momentum/overnight_momentum_algo.py.
+         Laid out as algo_simple.html (list, header, Today, Trade History; css/algo_v2.css). Its rows carry data-ovn, which algo_rail.js hands to _ovnShow. -->
+    <div class="ag-panel" id="algo-overnight-panel">
+    <div class="agx-shell agx-all" id="ovnShell" data-fams="1">
+
+    <aside class="agx-rail">
+        <div class="agx-rail-h">
+            <input type="search" class="agx-search" placeholder="Search 2 strategies…" oninput="AgxRail.filter(this)">
+            <button type="button" class="agx-total" id="ovnTotal" onclick="_ovnShow('')" title="Show both strategies' trades together. The figure is today's P&amp;L of both"><em>All strategies</em><span>Today · total</span><b>—</b></button>
+        </div>
+        <div class="agx-list">
+            <div class="agx-fam"><span>Overnight</span><span>2</span></div>
+<button class="agx-row" data-ovn="NIFTY" data-sym="NIFTY"><i>1</i><b><s></s><span>NIFTY - Both</span></b><u>—</u></button>
+<button class="agx-row" data-ovn="SENSEX" data-sym="SENSEX"><i>2</i><b><s></s><span>SENSEX - Both</span></b><u>—</u></button>
+            <div class="agx-none" hidden>No strategy matches</div>
+        </div>
+        <div class="agx-rail-f">
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="ovnCombinedOpen()" title="Both algos merged into one book: cards, equity curve, P&L breakdowns, trade history">🧩 Combined</button>
+        </div>
+    </aside>
+
+    <div class="agx-main">
+
+    <div class="ag-header agx-hdr">
+        <div class="agx-hdr-t">
+            <span class="ag-title agx-one" id="ovnTitle"></span><span class="ag-title agx-every">All 2 strategies</span>
+        </div>
+        <span class="agx-pill agx-one" id="ovnSym"></span>
+        <span class="agx-swwrap"><span class="agx-sw" role="group" aria-label="Live or paper" id="ovnModeSw">
+            <button type="button" data-mode="live" onclick="_ovnSetMode('live')" title="Real orders at the brokers in 🧾 Brokers from the next buy">Live</button>
+            <button type="button" data-mode="paper" onclick="_ovnSetMode('paper')" title="Paper: trades are recorded at the option's real bid and offer, no order reaches a broker. A live position already open is still sold at its broker">Paper</button></span>
+            <span class="agx-sw-where" id="ovnWhere"></span></span>
+        <span id="ovnModeBadge" class="dg-badge dg-badge--info">PAPER</span>
+        <span class="agx-hdr-act">
+            <span class="ag-last-upd" id="ovnLastUpd"></span>
+            <span class="agx-popbtns">
+                <button type="button" class="ag-btn ag-btn-strikes agx-one" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule, and the size of paper trades">📜 Rule </button>
+                <button type="button" class="ag-btn ag-btn-strikes agx-bkbtn" id="ovnBkBtn" onclick="AgxPop.open(this, 'brokers')" title="Where both strategies trade: no broker = paper">🧾 Brokers</button>
+            </span>
+            <span class="agx-sw agx-runsw" id="ovnRunSw" role="group" aria-label="Start or stop both"><button type="button" data-run="start" onclick="_ovnRun('start')" title="Allow new buys on both; it runs 08:50-15:30 on trading days">▶ Start all</button><button type="button" data-run="stop" onclick="_ovnRun('stop')" title="No new buys; an open position is still managed and sold">■ Stop all</button></span>
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="algoBacktestOpen('ovn')" title="Backtest both strategies on their live settings, combined, here">🧪 Backtest</button>
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, -1)" title="Previous strategy">‹</button>
+            <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxRail.step(this, 1)" title="Next strategy">›</button>
+        </span>
+    </div>
+
+    <div class="agx-pops">
+    <div class="agx-pop" data-pop="rule" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Rule and settings">
+    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
+    <div class="ag-card">
+        <div class="ag-card-hdr"><span class="ag-card-title">Rule</span></div>
+        <div class="ag-card-body"><div class="agx-sec">Rule</div><div id="ovnRule" class="agx-rule"></div></div>
+        <div class="agx-sec agx-sec-bar">Settings</div>
+        <div class="ag-card-body agx-form">
+            <label class="cpr-num" title="Size of each paper trade, for both strategies. Read at the next buy">Paper lots
+                <input type="number" id="ovnLots" min="1" max="10" step="1" onchange="_ovnPost('settings', { lots: +this.value })"></label>
+        </div>
+    </div></div></div>
+
+    <div class="agx-pop" data-pop="brokers" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box ovn-bk" role="dialog" aria-label="Brokers">
+    <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
+    <div class="ag-card">
+        <div class="ag-card-hdr"><span class="ag-card-title">Brokers</span></div>
+        <div class="ag-card-body">
+            <div class="sbk-set-list" id="ovnAccounts"></div>
+            <div class="agx-note" style="margin-top:8px">One setting for both strategies, used from the next buy. An open position is still sold where it was bought. Remove every broker, or pick Paper, to go back to paper.</div>
+        </div>
+    </div></div></div>
+    </div><!-- .agx-pops -->
+
+    <div class="ag-card">
+        <div class="ag-card-hdr">
+            <span class="ag-card-title">Today</span>
+            <span class="agx-spot" id="ovnSpot"></span>
+            <span class="ag-card-hdr-actions" style="margin-left:auto">
+                <button class="ag-btn ag-btn-strikes" id="ovnSquareAll" onclick="_ovnSquareOff()" title="Sell every open position now" style="display:none">⛔ Square off all</button>
+                <button class="ag-btn ag-btn-strikes rf-btn" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, Promise.all([_ovnFetchStatus(), _ovnFetchHistory()]))"></button>
+            </span>
+        </div>
+        <div class="ag-card-body">
+            <div id="ovnTrades"><div class="ag-empty">Loading…</div></div>
+            <div class="cpr-log agx-timeline" id="ovnLog"></div>
+        </div>
+    </div>
+
+    <div class="ag-card">
+        <div class="ag-card-hdr">
+            <span class="ag-card-title">Trade History</span>
+            <div class="rtp-period-tabs" id="ovnBook" style="margin-left:12px">
+                <button class="rtp-period-tab active" data-book="all"   onclick="_ovnSetBook('all')">All</button>
+                <button class="rtp-period-tab"        data-book="paper" onclick="_ovnSetBook('paper')">Paper</button>
+                <button class="rtp-period-tab"        data-book="live"  onclick="_ovnSetBook('live')">Live</button>
+            </div>
+            <span id="ovnHistSum" class="agx-histsum"></span>
+        </div>
+        <div id="ovnHistory"><div class="ag-empty">No completed trades</div></div>
+    </div>
+
+    </div><!-- .agx-main -->
+    </div><!-- .agx-shell -->
+    </div><!-- #algo-overnight-panel -->

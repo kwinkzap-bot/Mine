@@ -88,10 +88,12 @@
         timer = setTimeout(refresh, 10000);
     }
 
+    // One strategy's page; 🌙 Overnight Momentum's rows (data-ovn) belong to algo_overnight.js.
+    const show = r => r.dataset.ovn ? _ovnShow(r.dataset.ovn) : r.dataset.key && _stbbShowOne(r.dataset.key);
     // Rows carry no onclick of their own (126 panels × up to 37 rows): one listener for every list.
     document.addEventListener('click', e => {
         const r = e.target.closest && e.target.closest('.agx-row');
-        if (r && r.dataset.key) _stbbShowOne(r.dataset.key);
+        if (r) show(r);
     });
     function tagFamilies(sh) {
         if (sh.dataset.fams) return;
@@ -120,7 +122,7 @@
             const rows = [...sh.querySelectorAll('.agx-row')].filter(r => !r.hidden || r.classList.contains('on'));
             const i = rows.findIndex(r => r.classList.contains('on'));
             const next = i < 0 ? rows[dir > 0 ? 0 : rows.length - 1] : rows[(i + dir + rows.length) % rows.length];   // i < 0 = All strategies
-            if (next && next !== rows[i]) _stbbShowOne(next.dataset.key);
+            if (next && next !== rows[i]) show(next);
         },
         refresh,
     };

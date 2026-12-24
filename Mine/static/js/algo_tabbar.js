@@ -6,7 +6,7 @@
 
    Sources, all read-only and already used by the page:
      Simple Trader / 🏆 / ⭐   GET /api/algo/strategy-brokers   (per strategy: mode, running, today[account])
-     30-Min Fakeout, EMA Confluence   their /status + /history, read through algo.js's _ACTIVE_SOURCES readers (the same rows the Active Trade tab shows)
+     30-Min Fakeout, EMA Confluence, 🌙 Overnight Momentum   their /status + /history, read through algo.js's _ACTIVE_SOURCES readers (the same rows the Active Trade tab shows)
      ATM Straddle              /api/algo/straddle/status (dot only)
    Polled every 30 s while the page is visible. Display only: a failed read leaves the tab as it was. */
 (function () {
@@ -26,6 +26,7 @@
     const OWN = {
         tmf: { label: '30-Min Fakeout', live: d => d.mode !== 'paper' && !!d.live_armed, run: d => !!d.running },
         ema: { label: 'EMA Confluence', live: d => d.mode === 'live', run: d => !!d.running },
+        ovn: { label: '🌙 Overnight Momentum', live: d => d.mode === 'live', run: d => !!d.running && d.settings.enabled },
     };
 
     function paint(btn, st) {
@@ -131,10 +132,10 @@
         clearTimeout(timer);
         if (!document.hidden) {
             counts();
-            const [s, tmf, ema, str, so] = await Promise.all([sets(), own('tmf'), own('ema'), straddle(), stockOption()]);
+            const [s, tmf, ema, ovn, str, so] = await Promise.all([sets(), own('tmf'), own('ema'), own('ovn'), straddle(), stockOption()]);
             const setOpen = Object.values(s.open || {}).reduce((a, b) => a + b, 0);
             const group = typeof _algoGroup !== 'undefined' ? _algoGroup : 'option';
-            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : group === 'sopt' ? so : setOpen;
+            let n = group === 'stock' ? tmf + ema : group === 'selling' ? str : group === 'sopt' ? so : setOpen + ovn;
             // While Active Trade is open its own rows are the count, so the badge and the panel never disagree.
             const panel = document.getElementById('algo-active-panel');
             if (panel && panel.classList.contains('active') && typeof _activeLast !== 'undefined' && _activeLast.rows) n = _activeLast.rows.length;
