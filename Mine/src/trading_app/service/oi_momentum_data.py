@@ -18,6 +18,7 @@ are counted as `running`.
 from __future__ import annotations
 
 import math
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -62,7 +63,7 @@ def _store_minutes(symbol: str, first: date, last: date) -> Dict[str, Dict[str, 
     return out
 
 
-_FYERS_SYMBOL = {'NIFTY': 'NSE:NIFTY50-INDEX', 'INDIAVIX': 'NSE:INDIAVIX-INDEX'}
+_FYERS_SYMBOL = {'NIFTY': 'NSE:NIFTY50-INDEX', 'INDIAVIX': 'NSE:INDIAVIX-INDEX', 'SENSEX': 'BSE:SENSEX-INDEX'}
 
 
 def _top_up(symbol: str, last: date) -> None:
@@ -136,21 +137,21 @@ _kite_pace = threading.Lock()
 _kite_last = [0.0]
 
 
-def _listed_raw(expiry: date, strike: int, side: str, day: date) -> List[Dict[str, Any]]:
-    """1-minute bars WITH OI of a NIFTY option still listed: Kite, then Fyers. [] when neither serves it."""
+def _listed_raw(expiry: date, strike: int, side: str, day: date, symbol: str = 'NIFTY', exchange: str = 'NFO') -> List[Dict[str, Any]]:
+    """1-minute bars WITH OI of an index option still listed: Kite, then Fyers. [] when neither serves it."""
     import time as _t
     from trading_app.service import cpr_option_service as cos
     try:
         from trading_app.service.provider_logic import get_kite, _kite_serves_history
         kite = get_kite(instance=1)
         if kite is not None and _kite_serves_history(kite):
-            hit = cos._kite_nfo.get('NFO')
+            hit = cos._kite_nfo.get(exchange)
             if not hit or _t.time() - hit[0] > 6 * 3600:
-                hit = (_t.time(), kite.instruments('NFO'))
-                cos._kite_nfo['NFO'] = hit
+                hit = (_t.time(), kite.instruments(exchange))
+                cos._kite_nfo[exchange] = hit
             token = next((i['instrument_token'] for i in hit[1]
                           if i.get('instrument_type') == side and i.get('expiry') == expiry
-                          and str(i.get('name') or '').strip().upper() == 'NIFTY'
+                          and str(i.get('name') or '').strip().upper() == symbol
                           and abs(float(i.get('strike', -1)) - strike) < 0.5), None)
             if token:
                 with _kite_pace:               # Kite allows ~3 history requests a second; the loader runs 4 threads
@@ -170,10 +171,11 @@ def _listed_raw(expiry: date, strike: int, side: str, day: date) -> List[Dict[st
         if fy is None:
             return []
         token = None
-        for inst in fy.instruments('NFO'):
+        for inst in fy.instruments(exchange):
             if (str(inst.get('instrument_type') or '').upper() == side and inst.get('expiry') == expiry
                     and abs(float(inst.get('strike', -1)) - strike) < 0.5
-                    and str(inst.get('name') or '').strip().upper() == 'NIFTY'):
+                    and (str(inst.get('name') or '').strip().upper() == symbol
+                         or (symbol != 'NIFTY' and re.match(symbol + r'\d', str(inst.get('tradingsymbol') or '').upper())))):
                 token = inst.get('instrument_token')
                 break
         if not token:
@@ -193,16 +195,16 @@ def _listed_raw(expiry: date, strike: int, side: str, day: date) -> List[Dict[st
         return []
 
 
-def listed_minutes(expiry: date, strike: int, side: str, day: date) -> List[Dict[str, Any]]:
+def listed_minutes(expiry: date, strike: int, side: str, day: date, symbol: str = 'NIFTY', exchange: str = 'NFO') -> List[Dict[str, Any]]:
     """`_listed_raw`, memory-cached: a settled session for good, today's for `LISTED_TTL` seconds."""
     import time as _t
-    key = (expiry, strike, side, day)
+    key = (symbol, expiry, strike, side, day)
     settled = day < date.today() or datetime.now().hour * 60 + datetime.now().minute >= 15 * 60 + 35
     with _listed_lock:
         hit = _listed_cache.get(key)
     if hit and (hit[0] == 0 or _t.time() - hit[0] < LISTED_TTL):
         return hit[1]
-    rows = _clean(_listed_raw(expiry, strike, side, day), day)
+    rows = _clean(_listed_raw(expiry, strike, side, day, *(() if symbol == 'NIFTY' else (symbol, exchange))), day)
     if rows:
         with _listed_lock:
             _listed_cache[key] = (0 if settled else _t.time(), rows)
@@ -211,10 +213,11 @@ def listed_minutes(expiry: date, strike: int, side: str, day: date) -> List[Dict
 
 class _Fetcher:
     """Cache first; Breeze for the rest while the budget lasts."""
+    symbol, exchange = 'NIFTY', 'NFO'
 
-    def __init__(self, symbol: str, budget: int, cache_only: bool = False):
+    def __init__(self, symbol: str, budget: int, cache_only: bool = False, exchange: str = 'NFO'):
         from trading_app.service.icici_data_service import cached_option_minutes
-        self.symbol = symbol
+        self.symbol, self.exchange = symbol, exchange
         self.cached = cached_option_minutes
         self.adapter = None
         if not cache_only:
@@ -228,6 +231,9 @@ class _Fetcher:
         self.spent = 0
         self.lock = threading.Lock()
 
+    def _where(self) -> Tuple[str, ...]:
+        return () if self.symbol == 'NIFTY' else (self.symbol, self.exchange)
+
     def is_cached(self, expiry: date, strike: int, side: str, day: date) -> bool:
         if expiry >= date.today():
             return False
@@ -237,7 +243,7 @@ class _Fetcher:
         """Bars, [] for "Breeze has nothing", None for "not read" (no budget / no session)."""
         if expiry >= date.today():
             # still listed: Breeze has nothing yet, Kite / Fyers do
-            return None if self.cache_only else (listed_minutes(expiry, int(strike), side, day) or None)
+            return None if self.cache_only else (listed_minutes(expiry, int(strike), side, day, *self._where()) or None)
         raw = self.cached(self.symbol, expiry, strike, side, day)
         if raw is None:
             if self.adapter is None or not hasattr(self.adapter, 'historical_option_minutes'):
@@ -248,7 +254,7 @@ class _Fetcher:
                 self.spent += 1
             try:
                 raw = self.adapter.historical_option_minutes(self.symbol, expiry, strike, side, day,
-                                                             exchange_code='NFO')
+                                                             exchange_code=self.exchange)
             except Exception as e:      # noqa: BLE001 — that contract-day is missing
                 logger.warning('[OI MOM] %s %s %s %s: %s', expiry, strike, side, day, e)
                 return None

@@ -126,9 +126,13 @@ def test_the_contract_of_each_day():
 def _fake_store(monkeypatch, sessions):
     """Every option trades 60 at 09:20 on the strike 400 out, reaches 95 at 10:00 and is 110 next morning."""
     spot = {d: {m: 26000.0 for m in range(555, 930, 5)} for d in sessions}
-    monkeypatch.setattr(bmd, '_index_closes', lambda a, b: {d: c for d, c in spot.items() if a <= d <= b})
-    monkeypatch.setattr(bmd, '_listed', lambda: ())
+    monkeypatch.setattr(bmd, '_index_closes', lambda a, b, s='NIFTY': {d: c for d, c in spot.items() if a <= d <= b})
+    monkeypatch.setattr(bmd, '_listed', lambda s='NIFTY': ())
+    monkeypatch.setattr(bmd, '_index_days', lambda s='NIFTY': {})
     monkeypatch.setattr(bmd.omd, '_top_up', lambda *a: None)
+    kept = {}                                                    # never the real strike file
+    monkeypatch.setattr(bmd, '_marks_read', lambda: dict(kept))
+    monkeypatch.setattr(bmd, '_marks_add', kept.update)
 
     class Reader:
         failed = 0
@@ -198,3 +202,175 @@ def test_the_route_books_rupees_after_brokerage_and_refuses_bad_input(client, mo
     for bad in ({'premium_min': 80}, {'mark_at': '09:15'}, {'sell_at': '09:23'}, {'expiry_day': 'x'}, {'rise_pct': 'nan'},
                 {'lots': 0.5}, {'start_date': '2026-12-20', 'end_date': '2026-12-01'}, {'sl_pct': 100}):
         assert client.post(url, json=bad).status_code == 400, bad
+
+
+# ── ⚡ Find Best Params ──
+def _random_days(n=140):
+    """Options of made-up prices: gaps, missing bars and a next morning that is sometimes empty before the sale."""
+    rng, days = np.random.default_rng(7), []
+    from datetime import timedelta
+    for i in range(n):
+        def session(start):
+            t = np.arange(555, 930, 5)
+            c = start * np.exp(np.cumsum(rng.normal(0, 0.06, len(t))))
+            o = np.r_[start, c[:-1]] * np.exp(rng.normal(0, 0.02, len(t)))
+            b = np.column_stack([t, o, np.maximum(o, c) * 1.02, np.minimum(o, c) * 0.98, c]).round(2)
+            return b[rng.random(len(t)) > 0.1]
+        day = date(2024, 1, 1) + timedelta(days=i)
+        d = bme.DayData(day, day + timedelta(days=1), day, is_expiry=i % 5 == 1, prev_high=26000 * rng.uniform(0.99, 1.02), prev_low=26000 * rng.uniform(0.98, 1.01),
+                        avg5=None if i % 11 == 0 else 26000 * rng.uniform(0.98, 1.02), spot={day: {m: 26000.0 for m in range(555, 930, 5)}})
+        for s in bme.SIDES:
+            tom = session(60 * rng.uniform(0.4, 2.5))
+            d.marked[s] = bme.Marked(26000, round(float(rng.uniform(50, 75)), 2), session(60),
+                                     tom[tom[:, 0] >= 620] if i % 17 == 0 else tom[:0] if i % 23 == 0 else tom)
+        days.append(d)
+    return days
+
+
+def test_every_board_row_is_the_backtest_of_its_settings():
+    from trading_app.Backtest.index_contrib_engine import stats
+    days, p = _random_days(), {**bme.DEFAULTS}
+    res = bme.sweep(days, p, 65, 103.0, keep=10 ** 6)
+    assert res['combos'] == 28224 and len(res['rows']) > 1000
+    for row in res['rows'][::97]:
+        q = bme.combo_params(row, p)
+        trades = bme.run_all(bme.days_for(days, q), q)['trades']
+        st = stats([round(round(t['pnl'] * 65, 2) - 103.0, 2) for t in trades])
+        assert {k: row[k] for k in st} == st, row
+        assert row['stops'] == sum(t['exit_reason'].startswith('Stop') for t in trades), row
+        peak = bme.peak_premium([t['entry_time'] for t in trades], [t['exit_time'] for t in trades], [round(t['entry_premium'] * 65, 2) for t in trades])
+        assert row['premium_open'] == peak and row['capital'] == round(peak + row['dd'], 2)
+        assert abs(row['h1'] + row['h2'] - row['net']) < 0.02
+
+
+def test_the_board_of_an_expiring_option_sells_it_the_same_day():
+    days = _random_days(120)
+    for d in days:
+        if d.is_expiry:
+            for m in d.marked.values():
+                m.tomorrow = None
+    p = {**bme.DEFAULTS, 'expiry_day': 'same'}
+    res = bme.sweep(days, p, 65, 103.0, grid={'rise_pct': (50.0,), 'side': ('both',)}, keep=10 ** 6)
+    assert {r['expiry_day'] for r in res['rows']} == {'same', 'skip'}
+    for row in res['rows'][::7]:
+        q = bme.combo_params(row, p)
+        assert row['trades'] == len(bme.run_all(bme.days_for(days, q), q)['trades'])
+
+
+def test_the_strike_a_day_settled_on_is_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(bmd, '_MARKS', tmp_path / 'x' / 'marks.json')
+    assert bmd._marks_read() == {}
+    bmd._marks_add({'a': 26000})
+    bmd._marks_add({'b': 25900})
+    assert bmd._marks_read() == {'a': 26000, 'b': 25900}
+
+
+def test_the_best_params_route(client, monkeypatch):
+    days = _random_days()
+    monkeypatch.setattr(bmd, 'load', lambda *a, **k: (days, {'sessions': 141, 'loaded': 140, 'missing_data': 1, 'requests': 0, 'budget': 9}))
+    url = '/api/backtest/btst-momentum/optimise'
+    start = client.post(url, json={'side': 'ce', 'expiry_day': 'skip', 'lots': 2}).get_json()
+    assert start['success'], start
+    for _ in range(500):
+        data = client.get(f"/api/backtest/triple-supertrend/status/{start['task_id']}").get_json()
+        if data.get('status') != 'running':
+            break
+        time.sleep(0.02)
+    star = data['star']
+    assert star['side'] == 'ce' and star['expiry_day'] == 'skip' and star['trades']
+    twin = [r for r in data['rows'] if all(r[k] == star[k] for k in bme.SWEEP_GRID)]
+    for r in twin:
+        assert all(r[k] == star[k] for k in ('trades', 'net', 'dd', 'score', 'h1', 'last_year', 'stops', 'years_up', 'capital'))
+    assert data['meta']['notes'][0].startswith('1 of 141')
+    assert client.post(url, json={'mark_at': '11:00'}).status_code == 400
+
+
+# ── the entry filters and the capital figure ──
+def _filter_day(**kw):
+    m = bme.Marked(26000, 60.0, bars(MARK, ('10:00', 80, 95, 79, 92)), bars(CALM, ('09:20', 101, 111, 100, 110)))
+    return bme.DayData(MON, TUE, TUE, marked={'CE': m, 'PE': m}, spot={MON: {bme.mins('09:55'): 26000.0, bme.mins('10:00'): 99999.0}}, **kw)
+
+
+def test_a_buy_far_from_yesterdays_extreme_is_skipped_on_the_last_closed_bar():
+    d = _filter_day(prev_high=26261.0, prev_low=25741.0)       # CE 1.004 % short of the high; PE 0.996 % short of the low
+    trades, why = bme.run_day(d, {**P, 'near_day_pct': 1.0})
+    assert why == {'CE': 'filtered', 'PE': 'traded'} and [t['option_type'] for t in trades] == ['PE']
+    assert len(bme.run_day(d, P)[0]) == 2                       # off = the video's rule
+
+
+def test_a_buy_on_the_wrong_side_of_the_5_day_average_is_skipped():
+    d = _filter_day(avg5=26140.0)                               # NIFTY 0.54 % under it
+    assert bme.run_day(d, {**P, 'avg5_pct': 0.5})[1] == {'CE': 'filtered', 'PE': 'traded'}
+    assert bme.run_day(d, {**P, 'avg5_pct': 0.6})[1]['CE'] == 'traded'
+
+
+def test_a_day_without_those_prices_is_not_filtered():
+    assert len(bme.run_day(_filter_day(), {**P, 'near_day_pct': 1.0, 'avg5_pct': 0.5})[0]) == 2
+
+
+def test_the_most_premium_open_at_once():
+    #          two together            the first sold as the third is bought
+    assert bme.peak_premium([1, 2, 5], [5, 3, 9], [100.0, 50.0, 120.0]) == 150.0
+    assert bme.peak_premium([], [], []) == 0.0
+
+
+def test_yesterdays_figures_come_from_the_session_before(monkeypatch):
+    import pandas as pd
+    from trading_app.Backtest import minute_candle_store as store
+    idx = pd.to_datetime(['2026-12-10 09:15', '2026-12-10 15:29', '2026-12-10 15:35', '2026-12-11 09:15', '2026-12-11 15:29', '2026-12-13 18:15', '2026-12-14 09:15'])
+    df = pd.DataFrame({'high': [110, 120, 999, 130, 125, 500, 1], 'low': [90, 95, 1, 100, 99, 400, 1], 'close': [100, 110, 5, 120, 116, 450, 1]}, index=idx)
+    monkeypatch.setattr(store, '_load_disk', lambda k: {'df': df})
+    got = bmd._index_days()
+    assert got[date(2026, 12, 11)] == (120.0, 90.0, 110.0)
+    high, low, avg = got[MON]                                   # Friday's, not the evening session's
+    assert (high, low) == (130.0, 99.0) and round(avg, 3) == round((116 + 110 * 2 / 3) / (1 + 2 / 3), 3)
+
+
+# ── SENSEX ──
+def test_sensex_expiries_follow_bse_weekdays_and_holidays():
+    from datetime import timedelta as td
+    days = [d for d in (date(2024, 10, 1) + td(days=n) for n in range(420)) if d.weekday() < 5]
+    days = [d for d in days if d not in (date(2024, 11, 1), date(2025, 10, 2))]
+    of = lambda d: bmd.expiry_from('SENSEX', d, days)
+    assert of(date(2024, 10, 28)) == date(2024, 10, 31)                 # Friday the 1st was closed
+    assert of(date(2024, 12, 30)) == date(2025, 1, 3)                   # the last Friday one
+    assert of(date(2025, 1, 4)) == date(2025, 1, 7)                     # Tuesdays from here
+    assert of(date(2025, 8, 27)) == date(2025, 9, 4)                    # nothing on Tue 2 Sep: Thursdays from here
+    assert of(date(2025, 9, 26)) == date(2025, 10, 1)
+    last = days[-1]                                                      # still to come: the exchange's own date
+    nominal = bmd.expiry_from('SENSEX', last + td(days=1), days)
+    assert bmd.expiry_from('SENSEX', last + td(days=1), days, (nominal - td(days=1),)) == nominal - td(days=1)
+
+
+def test_sensex_strikes_are_a_hundred_apart_and_its_trades_say_so():
+    seen = []
+    price = lambda k: seen.append(k) or {84000: 260.0, 84100: 208.0, 84200: 160.0}.get(k)
+    assert bme.choose_strike(price, 84000, 205, 'CE', step=100) == (84100, 208.0) and all(k % 100 == 0 for k in seen)
+    assert bme.guess_strike(84020, 3 / 365, 205, 0.12, 'CE', 100) % 100 == 0
+    assert bme.run_day(_filter_day(), {**P, 'symbol': 'SENSEX'})[0][0]['symbol'] == 'SENSEX'
+
+
+def test_the_reader_asks_bse_for_a_sensex_contract(monkeypatch):
+    asked = []
+
+    class Ad:
+        def historical_option_range(self, root, expiry, strike, side, frm, to, exchange_code='NFO', before_request=None):
+            asked.append((root, exchange_code, (to - frm).days))
+            return []
+
+        def last_history_error(self):
+            return None
+    for sym in ('NIFTY', 'SENSEX'):
+        r = bmd._Reader(5, True, sym)
+        r.fetch.adapter = Ad()
+        r.whole(date(2026, 12, 10), 84000, 'CE')
+    assert [a[:2] for a in asked] == [('NIFTY', 'NFO'), ('SENSEX', 'BFO')] and asked[1][2] == 12
+
+
+def test_the_route_params_of_each_index():
+    from trading_app.app.routes import api
+    assert (api._bm_params({})['symbol'], api._bm_params({})['premium_min']) == ('NIFTY', 50.0)
+    p = api._bm_params({'symbol': 'sensex'})
+    assert (p['symbol'], p['premium_min'], p['premium_max']) == ('SENSEX', 165.0, 245.0)
+    with pytest.raises(ValueError):
+        api._bm_params({'symbol': 'BANKNIFTY'})

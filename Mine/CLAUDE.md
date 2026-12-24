@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 749 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 750 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -1787,7 +1787,7 @@ Tests: `tests/test_double_calendar_engine.py`, the last two in `tests/test_icici
 
 From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest/btst_momentum_engine.py` (pure), `service/btst_momentum_data.py`, route
 `POST /api/backtest/btst-momentum` (+1, api 659, inventory 749; polled on `/backtest/triple-supertrend/status/<id>`), params row `#btstMomentumParamsRow` (`bm*` ids), JS
-`runBtstMomentum`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only; no Find Best Params.** Needs a restart to serve.
+`runBtstMomentum`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only.**
 
 * **His rule**: 09:20, NIFTY weekly: the CE and the PE nearest ₹62.5 (each inside ₹50-75). Buy either when it is up 50 % on that price, any time that day (both may trade); stop 50 % under the buy; no
   target; sold 09:25 next session. Slippage 0.5 % each side.
@@ -1799,6 +1799,21 @@ From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest
   buys (my reading) made ₹1.51 L of it; the other days ₹4.41 L, DD ₹67 k, 2026 −₹3 k.
 * **Data**: whole contracts from ICICI at 5 minutes, saved for good (the full history took ~40 min and 3,500 requests, so the page settings now run from disk); 400 requests a run in market hours, 3,500 after. Days not read
   are left out and counted. The search for the strike starts from the last day's, so other settings ask for a few other strikes. 2019's 50 missing days need one more run.
+* **⚡ Find Best Params (same day)**: `POST /api/backtest/btst-momentum/optimise` (+1, api 660, inventory 750), same status route, panel `#bmOptimisePanel`, JS `runBmOptimise` / `renderBmBoard`. 7,056 settings
+  (`SWEEP_GRID`: rise × stop × sale time × buy until × CE / PE × expiry day) in ~1 s once the prices are read (~30 s); pick time, premium range, slippage and lots are the form's (another range is another
+  option). A row = BACKTEST of its settings (tests, and 60 real rows). Best 100 by Score + 50 by net, a trade per 20 sessions at least; ★ = the form. USE fills the form and runs it. The strike each settled day chose is kept in
+  `src/trading_app/.cache/btst_marks.json` (gitignored; only where the search starts), so a row without expiry days reads the same saved options.
+* **The video's own settings are #2 of the board** (50 / 50 / 09:25: Score 9.9, all 1,942 days ₹6.06 L); selling at 09:30 is #1 on Score (10.1) with less net. **Leaders do not hold**: the best 20 of 2019-22 had a median −₹19 k in
+  2023-26 (5 of 20 positive; page settings +₹2.31 L), the best 20 of 2019-23 −₹36 k after (2 of 20). They were mostly CE only. Selling after 09:45 is worse the later it is.
+* **Two entry filters (same evening, the user: "increase net, win %, PF, score, decrease max drawdown and worst trade")**, not the video's: engine and route default off (`DEFAULTS`), the form opens with them on (`PAGE_FILTERS`).
+  Asked once, when an option reaches its buy price, on NIFTY's last closed 5-minute bar; a filtered side is done for the day. `near_day_pct` 1: skip while NIFTY is still more than 1 % short of yesterday's high (CE) / low (PE).
+  `avg5_pct` 0.5: skip while it is more than 0.5 % on the wrong side of its 5-day average (`service._index_days`). 1,940 days, 1 lot, off → on: 1,387 → 1,072 trades, 42.0 → 45.3 % win, ₹6.06 L → ₹7.50 L, PF 1.30 → 1.52, DD
+  ₹50.7 k → ₹36.3 k, worst −₹5.5 k → −₹4.9 k, Score 10 → 18.7, last year ₹16 k → ₹66 k. Better in both halves, at every distance from 0.75 to 1.3 %, on 8-9 of 9 rise / stop pairs, and since 2023 on 98 % of ~6,800 settings (net).
+  The first alone was already the best on 2019-22; the 5-day one was neutral there and helped after 2023, so trust it less.
+  Tried, not kept: only the first side, a later first buy, VIX, gap, day range, 20 / 50-day average, prior range (helped a little), days to expiry, selling a loser at the close (much worse), breakeven / lock / trailing stops,
+  targets 2-4×. Friday buys earn most (over the weekend), but alone they are 280 trades. The worst trades are overnight gaps through the stop: only a smaller position cuts those.
+* **Capital ₹ / Return a year** on the board, and capital in the BACKTEST card: most premium open at once (`peak_premium`, BtCapitalNeeder's rule) + max drawdown: ≈ ₹49.7 k a lot. Find Best Params tries each filter on / off (28,224 settings, ~2 s after reading).
+  Picked on 2019-22, the best 20 had 12 profitable in 2023-26 (median +₹7 k; the page settings +₹3.83 L).
 
 Tests: `tests/test_btst_momentum_engine.py`.
 
@@ -2034,6 +2049,10 @@ of one ⚡ Optimize set, each on its stock's own option. **Paper by default; the
   trades changed, points −2.5 %. CPRs still read the full day; 5 minute is unchanged; 1H results cached in a browser are the old ones until 🔄. Also: an entry whose
   bid–offer gap is over `SO_MAX_GAP_PCT` is asked again every 10 s until its 120 s are up (`_retry_wide`; the limit is the same). 4 of 24 entries were given up
   on their first quote that day (17-50 % gaps); whether waiting helps is not known yet.
+* **2026-12-24: a target touched between two polls was sold two minutes late (paper).** TATAPOWER's 09:58 minute dipped to 316.05 (target 316.09) and closed at 316.40; the poll
+  never saw it and a 1-hour trade's minutes were read every 5 minutes, so live sold at 10:00:06 (backtest 09:58). A 5-minute trade had only its own candle closes. Now a position within
+  `_MINUTE_PCT` (0.5 %) of its target has each closed minute read, `_FEED_SECS` after it closes (`p['near']`; one read a minute and stock, asked again until `_THIN_SECS`), both timeframes;
+  farther away nothing changed. Replayed on that day's minutes: 09:59:05, 14 reads by then. Not yet seen in market hours. The other 25 trades followed the backtest.
 Tests: `tests/test_stock_option_algo.py`, `tests/test_stock_option_compare.py`.
 
 ## OI + Premium Momentum backtest (`oi_momentum`, Mine group, 2026-12-03)

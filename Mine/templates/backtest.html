@@ -22,9 +22,9 @@
             <select id="strategyStatusSelect" style="height:32px;padding:0 30px 0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="live">🔴 Live</option>
                 <option value="simpler">🎓 Simple Trader</option>
-                <option value="mine">⛏️ Mine</option>
+                <option value="mine" selected>⛏️ Mine</option>
                 <option value="success">✅ Success</option>
-                <option value="testing" selected>🧪 Testing</option>
+                <option value="testing">🧪 Testing</option>
             </select>
             <select id="strategySelect" style="height:32px;padding:0 30px 0 12px;font-size:12px;font-weight:600;color:var(--oip-text);border:1px solid var(--oip-border);border-radius:6px;background:var(--oip-bg);cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E');background-repeat:no-repeat;background-position:right 10px center;transition:all .2s;">
                 <option value="triple_st">🟢 3 SuperTrend Touch (Daily)</option>
@@ -40,10 +40,10 @@
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
-                <option value="btst_momentum">🌙 Overnight Option Momentum (NIFTY weekly, BTST)</option>
+                <option value="btst_momentum" selected>🌙 Overnight Option Momentum (NIFTY / SENSEX weekly, BTST)</option>
                 <option value="double_calendar">📅 NIFTY Monthly Double Calendar (put calendar + call diagonal)</option>
                 <option value="cpr_stack">🧱 CPR Stack Reversal (3 CPRs touching, narrow today)</option>
-                <option value="renko_supertrend" selected>🧱 Renko SuperTrend (bricks from candle closes)</option>
+                <option value="renko_supertrend">🧱 Renko SuperTrend (bricks from candle closes)</option>
                 <option value="weekly_cpr_breakout">📐 Weekly CPR Breakout</option>
                 <option value="simpler_trader">🎓 1. BB PP ST RSI WR + SL (Quantman)</option>
                 <option value="st_ema_rsi_cci">🎓 2. ST EMA RSI CCI WR CPR BB + SL (Quantman PE)</option>
@@ -2504,15 +2504,18 @@
             </div>
             <!-- 🌙 Overnight Option Momentum (2026-12-24): Backtest/btst_momentum_engine.py, POST /api/backtest/btst-momentum -->
             <div id="btstMomentumParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="bmSymbol" title="Whose weekly options are traded. SENSEX option prices start on 27 May 2024. Changing it sets the premium range and the start date for that index">Index</label><select id="bmSymbol"><option value="NIFTY" selected>NIFTY</option><option value="SENSEX">SENSEX</option></select></div>
                 <div class="form-group"><label for="bmMark" title="The time both options are picked: the weekly CE and PE nearest the middle of the premium range">Pick options at</label><input type="time" id="bmMark" value="09:20" min="09:20" max="15:00" step="300"></div>
-                <div class="form-group"><label for="bmMin" title="The option must cost at least this much when it is picked">Premium from (₹)</label><input type="number" id="bmMin" value="50" min="5" max="1000" step="0.5"></div>
-                <div class="form-group"><label for="bmMax" title="…and at most this much. The one nearest the middle (62.5) is taken; none in the range = no trade on that side">Premium to (₹)</label><input type="number" id="bmMax" value="75" min="5" max="1000" step="0.5"></div>
+                <div class="form-group"><label for="bmMin" title="The option must cost at least this much when it is picked">Premium from (₹)</label><input type="number" id="bmMin" value="50" min="5" max="3000" step="0.5"></div>
+                <div class="form-group"><label for="bmMax" title="…and at most this much. The one nearest the middle is taken; none in the range = no trade on that side">Premium to (₹)</label><input type="number" id="bmMax" value="75" min="5" max="3000" step="0.5"></div>
                 <div class="form-group"><label for="bmRise" title="Bought once the option is up this much on its price at the pick: ₹60 → ₹90">Buy when up (%)</label><input type="number" id="bmRise" value="50" min="1" max="500" step="1"></div>
                 <div class="form-group"><label for="bmUntil" title="No new buy from this time on">Buy until</label><input type="time" id="bmUntil" value="15:25" min="09:25" max="15:30" step="300"></div>
                 <div class="form-group"><label for="bmSl" title="Stop this far under the buy price, the same day and the next morning: ₹90 → ₹45 (0 = none)">Stop loss (%)</label><input type="number" id="bmSl" value="50" min="0" max="95" step="1"></div>
                 <div class="form-group"><label for="bmSell" title="Sold at this time on the next session, whatever the price">Sell next day at</label><input type="time" id="bmSell" value="09:25" min="09:20" max="15:30" step="300"></div>
                 <div class="form-group"><label for="bmSide">Buy</label><select id="bmSide"><option value="both" selected>CE and PE</option><option value="ce">CE only</option><option value="pe">PE only</option></select></div>
                 <div class="form-group"><label for="bmExpiry" title="On expiry day the expiring option cannot be sold the next morning. The video does not say what to do; Next week's option is this page's choice.">On expiry day</label><select id="bmExpiry"><option value="next" selected>Use next week's option</option><option value="skip">No trade</option><option value="same">Expiring option, sold at the close</option></select></div>
+                <div class="form-group"><label for="bmNear" title="Filter, not from the video: skip the buy while the index is still more than this % below yesterday's high (CE) or above yesterday's low (PE). 0 = off">Max % from yesterday's high / low</label><input type="number" id="bmNear" value="1" min="0" max="20" step="0.25"></div>
+                <div class="form-group"><label for="bmAvg5" title="Filter, not from the video: skip the buy while the index is more than this % on the wrong side of its 5-day average (below it for a CE, above it for a PE). 0 = off">Max % wrong side of 5-day average</label><input type="number" id="bmAvg5" value="0.5" min="0" max="20" step="0.25"></div>
                 <div class="form-group"><label for="bmSlip" title="Worse price on the buy and again on the sale (the video uses 0.5 %)">Slippage each side (%)</label><input type="number" id="bmSlip" value="0.5" min="0" max="10" step="0.1"></div>
                 <div class="form-group"><label for="bmLots">Lots</label><input type="number" id="bmLots" value="1" min="1" max="27"></div>
             </div>
@@ -2921,6 +2924,18 @@
                 </div>
                 <div class="opt-table-wrap">
                     <div id="rsOptGrid"></div>
+                </div>
+            </div>
+            <div id="bmOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">🌙 Overnight Option Momentum Best Params</h4>
+                        <button id="bmRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
+                    </div>
+                    <small id="bmOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="bmOptGrid"></div>
                 </div>
             </div>
             <div id="rvOptimisePanel" style="display:none;">

@@ -3,6 +3,8 @@
  * Handles the UI logic for the backtester.
  */
 
+// 🌙 Overnight Option Momentum: what each index starts with (btst_momentum_engine.INDEX, btst_momentum_data.SINCE)
+const BM_INDEX = { NIFTY: { min: 50, max: 75, from: '2019-02-11' }, SENSEX: { min: 165, max: 245, from: '2024-05-27' } };
 document.addEventListener('DOMContentLoaded', function() {
     const symbolSearch = document.getElementById('symbolSearch');
     const symbolList = document.getElementById('symbolList');
@@ -886,7 +888,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
-        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow', 'bmOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -962,7 +964,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'btst_momentum' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1282,12 +1284,12 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2020-01-01';
         } else if (val === 'btst_momentum') {
-            // NIFTY's weekly options, picked by the rule: no Symbol / Timeframe box.
+            // The weekly options are picked by the rule; its own Index box, no shared Symbol / Timeframe box.
             const row = document.getElementById('btstMomentumParamsRow');
             if (row) row.style.display = 'grid';
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
-            if (startDateInput) startDateInput.value = '2019-02-11';
+            if (startDateInput) startDateInput.value = BM_INDEX[document.getElementById('bmSymbol')?.value || 'NIFTY'].from;
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
@@ -1885,13 +1887,14 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Which option', 'Auto: the one turning up at that close — its close above its SMA 6 and its RSI above its MA. Both or neither → no trade that day.'],
             ['Entry', 'At the open of the next minute, on the option (1-minute bars from ICICI Breeze; the running weekly from Kite / Fyers).'],
             ['Exit', 'A 5-minute option candle closing below its SMA 6 (at that close). A fixed stop 20 points under the fill that trails: each +20 points of best premium lifts it 20 (+20 → cost, +40 → +20 …), touched on 1-minute bars, a gap at the open. Square-off 15:15. ₹ = premium points × lot × lots − brokerage.']] },
-        btst_momentum: { sub: 'NIFTY weekly option up 50 % in the day, carried overnight and sold at 09:25 (Sanket Thakar, Upsurge Club)', steps: [
+        btst_momentum: { sub: 'NIFTY or SENSEX weekly option up 50 % in the day, carried overnight and sold at 09:25 (Sanket Thakar, Upsurge Club)', steps: [
             ['Idea', 'NIFTY has gained mostly between one day\'s close and the next day\'s open, not during the day. So an option that is already running is bought and carried to the next morning.'],
-            ['Pick', 'At 09:20, on the weekly expiry: the CE and the PE whose premium is nearest ₹62.5. It must be between ₹50 and ₹75, else that side is not traded that day. Nothing is bought yet.'],
+            ['Pick', 'At 09:20, on the weekly expiry: the CE and the PE whose premium is nearest ₹62.5. It must be between ₹50 and ₹75, else that side is not traded that day. Nothing is bought yet. SENSEX (not in the video) uses ₹165 to ₹245: its options cost about 3.3 times as much for the same distance.'],
             ['Buy', 'Whichever option goes up 50 % on that price, at any time that day: ₹60 → bought at ₹90. Both can be bought on the same day. If neither rises that much there is no trade.'],
             ['Stop loss', '50 % under the buy price (₹90 → ₹45), that day and the next morning. An opening price already under the stop is the price it is sold at.'],
             ['Exit', 'No target. Sold at 09:25 on the next session, whatever the price.'],
             ['Expiry day', 'The video does not say. An option expiring today cannot be sold tomorrow, so next week\'s option is picked; the box can also skip the day or take the expiring one and sell it at the close.'],
+            ['Filters', 'Not from the video, set 0 to switch off. When the option reaches its buy price, the buy is skipped if the index is still more than 1 % below yesterday\'s high (CE) or above yesterday\'s low (PE), or more than 0.5 % on the wrong side of its 5-day average. That side is then done for the day. Such buys are mostly a short bounce against the move.'],
             ['Costs', 'Slippage 0.5 % on the buy and again on the sale, as in the video, then brokerage. ₹ = premium points × lot × lots. Prices are 5-minute bars from ICICI; days whose prices are not saved yet are left out and counted.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
             ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
@@ -4240,13 +4243,26 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ── 🌙 Overnight Option Momentum (BTST) — start + poll (polled on the 3 SuperTrend status route) ──
     let _bmRun = 0;
-    async function runBtstMomentum() {
+    // The other index: its own premium range (as far out of the money) and the first day its options have prices.
+    document.getElementById('bmSymbol')?.addEventListener('change', e => {
+        const x = BM_INDEX[e.target.value];
+        if (!x) return;
+        document.getElementById('bmMin').value = x.min; document.getElementById('bmMax').value = x.max;
+        document.getElementById('startDate').value = x.from;
+        const panel = document.getElementById('bmOptimisePanel');      // the board on show is the other index's
+        if (panel) panel.style.display = 'none';
+    });
+    function bmPayload() {
         const v = id => document.getElementById(id)?.value;
-        const payload = {
-            start_date: v('startDate'), end_date: v('endDate'), mark_at: v('bmMark'), premium_min: v('bmMin'), premium_max: v('bmMax'),
+        return {
+            symbol: v('bmSymbol'), start_date: v('startDate'), end_date: v('endDate'), mark_at: v('bmMark'), premium_min: v('bmMin'), premium_max: v('bmMax'),
             rise_pct: v('bmRise'), buy_until: v('bmUntil'), sl_pct: v('bmSl'), sell_at: v('bmSell'), side: v('bmSide'),
             expiry_day: v('bmExpiry'), slippage_pct: v('bmSlip'), lots: v('bmLots'),
+            near_day_pct: v('bmNear') || 0, avg5_pct: v('bmAvg5') || 0,
         };
+    }
+    async function runBtstMomentum() {
+        const payload = bmPayload();
         const myRun = ++_bmRun;
         const stale = () => myRun !== _bmRun || strategySelect?.value !== 'btst_momentum';
         resultsArea.style.display = 'none';
@@ -4280,6 +4296,98 @@ document.addEventListener('DOMContentLoaded', function() {
             if (ph) ph.style.display = '';
         }
     }
+
+    // ── 🌙 Overnight Option Momentum ⚡ Find Best Params ──
+    // The page's pick time, premium range, slippage and lots are the rule; the server tries the rest. USE = the row's BACKTEST.
+    async function runBmOptimise() {
+        const payload = bmPayload();
+        const myRun = ++_bmRun;                 // shared with BACKTEST: the newer one wins
+        const stale = () => myRun !== _bmRun || strategySelect?.value !== 'btst_momentum';
+        const title = 'Overnight Option Momentum: Find Best Params';
+        const panel = document.getElementById('bmOptimisePanel');
+        _showOptLoader(title, 'Starting…');
+        try {
+            let data = await (await fetch('/api/backtest/btst-momentum/optimise', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || 'Find Best Params failed');
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (stale()) { if (myRun === _bmRun) _hideOptLoader(); return; }
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (stale()) { if (myRun === _bmRun) _hideOptLoader(); return; }
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader(title, `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || 'Find Best Params failed');
+            renderBmBoard(data);
+            if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } catch (err) {
+            if (stale()) return;
+            _hideOptLoader();
+            console.error('Overnight Option Momentum optimise error:', err);
+            window.showNotification(err.message || 'Find Best Params failed', 'error');
+        }
+    }
+    function renderBmBoard(data) {
+        const m = data.meta || {};
+        const n = v => (v || 0).toLocaleString('en-IN');
+        const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
+        rows.forEach(r => { const y = window.BtYearReturn && window.BtYearReturn(r.net, r.capital, m.start, m.end); r.year_x = y ? y.x : null; r.year_rs = y ? y.perYear : null; });
+        const meta = document.getElementById('bmOptMeta');
+        if (meta) meta.textContent = `${m.symbol} · ${m.start} → ${m.end} · ${n(m.sessions)} sessions · picked at ${m.mark_at}, ₹${m.premium_min}-${m.premium_max} (from the form)`
+            + ` · slippage ${m.slippage_pct} % each side · ${m.lots} lot, after brokerage · ${n(data.combos)} settings, ${n(data.different)} different ones with ≥ ${data.min_trades} trades, ${n(data.profitable)} of them profitable`
+            + ` · halves split at ${data.half}` + ((m.notes || []).length ? ' · ⚠ ' + m.notes.join(' · ') : '')
+            + (m.symbol === 'SENSEX' ? ' · ⚠ A top row is not a promise: SENSEX option prices start in May 2024, too short a time to check one. Look for both halves in profit.'
+                : ' · ⚠ A top row is not a promise: of the best 20 settings of 2019-22, 8 lost money in 2023-26. Look for both halves and the last year in profit.');
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const cols = [
+            { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The settings on the form now' : '' },
+            { key: 'rise_pct', label: 'Buy when up', sortable: true, format: v => v + ' %' },
+            { key: 'sl_pct', label: 'Stop', sortable: true, format: v => +v ? v + ' %' : 'none' },
+            { key: 'sell_at', label: 'Sell at', sortable: true, thTitle: 'Next session' },
+            { key: 'buy_until', label: 'Buy until', sortable: true },
+            { key: 'side', label: 'Buy', sortable: true, format: v => ({ both: 'CE + PE', ce: 'CE', pe: 'PE' })[v] || v },
+            { key: 'expiry_day', label: 'Expiry day', sortable: true, format: v => ({ next: 'next week', skip: 'no trade', same: 'same day' })[v] || v },
+            { key: 'near_day_pct', label: 'Yesterday H/L', sortable: true, format: v => +v ? `≤ ${v} %` : 'off', thTitle: 'Filter: skip a buy while the index is still further than this from yesterday\'s high (CE) / low (PE)' },
+            { key: 'avg5_pct', label: '5-day avg', sortable: true, format: v => +v ? `≤ ${v} %` : 'off', thTitle: 'Filter: skip a buy while the index is further than this on the wrong side of its 5-day average' },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true },
+            { key: 'capital', label: 'Capital ₹', align: 'right', sortable: true, format: v => v == null ? '—' : '₹' + R(v),
+              title: (_, r) => `Most premium open at once ₹${R(r.premium_open)} + max drawdown ₹${R(r.dd)}`, thTitle: 'Most option premium open at once + max drawdown' },
+            { key: 'year_x', label: 'Return a year', align: 'right', sortable: true, format: v => v == null ? '—' : Math.round(v * 100) + ' %',
+              title: (_, r) => `${sgn(r.year_rs)} a year ÷ capital`, thTitle: 'Average net profit a year ÷ capital' },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'last_year', label: 'Last year ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'Trades of the last 365 days' },
+            { key: 'years_up', label: 'Years +', align: 'right', sortable: true, format: (v, r) => `${v} of ${r.years}`, thTitle: 'Calendar years that made money' },
+            { key: 'stops', label: 'Stopped', align: 'right', sortable: true },
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate bm-use" data-i="${rows.indexOf(r)}">USE</button>` },
+        ];
+        const grid = document.getElementById('bmOptGrid');
+        DataGrid.mountSortable(grid, { columns: cols, rows, empty: `No setting reached ${data.min_trades || 30} trades`, rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => {
+            const b = e.target.closest('.bm-use');
+            if (!b) return;
+            e.preventDefault(); b.blur();
+            const r = rows[+b.dataset.i];
+            Object.entries({ bmSymbol: m.symbol, bmMark: m.mark_at, bmMin: m.premium_min, bmMax: m.premium_max, bmSlip: m.slippage_pct, bmLots: m.lots, startDate: m.start, endDate: m.end,
+                             bmRise: r.rise_pct, bmSl: r.sl_pct, bmSell: r.sell_at, bmUntil: r.buy_until, bmSide: r.side, bmExpiry: r.expiry_day,
+                             bmNear: r.near_day_pct, bmAvg5: r.avg5_pct })
+                .forEach(([id, val]) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); });
+            window.showNotification('Settings filled, running BACKTEST on this row', 'success');
+            runBtstMomentum().then(() => { if (resultsArea.offsetParent) resultsArea.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        };
+    }
+    document.getElementById('bmRecalcOptBtn')?.addEventListener('click', () => runBmOptimise());
 
     // ── 📊 RSI VWAP Logic — start + poll (polled on the 3 SuperTrend status route) ──
     let _rvRun = 0;
@@ -5408,7 +5516,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 else if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
                 if (isWcb && summary.pnl_basis === 'stock_option') sub += ' · ATM option P&L';
                 if (strategySelect.value === 'btst_momentum') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')} · ~₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')} a buy`
-                    + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`;
+                    + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
+                    + ` · capital ≈ ₹${Math.round(summary.capital_needed || 0).toLocaleString('en-IN')} (premium open at once + max drawdown)`
+                    + (summary.filtered ? ` · ${summary.filtered} buys skipped by the filters` : '');
                 netSubEl.textContent = sub;
             }
 
@@ -7082,6 +7192,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'index_contrib') runIctOptimise();
         else if (strat === 'rsi_vwap') runRvOptimise();
+        else if (strat === 'btst_momentum') runBmOptimise();
         else if (strat === 'cpr_stack') runCsOptimise();
         else if (strat === 'renko_supertrend') runRsOptimise();
         else if (strat === 'oi_momentum') runOmOptimise();

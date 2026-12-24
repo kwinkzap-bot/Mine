@@ -567,3 +567,70 @@ def test_a_stop_only_the_final_close_shows_is_sold_at_the_next_open():
     a._begin_exit = lambda pid, p, reason, now, candle=None: out.append((pid, reason, candle))
     a._at_candles(a.now)
     assert out == [('p', 'ST stop', key)]
+
+
+# ── a target touched between two polls (2026-12-24, TATAPOWER) ──
+
+TATA = {'09:55': (317.25, 317.4, 317.0, 317.15), '09:56': (317.15, 317.15, 316.65, 316.85), '09:57': (316.95, 316.95, 316.55, 316.65),
+        '09:58': (316.55, 316.65, 316.05, 316.4), '09:59': (316.25, 316.7, 316.25, 316.35), '10:00': (316.4, 316.4, 316.0, 316.1)}
+
+
+def tata(tf='60minute', side='SELL', **kw):
+    """Today's real minutes of the stock (a BUY is the same day mirrored), a trade on, and what the 5 s poll reads: each minute's close."""
+    bars = pd.DataFrame.from_dict(TATA, orient='index', columns=['open', 'high', 'low', 'close'])
+    target = 316.09
+    if side == 'BUY':
+        bars = (632.18 - bars).rename(columns={'high': 'low', 'low': 'high'})
+    bars.index = pd.to_datetime(['2026-12-24 ' + t for t in bars.index])
+    a = R.Algo({'ABC': eng.frame(bars.assign(volume=1))}, [])
+    a.px = lambda s: float(bars['close'].asof(pd.Timestamp(a.now.replace(tzinfo=None))))
+    a._base['ABC'] = eng.frame(pd.DataFrame({'open': 320.0, 'high': 320.0, 'low': 320.0, 'close': 320.0, 'volume': 1},
+                                            index=pd.date_range('2026-12-23 09:15', periods=375, freq='1min')))
+    before = '2026-12-24 09:45' if tf == '5minute' else '2026-12-22 15:15'
+    p = {'id': 'x', 'sid': '1-x', 'set_name': 'S', 'symbol': 'ABC', 'tsym': 'ABC|2027-01-25|320|PE', 'timeframe': tf, 'side': side,
+         'target': target, 'target_from': '2026-12-24 09:50' if tf == '5minute' else '2026-12-22 16:15', 'entry_candle': before,
+         'checked': '2026-12-24 09:50' if tf == '5minute' else '2026-12-23 15:15', 'positional': tf != '5minute',
+         'swept': '2026-12-24 09:50', 'params': row(tf)['params'], 'expiry': '2027-01-25', 'accounts': {}, 'entry_time': '2026-12-24 09:50:03', **kw}
+    a.state = {'positions': {'x': p}, 'day': {'date': '2026-12-24', 'taken': {}, 'seen': {}, 'busy': {}, 'notes': {}}}
+    a._drop_empty = lambda *k: False
+    a.ended, a.reads = [], []
+    a._finish_exit = lambda pid, p, now: a.ended.append((now.strftime('%H:%M:%S'), p['exit']['reason']))
+    real = a._minutes_today
+    a._minutes_today = lambda s, d: a.reads.append(a.now.strftime('%H:%M:%S')) or real(s, d)
+    return a, p
+
+
+def polls(a, start, end, every=5):
+    t = datetime.fromisoformat(f'2026-12-24T{start}').replace(tzinfo=so._IST)
+    while t.strftime('%H:%M:%S') <= end and not a.ended:
+        a.now = t
+        a._read_at.clear()
+        a._watch(t)
+        a._at_candles(t)
+        t += timedelta(seconds=every)
+
+
+@pytest.mark.parametrize('side', ['SELL', 'BUY'])
+@pytest.mark.parametrize('tf', ['60minute', '5minute'])
+def test_a_target_touched_between_two_polls_is_sold_when_the_minute_closes(tf, side):
+    a, p = tata(tf, side)
+    polls(a, '09:55:12', '10:00:20')
+    assert a.ended == [('09:59:02', 'Target')]
+    assert a.state['day']['busy']['1-x'] == ('2026-12-24 09:55' if tf == '5minute' else '2026-12-24 09:15')     # the candle it ended on
+    assert all(r[-2:] == '02' for r in a.reads if r > '09:55:12') and len(a.reads) <= 5      # one read a minute
+
+
+def test_minutes_far_from_a_target_are_not_read():
+    a, p = tata(target=300.0)
+    polls(a, '09:55:12', '09:59:57')
+    assert not a.reads and not a.ended
+
+
+def test_a_late_or_failed_read_is_asked_again_only_for_a_few_seconds():
+    a, p = tata()
+    a._minutes_today = lambda s, d: a.reads.append(a.now.strftime('%H:%M:%S')) or []
+    polls(a, '09:57:32', '09:58:57')
+    assert a.reads == ['09:58:02', '09:58:07', '09:58:12'] and p['near'] == ['2026-12-24 09:58'] * 2
+    a, p = tata(near=['2026-12-23 15:29'] * 2, target=300.0)                       # yesterday's is not carried over
+    polls(a, '09:57:32', '09:58:57')
+    assert not a.reads

@@ -52,6 +52,7 @@ _HARD_STOP_MIN = 15 * 60 + 31
 _POLL_SECS = 5
 _NEAR_POLL_SECS = 2                    # a position within _NEAR_PCT of its target
 _NEAR_PCT = 0.3
+_MINUTE_PCT = 0.5                      # …and within this, each closed 1-minute bar is read too: a touch between two polls
 _FEED_SECS = 2                         # after a candle's close, before its minutes are asked for
 _THIN_SECS = 12                        # a stock with no trade in the candle's last minute: taken as it is after this
 # …but not at the 15:28 last look of the 1-hour 15:15 candle, which nothing reads again until the next morning: there the
@@ -728,6 +729,9 @@ class StockOptionAlgo:
                     self._finish_exit(pid, p, now)
                     continue
                 fresh = px.get(self._spot_key(p['symbol']))
+                if p['target'] and fresh and abs(fresh / p['target'] - 1) * 100 < _MINUTE_PCT:
+                    m0, was = _stamp(now)[:16], p.get('near')
+                    p['near'] = [was[0] if was and was[0][:10] == m0[:10] else m0, m0]         # first and last minute not read yet
                 reason = None
                 if pid in self._manual:
                     reason = 'Manual'
@@ -776,7 +780,11 @@ class StockOptionAlgo:
                 key = k.strftime('%Y-%m-%d %H:%M')
             if age >= _FEED_SECS and p['checked'] < key and (k is None or p.get('looked') != key):   # the last look does not count the next morning
                 due_pos.append((pid, p, key, k is not None))
-        # A target a 1-hour trade touched and left between two polls: its minutes are read every 5 minutes, not every hour.
+        # A target touched and left between two polls (TATAPOWER 2026-12-24: 09:58 dipped 0.04 past it and closed back; sold at
+        # 10:00): near it each closed minute is read. Away from it a 1-hour trade's minutes are read every 5 minutes.
+        m1 = _stamp(now - timedelta(minutes=1))[:16]
+        close_by = [(pid, p) for pid, p in self.state['positions'].items()
+                    if p.get('near') and m1[:10] + ' 09:15' <= p['near'][0] <= m1 and now.second >= _FEED_SECS and p['target'] and not p.get('exit') and p['symbol'] in self._base]
         k5, age5 = self._newest_closed('5minute', now)
         sweep = [(pid, p, k5.strftime('%Y-%m-%d %H:%M')) for pid, p in self.state['positions'].items()
                  if k5 and age5 >= _FEED_SECS and p['target'] and p['positional'] and not p.get('exit')
@@ -798,9 +806,10 @@ class StockOptionAlgo:
                 day['seen'][sid] = key                             # too late to act on: never looked at
                 continue
             due_rows.append((r, key, age))
-        if not due_pos and not due_rows and not sweep:
+        if not due_pos and not due_rows and not sweep and not close_by:
             return
         need = {p['symbol'] for _, p, _, live in due_pos if live} | {r['symbol'] for r, _, _ in due_rows} | {p['symbol'] for _, p, _ in sweep}
+        need |= {p['symbol'] for _, p in close_by}
         need = {s for s in need if _time.time() - self._read_at.get(s, 0.0) >= _RETRY_SECS}
         got = self._read(sorted(need), now)
         views: Dict[Tuple[str, str], eng.View] = {}
@@ -838,10 +847,16 @@ class StockOptionAlgo:
                 if p['symbol'] not in got or p.get('exit') or pid not in self.state['positions']:
                     continue
                 p['swept'] = key
-                m = got[p['symbol']]
-                m = m[m.index >= p['target_from']]
-                if len(m) and (m['high'].max() >= p['target'] if p['side'] == 'BUY' else m['low'].min() <= p['target']):
-                    self._begin_exit(pid, p, 'Target', now)
+                self._target_in(pid, p, got[p['symbol']], now)
+        for pid, p in close_by:
+            with self._guard(f"the target of {p['symbol']} ({p['set_name']})"):
+                if p.get('exit') or pid not in self.state['positions']:
+                    continue
+                m = got.get(p['symbol'])
+                if now.second >= _THIN_SECS or (m is not None and m.index[-1].strftime('%Y-%m-%d %H:%M') >= m1):   # else asked again
+                    p['near'] = [p['near'][1]] * 2 if p['near'][1] > m1 else None
+                if m is not None:
+                    self._target_in(pid, p, m, now)
         for r, key, age in due_rows:
             with self._guard(f"{r['symbol']} {r['timeframe']} ({r['set_name']})"):
                 if r['symbol'] not in got:
@@ -857,6 +872,15 @@ class StockOptionAlgo:
                 if sig:
                     self._enter(r, sig, self._clock(), age)
         self._save_state()
+
+    def _target_in(self, pid: str, p: Dict[str, Any], m: Any, now: datetime) -> None:
+        """Sell if a closed minute in `m` traded at the target; the trade ended on the candle that minute is in."""
+        m = m[m.index >= p['target_from']]
+        hit = m.index[m['high'] >= p['target'] if p['side'] == 'BUY' else m['low'] <= p['target']]
+        if len(hit):
+            bar, at = eng.cse.INTERVALS[p['timeframe']], hit[0].hour * 60 + hit[0].minute - eng.SESSION[0]
+            start = hit[0].normalize() + timedelta(minutes=eng.SESSION[0] + at // bar * bar)
+            self._begin_exit(pid, p, 'Target', now, start.strftime('%Y-%m-%d %H:%M'))
 
     def _read(self, symbols: List[str], now: datetime) -> Dict[str, Any]:
         """{symbol: today's closed minutes} for the ones that answered."""
