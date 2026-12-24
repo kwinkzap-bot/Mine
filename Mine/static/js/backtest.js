@@ -1909,14 +1909,15 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Profit lock', 'Optional. Once the trade is up Lock At % of the premium, a stop rests at Lock To % (0 = break-even) — a winner cannot become a loss.'],
             ['Exit', 'A position trade — no exit time. Only if neither level is hit by expiry does it close at the expiry day\'s last close.']] },
         double_calendar: { sub: 'NIFTY monthly put calendar + call diagonal, held for weeks (The Option School)', steps: [
-            ['Entry', 'First session of the month at 09:30. SELL this month\'s CE near 0.38 delta and PE near 0.30 delta; BUY next month\'s CE 100 points above the sold one and next month\'s PE at the same strike. 5 lots each.'],
-            ['Idea', 'The sold month loses value faster than the bought one, so the position earns while NIFTY stays between the two breakevens. The call is bought 100 higher to give more room on the way down.'],
-            ['Part booking', 'At +4% of capital, 2 of the 5 lots are closed to lock some profit.'],
-            ['Decay', 'A sold option down to ₹20 has nothing left to earn while the bought one can still lose: it is bought back and sold again 200 points nearer the market. If that happens twice, that side is closed.'],
-            ['Breakeven crossed', 'Everything is closed. The two breakevens come from the prices at the entry and are worked out again after a part booking or a roll. The video only calls them "adjustment points" and keeps its rule to the paid course, so closing is this backtest\'s own choice.'],
-            ['Exit', 'Everything at +6% of capital, or 15:15 one session before the sold month\'s expiry (the video holds to the expiry day itself, which needs about three times the margin). The video gives no stop loss; the Stop % box is off.'],
+            ['Entry', 'First session of the month at 09:30. SELL this month\'s CE near 0.38 delta and PE near 0.20 delta; BUY next month\'s CE and PE at the same strikes. 5 lots each. The video sells a 0.30 put and buys the call 100 points higher.'],
+            ['Idea', 'The sold month loses value faster than the bought one, so the position earns while NIFTY stays between the two breakevens. In the video the call is bought 100 higher, for more room on the way down.'],
+            ['Months left out', 'Not in the video. No trade when this month\'s option volatility is under 0.98 × next month\'s (it would sell the cheaper one and buy the dearer one), or when India VIX is under 13 (too little premium). The volatility rule was chosen on 2022–26 and also held on 2019–21; VIX was rarely under 13 in those earlier years, so that rule is less proven. Set a box to 0 to turn it off.'],
+            ['Part booking', 'Off. In the video 2 of the 5 lots are closed at +4% of capital.'],
+            ['Decay', 'A sold option down to ₹20 is left alone. The video buys it back and sells one 200 points nearer the market, once a side, then closes that side: set Then to Roll it nearer.'],
+            ['Breakeven crossed', 'The trade is held, so a big move can cost more: there is no stop. Set the box to Exit to close there. The two breakevens come from the prices at the entry and are worked out again after a part booking or a roll. The video only calls them "adjustment points" and keeps its rule to the paid course.'],
+            ['Exit', 'Everything at +4% of capital (the video: 6%), or 15:15 one session before the sold month\'s expiry (the video holds to the expiry day itself, which needs about three times the margin). The video gives no stop loss; the Stop % box is off.'],
             ['Capital', 'Highest broker margin + max drawdown. Margin follows today\'s Zerodha rules at each month\'s NIFTY, about ₹1 lakh a lot at 25,300. On the sold month\'s expiry day the bought options no longer count as a hedge and it is about three times that. Place the two buys first: selling first needs far more.'],
-            ['Reading', 'The rules are read once a day at 09:30, as the video does. "Every 5 minutes" reads each 5-minute close.']] },
+            ['Reading', 'The rules are read on every 5-minute close. The video reads them once a day at 09:30.']] },
         call_ratio: { sub: 'NIFTY monthly 1:2 call ratio with a far hedge, zero adjustment', steps: [
             ['Entry', 'Last Friday of the month at 15:16, on NEXT month\'s expiry: BUY 1 CE 300 pts above the ATM, SELL 2 CE 300 above that, BUY 1 CE 1,000 above the sold strike.'],
             ['Strikes', 'If NIFTY falling to zero would leave more than 1% of capital as credit, the strikes are too close — move all three out 100 pts and check again. A downside debit above 1% is not traded.'],
@@ -3352,11 +3353,12 @@ document.addEventListener('DOMContentLoaded', function() {
         return {
             start_date: val('startDate'), end_date: val('endDate'),
             entry_day: val('dcEntryDay'), entry_time: val('dcEntryTime'), exit_time: val('dcExitTime'), check: val('dcCheck'),
-            call_delta: num('dcCallDelta', 0.38), put_delta: num('dcPutDelta', 0.30), call_shift: num('dcCallShift', 100),
-            partial_pct: num('dcPartial', 4), partial_lots_pct: num('dcPartialLots', 40),
-            target_pct: num('dcTarget', 6), stop_pct: num('dcStop', 0),
+            call_delta: num('dcCallDelta', 0.38), put_delta: num('dcPutDelta', 0.20), call_shift: num('dcCallShift', 0),
+            partial_pct: num('dcPartial', 0), partial_lots_pct: num('dcPartialLots', 40),
+            target_pct: num('dcTarget', 4), stop_pct: num('dcStop', 0),
             decay_px: num('dcDecay', 20), decay_action: val('dcDecayAction'), roll_pts: num('dcRollPts', 200), max_rolls: num('dcMaxRolls', 1),
             on_breach: val('dcBreach'), exit_sessions_before_expiry: num('dcExitBefore', 1),
+            min_iv_ratio: num('dcIvRatio', 0), min_vix: num('dcMinVix', 0),
             lots: num('dcLots', 5), capital_per_lot: num('dcCapital', 100000), slippage: num('dcSlippage', 0),
         };
     }
@@ -3411,7 +3413,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const reasons = Object.entries(s.exit_reasons || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
         document.getElementById('crStats').innerHTML = [
             card('Months Traded', String(s.total_trades || 0), 'ac-blue',
-                 `${s.skipped_months || 0} skipped · ${s.open_trades || 0} open · of ${s.months_scanned || 0}`),
+                 `${s.filtered_months ? `${s.filtered_months} left out by the entry filters · ` : ''}${(s.skipped_months || 0) - (s.filtered_months || 0)} not priced · ${s.open_trades || 0} open · of ${s.months_scanned || 0}${s.no_vix ? ` · ${s.no_vix} without a VIX figure` : ''}`),
             card('Win Rate', `${(s.win_rate || 0).toFixed(1)}%`, 'ac-green', `${s.wins || 0} W / ${s.losses || 0} L`),
             card('Net P&L', inr(s.total_pnl_rupees || 0), 'ac-blue',
                  `${pct(s.total_pnl_pct)} of ₹${Math.round(s.capital || 0).toLocaleString('en-IN')} · avg ${pct(s.avg_pnl_pct)} / month`,
@@ -3440,6 +3442,8 @@ document.addEventListener('DOMContentLoaded', function() {
             columns: [
                 { key: 'date', label: 'Entry', sortable: true },
                 { key: 'spot', label: 'Spot', sortable: true, format: num(2) },
+                { key: 'vix', label: 'VIX', sortable: true, format: num(1) },
+                { key: 'iv_ratio', label: 'Vol. Sold ÷ Bought', sortable: true, format: num(2) },
                 { key: 'expiry', label: 'Sold Expiry', sortable: true },
                 ...leg('sc', 'Sell CE'), ...leg('sp', 'Sell PE'),
                 { key: 'far_expiry', label: 'Bought Expiry', sortable: true },
@@ -9291,6 +9295,8 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Target',        key: 'target_pct',  fmt: r => r.target_pct ? `${r.target_pct}%` : 'Off' },
         { label: 'Stop',          key: 'stop_pct',    fmt: r => r.stop_pct ? `${r.stop_pct}%` : 'Off' },
         { label: 'Exit before',   key: 'exit_sessions_before_expiry', fmt: r => `${r.exit_sessions_before_expiry} d` },
+        { label: 'Vol. ratio ≥',  key: 'min_iv_ratio', fmt: r => r.min_iv_ratio ? Number(r.min_iv_ratio).toFixed(2) : 'Off' },
+        { label: 'VIX ≥',         key: 'min_vix',     fmt: r => r.min_vix || 'Off' },
         { label: 'Months',        key: 'total_trades', fmt: r => `${r.total_trades} of ${r.months}` },
         { label: 'Win%',          key: 'win_rate',    fmt: r => `${(r.win_rate ?? 0).toFixed(1)}%` },
         { label: 'Net P&L (₹)',   key: 'net_pnl_rupees', fmt: r => _rs(r.net_pnl_rupees) },
@@ -9320,6 +9326,8 @@ document.addEventListener('DOMContentLoaded', function() {
         set('dcTarget', r.target_pct);
         set('dcStop', r.stop_pct);
         set('dcExitBefore', r.exit_sessions_before_expiry);
+        set('dcIvRatio', r.min_iv_ratio ?? 0);
+        set('dcMinVix', r.min_vix ?? 0);
         window.showNotification?.(`Applied: ${r.entry_day === 'after_expiry' ? 'after expiry' : 'first session'} · Δ ${r.call_delta} / ${r.put_delta} · `
             + `net ₹${Math.round(r.net_pnl_rupees).toLocaleString('en-IN')} · win ${(r.win_rate ?? 0).toFixed(0)}%`, 'success');
     }

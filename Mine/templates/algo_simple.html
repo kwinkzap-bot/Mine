@@ -37,7 +37,7 @@
     <aside class="agx-rail">
         <div class="agx-rail-h">
             <input type="search" class="agx-search" placeholder="Search {{ rl.rows|length }} strategies…" oninput="AgxRail.filter(this)">
-            <div class="agx-total" data-agx-total title="Today's P&amp;L of every strategy in this list"><span>Today · total</span><b>—</b></div>
+            <button type="button" class="agx-total" data-agx-total onclick="_stbbShowAll('{{ key }}')" title="Show every strategy's trades together. The figure is today's P&amp;L of all of them"><em>All strategies</em><span>Today · total</span><b>—</b></button>
         </div>
         <div class="agx-list">
             {% for r in rl.rows %}
@@ -60,9 +60,9 @@
     <!-- ── Strategy header ─────────────────────────────────────── -->
     <div class="ag-header agx-hdr">
         <div class="agx-hdr-t">
-            <span class="ag-title">{{ me.tab }}</span>
+            <span class="ag-title agx-one">{{ me.tab }}</span><span class="ag-title agx-every">All {{ rl.rows|length }} strategies</span>
         </div>
-        <span class="agx-pill">{{ symbol }}</span>
+        <span class="agx-pill agx-one">{{ symbol }}</span>
         <span class="agx-swwrap" data-agx-sw></span>
         <span id="{{ p }}ModeBadge" class="dg-badge dg-badge--warn">PAPER</span>
         <!-- Paper / Live follows the brokers (2026-12-08): none assigned = paper; each one in
@@ -76,7 +76,7 @@
             <span class="ag-last-upd" id="{{ p }}LastUpd"></span>
             <!-- ▶ Start all / ■ Stop all: every strategy of the tab (StratBrokers.setBar) -->
             <span class="agx-popbtns">
-                <button type="button" class="ag-btn ag-btn-strikes" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule (signal, order, exit, limits) and its settings (max trades, premium, stops — locked until Edit)">📜 Rule </button>
+                <button type="button" class="ag-btn ag-btn-strikes agx-one" onclick="AgxPop.open(this, 'rule')" title="The strategy's rule (signal, order, exit, limits) and its settings (max trades, premium, stops — locked until Edit)">📜 Rule </button>
                 <button type="button" class="ag-btn ag-btn-strikes agx-bkbtn" data-agx-bk onclick="AgxPop.open(this, 'brokers')" title="Where the whole tab trades: no broker = paper">🧾 Brokers</button>
             </span>
             <span id="{{ p }}SetAct" class="agx-hdr-act" style="margin:0"></span>
@@ -153,7 +153,7 @@
             <span class="ag-card-title">Today</span>
             <span id="{{ p }}Spot" class="agx-spot"></span>
             <span class="ag-card-hdr-actions" style="margin-left:auto">
-                <button class="ag-btn ag-btn-strikes rf-btn" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, _stbbFetchStatus('{{ key }}'))"></button>
+                <button class="ag-btn ag-btn-strikes rf-btn" title="Refresh" aria-label="Refresh" onclick="rfSpin(this, _stbbRefresh('{{ key }}'))"></button>
             </span>
         </div>
         <div class="ag-card-body">

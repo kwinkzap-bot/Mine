@@ -91,7 +91,7 @@
     // Rows carry no onclick of their own (126 panels × up to 37 rows): one listener for every list.
     document.addEventListener('click', e => {
         const r = e.target.closest && e.target.closest('.agx-row');
-        if (r && r.dataset.key) algoSwitch(r.dataset.key);
+        if (r && r.dataset.key) _stbbShowOne(r.dataset.key);
     });
     function tagFamilies(sh) {
         if (sh.dataset.fams) return;
@@ -119,8 +119,8 @@
             const sh = shell(btn) || document.querySelector('.ag-panel.active .agx-shell');
             const rows = [...sh.querySelectorAll('.agx-row')].filter(r => !r.hidden || r.classList.contains('on'));
             const i = rows.findIndex(r => r.classList.contains('on'));
-            const next = rows[(i + dir + rows.length) % rows.length];
-            if (next && next !== rows[i]) algoSwitch(next.dataset.key);
+            const next = i < 0 ? rows[dir > 0 ? 0 : rows.length - 1] : rows[(i + dir + rows.length) % rows.length];   // i < 0 = All strategies
+            if (next && next !== rows[i]) _stbbShowOne(next.dataset.key);
         },
         refresh,
     };

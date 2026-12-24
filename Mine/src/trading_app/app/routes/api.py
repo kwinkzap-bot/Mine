@@ -12036,7 +12036,7 @@ def _dc_parse(data: dict):
     end_dt = datetime.strptime(str(data.get('end_date') or ''), '%Y-%m-%d').date()
     if end_dt < start_dt:
         raise ValueError('end_date is before start_date')
-    d = dce.DEFAULTS
+    d = dce.PAGE_DEFAULTS
 
     def num(key, lo, hi, kind=float):
         v = kind(float(data.get(key, d[key])))
@@ -12065,12 +12065,36 @@ def _dc_parse(data: dict):
         'decay_px': num('decay_px', 0, 200), 'roll_pts': num('roll_pts', 100, 1000, int) // 100 * 100,
         'max_rolls': num('max_rolls', 0, 5, int),
         'exit_sessions_before_expiry': num('exit_sessions_before_expiry', 0, 10, int),
-        'slippage': num('slippage', 0, 20),
+        'slippage': num('slippage', 0, 20), 'min_iv_ratio': num('min_iv_ratio', 0, 1.5), 'min_vix': num('min_vix', 0, 40),
     }
     lots = int(data.get('lots', 5) or 5)
     if not 1 <= lots <= 27:
         raise ValueError('lots must be between 1 and 27')
     return start_dt, end_dt, params, lots, max(10000.0, float(data.get('capital_per_lot', 100000)))
+
+
+def _dc_vix(days, hm) -> dict:
+    """{entry day: India VIX at `hm`} from the stored minutes, topped up to the last day asked for. A day without one is left
+    out (the store starts in 2020), and the VIX filter then lets that month through."""
+    from trading_app.Backtest import minute_candle_store as store
+    from trading_app.service import oi_momentum_data as omd
+    out: dict = {}
+    if not days:
+        return out
+    try:
+        omd._top_up('INDIAVIX', max(days))
+        entry = store._load_disk(store._cache_key('fyers', 'INDIAVIX'))
+        closes = entry['df']['close']
+        if getattr(closes.index, 'tz', None) is not None:
+            closes = closes.tz_localize(None)
+        for d in days:
+            at = pd.Timestamp(d) + pd.Timedelta(hours=hm[0], minutes=hm[1])
+            seen = closes[pd.Timestamp(d):at - pd.Timedelta(minutes=1)]       # bars that have finished by then
+            if len(seen):
+                out[d] = float(seen.iloc[-1])
+    except Exception as exc:                    # noqa: BLE001 — the run goes on without the filter, and says how many
+        logger.warning('[DoubleCalendar] India VIX unavailable: %s', exc)
+    return out
 
 
 @api_bp.route('/backtest/double-calendar', methods=['POST'], strict_slashes=False)
@@ -12079,7 +12103,7 @@ def _dc_parse(data: dict):
 def run_double_calendar_backtest_api():
     """Start a NIFTY monthly double calendar backtest; returns {'task_id'} to poll at /backtest/call-ratio/status/<task_id>.
 
-    Body: start_date, end_date; the keys of double_calendar_engine.DEFAULTS (entry_time / exit_time for the two *_hm);
+    Body: start_date, end_date; the keys of double_calendar_engine.PAGE_DEFAULTS, whose values stand in for a missing one (entry_time / exit_time for the two *_hm);
     lots (5); capital_per_lot (₹, 100000)."""
     auth_error = check_auth()
     if auth_error:
@@ -12091,6 +12115,7 @@ def run_double_calendar_backtest_api():
         listed = p.get('listed_expiries', ())
         entries = dce.entry_days(dce.full_sessions(ctx['spot5'], p['entry_hm']), ctx['start'], ctx['end'], p['entry_day'])
         task['progress']['total'] = len(entries)
+        p['vix'] = _dc_vix(entries, p['entry_hm'])
 
         def one(entry):
             near, far = dce.expiries_for(entry, ctx['sessions'], listed)
@@ -12106,7 +12131,9 @@ def run_double_calendar_backtest_api():
 
         rows = sorted(_cr_pool(entries, one, task), key=lambda r: r['date'])
         summary = dce.summarise(rows)
-        summary.update({'months_scanned': len(entries), 'lots': lots, 'lot_size': ctx['lot_size'], 'capital': ctx['capital']})
+        summary.update({'months_scanned': len(entries), 'lots': lots, 'lot_size': ctx['lot_size'], 'capital': ctx['capital'],
+                        'min_iv_ratio': p['min_iv_ratio'], 'min_vix': p['min_vix'],
+                        'no_vix': len(entries) - len(p['vix']) if p['min_vix'] else 0})
         logger.info('[DoubleCalendar] %s..%s: %d months, %d traded, %d skipped, %d contracts', ctx['start'], ctx['end'],
                     len(entries), summary['total_trades'], summary['skipped_months'], task['progress']['contracts'])
         task['payload'] = {'trades': rows, 'summary': summary}
@@ -12145,6 +12172,7 @@ def run_double_calendar_optimise_api():
             for d in dce.entry_days(full, ctx['start'], ctx['end'], rule):
                 by_day.setdefault(d, []).append(rule)
         task['progress']['total'] = len(by_day)
+        p['vix'] = _dc_vix(sorted(by_day), p['entry_hm'])
 
         def one(entry):
             ctx['check_stopped']()
@@ -12177,7 +12205,7 @@ def run_double_calendar_optimise_api():
         rows = found['rows']
         task['payload'] = {
             'results': rows, 'best': next((r for r in rows if not r.get('_current')), None), 'total': found['scored'],
-            'total_combos_tested': dce.sweep_size(), 'months': found['months'], 'min_trades': found['min_trades'],
+            'total_combos_tested': dce.sweep_size(p), 'no_vix': len(by_day) - len(p['vix']), 'months': found['months'], 'min_trades': found['min_trades'],
             'middle': found['middle'].isoformat() if found['middle'] else None,
             'months_left': len({(d.year, d.month) for d in by_day} - {(d.year, d.month) for d, _, _ in got}),
             'priced_from': min((d for d, _, _ in got), default=None) and min(d for d, _, _ in got).isoformat(),

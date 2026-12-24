@@ -3562,5 +3562,269 @@
   "pnl": -3187.5,
   "charges": 103.0,
   "net": -3290.5
+ },
+ {
+  "id": "1-f25077145b-20261224121511",
+  "sid": "1-f25077145b",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 36,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "JINDALSTEL",
+  "timeframe": "5minute",
+  "label": "near 0.05 \u00b7 narrow <0.3 \u00b7 both \u00b7 ST side \u00b7 ST 10/3 \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1080.0,
+  "expiry": "2026-12-29",
+  "tsym": "JINDALSTEL26DEC1080PE",
+  "contracts": [
+   "JINDALSTEL26DEC1080PE"
+  ],
+  "rolls": 0,
+  "lot_size": 625,
+  "signal_candle": "2026-12-24 12:10",
+  "entry_time": "2026-12-24 12:15:11",
+  "exit_time": "2026-12-24 14:40:03",
+  "result": "ST stop",
+  "index_entry": 1079.5,
+  "index_exit": 1084.5,
+  "sl": 1087.37,
+  "target": null,
+  "entry_premium": 12.6,
+  "exit_premium": 8.7,
+  "gap_pct": 2.41,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 625,
+    "entry": 12.6,
+    "exit": 8.7,
+    "entry_time": "2026-12-24 12:15:11",
+    "exit_time": "2026-12-24 14:40:05",
+    "pnl": -2437.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 12:15:11",
+      "tsym": "JINDALSTEL26DEC1080PE",
+      "action": "BUY",
+      "qty": 625,
+      "price": 12.6
+     },
+     {
+      "t": "2026-12-24 14:40:05",
+      "tsym": "JINDALSTEL26DEC1080PE",
+      "action": "SELL",
+      "qty": 625,
+      "price": 8.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2437.5,
+  "charges": 103.0,
+  "net": -2540.5
+ },
+ {
+  "id": "2-f25077145b-20261224121512",
+  "sid": "2-f25077145b",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 193,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "JINDALSTEL",
+  "timeframe": "5minute",
+  "label": "near 0.05 \u00b7 narrow <0.3 \u00b7 both \u00b7 ST side \u00b7 ST 10/3 \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1080.0,
+  "expiry": "2026-12-29",
+  "tsym": "JINDALSTEL26DEC1080PE",
+  "contracts": [
+   "JINDALSTEL26DEC1080PE"
+  ],
+  "rolls": 0,
+  "lot_size": 625,
+  "signal_candle": "2026-12-24 12:10",
+  "entry_time": "2026-12-24 12:15:12",
+  "exit_time": "2026-12-24 14:40:03",
+  "result": "ST stop",
+  "index_entry": 1079.5,
+  "index_exit": 1084.5,
+  "sl": 1087.37,
+  "target": null,
+  "entry_premium": 12.6,
+  "exit_premium": 8.7,
+  "gap_pct": 2.41,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 625,
+    "entry": 12.6,
+    "exit": 8.7,
+    "entry_time": "2026-12-24 12:15:12",
+    "exit_time": "2026-12-24 14:40:05",
+    "pnl": -2437.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 12:15:12",
+      "tsym": "JINDALSTEL26DEC1080PE",
+      "action": "BUY",
+      "qty": 625,
+      "price": 12.6
+     },
+     {
+      "t": "2026-12-24 14:40:05",
+      "tsym": "JINDALSTEL26DEC1080PE",
+      "action": "SELL",
+      "qty": 625,
+      "price": 8.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2437.5,
+  "charges": 103.0,
+  "net": -2540.5
+ },
+ {
+  "id": "2-dea9872a0b-20261224122011",
+  "sid": "2-dea9872a0b",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 53,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "BDL",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.2 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1120.0,
+  "expiry": "2026-12-29",
+  "tsym": "BDL26DEC1120PE",
+  "contracts": [
+   "BDL26DEC1120PE"
+  ],
+  "rolls": 0,
+  "lot_size": 425,
+  "signal_candle": "2026-12-24 12:15",
+  "entry_time": "2026-12-24 12:20:11",
+  "exit_time": "2026-12-24 15:15:00",
+  "result": "Square-off 15:15",
+  "index_entry": 1116.6,
+  "index_exit": 1116.9,
+  "sl": 1123.35,
+  "target": 1103.1,
+  "entry_premium": 13.55,
+  "exit_premium": 12.85,
+  "gap_pct": 3.0,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 425,
+    "entry": 13.55,
+    "exit": 12.85,
+    "entry_time": "2026-12-24 12:20:11",
+    "exit_time": "2026-12-24 15:15:00",
+    "pnl": -297.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 12:20:11",
+      "tsym": "BDL26DEC1120PE",
+      "action": "BUY",
+      "qty": 425,
+      "price": 13.55
+     },
+     {
+      "t": "2026-12-24 15:15:00",
+      "tsym": "BDL26DEC1120PE",
+      "action": "SELL",
+      "qty": 425,
+      "price": 12.85
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -297.5,
+  "charges": 103.0,
+  "net": -400.5
+ },
+ {
+  "id": "2-36fe3d4f72-20261224130504",
+  "sid": "2-36fe3d4f72",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 73,
+  "date": "2026-12-24",
+  "mode": "paper",
+  "symbol": "BSE",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.5 \u00b7 both \u00b7 ST side \u00b7 ST 10/3 \u00b7 3 R \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 4250.0,
+  "expiry": "2026-12-29",
+  "tsym": "BSE26DEC4250PE",
+  "contracts": [
+   "BSE26DEC4250PE"
+  ],
+  "rolls": 0,
+  "lot_size": 200,
+  "signal_candle": "2026-12-24 13:00",
+  "entry_time": "2026-12-24 13:05:04",
+  "exit_time": "2026-12-24 15:15:00",
+  "result": "Square-off 15:15",
+  "index_entry": 4247.9,
+  "index_exit": 4244.9,
+  "sl": 4283.07,
+  "target": 4142.4,
+  "entry_premium": 42.25,
+  "exit_premium": 41.15,
+  "gap_pct": 1.07,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 200,
+    "entry": 42.25,
+    "exit": 41.15,
+    "entry_time": "2026-12-24 13:05:04",
+    "exit_time": "2026-12-24 15:15:00",
+    "pnl": -220.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-24 13:05:04",
+      "tsym": "BSE26DEC4250PE",
+      "action": "BUY",
+      "qty": 200,
+      "price": 42.25
+     },
+     {
+      "t": "2026-12-24 15:15:00",
+      "tsym": "BSE26DEC4250PE",
+      "action": "SELL",
+      "qty": 200,
+      "price": 41.15
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -220.0,
+  "charges": 103.0,
+  "net": -323.0
  }
 ]

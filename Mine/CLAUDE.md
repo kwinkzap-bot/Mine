@@ -1388,6 +1388,13 @@ The user: "add the new tab like Dashboard … explain visually … today, Histor
 
 Tests: `tests/test_algo_dashboard.py` (the page's own code under node).
 
+## All strategies view on the chassis tabs (2026-12-24)
+
+Simple Trader, 🏆, ⭐ and 📈 open on **All strategies** (`_stbbShowAll`, `algo_stbb.js`): every strategy's trades today and full history with a Strategy
+column, in the first strategy's panel (`.agx-all`). They opened on strategy 1 alone before, empty beside a total of all 37. A list row or ‹ › shows one
+strategy (`_stbbShowOne`); the total box goes back. Setups that only armed or expired are on the strategy's own view. Reads every day and history on opening, then only
+what changed (all days once a minute). With no trade on, a strategy's Today says `Last closed candle HH:MM`. Page only. Tests: `tests/test_algo_all_strategies.py`.
+
 ## Active Trade tab — All / Live / Paper and ⚖ Compare (2026-11-17)
 
 The Active Trade tab on /algo reads every intraday algo: 30-Min Fakeout,
@@ -1748,7 +1755,7 @@ every leg. **Backtest only.** ₹50 an order, lot 65 throughout.
   much of it; holding through was only part-priced and is not quoted. The upside swap he hints at (bought CE back to the sold strike) was tried and dropped: it
   moved the breakeven by almost nothing.
 * **⚡ Find Best Params (same day)**: `POST /api/backtest/double-calendar/optimise` (+1, inventory 748), same status route, panel `#doubleCalendarOptimisePanel`, JS
-  `runDcOptimise`. 52,488 settings: `STRUCTURE_GRID` (entry day, both deltas, how far above the bought CE) × `EXIT_GRID` (read daily / 5 min, breakeven, ₹20 option, exit days before, stop,
+  `runDcOptimise`. 52,488 settings (× 4 with the entry filters): `STRUCTURE_GRID` (entry day, both deltas, how far above the bought CE) × `EXIT_GRID` (read daily / 5 min, breakeven, ₹20 option, exit days before, stop,
   part, target); everything else is the page's. `score_entry` shares each stretch between two changes (`_State`) but changes the position through `_manage`, the
   backtest's own code, so a row = BACKTEST (tests, and 2,146 real figures compared, none different); ~0.2 s an entry day. Best 100 by Score + 50 by net, settings that book the same trades as one row,
   ★ Page = the form; a row needs 80 % of the months. Months are read newest first and stop at `_dc_sweep_budget` ICICI requests (1,000 in market hours, 3,500
@@ -1758,6 +1765,14 @@ every leg. **Backtest only.** ₹50 an order, lot 65 throughout.
   (0-10 % above its answers): 2 % of contract value a sold option + 1.2 % risk + net premium paid ≈ ₹1.04 L a lot at 25,320. **On the sold month's expiry day the bought month is
   no hedge: ~3× that** (read on SENSEX's expiry). 2019-26, 5 lots: ₹17.6 L held into expiry day (17 of 89 months), **₹8.3 L with Exit Sessions Before Expiry 1**, whose net was better too
   (−₹42 k against −₹1.15 L). **1 is the default since that afternoon** (the user; the video holds to expiry, 0); Find Best Params tries 0 / 1 / 5. Change the two constants when SEBI / NSE change the rules.
+* **Entry filters (same afternoon, the user: "less profit, more worst trade and max drawdown … add best option or condition")**: boxes Volatility Sold ÷ Bought, Min (`min_iv_ratio` 0.98: this
+  month's IV over next month's, from the trade's own four options) and India VIX, Min (`min_vix` 13); a month under either is `filtered`. On by default on the page and route (`PAGE_FILTERS`), off in
+  the engine; VIX from the stored minutes (`_dc_vix`, 2020 on; no figure = trades). Find Best Params tries each on / off (209,952 settings; a filter only blanks months in `board`). Idea from ORATS' SPY
+  calendar test (better when the near month is the dearer). 2022-26, all settings: profitable 82 → 99 %, median net ₹1.28 L → ₹2.37 L, DD ₹1.41 L → ₹75 k, worst −₹64 k → −₹43 k; page settings −₹3.6 k →
+  +₹2.65 L. The ratio on 2019-21 (not used to choose it; breakeven exit only): DD lower in 6 of 6 strike choices, average trade up in 5. VIX was rarely under 13 then, so that one is barely tested. It drops ~half the months.
+  Tried, no help: stops of 2-4 %, profit locks, time stops, leaving before the breakeven, a 20-day trend cap.
+* **The board's leaders of 2022-26 still did not hold**: on 2020-21, 3 of 18 made money, median −₹96 k (#1 −₹1.9 L, 24 % win). What held in both, both filters on: first session · 0.45 / 0.30 / +200 · 5 min · exit on
+  breakeven · target 4 % · leave (₹5.22 L, then +₹60 k), and 0.38 / 0.20 / +0 · hold · target 4 % (₹5.88 L, then +₹68 k). **The second is the page's default since that afternoon** (`PAGE_DEFAULTS`: form, route, ★ row; the engine's `DEFAULTS` stay the video's trade). Run the board from 2020, not 2022.
 * `_last_day`: the shared `exit_day` counts a holiday just before an expiry as a session (25 Dec 2019, 27 Aug 2025), so a trade never closed. Mended here only;
   the Call Ratio (5 sessions before) still uses `exit_day` and may leave a session late in such months.
 * **Its best rows did not hold** (the video's strikes, 648 exits, 2019-26 on saved prices): the 20 best of 2019-22 had a median +₹2.98 L there and **−₹65 k in 2023-26, 2 of 20

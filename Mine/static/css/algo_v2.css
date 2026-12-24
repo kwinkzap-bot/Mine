@@ -94,6 +94,13 @@
 .agx-search:focus { outline: none; border-color: var(--ag-accent); }
 .agx-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 10px;
     border-radius: 8px; background: var(--ag-bg); border: 1px solid var(--ag-border-sub); font-size: 11.5px; color: var(--ag-text-2); }
+button.agx-total { width: 100%; flex-wrap: wrap; row-gap: 1px; font-family: inherit; text-align: left; cursor: pointer; }
+button.agx-total:hover { background: var(--ag-row-hover); }
+.agx-total em { flex: 0 0 100%; font-style: normal; font-size: 12px; font-weight: 700; color: var(--ag-text); }
+/* All strategies: the first strategy's panel showing every strategy's trades (algo_stbb.js _stbbMarkView) */
+.agx-all .agx-total { background: var(--ag-accent-dim); border-color: var(--ag-accent); }
+.agx-all .agx-total em { color: var(--ag-accent); }
+.agx-all .agx-one, .agx-all .agx-timeline, .agx-shell:not(.agx-all) .agx-every { display: none; }
 .agx-total b { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ag-text); }
 .agx-total b.pos { color: var(--ag-pos); }
 .agx-total b.neg { color: var(--ag-neg); }

@@ -46,13 +46,115 @@ Object.values(_STBB).forEach(c => Object.assign(c, { timer: null, mode: null, bo
 const _stbbEl = (c, id) => document.getElementById(c.p + id);
 const _stbbLabel = (c, key) => c.label || (c.simple ? 'Simple Trader ' + key.split('-')[1] : 'ST + BB + RSI ' + c.sym);
 
-function _stbbClearTimers() { Object.values(_STBB).forEach(c => { clearTimeout(c.timer); c.timer = null; }); }
+function _stbbClearTimers() {
+    clearTimeout(_stbbAllTimer); _stbbAllRun++;      // a read still under way for the view just left draws nothing
+    Object.values(_STBB).forEach(c => { clearTimeout(c.timer); c.timer = null; });
+}
+
+// ── All strategies (2026-12-24) ──────────────────────────────────────────────
+// A tab opens on every strategy's trades together (it used to open on strategy 1, which may never have traded, beside
+// a total of all of them). Shown in the first strategy's panel; a row of the list opens that strategy alone.
+const _stbbAllOff = new Set();          // groups looking at one strategy
+let _stbbAllTimer = null, _stbbAllRun = 0;
+const _stbbMembers = group => Object.keys(_STBB).filter(k => _STBB[k].group === group);
+const _stbbIsAll = key => { const g = _STBB[key].group; return !_stbbAllOff.has(g) && _stbbMembers(g)[0] === key; };
+const _stbbIstToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+function _stbbShowAll(key) { const g = _STBB[key].group; _stbbAllOff.delete(g); algoSwitch(_stbbMembers(g)[0]); }
+function _stbbShowOne(key) { _stbbAllOff.add(_STBB[key].group); algoSwitch(key); }
+
+function _stbbMarkView(key) {
+    const sh = document.querySelector('#algo-' + key + '-panel .agx-shell');
+    if (!sh) return;
+    const all = _stbbIsAll(key);
+    sh.classList.toggle('agx-all', all);
+    sh.querySelectorAll('.agx-row').forEach(r => {
+        r.classList.toggle('on', !all && r.dataset.key === key);
+        const c = _STBB[r.dataset.key];
+        if (c && !c.strat) c.strat = `${r.querySelector('i').textContent}. ${r.querySelector('b').textContent.trim()}`;
+    });
+    const total = sh.querySelector('.agx-total');
+    if (total) total.setAttribute('aria-pressed', String(all));
+}
+
+// Every strategy's day and history are read on opening; then each 5 s only a strategy in a trade or whose trade count
+// changed, and once a minute every day again (a missed or refused entry is in no count).
+async function _stbbLoadAll(key) {
+    clearTimeout(_stbbAllTimer);
+    const run = ++_stbbAllRun, home = _STBB[key], keys = _stbbMembers(home.group);
+    let ov = null;
+    try { ov = await window.StratBrokers.load(false, 4500); } catch (e) { /* read them by the last known marks */ }
+    if (run !== _stbbAllRun) return;
+    const by = {};
+    ((ov && ov.strategies) || []).forEach(s => { by[s.n] = Object.entries(s.today || {}).map(([a, t]) => [a, t.trades, !!t.open]); });
+    const full = Date.now() - (home.allAt || 0) > 60000, jobs = [];
+    keys.forEach(k => {
+        const c = _STBB[k], acc = by[+c.pfx.slice(2)], mark = acc ? JSON.stringify(acc) : c.mark;
+        const moved = mark !== c.mark, open = (acc || []).some(a => a[2]);
+        const get = what => fetch(c.api + what).then(r => r.json()).then(d => { if (!d.success) throw new Error(d.error); return d; });
+        if (full || moved || open || c.dayBad) jobs.push(() => get('/status').then(d => {
+            c.day = (d.state || {}).day || null; c.dayBad = false; if (d.symbol) c.sym = d.symbol;
+        }, () => { c.dayBad = true; }));
+        if (!c.histOk || moved || _stbbUnbooked(c)) jobs.push(() => get('/history').then(d => { c.history = d.trades || []; c.histOk = true; c.mark = mark; },
+                                                                  () => { c.histOk = false; }));
+    });
+    const next = async () => { while (jobs.length && run === _stbbAllRun) await jobs.shift()(); };
+    await Promise.all(Array.from({ length: 6 }, next));
+    if (run !== _stbbAllRun) return;
+    if (full) home.allAt = Date.now();
+    home.allReady = true;
+    _stbbRenderAll(key);
+    _stbbAllTimer = setTimeout(() => _stbbLoadAll(key), 5000);
+}
+
+// a trade closed today that its history does not have yet: it is booked a moment after the sell
+function _stbbUnbooked(c) {
+    const d = c.day && String(c.day.date || '').slice(0, 10);
+    if (!d || d !== _stbbIstToday()) return false;
+    return (c.day.trades || []).filter(t => t.status === 'closed').length > c.history.filter(t => t.date === d).length;
+}
+const _stbbRefresh = key => _stbbIsAll(key) ? (_STBB[key].allAt = 0, Promise.all([_stbbFetchStatus(key), _stbbLoadAll(key)])) : _stbbFetchStatus(key);
+
+// Today = trades bought, and entries missed or refused; a setup that only armed or expired is on its own strategy's page.
+const _STBB_ALL_STATUS = ['open', 'closed', 'missed', 'failed'];
+function _stbbAllToday(keys, today) {
+    return keys.flatMap(k => {
+        const c = _STBB[k], day = c.day;
+        if (!day || String(day.date || '').slice(0, 10) !== today) return [];
+        return _stbbTodayRows(c, (day.trades || []).filter(t => _STBB_ALL_STATUS.includes(t.status))).map(r => Object.assign(r, { strat: c.strat }));
+    }).sort((a, b) => String(a.entry_time || a.signal_bar || '').slice(-8).localeCompare(String(b.entry_time || b.signal_bar || '').slice(-8)));
+}
+function _stbbAllHistory(keys) {
+    const at = t => `${t.date || ''} ${t.exit_time || ''}`;
+    return keys.flatMap(k => _STBB[k].history.map(t => Object.assign({}, t, { strat: _STBB[k].strat }))).sort((a, b) => at(b).localeCompare(at(a)));
+}
+function _stbbRenderAll(key) {
+    const c = _STBB[key], keys = _stbbMembers(c.group);
+    if (!c.allReady) {
+        _stbbEl(c, 'Trades').innerHTML = _stbbEl(c, 'HistBody').innerHTML = '<div class="ag-empty">Loading…</div>';
+        _stbbEl(c, 'Spot').textContent = _stbbEl(c, 'HistSummary').textContent = '';
+        return;
+    }
+    const bad = f => { const n = keys.filter(k => f(_STBB[k])).length; return n ? `${n} of ${keys.length} strategies could not be read — trying again` : ''; };
+    _stbbEl(c, 'Spot').textContent = bad(x => x.dayBad);
+    _stbbDrawTrades(c, _stbbAllToday(keys, _stbbIstToday()), true);
+    _stbbRenderHistory(c);
+    const miss = bad(x => !x.histOk);
+    if (miss) _stbbEl(c, 'HistSummary').textContent += (_stbbEl(c, 'HistSummary').textContent ? ' · ' : '') + miss;
+}
 
 // Called by algoSwitch for any sub-tab of the top tab. All of that tab's sub-tabs load (and keep
 // refreshing) together, so switching between them shows data already in the DOM instead
 // of waiting on a fresh fetch. `key` is only the one the user is looking at.
 const _stbbGroupOpen = () => Object.keys(_STBB).some(k => document.getElementById('algo-' + k + '-panel')?.classList.contains('active'));
 function _stbbActivate(key) {
+    if (_stbbMembers(_STBB[key].group)[0] !== key) _stbbAllOff.add(_STBB[key].group);
+    _stbbMarkView(key);
+    if (_stbbIsAll(key)) {
+        _stbbRenderAll(key);
+        _stbbFetchStatus(key);      // the header: Live / Paper, Brokers, Start all
+        _stbbLoadAll(key);
+        return;
+    }
     // the sub-tabs of one top tab load together; the other group's are not fetched
     Object.keys(_STBB).filter(k => _STBB[k].group === _STBB[key].group && (!_STBB[key].solo || k === key))
         .forEach(k => { _stbbFetchStatus(k); _stbbFetchHistory(k); });
@@ -155,8 +257,11 @@ function _stbbRender(c, key, d) {
     }
 
     const st = d.state || {};
-    _stbbEl(c, 'Spot').textContent = st.spot ? `${c.sym}${c.fut ? ' spot' : ''} ${_stbbNum(st.spot)}` : (st.day ? (c.simple ? 'Waiting for the first closed candle' : 'Waiting for the first 3-minute candle (09:18)') : '');
     _stbbEl(c, 'LastUpd').textContent = st.updated ? 'updated ' + st.updated : '';
+    if (_stbbIsAll(key)) return;        // its Today and Trade History are every strategy's (_stbbRenderAll)
+    // the index is only quoted while a trade is on, so without one this says which candle was last read
+    const read = st.day && String(st.day.last_bar || '').slice(0, 10) === _stbbIstToday() ? st.day.last_bar.slice(11, 16) : '';
+    _stbbEl(c, 'Spot').textContent = st.spot ? `${c.sym}${c.fut ? ' spot' : ''} ${_stbbNum(st.spot)}` : read ? `Last closed candle ${read}` : (st.day ? (c.simple ? 'Waiting for the first closed candle' : 'Waiting for the first 3-minute candle (09:18)') : '');
     _stbbRenderTrades(c, (st.day && st.day.trades) || []);
     const log = (st.log || []).slice(-30).reverse();
     _stbbEl(c, 'Log').innerHTML = log.map(l => `<div><b>${_stbbEsc(l.t)}</b> ${_stbbEsc(l.text)}</div>`).join('');
@@ -174,7 +279,7 @@ function _stbbCharges(lots) {
 
 // One row per ACCOUNT: two brokers are two orders, filled at their own second and price and
 // each paying its own brokerage, so they are never folded into one line.
-function _stbbRenderTrades(c, trades) {
+function _stbbTodayRows(c, trades) {
     const rows = [];
     trades.forEach(t => {
         const legs = Object.values(t.legs || {});
@@ -201,26 +306,30 @@ function _stbbRenderTrades(c, trades) {
             }));
         });
     });
+    return rows;
+}
+const _stbbRenderTrades = (c, trades) => _stbbDrawTrades(c, _stbbTodayRows(c, trades), false);
+function _stbbDrawTrades(c, rows, all) {
     _stbbEl(c, 'Trades').innerHTML = DataGrid.render({
-        rows, empty: 'No signal yet today',
+        rows, empty: all ? 'No trade yet today in any strategy' : 'No signal yet today',
         columns: [
-            { key: 'n', label: '#' },
+            all ? { key: 'strat', label: 'Strategy', strong: true } : { key: 'n', label: '#' },
             { key: 'status', label: 'Status', format: v => (_STBB_STATUS[v] || [v])[0], badge: v => (_STBB_STATUS[v] || [, 'neutral'])[1] },
             { key: 'mode', label: 'Book', format: v => v ? v.toUpperCase() : '—', badge: v => v === 'live' ? 'neg' : 'info' },
             { key: 'type', label: 'Side', tone: v => v === 'Short' ? 'neg' : 'pos', strong: true },
-            { key: 'signal_bar', label: 'Signal candle', format: v => (v || '').slice(11, 16) },
-            c.tst ? { key: 'signal', label: 'Level · (10,4) line · target', format: (v, t) => v ? `${_stbbNum(t.level)} · ${_stbbNum(t.stop_line)}${t.target != null ? ' · ' + _stbbNum(t.target) : ''}` : '—' } :
+            // the signal is on the strategy's own page: here the row has to end at Net P&L without scrolling
+            ...(all ? [] : [{ key: 'signal_bar', label: 'Signal candle', format: v => (v || '').slice(11, 16) }, c.tst ? { key: 'signal', label: 'Level · (10,4) line · target', format: (v, t) => v ? `${_stbbNum(t.level)} · ${_stbbNum(t.stop_line)}${t.target != null ? ' · ' + _stbbNum(t.target) : ''}` : '—' } :
             c.hull ? { key: 'signal', label: 'Level · stop · target', format: (v, t) => v ? `${_stbbNum(t.level)} · ${_stbbNum(t.cur_stop ?? t.stop)}${t.be_done ? ' (cost)' : ''}${t.target != null ? ' · ' + _stbbNum(t.target) : ''}` : '—' } :
             c.touch ? { key: 'signal', label: 'Touch · level', format: v => v ? `ST ${_stbbNum(v.supertrend)} · level ${_stbbNum(v.level)}` : '—' }
-                    : { key: 'signal', label: 'RSI · close', format: v => v ? `${v.rsi ?? '—'} · ${_stbbNum(v.close)}` + (v.pivot ? ` (${v.pivot} ${_stbbNum(v.pivot_level)})` : '') : '—' },
-            { key: 'index_entry', label: c.fut ? 'Future in' : 'Index in', format: (v, t) => v == null ? '—' : `${_stbbNum(v)} @ ${t.entry_time || ''}` },
+                    : { key: 'signal', label: 'RSI · close', format: v => v ? `${v.rsi ?? '—'} · ${_stbbNum(v.close)}` + (v.pivot ? ` (${v.pivot} ${_stbbNum(v.pivot_level)})` : '') : '—' }]),
+            { key: 'index_entry', label: c.fut && !all ? 'Future in' : 'Index in', format: (v, t) => v == null ? '—' : `${_stbbNum(v)} @ ${t.entry_time || ''}` },
             { key: 'leg', label: 'Option' },
             { key: 'acct', label: 'Account', strong: true },
             { key: 'lots', label: 'Lots' },
             { key: 'in_', label: 'Bought @', format: v => v || '—' },
             { key: 'out_', label: 'Sold @', format: v => v || '—' },
-            ...(c.simple ? [{ key: 'stop', label: 'Stop', format: (v, t) => v == null ? '—' : _stbbNum(v) }] : []),
-            { key: 'result', label: 'Exit', format: (v, t) => v ? `${v} @ ${t.exit_time || ''} (index ${_stbbNum(t.index_exit)})` : (t.error || '—') },
+            ...(c.simple && !all ? [{ key: 'stop', label: 'Stop', format: (v, t) => v == null ? '—' : _stbbNum(v) }] : []),
+            { key: 'result', label: 'Exit', format: (v, t) => v ? `${v} @ ${t.exit_time || ''}${all ? '' : ` (index ${_stbbNum(t.index_exit)})`}` : (t.error || '—') },
             { key: 'gross', label: 'Gross', format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
             { key: 'charges', label: 'Charges', format: _stbbInr },
             { key: 'pnl_inr', label: 'Net P&L', strong: true, format: v => v == null ? '—' : DataGrid.inr(v), tone: DataGrid.sign },
@@ -234,7 +343,7 @@ function _stbbFetchHistory(key) {
     const c = _STBB[key];
     fetch(c.api + '/history')
         .then(r => r.json())
-        .then(d => { if (d.success) { c.history = d.trades || []; _stbbRenderHistory(c); } })
+        .then(d => { if (d.success) { c.history = d.trades || []; if (!_stbbIsAll(key)) _stbbRenderHistory(c); } })
         .catch(() => {});
 }
 
@@ -266,7 +375,9 @@ function _stbbHistLegRows(t) {
 }
 
 function _stbbRenderHistory(c) {
-    const trades = c.book === 'all' ? c.history : c.history.filter(t => t.mode === c.book);
+    const key = Object.keys(_STBB).find(k => _STBB[k] === c), all = _stbbIsAll(key);
+    const src = all ? _stbbAllHistory(_stbbMembers(c.group)) : c.history;
+    const trades = c.book === 'all' ? src : src.filter(t => t.mode === c.book);
     const net = trades.reduce((a, t) => a + (t.net != null ? t.net : (t.pnl || 0)), 0);
     const wins = trades.filter(t => (t.net != null ? t.net : (t.pnl || 0)) > 0).length;
     const rows = trades.flatMap(_stbbHistLegRows);
@@ -277,13 +388,14 @@ function _stbbRenderHistory(c) {
         rows, empty: 'No completed trades',
         columns: [
             { key: 'date', label: 'Date' },
+            ...(all ? [{ key: 'strat', label: 'Strategy', strong: true }] : []),
             { key: 'mode', label: 'Book', format: v => (v || '').toUpperCase(), badge: v => v === 'live' ? 'neg' : 'info' },
             { key: 'side', label: 'Side', tone: v => v === 'Short' ? 'neg' : 'pos', strong: true },
             { key: 'acct', label: 'Account', strong: true },
             { key: 'l_in_t', label: 'In', format: v => v || '—' },
             { key: 'l_out_t', label: 'Out', format: v => v || '—' },
-            { key: 'index_entry', label: c.fut ? 'Future in' : 'Index in', format: _stbbNum },
-            { key: 'index_exit', label: c.fut ? 'Future out' : 'Index out', format: _stbbNum },
+            { key: 'index_entry', label: c.fut && !all ? 'Future in' : 'Index in', format: _stbbNum },
+            { key: 'index_exit', label: c.fut && !all ? 'Future out' : 'Index out', format: _stbbNum },
             { key: 'result', label: 'Exit', badge: v => v === 'Time Exit' ? 'warn' : 'neutral' },
             { key: 'strike', label: 'Option', format: (v, t) => `${v} ${t.option_type}` },
             { key: 'l_in', label: 'Lots · premium', format: (v, t) => v == null ? '—' : `${t.l_lots ?? '—'}× ${_stbbNum(v)}→${_stbbNum(t.l_out)}` },

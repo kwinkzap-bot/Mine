@@ -2273,15 +2273,15 @@
                 </div>
                 <div class="form-group">
                     <label for="dcPutDelta" title="This month's PE whose delta is nearest this is sold. The video says about the same as the call, but the put it sells is a 0.29 delta.">Sold Put Delta</label>
-                    <input type="number" id="dcPutDelta" value="0.30" min="0.05" max="0.6" step="0.01">
+                    <input type="number" id="dcPutDelta" value="0.20" min="0.05" max="0.6" step="0.01">
                 </div>
                 <div class="form-group">
-                    <label for="dcCallShift" title="Next month's CE is bought this far above the sold CE. 0 = a plain double calendar.">Bought Call Above (pts)</label>
-                    <input type="number" id="dcCallShift" value="100" min="0" max="1000" step="100">
+                    <label for="dcCallShift" title="Next month's CE is bought this far above the sold CE. 0 = a plain double calendar. The video: 100.">Bought Call Above (pts)</label>
+                    <input type="number" id="dcCallShift" value="0" min="0" max="1000" step="100">
                 </div>
                 <div class="form-group">
                     <label for="dcPartial" title="Profit as % of capital at which part of the lots is closed, once. 0 = off.">Part Book at %</label>
-                    <input type="number" id="dcPartial" value="4" min="0" step="0.5">
+                    <input type="number" id="dcPartial" value="0" min="0" step="0.5">
                 </div>
                 <div class="form-group">
                     <label for="dcPartialLots" title="40% of 5 lots = 2 lots.">Part Book Lots %</label>
@@ -2289,7 +2289,7 @@
                 </div>
                 <div class="form-group">
                     <label for="dcTarget" title="Everything is closed at this profit, as % of capital. 0 = off.">Target %</label>
-                    <input type="number" id="dcTarget" value="6" min="0" step="0.5">
+                    <input type="number" id="dcTarget" value="4" min="0" step="0.5">
                 </div>
                 <div class="form-group">
                     <label for="dcStop" title="Everything is closed at this loss, as % of capital. The video gives no stop: 0 = off.">Stop %</label>
@@ -2301,7 +2301,7 @@
                 </div>
                 <div class="form-group">
                     <label for="dcDecayAction" title="Roll: buy it back and sell a strike nearer the market; when no roll is left, or none is possible, that side is closed.">Then</label>
-                    <select id="dcDecayAction"><option value="roll" selected>Roll it nearer</option><option value="close">Close that side</option><option value="none">Do nothing</option></select>
+                    <select id="dcDecayAction"><option value="roll">Roll it nearer</option><option value="close">Close that side</option><option value="none" selected>Do nothing</option></select>
                 </div>
                 <div class="form-group">
                     <label for="dcRollPts" title="How much nearer the market the new sold strike is.">Roll by (pts)</label>
@@ -2313,11 +2313,19 @@
                 </div>
                 <div class="form-group">
                     <label for="dcBreach" title="NIFTY beyond either breakeven. The video shows no rule for it (its course has one): getting out is this backtest's own choice.">Breakeven Crossed</label>
-                    <select id="dcBreach"><option value="exit" selected>Exit</option><option value="hold">Hold</option></select>
+                    <select id="dcBreach"><option value="exit">Exit</option><option value="hold" selected>Hold</option></select>
+                </div>
+                <div class="form-group">
+                    <label for="dcIvRatio" title="This month's option volatility ÷ next month's, from the trade's own four options at the entry. Under this, the month is left out: the trade would sell the cheaper volatility and buy the dearer one. 0 = off.">Volatility Sold ÷ Bought, Min</label>
+                    <input type="number" id="dcIvRatio" value="0.98" min="0" max="1.5" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label for="dcMinVix" title="India VIX at the entry. Under this, the month is left out: too little premium to collect. 0 = off. Days before 2020 have no VIX figure and are traded.">India VIX, Min</label>
+                    <input type="number" id="dcMinVix" value="13" min="0" max="40" step="0.5">
                 </div>
                 <div class="form-group">
                     <label for="dcCheck" title="Once a day at the entry time, as the video steps, or on every 5-minute close.">Rules Read</label>
-                    <select id="dcCheck"><option value="daily" selected>Once a day</option><option value="5m">Every 5 minutes</option></select>
+                    <select id="dcCheck"><option value="daily">Once a day</option><option value="5m" selected>Every 5 minutes</option></select>
                 </div>
                 <div class="form-group">
                     <label for="dcExitBefore" title="1 = the session before the sold expiry, at Exit Time. 0 = the expiry day itself, as the video: about three times the margin.">Exit Sessions Before Expiry</label>

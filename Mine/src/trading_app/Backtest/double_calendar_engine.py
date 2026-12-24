@@ -24,6 +24,13 @@ holds this engine to that trade's prices, breakevens and P&L.
 * **Time** — else out at `exit_hm`, `exit_sessions_before_expiry` sessions before the sold expiry: 1 by default (the user, 2026-12-24;
   the video holds to the expiry day, 0, which needs about three times the margin — see Capital).
 
+**Entry filters** (2026-12-24, the user: more profit, less drawdown; not in the video). A month is left out when
+* `min_iv_ratio`: this month's volatility ÷ next month's, read from the trade's own four options at the entry, is under it.
+  The trade sells the first and buys the second, so it should not sell the cheaper one.
+* `min_vix`: India VIX is under it at the entry (little premium to collect). A day without a VIX figure (before 2020) passes.
+Off (0) here; the page and its route use PAGE_DEFAULTS. Chosen on 2022-26, where they lift nearly every setting; the ratio
+then held on 2019-21, untouched until then (VIX was rarely under 13 there, so that one is less proven). Tried and no help: stops of 2-4 %, profit locks, time stops, leaving before the breakeven.
+
 `check` = how often the rules are read: `daily`, once a session at the entry time, as the video steps; `5m`, every 5-minute close.
 
 **Capital** — `held` / `locked`: the money the broker holds back, by TODAY'S rules at each month's own NIFTY (nobody keeps
@@ -66,7 +73,13 @@ DEFAULTS = {
     'partial_pct': 4.0, 'partial_lots_pct': 40.0, 'target_pct': 6.0, 'stop_pct': 0.0,
     'decay_px': 20.0, 'decay_action': 'roll', 'roll_pts': 200, 'max_rolls': 1,
     'on_breach': 'exit', 'exit_sessions_before_expiry': 1, 'check': 'daily', 'slippage': 0.0,
+    'min_iv_ratio': 0.0, 'min_vix': 0.0,
 }
+PAGE_FILTERS = {'min_iv_ratio': 0.98, 'min_vix': 13.0}
+# What the page and its route start with (the user, 2026-12-24): of the leaders of 2022-26, one of the few that also earned in
+# 2020-21. DEFAULTS stays the video's trade.
+PAGE_DEFAULTS = {**DEFAULTS, 'call_delta': 0.38, 'put_delta': 0.20, 'call_shift': 0, 'check': '5m', 'on_breach': 'hold',
+                 'decay_action': 'none', 'partial_pct': 0.0, 'target_pct': 4.0, **PAGE_FILTERS}
 LEG_LABEL = {'sc': 'Sell CE', 'sp': 'Sell PE', 'bc': 'Buy CE', 'bp': 'Buy PE'}
 SIDE = {'sc': -1, 'sp': -1, 'bc': 1, 'bp': 1}
 RIGHT = {'sc': 'CE', 'sp': 'PE', 'bc': 'CE', 'bp': 'PE'}
@@ -137,6 +150,17 @@ def implied_vol(right: str, px: float, spot: float, strike: float, t: float) -> 
         else:
             hi = mid
     return (lo + hi) / 2
+
+
+def iv_ratio(ivs: Dict[str, float]) -> float:
+    """The volatility sold ÷ the volatility bought, over the four legs."""
+    return (ivs['sc'] + ivs['sp']) / (ivs['bc'] + ivs['bp'])
+
+
+def left_out(ratio: Optional[float], vix: Optional[float], min_iv_ratio: float, min_vix: float) -> bool:
+    """Do the entry filters skip this month? A figure nobody has never skips one."""
+    return bool((min_vix and vix is not None and vix < min_vix) or
+                (min_iv_ratio and ratio is not None and ratio < min_iv_ratio))
 
 
 def price_at(frame: Optional[pd.DataFrame], ts: pd.Timestamp) -> Optional[float]:
@@ -356,6 +380,12 @@ def locked(held: Tuple[int, int, float], spots: np.ndarray, i: int, j: int, expi
     return need(i, min(j, expiry_i - 1), MARGIN), need(max(i, expiry_i), j, MARGIN_EXPIRY_DAY)
 
 
+def _entry_ratio(call: Dict, put: Dict, bc_strike: int, bc: float, bp_strike: int, bp: float, spot: float, ts, far: date) -> float:
+    t = _years(ts, far)
+    return iv_ratio({'sc': call['iv'], 'sp': put['iv'], 'bc': implied_vol('CE', bc, spot, bc_strike, t),
+                     'bp': implied_vol('PE', bp, spot, bp_strike, t)})
+
+
 def _month_grid(spot5: pd.Series, entry_ts: pd.Timestamp, cut: pd.Timestamp) -> pd.Series:
     """NIFTY at every time a trade can be read, by the time its bar ends."""
     known = spot5.copy()
@@ -385,6 +415,9 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
     grid, spots = known.index, known.to_numpy(dtype=float)
     spot = float(spots[0])
     out['spot'] = spot
+    out['vix'] = vix = (p.get('vix') or {}).get(entry)
+    if left_out(None, vix, 0, p['min_vix']):
+        return {**skip(f"Filtered: India VIX {vix:.1f} is under {p['min_vix']:g}"), 'filtered': True}
 
     step = int(p['strike_step'])
     call = pick_strike('CE', p['call_delta'], spot, entry_ts, near, lambda k: price_at(frame_for(near, k, 'CE'), entry_ts), step)
@@ -397,6 +430,9 @@ def run_trade(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for
     if bc is None or bp is None:
         missing = f'{bc_strike} CE' if bc is None else f'{bp_strike} PE'
         return skip(f"No ICICI premium at entry for next month's {missing}")
+    out['iv_ratio'] = ratio = _entry_ratio(call, put, bc_strike, bc, bp_strike, bp, spot, entry_ts, far)
+    if left_out(ratio, None, p['min_iv_ratio'], 0):
+        return {**skip(f"Filtered: volatility sold ÷ bought {ratio:.2f} is under {p['min_iv_ratio']:g}"), 'filtered': True}
     for role, strike, px in (('sc', call['strike'], call['px']), ('sp', put['strike'], put['px']),
                              ('bc', bc_strike, bc), ('bp', bp_strike, bp)):
         pos.open(role, strike, lots, px, 0)
@@ -481,7 +517,9 @@ def trade_row(res: Dict, lots: int, lot_size: int, capital: float, brokerage_per
                  'expiry': res['expiry'].isoformat() if res.get('expiry') else None,
                  'far_expiry': res['far_expiry'].isoformat() if res.get('far_expiry') else None,
                  'spot': round(res['spot'], 2) if res.get('spot') else None,
-                 'lots': lots, 'lot_size': lot_size, 'capital': round(capital, 2)}
+                 'lots': lots, 'lot_size': lot_size, 'capital': round(capital, 2), 'filtered': bool(res.get('filtered')),
+                 'vix': round(res['vix'], 2) if res.get('vix') else None,
+                 'iv_ratio': round(res['iv_ratio'], 3) if res.get('iv_ratio') else None}
     if res['status'] == 'skipped':
         return {**row, 'result': 'SKIP', 'pnl_rupees': None, 'pnl_pct': None}
     brokerage = brokerage_per_order * res['orders']
@@ -523,6 +561,7 @@ def summarise(rows: List[Dict]) -> Dict:
     usual, expiry = (max((r[k] for r in held), default=0) for k in ('margin', 'margin_expiry'))
     capital = max(usual, expiry) + out['max_drawdown_rupees']
     out.update({'margin': usual, 'margin_expiry': expiry, 'capital_needed': round(capital),
+                'filtered_months': sum(1 for r in rows if r.get('filtered')),
                 'expiry_months': sum(1 for r in held if r['margin_expiry']),
                 'return_year': _return_year(out['total_pnl_rupees'], capital, len(rows)),
                 'worst_rupees': min((r['pnl_rupees'] for r in closed), default=0.0),
@@ -537,16 +576,25 @@ STRUCTURE_GRID = {'entry_day': ENTRY_DAYS, 'call_delta': (0.38, 0.30, 0.45), 'pu
 EXIT_GRID = {'check': ('daily', '5m'), 'on_breach': ('exit', 'hold'), 'decay_action': ('roll', 'close', 'none'),
              'exit_sessions_before_expiry': (0, 1, 5), 'stop_pct': (0.0, 3.0, 6.0), 'partial_pct': (4.0, 0.0),
              'target_pct': (6.0, 4.0, 8.0, 10.0, 0.0)}
-SWEEP_KEYS = (*STRUCTURE_GRID, *EXIT_GRID)
+FILTER_KEYS = ('min_iv_ratio', 'min_vix')
+FILTERS = tuple(itertools.product((0.0, PAGE_FILTERS['min_iv_ratio']), (0.0, PAGE_FILTERS['min_vix'])))
+SWEEP_KEYS = (*STRUCTURE_GRID, *EXIT_GRID, *FILTER_KEYS)
 STRUCTURES = tuple(itertools.product(*(v for k, v in STRUCTURE_GRID.items() if k != 'entry_day')))
 # A part booking at or past the target never happens
 EXITS = tuple(x for x in itertools.product(*EXIT_GRID.values()) if not (x[5] and x[6] and x[5] >= x[6]))
-MIN_TRADED = 0.8            # a row needs this share of the months any row could close
+MIN_TRADED = 0.8            # a row needs this share of the months any row could close under its entry filter
+MIN_KEPT = 0.4              # and this share of all the months
 _NEVER = 1 << 30
 
 
-def sweep_size() -> int:
-    return len(ENTRY_DAYS) * len(STRUCTURES) * len(EXITS)
+def filters_for(params: Dict) -> List[Tuple[float, float]]:
+    """The entry filters a board tries: FILTERS and the page's own."""
+    mine = tuple(float(params.get(k) or 0.0) for k in FILTER_KEYS)
+    return [*FILTERS, *([] if mine in FILTERS else [mine])]
+
+
+def sweep_size(params: Optional[Dict] = None) -> int:
+    return len(ENTRY_DAYS) * len(STRUCTURES) * len(EXITS) * len(filters_for(params or {}))
 
 
 class _State:
@@ -635,19 +683,21 @@ class _State:
 
 
 def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_for: FrameFor, lots: int, lot_size: int,
-                capital: float, params: Dict, per_order: float, pause: Callable[[], None] = lambda: None) -> Tuple[np.ndarray, np.ndarray]:
+                capital: float, params: Dict, per_order: float, pause: Callable[[], None] = lambda: None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One entry day under every STRUCTURES × EXITS combination, what run_trade + trade_row give: (net ₹, NaN where the month is
-    skipped or still open; the most ₹ the broker held back, 0 where skipped)."""
+    skipped or still open; the most ₹ the broker held back, 0 where skipped; each structure's iv_ratio, NaN where skipped). The entry
+    filters are not applied: `board` does that."""
     p = {**DEFAULTS, **params}
     nets, needs = np.full((len(STRUCTURES), len(EXITS)), np.nan), np.zeros((len(STRUCTURES), len(EXITS)))
+    ratios = np.full(len(STRUCTURES), np.nan)
     near, far = expiries_for(entry, sessions, p.get('listed_expiries', ()))
     if near is None or far is None:
-        return nets, needs
+        return nets, needs, ratios
     entry_ts = _at(entry, p['entry_hm'])
     cuts = {n: _at(_last_day(near, sessions, n, spot5, p['exit_hm']), p['exit_hm']) for n in EXIT_GRID['exit_sessions_before_expiry']}
     known = _month_grid(spot5, entry_ts, max(cuts.values()))
     if known.empty or known.index[0] != entry_ts:
-        return nets, needs
+        return nets, needs, ratios
     grid, spots = known.index, known.to_numpy(dtype=float)
     spot, step = float(spots[0]), int(p['strike_step'])
     # (the first reading the time exit comes before, where it closes or None while the month is still running)
@@ -679,7 +729,7 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
             continue
         strikes = (call['strike'], put['strike'], shift)
         if strikes in done:
-            nets[row], needs[row] = nets[done[strikes]], needs[done[strikes]]
+            nets[row], needs[row], ratios[row] = nets[done[strikes]], needs[done[strikes]], ratios[done[strikes]]
             continue
         done[strikes] = row
         pause()
@@ -694,6 +744,7 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
         root = _State(pos, {'sc': 0, 'sp': 0}, False, shared, 0)
         if root.be() is None:
             continue
+        ratios[row] = _entry_ratio(call, put, bc_strike, bc, bp_strike, bp, spot, entry_ts, far)
         for col, (check, breach, decay, limit, last, stop, part, target) in enumerate(exits):
             st, need = root, 0.0
             while True:
@@ -717,7 +768,7 @@ def score_entry(entry: date, sessions: Sequence[date], spot5: pd.Series, frame_f
                     break
                 st = st.after(change, book == change, decay if worn == change else None, p)
             needs[row, col] = round(need)
-    return nets, needs
+    return nets, needs, ratios
 
 
 def score_of(net, dd, win):
@@ -749,15 +800,24 @@ def _halves(days: Sequence[date], middle: date) -> np.ndarray:
     return np.array([d < middle for d in days], dtype=bool)
 
 
+def _distinct(nets: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(the first column of every different set of trades, how many settings book each)."""
+    cols = np.ascontiguousarray(np.nan_to_num(nets.T, nan=1e18))
+    _, first, same = np.unique(cols.view(np.dtype((np.void, cols.dtype.itemsize * cols.shape[1]))).ravel(),
+                               return_index=True, return_counts=True)
+    order = np.argsort(first)
+    return first[order], same[order]
+
+
 def board(scored: Dict[date, Dict[str, tuple]], params: Dict, current: Optional[Dict[date, tuple]] = None,
           top: int = 100, top_net: int = 50) -> Dict:
     """The board of {entry day: {entry rule: score_entry's answer}}: the `top` rows by Score and `top_net` by net ₹ among those
     with enough closed months, settings that book the same trades as one row (`same`). `current` = the page's own settings,
-    {entry day: (net ₹ or NaN, ₹ held back)}, always listed."""
-    kept, all_days = [], sorted(d for d in scored)
+    {entry day: (net ₹ or NaN, ₹ held back)}, always listed. Each entry filter only blanks the months it leaves out."""
+    kept, scored_rows, all_days = [], 0, sorted(d for d in scored)
     if not all_days:
         return {'rows': [], 'scored': 0, 'min_trades': 0, 'months': 0, 'middle': None}
-    middle = all_days[len(all_days) // 2]
+    middle, vix = all_days[len(all_days) // 2], params.get('vix') or {}
 
     def pack(stats, k):
         return {name: (int(v[k]) if name in ('total_trades', 'years', 'years_up') else round(float(v[k]), 3 if name == 'score' else 2))
@@ -769,26 +829,45 @@ def board(scored: Dict[date, Dict[str, tuple]], params: Dict, current: Optional[
         stats['capital_needed'] = np.round(stats['margin'] + stats['max_drawdown_rupees'])
         stats['return_year'] = _return_year(stats['net_pnl_rupees'], stats['capital_needed'], len(days))
         return stats
-    tables = {}
+
+    def closable(nets):
+        return int((~np.isnan(nets)).any(axis=1).sum())
+    floors, months = [], 0
     for rule in ENTRY_DAYS:
         days = [d for d in all_days if rule in scored[d]]
-        if days:
-            tables[rule] = (days, *(np.stack([scored[d][rule][n].reshape(-1) for d in days]) for n in (0, 1)))
-    # An entry day needs its own bar: the later rule can have a month less in the range
-    floor = {rule: max(1, math.ceil(MIN_TRADED * int((~np.isnan(m)).any(axis=1).sum()))) for rule, (_, m, _) in tables.items()}
-    for rule, (days, nets, needs) in tables.items():
-        stats = figures(nets, needs, days)
-        seen: Dict[bytes, Dict] = {}
-        for k in np.flatnonzero(stats['total_trades'] >= floor[rule]):
-            key = np.nan_to_num(nets[:, k], nan=1e18).tobytes()
-            if key in seen:
-                seen[key]['same'] += 1
+        if not days:
+            continue
+        months = max(months, len(days))
+        every, held, ratios = (np.stack([scored[d][rule][n] for d in days]) for n in (0, 1, 2))
+        for iv_ratio, low in filters_for(params):
+            # (months, structures): does the month pass
+            out = np.array([[left_out(r, vix.get(d), iv_ratio, low) for r in row] for d, row in zip(days, ratios)])[:, :, None]
+            nets = np.where(out, np.nan, every).reshape(len(days), -1)
+            # A filter's own bar: the months it lets through, and never so few that the row is a handful of trades
+            floor = max(1, math.ceil(MIN_TRADED * closable(nets)), math.ceil(MIN_KEPT * closable(every.reshape(len(days), -1))))
+            enough = np.flatnonzero((~np.isnan(nets)).sum(axis=0) >= floor)
+            if not len(enough):
                 continue
-            s, e = divmod(int(k), len(EXITS))
-            seen[key] = {'entry_day': rule, **dict(zip(list(STRUCTURE_GRID)[1:], STRUCTURES[s])), **dict(zip(EXIT_GRID, EXITS[e])),
-                         **pack(stats, k), 'months': len(days), 'same': 1}
-        kept += seen.values()
-    kept.sort(key=lambda r: (-r['score'], -r['net_pnl_rupees']))
+            floors.append(floor)
+            first, same = _distinct(nets[:, enough])
+            cols = enough[first]
+            stats = figures(nets[:, cols], np.where(out, 0.0, held).reshape(len(days), -1)[:, cols], days)
+            scored_rows += len(cols)
+            best = set(np.lexsort((-stats['net_pnl_rupees'], -stats['score']))[:top].tolist())
+            for k in sorted(best | set(np.argsort(-stats['net_pnl_rupees'], kind='stable')[:top_net].tolist())):
+                s, e = divmod(int(cols[k]), len(EXITS))
+                kept.append(({'entry_day': rule, 'min_iv_ratio': iv_ratio, 'min_vix': low,
+                              **dict(zip(list(STRUCTURE_GRID)[1:], STRUCTURES[s])), **dict(zip(EXIT_GRID, EXITS[e])),
+                              **pack(stats, k), 'months': len(days), 'same': int(same[k])},
+                             (tuple(days), np.nan_to_num(nets[:, cols[k]], nan=1e18).tobytes())))
+    # A filter that left nothing out of a row's months books the same trades as the row without it: one row, the plainer one
+    seen: Dict[tuple, Dict] = {}
+    for row, key in sorted(kept, key=lambda x: (x[0]['min_iv_ratio'] > 0) + (x[0]['min_vix'] > 0)):
+        if key in seen:
+            seen[key]['same'] += row['same']
+        else:
+            seen[key] = row
+    kept = sorted(seen.values(), key=lambda r: (-r['score'], -r['net_pnl_rupees']))
     rows = kept[:top]
     chosen = {id(r) for r in rows}
     rows += [r for r in sorted(kept, key=lambda r: -r['net_pnl_rupees'])[:top_net] if id(r) not in chosen]
@@ -796,5 +875,4 @@ def board(scored: Dict[date, Dict[str, tuple]], params: Dict, current: Optional[
         days = sorted(current)
         stats = figures(*(np.array([[current[d][n]] for d in days], dtype=float) for n in (0, 1)), days)
         rows.append({**{k: params[k] for k in SWEEP_KEYS}, **pack(stats, 0), 'months': len(days), 'same': 1, '_current': True})
-    return {'rows': rows, 'scored': len(kept), 'min_trades': min(floor.values(), default=0), 'middle': middle,
-            'months': max((len(days) for days, _, _ in tables.values()), default=0)}
+    return {'rows': rows, 'scored': scored_rows, 'min_trades': min(floors, default=0), 'middle': middle, 'months': months}

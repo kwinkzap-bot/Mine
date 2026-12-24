@@ -1,21 +1,21 @@
 [
   {
-    "symbol": "KEI",
+    "symbol": "HDFCBANK",
     "direction": "BUY",
-    "qty": 140,
-    "entry_price": 3564.7,
-    "exit_price": 3543.0,
-    "sl_price": 3543.0,
-    "target_price": 3630.0,
-    "pnl": -3038.0,
-    "reason": "SL Hit",
-    "entry_time": "2026-12-23T10:59:17.493443",
-    "exit_time": "2026-12-23T13:54:13.925566",
+    "qty": 582,
+    "entry_price": 857.85,
+    "exit_price": 860.15,
+    "sl_price": 854.0,
+    "target_price": 865.0,
+    "pnl": 1338.6,
+    "reason": "Time Exit",
+    "entry_time": "2026-12-24T11:08:12.347877",
+    "exit_time": "2026-12-24T15:05:01.098092",
     "broker_idx": 0,
     "entry_order_id": "PAPER",
     "sl_order_id": null,
     "target_order_id": null,
     "mode": "paper",
-    "date": "2026-12-23"
+    "date": "2026-12-24"
   }
 ]

@@ -173,19 +173,20 @@ def test_a_holiday_before_the_expiry_is_not_the_exit_day():
 def test_every_row_of_the_sweep_is_the_backtests_trade(path, slippage):
     spot, frame_for = _market(path)
     base = {**dce.DEFAULTS, 'listed_expiries': (SOLD, BOUGHT), 'slippage': slippage}
-    nets, needs = dce.score_entry(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, base, 50)
-    assert np.isfinite(nets).all() and nets.size * 2 == dce.sweep_size()
+    nets, needs, ratios = dce.score_entry(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, base, 50)
+    assert np.isfinite(nets).all() and nets.size * 2 * len(dce.FILTERS) == dce.sweep_size()
     rng = np.random.default_rng(7)
     for s, e in zip(rng.integers(0, len(dce.STRUCTURES), 60), rng.integers(0, len(dce.EXITS), 60)):
         p = {**base, **dict(zip(list(dce.STRUCTURE_GRID)[1:], dce.STRUCTURES[s])), **dict(zip(dce.EXIT_GRID, dce.EXITS[e]))}
         row = dce.trade_row(dce.run_trade(date(2026, 7, 1), DAYS, spot, frame_for, 5, 65, 500000, p), 5, 65, 500000, 50)
         assert row['pnl_rupees'] == pytest.approx(nets[s, e], abs=0.011), p
         assert max(row['margin'], row['margin_expiry']) == pytest.approx(needs[s, e], abs=1), p
+        assert row['iv_ratio'] == pytest.approx(ratios[s], abs=0.001)
 
 
 def test_a_month_still_open_has_no_figure_in_the_sweep():
     spot, frame_for = _market(lambda n: 25000)
-    nets, needs = dce.score_entry(date(2026, 7, 1), DAYS, spot[:'2026-07-03'], frame_for, 5, 65, 500000,
+    nets, needs, ratios = dce.score_entry(date(2026, 7, 1), DAYS, spot[:'2026-07-03'], frame_for, 5, 65, 500000,
                            {'listed_expiries': (SOLD, BOUGHT)}, 50)
     assert (needs[np.isnan(nets)] > 0).all()                    # it is held, so its margin counts
     assert np.isnan(nets).any() and nets.shape == (len(dce.STRUCTURES), len(dce.EXITS))
@@ -214,15 +215,62 @@ def test_the_board_drops_thin_rows_and_folds_equal_ones():
         nets = np.full(shape, 100.0 * (1 if m % 3 else -1))     # every setting books the same trades …
         nets[0, 0] = 5000.0 if m < 5 else np.nan                # … but this one, on 4 months of 10
         nets[1, 1] = 400.0
-        scored[date(2025, m, 3)] = {'first_session': (nets, np.full(shape, 1000.0 * m))}
+        scored[date(2025, m, 3)] = {'first_session': (nets, np.full(shape, 1000.0 * m), np.ones(shape[0]))}
     out = dce.board(scored, dce.DEFAULTS, {d: (-1.0, 70.0) for d in scored})
-    assert out['min_trades'] == 8 and out['scored'] == 2
+    assert out['min_trades'] == 8 and out['scored'] == 2 * len(dce.FILTERS)
     best, rest, page = out['rows']
     assert best['net_pnl_rupees'] == 4000 and (best['call_delta'], best['put_delta'], best['call_shift']) == dce.STRUCTURES[1]
     assert best['margin'] == best['capital_needed'] == 10000 and best['return_year'] == 48.0      # ₹4,000 in 10 months
     assert page['capital_needed'] == 80                          # 70 held + 10 of drawdown
-    assert rest['same'] == shape[0] * shape[1] - 2
+    assert rest['same'] == (shape[0] * shape[1] - 2) * len(dce.FILTERS) and rest['min_vix'] == rest['min_iv_ratio'] == 0    # nothing was left out
     assert page['_current'] and page['net_pnl_rupees'] == -10 and page['target_pct'] == dce.DEFAULTS['target_pct']
+
+
+# ── entry filters ────────────────────────────────────────────────────────────
+
+def test_an_entry_filter_leaves_the_month_out():
+    day, (spot, frame_for) = date(2026, 7, 1), _market(lambda n: 25000)
+
+    def run(**p):
+        return dce.trade_row(dce.run_trade(day, DAYS, spot, frame_for, 5, 65, 500000, {'listed_expiries': (SOLD, BOUGHT), **p}), 5, 65, 500000, 50)
+    plain = run(vix={day: 12.0})
+    ratio = plain['iv_ratio']
+    assert plain['status'] == 'traded' and plain['vix'] == 12.0 and 0.8 < ratio < 1.2
+    for p, why in (({'vix': {day: 12.0}, 'min_vix': 13}, 'India VIX 12.0 is under 13'), ({'min_iv_ratio': ratio + 0.05}, 'sold ÷ bought')):
+        row = run(**p)
+        assert row['status'] == 'skipped' and row['filtered'] and why in row['exit_reason'] and row['pnl_rupees'] is None
+        assert dce.summarise([row, plain])['filtered_months'] == 1
+    # On the level, or with no figure to judge by, it trades
+    for p in ({'vix': {day: 13.0}, 'min_vix': 13}, {'min_vix': 13}, {'min_iv_ratio': ratio - 0.05}):
+        assert run(**p)['pnl_rupees'] == plain['pnl_rupees']
+
+
+def test_the_board_reads_each_filter_on_the_months_it_lets_through():
+    shape, scored, vix = (len(dce.STRUCTURES), len(dce.EXITS)), {}, {}
+    for m in range(1, 11):
+        d, low = date(2025, m, 3), m % 2 == 0
+        vix[d] = 11.0 if low else 15.0                          # the low-VIX months lose
+        ratios = np.full(shape[0], 1.05)
+        ratios[2] = 0.9 if m in (1, 2, 3, 4, 5, 6, 7) else 1.05       # that structure is left with 3 months: too few
+        scored[d] = {'first_session': (np.full(shape, -50.0 if low else 100.0), np.full(shape, 9000.0 if low else 1000.0), ratios)}
+    rows = dce.board(scored, {**dce.DEFAULTS, 'vix': vix, 'min_vix': 12.0})['rows']
+    best = rows[0]
+    assert best['min_vix'] in (12.0, 13.0) and best['net_pnl_rupees'] == 500 and best['total_trades'] == 5 and best['margin'] == 1000
+    assert any(r['min_vix'] == 0 and r['net_pnl_rupees'] == 250 and r['margin'] == 9000 for r in rows)
+    assert all(r['total_trades'] >= 4 for r in rows)
+    assert dce.sweep_size({'min_vix': 12.0}) == dce.sweep_size() * 5 // 4
+
+
+def test_the_vix_is_the_last_one_known_at_the_entry(monkeypatch):
+    from trading_app.app.routes import api as api_mod
+    from trading_app.Backtest import minute_candle_store as store
+    asked, idx = [], pd.to_datetime(['2026-07-01 09:15', '2026-07-01 09:29', '2026-07-01 09:30', '2026-07-02 10:00'])
+    monkeypatch.setattr('trading_app.service.oi_momentum_data._top_up', lambda s, last: asked.append((s, last)))
+    monkeypatch.setattr(store, '_load_disk', lambda key: {'df': pd.DataFrame({'close': [12.0, 12.5, 99.0, 14.0]}, index=idx)})
+    days = [date(2026, 7, 1), date(2026, 7, 2), date(2019, 7, 1)]
+    assert api_mod._dc_vix(days, (9, 30)) == {date(2026, 7, 1): 12.5} and asked == [('INDIAVIX', date(2026, 7, 2))]
+    monkeypatch.setattr(store, '_load_disk', lambda key: None)
+    assert api_mod._dc_vix(days, (9, 30)) == {}
 
 
 # ── the route ────────────────────────────────────────────────────────────────
@@ -249,6 +297,7 @@ def routes(monkeypatch):
         monkeypatch.setattr(api_mod, 'get_fyers_adapter', lambda *a, **k: object())
         monkeypatch.setattr(api_mod, 'get_icici_adapter', lambda *a, **k: Icici())
         monkeypatch.setattr(api_mod, '_provider_tag', lambda p: 'fake')
+        monkeypatch.setattr(api_mod, '_dc_vix', lambda days, hm: {d: 15.0 for d in days})       # never a real read
         monkeypatch.setattr(api_mod, '_fno_lot_sizes', lambda: {'NIFTY': 65})
         monkeypatch.setattr('trading_app.Backtest.minute_candle_store.get_minute_history', lambda *a, **k: spot.to_frame('close'))
         monkeypatch.setattr('trading_app.service.icici_symbol_master.expiries', lambda *a, **k: [d.isoformat() for d in listed])
@@ -274,7 +323,8 @@ def routes(monkeypatch):
 def test_the_route_prices_the_bought_month_over_the_trade(october, routes):
     asked = {}
     post, wait = routes(*october, (NEAR, FAR), asked)
-    body = {'start_date': '2026-10-01', 'end_date': '2026-10-05'}
+    video = {**{k: dce.DEFAULTS[k] for k in dce.SWEEP_KEYS}}
+    body = {'start_date': '2026-10-01', 'end_date': '2026-10-05', **video}
     out = wait(post('run_double_calendar_backtest_api', **body))
     row, = out['trades']
     assert row['exit_reason'] == 'Target' and row['pnl_rupees'] == pytest.approx(30361.5 - 12 * 50, abs=1)
@@ -283,6 +333,17 @@ def test_the_route_prices_the_bought_month_over_the_trade(october, routes):
     for bad in ({'on_breach': 'pray'}, {'call_delta': 2}, {'lots': 99}, {'end_date': '2026-01-01'}):
         for view in ('run_double_calendar_backtest_api', 'run_double_calendar_optimise_api'):
             assert post(view, **{**body, **bad})[1] == 400, bad
+
+
+def test_the_form_starts_on_the_page_defaults():
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / 'templates' / 'backtest.html').read_text()
+    for key, box in {'call_delta': 'CallDelta', 'put_delta': 'PutDelta', 'call_shift': 'CallShift', 'partial_pct': 'Partial', 'target_pct': 'Target',
+                     'stop_pct': 'Stop', 'exit_sessions_before_expiry': 'ExitBefore', 'min_iv_ratio': 'IvRatio', 'min_vix': 'MinVix'}.items():
+        assert float(re.search(rf'id="dc{box}" value="([^"]+)"', html).group(1)) == dce.PAGE_DEFAULTS[key], key
+    for key, box in {'entry_day': 'EntryDay', 'decay_action': 'DecayAction', 'on_breach': 'Breach', 'check': 'Check'}.items():
+        assert re.search(rf'<select id="dc{box}">.*?value="(\w+)" selected', html).group(1) == dce.PAGE_DEFAULTS[key], key
 
 
 def test_a_board_row_sent_to_the_backtest_gives_its_own_figures(routes, monkeypatch):
