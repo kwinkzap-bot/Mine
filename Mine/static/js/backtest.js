@@ -4049,6 +4049,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'win', label: 'Win %', align: 'right', sortable: true },
             { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            _capGridCol(rows, r => r.dd, '. Option prices not known are estimated'),
             { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'pf', label: 'PF', align: 'right', sortable: true, format: v => v == null ? '—' : v },
             { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'The first half of the row\'s trades' },
@@ -4604,6 +4605,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'win', label: 'Win %', align: 'right', sortable: true },
             { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: neg, tone: v => v ? 'neg' : '' },
+            _capGridCol(rows, r => r.dd),
             { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'pf', label: 'PF', align: 'right', sortable: true },
             { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
@@ -4734,6 +4736,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { key: 'win', label: 'Win %', align: 'right', sortable: true },
             { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            _capGridCol(rows, r => r.dd, opt ? '' : '. On the stock\'s price: a fifth of its value (margin)'),
             { key: 'pf', label: 'PF', align: 'right', sortable: true },
             { key: 'avg', label: 'Avg ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
@@ -4878,6 +4881,7 @@ document.addEventListener('DOMContentLoaded', function() {
               thTitle: prem ? 'Option premium points × lot × lots − brokerage, exits at the premium SL / target — what BACKTEST shows for these boxes'
                             : 'Stock points × lot × lots − brokerage — what BACKTEST shows with "Price on options" off' },
             { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: neg, tone: v => v ? 'neg' : '' },
+            _capGridCol(rows, r => r.basis === 'stock_option' ? r.opt_dd : r.dd, '. Rows not priced on options: a fifth of the stock\'s value (margin)'),
             { key: 'avg', label: 'Avg ₹ / trade', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'pf', label: 'PF', align: 'right', sortable: true },
@@ -5047,6 +5051,38 @@ document.addEventListener('DOMContentLoaded', function() {
         return { lots, lotValue };
     }
 
+    // ── Capital ₹ on the Find Best Params boards (2026-12-25) ──
+    // The 💰 panel's reading for one row: the most money open at once + the row's max drawdown. The server sends the first
+    // as cap_peak (₹) or prem_peak (option points, × lot × lots here); a row with its trades (`book`) is read from those.
+    const _CAP_TITLE = 'The money this row needs: the most ever open in its trades at once + its max drawdown';
+    const _capSeen = new WeakMap();
+    function _capNeed(r, lot, lots, dd) {
+        let peak = r.cap_peak, loss = Math.abs(dd || 0);
+        if (peak == null && r.prem_peak != null) peak = r.prem_peak * lot * lots;
+        if (peak == null && (r.book || []).length && window.BtCapitalNeeder) {
+            let c = _capSeen.get(r);
+            if (!c || c.lot !== lot) {
+                c = window.BtCapitalNeeder([r.book.map(e => ({ entry: e[0], exit: e[1], prem: e[4], lots: e[6], lotSize: lot, nb: e[9] }))]).parts([0]);
+                c.lot = lot;
+                _capSeen.set(r, c);
+            }
+            peak = c.peak; loss = c.dd;
+        }
+        return peak > 0 ? { peak, dd: loss, cap: peak + loss } : null;
+    }
+    const _capRs = v => '₹' + Math.round(v).toLocaleString('en-IN');
+    const _capTip = c => `Most open at once ${_capRs(c.peak)} + max drawdown ${_capRs(c.dd)}`;
+    // of(row) → _capNeed's answer. _CAP_COL for the boards on _mapLegacyOptColumns, _capGridCol for those with their own grid.
+    const _CAP_COL = (of, none = 'Not known for this row: press Recalculate, or it has no option prices') => ({
+        label: 'Capital ₹', key: 'capital_need', thTitle: _CAP_TITLE, sortValue: r => of(r)?.cap ?? -1,
+        fmt: r => { const c = of(r); return c ? `<span title="${_capTip(c)}">${_capRs(c.cap)}</span>` : `<span title="${none}">—</span>`; },
+    });
+    const _capGridCol = (rows, dd, note = '') => {
+        rows.forEach(r => { r._cap = _capNeed(r, 1, 1, dd(r)); r.capital_need = r._cap ? r._cap.cap : null; });
+        return { key: 'capital_need', label: 'Capital ₹', align: 'right', sortable: true, format: v => v == null ? '—' : _capRs(v),
+                 title: (_, r) => r._cap ? _capTip(r._cap) : '', thTitle: _CAP_TITLE + note };
+    };
+
     // ── 30-Sec Option Breakout — Find Best Params ───────────────────────
     // Sweeps range candle # × SL:Target × SL buffer × legs on the one timeframe
     // this strategy has. The sessions are the same ones a plain run walks and
@@ -5075,6 +5111,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Brokerage (₹)', key: 'brokerage_inr', fmt: r => { const { lots } = _obOptMoney(); const b = _obOptBrokerage(r, lots); return `<span class="pnl-negative">-₹${Math.round(b).toLocaleString('en-IN')}</span>`; } },
         { label: 'Prof. Factor',  key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
         { label: 'Max DD (₹)',    key: 'max_drawdown',  fmt: r => { const { lots, lotValue } = _obOptMoney(); return _ddRsCell(r.max_drawdown, lots, lotValue); } },
+        _CAP_COL(r => { const { lots, lotValue } = _obOptMoney(); return _capNeed(r, lotValue, lots, (r.max_drawdown || 0) * lotValue * lots); }),
         { label: '',              key: null,            fmt: () => '' },   // Use button
     ];
 
@@ -6704,6 +6741,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const col = { key: c.key, label: c.label, sortable: !!c.key,
                 render: (_, r) => c.fmt(r) };
             if (spec.derivedSort && spec.derivedSort[c.key]) col.sortValue = spec.derivedSort[c.key];
+            else if (c.sortValue) col.sortValue = c.sortValue;
+            if (c.thTitle) col.thTitle = c.thTitle;
             return col;
         });
     }
@@ -6964,6 +7003,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Brokerage (₹)', key: 'brokerage_inr', fmt: r => { const { lots } = _scOptMoney(); const b = _scOptBrokerage(r, lots); return `<span class="pnl-negative">-₹${Math.round(b).toLocaleString('en-IN')}</span>`; } },
         { label: 'Prof. Factor',  key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
         { label: 'Max DD (₹)',    key: 'max_drawdown',  fmt: r => { const { lots, lotValue } = _scOptMoney(); return _ddRsCell(r.max_drawdown, lots, lotValue); } },
+        _CAP_COL(r => { const { lots, lotValue } = _scOptMoney(); return _capNeed(r, lotValue, lots, (r.max_drawdown || 0) * lotValue * lots); }, 'Needs an OPT P&L board: press Recalculate'),
         { label: '',              key: null,            fmt: () => '' },   // Use button
     ];
 
@@ -7216,6 +7256,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Net P&L (₹)',    key: 'net_pnl_rupees',       fmt: r => `<span class="${r.net_pnl_rupees >= 0 ? 'pnl-positive' : 'pnl-negative'}">${(r.net_pnl_rupees >= 0 ? '+' : '') + '₹' + Math.round(r.net_pnl_rupees).toLocaleString('en-IN')}</span>` },
         { label: 'Prof. Factor',   key: 'profit_factor_rupees', fmt: r => (r.profit_factor_rupees || 0).toFixed(2) },
         { label: 'Max DD (₹)',     key: 'max_drawdown_rupees',  fmt: r => `<span class="pnl-negative">₹${Math.round(r.max_drawdown_rupees || 0).toLocaleString('en-IN')}</span>` },
+        _CAP_COL(r => _capNeed(r, 1, 1, r.max_drawdown_rupees), 'Press Recalculate'),
         { label: '',               key: null,                  fmt: () => '' },   // Use button
     ];
 
@@ -7607,6 +7648,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Max DD was hidden under the USE column and Brokerage was read as it. The index's figures come last.
             { label: 'Max DD (₹)', key: 'max_drawdown', fmt: r => `<span class="pnl-negative">-₹${Math.round(Math.abs(ddRs(r))).toLocaleString('en-IN')}</span>`
                 + ` <small style="color:var(--text-secondary,#64748b)">(${Math.abs(r.max_drawdown || 0).toFixed(1)} pts)</small>` },
+            ...(isOpt ? [_CAP_COL(r => _capNeed(r, _pcOptMoney().lotValue, 1, 0))] : []),
             ...(isOpt ? [{ label: 'Worst trade (₹)', key: 'worst_rs',
                            fmt: r => r.worst_rs == null ? '—' : `<span class="pnl-negative">-₹${Math.abs(Math.round(r.worst_rs)).toLocaleString('en-IN')}</span>` }] : []),
             { label: 'Prof. Factor', key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
@@ -7900,6 +7942,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { label: 'Avg Loss (₹)', key: 'avg_loss_rs', fmt: r => _rs(r.avg_loss_rs || 0) },
             // As the card reads: rupees first, the same drawdown in premium points beside it.
             { label: 'Max DD', key: 'max_dd_rs', fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_dd_rs || 0)).toLocaleString('en-IN')}</span> <small>(${Math.abs(r.max_drawdown || 0).toFixed(1)} pts)</small>` },
+            _CAP_COL(r => _capNeed(r, _pcOptMoney().lotValue, 1, 0)),
         ];
         const withRs = (cols) => cols.length && rsCols.length
             ? [...cols.filter(c => c.key !== 'max_drawdown').slice(0, -1), ...rsCols, cols[cols.length - 1]] : cols;
@@ -9970,6 +10013,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Avg / Trade',    key: 'avg_pnl_rupees',       fmt: r => _rs(r.avg_pnl_rupees) },
         { label: 'Prof. Factor',   key: 'profit_factor_rupees', fmt: r => (r.profit_factor_rupees || 0).toFixed(2) },
         { label: 'Max DD (₹)',     key: 'max_drawdown_rupees',  fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_drawdown_rupees || 0)).toLocaleString('en-IN')}</span>` },
+        _CAP_COL(r => _capNeed(r, 1, 1, r.max_drawdown_rupees), 'Daily: shown for the leading rows only'),
         { label: 'Net ÷ DD',       key: 'net_dd',               fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
         // Low DD AND high net: the lower of the row's net and low-DD percentiles (100 = best
         // on both); ★ = no row has more net for the same or less DD.
@@ -10101,6 +10145,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Net P&L (₹)',  key: 'net_pnl_rupees',      fmt: r => _rs(r.net_pnl_rupees) },
         { label: 'Prof. Factor', key: 'profit_factor',       fmt: r => (r.profit_factor || 0).toFixed(2) },
         { label: 'Max DD (₹)',   key: 'max_drawdown_rupees', fmt: r => `<span class="pnl-negative">₹${Math.round(r.max_drawdown_rupees || 0).toLocaleString('en-IN')}</span>` },
+        _CAP_COL(r => _capNeed(r, 1, 1, r.max_drawdown_rupees)),
         { label: 'Net ÷ DD',     key: 'net_dd',              fmt: r => r.net_dd == null ? '—' : Number(r.net_dd).toFixed(2) },
         { label: '1st half',     key: 'first_half_rupees',   fmt: r => _rs(r.first_half_rupees || 0) },
         { label: '2nd half',     key: 'second_half_rupees',  fmt: r => _rs(r.second_half_rupees || 0) },

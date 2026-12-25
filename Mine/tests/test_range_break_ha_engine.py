@@ -244,6 +244,9 @@ def test_backtest_of_a_board_row_shows_the_rows_figures(monkeypatch, reader, ask
         s = got['summary']
         assert (r['trades'], r['win'], r['pf'], r['dd']) == (s['total_trades'], s['win_rate'], s['profit_factor_rupees'], -s['max_drawdown_rupees'])
         assert r['net'] == pytest.approx(s['total_pnl_rupees'], abs=0.02) and r['score'] == s['score']
+        ev = sorted([(t['entry_time'], 1, t['capital']) for t in got['trades']] + [(t['exit_time'], 0, -t['capital']) for t in got['trades']])
+        most = max(sum(c for _t, _o, c in ev[:i + 1]) for i in range(len(ev)))
+        assert r['cap_peak'] == pytest.approx(most * (1 if options else 0.2), abs=1)         # Capital ₹ = this + max drawdown
         assert (r['targets'], r['stops'], r['trailed'], r['time_exits']) == (s['targets'], s['stops'], s['trailed'], s['time_exits'])
 
 

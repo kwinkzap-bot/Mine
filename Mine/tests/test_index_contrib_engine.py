@@ -235,7 +235,7 @@ def test_the_optimise_route_ranks_on_the_option(client, monkeypatch):
                        {'start_date': DAY, 'end_date': DAY, **AT930})
     assert data['rows'] and data['star']['star'] and data['meta']['verified'] >= 1
     top = data['rows'][0]
-    assert top['basis'] == 'stock_option' and top['opt_trades'] >= 1 and '_trades' not in top
+    assert top['basis'] == 'stock_option' and top['opt_trades'] >= 1 and '_trades' not in top and top['cap_peak'] > 0
 
 
 def _finish_url(client, url, body):
@@ -275,6 +275,8 @@ def test_a_board_row_and_its_backtest_are_the_same_figures(client, monkeypatch):
         assert s['total_pnl_rupees'] == pytest.approx(r['net'], abs=0.02 * r['trades'] + 0.01)
         assert -s['max_drawdown_rupees'] == pytest.approx(r['dd'], abs=0.02 * r['trades'] + 0.01)
         assert s['profit_factor_rupees'] == pytest.approx(r['pf'], abs=0.011)
+        most = max(sum(t['capital'] for t in bt['trades'] if t['entry_time'] <= x['entry_time'] < t['exit_time']) for x in bt['trades'])
+        assert r['cap_peak'] == pytest.approx(most * 0.2, rel=0.001)            # stock's own price: a fifth of its value
     excl = [t for t in bt['event_excluded']]
     assert excl and all(str(t.get('entry_time', t.get('date', '')))[:10] == days[3] for t in excl)
 

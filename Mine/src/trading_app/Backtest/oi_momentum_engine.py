@@ -64,6 +64,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from trading_app.Backtest.optimise_common import cap_peak
+
 SIDES = ('CE', 'PE')
 OPP = {'CE': 'PE', 'PE': 'CE'}
 
@@ -924,7 +926,9 @@ def sweep(days: List[DayData], base: Optional[Params] = None, lot_value: float =
         k = tuple(getattr(p, x) for x in keys)
         if k not in seen:
             row = {x: getattr(p, x) for x in keys}
-            row.update(score_trades(run_all(days, p), lot_value, lots, brokerage, split))
+            trades = run_all(days, p)
+            row.update(score_trades(trades, lot_value, lots, brokerage, split),
+                       cap_peak=cap_peak(trades, lambda t: t['entry_premium'] * lot_value * lots))
             seen[k] = row
             done[0] += 1
             if progress:

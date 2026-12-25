@@ -232,7 +232,7 @@
         });
     }
 
-    function statsOf(book) {
+    function statsOf(book, lot) {
         let n = 0, wins = 0, net = 0, peak = 0, dd = 0, worst = 0, gross = 0;
         [...book].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).forEach(e => {
             const v = Number(e[9]) || 0;
@@ -242,7 +242,8 @@
             if (net > peak) peak = net; else if (peak - net > dd) dd = peak - net;
         });
         const win = n ? wins / n * 100 : 0;
-        return { n, win, net, gross, dd, worst, score: dd > 0 ? net / dd * win / 50 : (net > 0 ? 1e9 : 0) };
+        const need = window.BtCapitalNeeder([book.map(e => ({ entry: e[0], exit: e[1], prem: e[4], lots: e[6], lotSize: lot, nb: e[9] }))]).parts([0]);
+        return { n, win, net, gross, dd, worst, score: dd > 0 ? net / dd * win / 50 : (net > 0 ? 1e9 : 0), cap: need.peak + need.dd, peak: need.peak };
     }
 
     function labelOf(r, swept) {
@@ -262,7 +263,7 @@
                 const tf = r.timeframe || bd.tf;
                 rows.push({ job: j, id: `${j.g.key}${j.sub ? '_' + j.sub.id : ''}_${j.sym}_${bd.dir || bd.tf || 'x'}_${tag.replace('#', '')}`, g: j.g, sub: j.sub, sym: j.sym,
                             board: bd.name, dir: bd.dir, tf, tag, r, swept: bd.swept,
-                            label: labelOf(r, bd.swept), stats: statsOf(r.book), from: j.start_date });
+                            label: labelOf(r, bd.swept), stats: statsOf(r.book, j.g.tst ? 1 : LOT[j.sym]), from: j.start_date });
             });
         }));
         picked.clear();
@@ -304,9 +305,10 @@
             interval: x.tf || base.interval || '5minute', lot: LOT[sym], side: dirSide || null, live: null,
             ...(sym === 'SENSEX' && sub ? { minStart: '2023-10-24' } : {}),
             build, presetAt: x.job.at,
+            // a 3 SuperTrend book holds the quantity where the others hold lots
             preset: x.r.book.map(e => ({
                 entry_time: e[0], exit_time: e[1], option_type: SIDE[e[2]] || e[2], strike: e[3],
-                entry_premium: e[4], exit_premium: e[5], lots: e[6], exit_reason: e[7],
+                entry_premium: e[4], exit_premium: e[5], lots: g.tst ? e[6] / LOT[sym] : e[6], exit_reason: e[7],
                 gross_pnl_rupees: e[8], pnl_rupees: e[9], pnl: e[9],
             })),
         };
@@ -518,7 +520,7 @@
         if (!rows.length) { $('bafRows').innerHTML = ''; return; }
         const keyOf = {
             grp: x => GROUPS.indexOf(x.g) * 100 + (x.sub ? SIMPLE.indexOf(x.sub) : 0) * 10 + SYMBOLS.indexOf(x.sym), n: x => x.stats.n, win: x => x.stats.win,
-            net: x => x.stats.net, dd: x => x.stats.dd, worst: x => x.stats.worst, score: x => x.stats.score,
+            net: x => x.stats.net, dd: x => x.stats.dd, worst: x => x.stats.worst, cap: x => x.stats.cap, score: x => x.stats.score,
         };
         const f = keyOf[sortKey] || keyOf.score;
         const list = [...rows].sort((a, b) => (f(a) - f(b)) * sortDir || keyOf.grp(a) - keyOf.grp(b));
@@ -530,7 +532,7 @@
             <div class="bc-scroll"><table class="bc-tbl">
             <thead><tr><th><input type="checkbox" data-allrows ${tot.length === rows.length ? 'checked' : ''} title="Tick / untick every row"></th>
               ${th('grp', 'Strategy · Index', 'Sort by strategy, then index')}<th>Board</th><th>#</th><th style="text-align:left">Settings</th>
-              ${th('n', 'Trades')}${th('win', 'Win %')}${th('net', 'Net ₹')}${th('dd', 'Max DD ₹')}${th('worst', 'Worst trade')}
+              ${th('n', 'Trades')}${th('win', 'Win %')}${th('net', 'Net ₹')}${th('dd', 'Max DD ₹')}${th('cap', 'Capital ₹', 'The most option premium this row ever has open at once + its max drawdown')}${th('worst', 'Worst trade')}
               ${th('score', 'Score', 'Net ÷ max DD × win % ÷ 50')}</tr></thead>
             <tbody>${list.map(x => `<tr${picked.has(x.id) ? '' : ' style="opacity:.55"'}>
               <td><input type="checkbox" data-row="${x.id}" ${picked.has(x.id) ? 'checked' : ''}></td>
@@ -538,6 +540,7 @@
               <td style="text-align:left;font-size:11px" title="${esc(x.label)}">${esc(x.label)}${x.from && x.from !== val('bafFrom', '') ? ` <span style="opacity:.6">(from ${esc(x.from)})</span>` : ''}</td>
               <td>${x.stats.n}</td><td>${x.stats.win.toFixed(1)}</td>
               <td class="${x.stats.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr0(x.stats.net)}</td><td class="bc-neg">${inr0(x.stats.dd)}</td>
+              <td title="Most open at once ${inr0(x.stats.peak)} + max drawdown ${inr0(x.stats.dd)}">${inr0(x.stats.cap)}</td>
               <td class="bc-neg">${inr0(x.stats.worst)}</td><td>${x.stats.score >= 1e9 ? '∞' : x.stats.score.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>`;
     }
 

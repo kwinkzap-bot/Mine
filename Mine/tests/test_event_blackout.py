@@ -219,9 +219,10 @@ def test_option_breakout_board_ranks_without_the_rbi_trades(rbi):
     combo = next(iter(ob.COMBO_GRID))
     good = [_t(f'2027-02-{d:02d} 09:20:00', pnl=5.0, result='WIN') for d in (1, 2, 3, 4)]
     bad = [_t('2027-02-05 09:20:00', pnl=-500.0, result='LOSS')]
-    rows = ob.rank_combos({combo: good + bad}, min_trades=1)
+    trades = [{**t, 'exit_time': t['entry_time'][:11] + '10:00:00', 'entry_price': 200.0} for t in good + bad]
+    rows = ob.rank_combos({combo: trades}, min_trades=1)
     both = next(r for r in rows if r.get('total_trades') == 4)
-    assert both['total_pnl'] == 20.0
+    assert both['total_pnl'] == 20.0 and both['prem_peak'] == 200.0
 
 
 def test_oi_momentum_run_all_hands_the_rbi_trades_aside(rbi, monkeypatch):

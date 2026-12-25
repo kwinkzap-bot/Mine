@@ -103,6 +103,10 @@ Use these before writing another copy:
   lot from the contract itself or `resolve_standard_lot`. ₹ of saved boards for those stocks used the old lots. **SENSEX's lot is 20 up to its 31 Dec 2026
   contract and 25 after it**: every index lot (`cos.lot_size`, `_bt_lot_value`, `live_backtest_defs`, the pages' `window.INDEX_LOTS`) comes from `fno_contracts.index_lots()`; never type one. A backtest books all its
   trades at today's lot, so SENSEX ₹ reads 25 % higher (before brokerage) from January; board figures noted in this file are at 20. Tests get fixed lots (`conftest.py`). Tests: `tests/test_fno_contracts.py`.
+* **Capital ₹ on the Find Best Params boards (2026-12-25)** = most money open at once + the row's max drawdown, as the 💰 panel. Python: `optimise_common.cap_peak(trades, cost)` → row `cap_peak` (₹) or
+  `prem_peak` (option points; the page × lot × lots); page: `_capNeed`, `_CAP_COL` (legacy boards), `_capGridCol` (own grids), kept above `OB_OPT_COLS` because the columns are built as the page loads. Rows that carry
+  `book` need nothing from the server. A stock traded on its own price counts a fifth of its value (`STOCK_MARGIN`, a guess); CPR Stack estimates missing option prices (`option_estimate`, the Combined popup's formula). "—" = a cached board
+  from before (Recalculate), an index-points board, or a daily 3 SuperTrend row without trades. Not on EMA Confluence, Weekly CPR Breakout, Swing Momentum, ATM Straddle, Call Ratio. Tests: `tests/test_board_capital.py`.
 * Scanner routes: `_scan_date`, `_scan_cached`, `_no_token_reply`, `_error_reply`, `_job_progress`.
 * `service/live_engine_common.py` (live rule engines), `algo/common.py` (algo threads), `Backtest/optimise_common.py` (sweeps). Each module
   imports them under its old private name (`_uvar`, `_now`, `_r`), which is what the tests patch, so keep the alias.

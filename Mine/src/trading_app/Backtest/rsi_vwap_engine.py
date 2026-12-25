@@ -480,7 +480,7 @@ def sweep(days: Sequence[DayData], page: Dict[str, Any], rupees: Callable[[float
             for ex in exits:
                 combos += 1
                 ek = (ex['sl_pts'], ex['trail_step'], ex['target_pts'], ex['sma_exit'])
-                pnl, reasons, h1 = [], {}, 0.0
+                pnl, reasons, h1, dearest = [], {}, 0.0, 0.0
                 for i, (kt, s) in picks:
                     key = (i, kt, s) + ek
                     if key not in walks:
@@ -490,6 +490,7 @@ def sweep(days: Sequence[DayData], page: Dict[str, Any], rupees: Callable[[float
                         continue
                     x = rupees(t['pnl'])
                     pnl.append(x)
+                    dearest = max(dearest, t['entry_premium'])      # one trade a day: the most ever open at once
                     reasons[t['exit_reason']] = reasons.get(t['exit_reason'], 0) + 1
                     if t['entry_time'][:10] < half:
                         h1 += x
@@ -498,7 +499,7 @@ def sweep(days: Sequence[DayData], page: Dict[str, Any], rupees: Callable[[float
                 st = stats(pnl)
                 rows.append({'end': end, 'window': w, 'touch_pct': tp, 'index_touch_pct': it, 'rsi_touch': rt,
                              'charts': chs, **ex, **st, 'score': score_of(st['net'], st['dd'], st['win']),
-                             'h1': round(h1, 2), 'h2': round(st['net'] - h1, 2),
+                             'h1': round(h1, 2), 'h2': round(st['net'] - h1, 2), 'prem_peak': dearest,
                              'trail_exits': reasons.get('Trail SL', 0), 'stops': reasons.get('Stop loss', 0),
                              'sma_exits': reasons.get('Close < SMA', 0), 'targets': reasons.get('Target', 0),
                              'time_exits': sum(v for k, v in reasons.items() if k.startswith('Square-off'))})

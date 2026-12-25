@@ -20,6 +20,7 @@ from trading_app.app.utils.logger import logger
 from trading_app.app.extensions import csrf, limiter
 from trading_app.app.utils.user_auth import require_user_auth
 from trading_app.Backtest import event_blackout_filter as _ebf     # RBI-day windows in the backtests
+from trading_app.Backtest.optimise_common import STOCK_MARGIN, cap_peak, option_estimate
 from trading_app.app.utils.helpers import is_market_hours, is_trading_day
 
 # Request Coalescing Globals
@@ -4183,7 +4184,8 @@ def _sc_rows_on_real_premiums(symbol, rows, candles, interval, index_minutes,
             profit_factor=s['profit_factor'], max_drawdown=s['max_drawdown'],
             avg_win=s['avg_win'], avg_loss=s['avg_loss'],
             index_pnl=round(sum(t.get('index_pnl', 0) or 0 for t in got), 2),
-            unpriced=len(trades) - len(got), option_source='recorded'))
+            unpriced=len(trades) - len(got), option_source='recorded',
+            prem_peak=cap_peak(got, lambda t: t.get('entry_premium') or 0.0)))
     return out
 
 
@@ -8610,6 +8612,7 @@ def run_thirty_min_fakeout_optimise():
                             'profit_factor_rupees': rupee_summary['profit_factor'],
                             'max_drawdown_rupees': rupee_summary['max_drawdown'],
                             'total_brokerage': round(_TMF_BROKERAGE_PER_TRADE * len(all_trades), 2),
+                            'cap_peak': cap_peak(all_trades, lambda t: t['entry_price'] * t['qty'] / _TMF_EQUITY_LEVERAGE),
                         })
 
                 results.sort(key=lambda r: r['net_pnl_rupees'], reverse=True)
@@ -9500,8 +9503,9 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                 qty = lots * lot
                 brok = brokerage_for(lots)
                 per_combo: Dict[tuple, Any] = {}
+                dearest: Dict[tuple, float] = {}        # one trade at a time: the dearest option is the most open at once
                 for key, ids in combos.items():
-                    ts_, nets, grosses = [], [], []
+                    ts_, nets, grosses, top = [], [], [], 0.0
                     for i in ids:
                         leg = legs.get(i)
                         if leg is None:
@@ -9510,6 +9514,8 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                         ts_.append(time_key(leg['entry_time']))
                         nets.append(g - brok)
                         grosses.append(g)
+                        top = max(top, leg.get('entry_premium') or 0.0)
+                    dearest[key] = top
                     per_combo.setdefault(key, ComboRows()).add(ts_, nets, grosses)
                 # Every combo (not this timeframe's cut): the board, and its low-DD
                 # percentiles, are taken across all the timeframes below.
@@ -9530,6 +9536,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                                      g, round(g - brok, 2), symbol])
                     r['book'] = sorted(book, key=lambda e: e[0])
                 for r in rows:
+                    r['cap_peak'] = round(dearest[row_key(r)] * qty, 2)
                     r['timeframe'] = tf
                     r.update(filters or {})       # the trend filters the row was swept under
                 all_rows.extend(rows)
@@ -10284,6 +10291,7 @@ def optimise_cpr_stack_api():
                 results += [(tf, d, keys) for d, keys in res]
             # Every unique trade once on its option.
             rupee: Dict[Tuple, float] = {}
+            paid: Dict[Tuple, float] = {}           # option entry price, estimated where there are no option candles
             lot = None
             brok = brokerage_for(lots)
             unpriced = 0
@@ -10310,6 +10318,7 @@ def optimise_cpr_stack_api():
                     unpriced += int(info.get('unpriced') or 0)
                     for t in priced:
                         rupee[(tf,) + chunk[t['_k']][0]] = t['pnl']
+                        paid[(tf,) + chunk[t['_k']][0]] = float(t.get('entry_premium') or 0.0)
             lot = lot or _cs_lot(symbol)
             for k in list(rupee):
                 rupee[k] = rupee[k] * lot * lots - brok
@@ -10319,6 +10328,7 @@ def optimise_cpr_stack_api():
                 for k0, t in trades.items():
                     if (tf,) + k0 not in rupee:
                         under[(tf,) + k0] = t['pnl'] * lot * lots - brok
+                        paid[(tf,) + k0] = option_estimate(symbol, t['entry_price'], t['entry_time'], 7 if tf in cse.POSITIONAL_TF else 0)
 
             def _row(tf, keys):
                 opt = [(tf,) + k for k in keys if (tf,) + k in rupee]
@@ -10326,6 +10336,7 @@ def optimise_cpr_stack_api():
                 r = cse.score(got)
                 r['priced'] = f'{len(opt)} / {len(keys)}'
                 r['cover'] = len(opt) / len(keys) if keys else 0.0
+                r['cap_peak'] = cap_peak([{**pools[tf][k], '_c': paid[(tf,) + k] * lot * lots} for k in keys], lambda t: t['_c'])
                 return r
             groups: Dict[Tuple, Dict] = {}
             for tf, d, keys in results:
@@ -11081,7 +11092,10 @@ def optimise_rsi_vwap_api():
             star_trades = [t for t in rve.run_all(days, params)['trades'] if not skip(t['entry_time'])]
             st = rve.stats([rupees(t['pnl']) for t in star_trades])
             star = {**{k: params[k] for k in (*rve.SWEEP_GRID, *rve.EXIT_GRID)}, **st,
-                    'score': rve.score_of(st['net'], st['dd'], st['win']), 'max_trades': params['max_trades']}
+                    'score': rve.score_of(st['net'], st['dd'], st['win']), 'max_trades': params['max_trades'],
+                    'cap_peak': cap_peak(star_trades, lambda t: t['entry_premium'] * qty)}
+            for r in res['rows']:
+                r['cap_peak'] = round(r.pop('prem_peak') * qty, 2)
             notes = []
             if info['missing_data']:
                 notes.append(f"{info['missing_data']} session(s) without the CE / PE minutes"
@@ -11455,7 +11469,7 @@ def optimise_index_contrib_api():
 
             def premium_row(r, k, sl, tg):
                 """Row r's trades with premium SL sl % / target tg % — what BACKTEST books for those boxes."""
-                rs, kinds = [], {'Target': 0, 'Stop Loss': 0, 'Strong candle': 0, 'time': 0}
+                rs, held, kinds = [], [], {'Target': 0, 'Stop Loss': 0, 'Strong candle': 0, 'time': 0}
                 for t in r['_trades']:
                     x = priced.get(key(t))
                     if x is None:
@@ -11463,6 +11477,8 @@ def optimise_index_contrib_api():
                     alt = (x.get('alt_exits') or [None] * len(pairs))[k]
                     ex = alt['exit'] if alt else x['exit_plain']
                     rs.append(book(round(ex - x['entry_premium'], 2), t['symbol']))
+                    out_at = f"{t['entry_time'][:10]} {alt['time'][-8:][:5]}" if alt else t['exit_time'][:16]
+                    held.append({'entry_time': t['entry_time'][:16], 'exit_time': out_at, '_c': x['entry_premium'] * lot_of.get(t['symbol'], 1) * lots})
                     kind = alt['kind'] if alt else ('Strong candle' if t['exit_reason'] == 'Strong candle' else 'time')
                     kinds[kind] = kinds.get(kind, 0) + 1
                 st = ice.stats(rs)
@@ -11470,6 +11486,7 @@ def optimise_index_contrib_api():
                                             'square_off')}
                 out.update(sl_pct=sl, rr=round(tg / sl, 3), target_pct=tg, **st,
                            score=ice.score_of(st['net'], st['dd'], st['win']), basis='premium',
+                           cap_peak=cap_peak(held, lambda t: t['_c']),
                            opt_priced=len(rs), trades_n=len(r['_trades']),
                            covered=len(rs) >= _ICT_MIN_COVER * len(r['_trades']),
                            targets=kinds['Target'], stops=kinds['Stop Loss'] + kinds.get('Trailing SL', 0),
@@ -11494,9 +11511,15 @@ def optimise_index_contrib_api():
                     st = ice.stats(rs)
                     r.update(opt_trades=st['trades'], opt_win=st['win'], opt_net=st['net'], opt_dd=st['dd'],
                              opt_worst=st['worst'], opt_pf=st['pf'], opt_avg=st['avg'],
-                             opt_score=ice.score_of(st['net'], st['dd'], st['win']), basis='stock_option')
+                             opt_score=ice.score_of(st['net'], st['dd'], st['win']), basis='stock_option',
+                             cap_peak=cap_peak([priced[key(t)] for t in r['_trades'] if key(t) in priced],
+                                               lambda t: t['entry_premium'] * lot_of.get(t['symbol'], 1) * lots))
                 rows.sort(key=lambda r: (-(r.get('opt_score') if r.get('opt_score') is not None else -1),
                                          -r['score'], -r['net']))
+                on_stock = lambda ts: cap_peak(ts, lambda t: t['entry_price'] * lot_of.get(t['symbol'], 1) * lots * STOCK_MARGIN)
+                for r in rows:
+                    r.setdefault('cap_peak', on_stock(r['_trades']))
+                star['cap_peak'] = on_stock(star['_trades'])
                 st = ice.stats([book(t['pnl'], t['symbol']) for t in star.pop('_trades')])
                 star.update(**st, score=ice.score_of(st['net'], st['dd'], st['win']), basis='stock')
             for r in rows:
@@ -11780,7 +11803,8 @@ def _hrb_optimise(q: dict, task: dict) -> dict:
                    h2=round(sum(t['pnl_rupees'] for t in booked if t['entry_time'][:10] >= half), 2),
                    targets=sum(t['exit_reason'] == 'Target' for t in booked), stops=sum(t['exit_reason'] == 'Stop' for t in booked),
                    trailed=sum(t['exit_reason'] in ('Stop at cost', 'Trailing stop') for t in booked),
-                   time_exits=sum(t['exit_reason'].startswith('Square-off') for t in booked))
+                   time_exits=sum(t['exit_reason'].startswith('Square-off') for t in booked),
+                   cap_peak=cap_peak(booked, lambda t: t['capital'] * (1 if on_option else STOCK_MARGIN)))
     if on_option:
         key = lambda t: (t['symbol'], t['entry_time'], t['entry_price'], t['exit_time'], t['exit_price'], t['type'])
         pool: Dict[Tuple, dict] = {}
@@ -11800,6 +11824,8 @@ def _hrb_optimise(q: dict, task: dict) -> dict:
         notes += _hrb_unpriced_note(info, len(pool))
     else:
         _figures(star, [_hrb_book(dict(t, lot_size=lot_of[t['symbol']]), lots, False) for t in star['_trades']])
+        for r in rows:
+            r['cap_peak'] = cap_peak(r['_trades'], lambda t: t['entry_price'] * lot_of[t['symbol']] * lots * STOCK_MARGIN)
         for r in rows + [star]:
             r['basis'] = 'stock'
     for r in rows + [star]:

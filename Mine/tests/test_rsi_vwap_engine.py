@@ -257,6 +257,7 @@ def test_the_optimise_route_returns_a_board_and_the_star(client, monkeypatch):
     assert data['success'], data
     assert data['combos'] > 0 and 'star' in data and data['star']['end'] == eng.DEFAULTS['end']
     assert data['meta']['start_candle'] == '09:20'
+    assert all(r['cap_peak'] > 0 and 'prem_peak' not in r for r in data['rows'])
     assert client.post('/api/backtest/rsi-vwap/optimise', json={'square_off': '12:00'}).status_code == 400
 
 

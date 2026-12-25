@@ -47,6 +47,7 @@ import pandas as pd
 # cannot drift into disagreeing about what "profit factor" means.
 from trading_app.Backtest.second_candle_engine import _summary
 from trading_app.Backtest.event_blackout_filter import excludes_events, split
+from trading_app.Backtest.optimise_common import cap_peak
 
 logger = logging.getLogger(__name__)
 
@@ -362,6 +363,7 @@ def rank_combos(trades_by_combo, min_trades: int = 3) -> list:
                 'avg_win':       s['avg_win'],
                 'avg_loss':      s['avg_loss'],
                 'score':         round(_opt_score(s, min_trades), 2),
+                'prem_peak':     cap_peak(subset, lambda t: t['entry_price']),     # points; × lot × lots on the page
             })
     results.sort(key=lambda x: x['score'], reverse=True)
     return results

@@ -198,6 +198,7 @@ def test_intraday_board_row_equals_the_backtest_of_it(client, monkeypatch):
     assert {r['timeframe'] for r in board['results']} <= set(board['timeframes'])
     row = board['results'][0]
     assert row.get('book') and len(row['book']) == row['total_trades']
+    assert row['cap_peak'] == max(e[4] * e[6] for e in row['book']) and all(r['cap_peak'] > 0 for r in board['results'])
     data = _finish(client, '/api/backtest/triple-supertrend', {
         **body, 'timeframe': row['timeframe'], 'direction': row['direction'], 'tol_pct': row['tol_pct'], 'min_wick_pct': row['min_wick_pct'],
         'color': row['color'], 'confirm_days': row['confirm_days'], 'break_days': row['break_days'],
