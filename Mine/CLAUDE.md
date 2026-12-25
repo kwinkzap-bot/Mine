@@ -1353,6 +1353,9 @@ everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` 
 * Tabs do not add: By tab / Every strategy rows are each one's capital **if it ran alone**; only the headline is for the ticked set together.
 * A failed or unpriced strategy is named above the tables and is NOT in the figure, so the need reads low until it runs (Simple Trader 4 / 5 need
   the NIFTY future, so ICICI logged in). Not counted at all: 30-Min Fakeout, ATM Straddle, EMA Confluence, Swing Momentum (share value or margin).
+* **Every Option algo is in it by itself (2026-12-25, the user)**: the tabs are read off the tab bar (`data-grp="option"`, `data-tb`), not off the Simple Trader broker sets, which had left
+  🌙 Overnight Momentum out. A new Option algo needs its key in `live_backtest_defs` (1-lot rows; outside a Simple Trader set also `book` = live / enabled / accounts); until then the popup
+  names it under "Missing from these figures" and `tests/test_algo_capital.py` fails. Row defs are `algoBacktestDef` (algo_backtest_popup.js), shared with 🧪.
 * New `BtGroupCombined` options: `cfg.top` (own panel above the report), `cfg.twins` (the same strategy on two tabs runs once), `def.sizes`.
 * Checked on a stand-in server with cached candles (no ICICI): Simple Trader × 1 lot = ₹74,850 without strategies 4 and 5, equal to the 🧪 popup's 💰
   panel. Not yet seen on the real app.
@@ -1857,7 +1860,7 @@ NIFTY: up 50 %, sold 09:20, no trade on expiry day; SENSEX: up 20 %, sold 11:15,
 * 09:20:02 picks the options on the 09:19 minute's close (as the backtest), from Zerodha's candles. Prices each second; each closed minute's high / low is read too, so a touch between
   polls counts. A rise found > 120 s late, or a price > 30 % past the buy price, is missed. **A filter that cannot be read blocks the buy** (the backtest lets it pass).
 * The stop is `sl_pct` under the BUY PRICE (as the backtest), not under the fill. Nothing rests at the broker.
-* 📅 Events blocks it (group `ovn`, switch there); its backtest does not. Not in ⚖ Compare, the evening check, 💰 Capital or 🧾 Brokers (the tab has its own accounts).
+* 📅 Events blocks it (group `ovn`, switch there); its backtest does not. In 💰 Capital since 2026-12-25; not in ⚖ Compare, the evening check or 🧾 Brokers (the tab has its own accounts).
 * **Replayed on saved prices** (`tests/overnight_replay.py`, 5-minute bars opened into minutes, a poll every 15 s): the 217 trades replayed with the final rule left at the backtest's reason and day but for 2 buys
   gone past 30 % and 2 sales (the 15:25 mark missed by a point or two). Points were lower than the backtest's before slippage: fast rises are bought above the level.
 * **/backtest group 🌙 Overnight Momentum** (after 📈): the two rows (`window.BM_LIVE`, options `data-bm-row`). Picking one fills the form for both indexes (`BmLiveRow`), so 🧩 Combined runs this

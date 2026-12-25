@@ -7,9 +7,13 @@
  * — the 💰 panel's reading (BtCapitalNeeder), worked out PER BROKER ACCOUNT at that account's lots, because each account
  * must hold its own money. A tab with no account is counted on its own at 1 lot. Tick a tab or a strategy to add or drop it.
  *
+ * The tabs are read off the page's own tab bar: every algo of the Option group (data-grp="option"), so a new one is here by
+ * itself. One the server has no backtest for is named as missing, never left out in silence.
+ *
  * Reads only: GET /api/algo/strategy-brokers (accounts, lots, live / paper) and GET /api/algo/backtest-defs/<tab> (each
- * strategy on the settings its thread reads). Each run is 1 lot and kept in this browser (BtCache), so a change of lots or
- * account needs no new run, and the same strategy on two tabs runs once. No order, setting or thread is touched here.
+ * strategy on the settings its thread reads; `book` = the accounts of an algo outside the Simple Trader broker sets).
+ * Each run is 1 lot and kept in this browser (BtCache), so a change of lots or account needs no new run, and the same
+ * strategy on two tabs runs once. No order, setting or thread is touched here.
  */
 (function () {
     'use strict';
@@ -22,22 +26,34 @@
 
     // ── What is on the page: tabs → strategies, each with its accounts and lots ─────────────────────
     async function gather() {
-        const ov = await window.StratBrokers.load(true);
-        const keys = [...new Set(ov.strategies.map(s => s.set).filter(Boolean))];
-        const sets = await Promise.all(keys.map(async k => {
-            const d = await (await fetch('/api/algo/backtest-defs/' + encodeURIComponent(k))).json();
-            if (!d.success) throw new Error(d.error || `could not read ${k}`);
-            return d;
+        const ov = await window.StratBrokers.load(true), by = new Map(ov.strategies.map(s => [s.n, s]));
+        const tabs = [], missing = [];
+        await Promise.all(optionTabs().map(async ({ key, set, name }, at) => {
+            try {
+                const d = await (await fetch('/api/algo/backtest-defs/' + encodeURIComponent(key))).json();
+                if (!d.success) throw new Error(d.error || 'could not be read');
+                if (!set && !d.book) throw new Error('restart the app to load it');
+                tabs.push({ at, key, title: d.title, list: d.rows.map(r => {
+                    // only a Simple Trader set's rows are looked up by number: another algo's 1, 2 … are its own
+                    if (!set) return { r, accounts: d.book.accounts, live: d.book.live && d.book.accounts.length > 0, stopped: !d.book.enabled };
+                    const s = by.get(r.n) || { brokers: [], mode: 'paper', enabled: true };
+                    const accounts = s.brokers.filter(b => b.usable && b.lots).map(b => ({ i: b.instance, name: b.name, lots: b.lots }));
+                    return { r, accounts, live: s.mode === 'live' && accounts.length > 0, stopped: !s.enabled };
+                }) });
+            } catch (e) { missing.push({ at, name, why: e.message || String(e) }); }
         }));
-        const by = new Map(ov.strategies.map(s => [s.n, s]));
-        return keys.map((key, i) => ({ key, title: sets[i].title, list: sets[i].rows.map(r => {
-            const s = by.get(r.n) || { brokers: [], mode: 'paper', enabled: true, switch: 'live' };
-            const accounts = s.brokers.filter(b => b.usable && b.lots).map(b => ({ i: b.instance, name: b.name, lots: b.lots }));
-            return { r, accounts, live: s.mode === 'live' && accounts.length > 0, stopped: !s.enabled, off: s.switch === 'paper' };
-        }) }));
+        const order = (a, b) => a.at - b.at;
+        return { tabs: tabs.sort(order), missing: missing.sort(order) };
     }
 
-    function make(tabs) {
+    const tabName = (x) => [...x.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    // The Option group's algos: data-tb = "set:<key>" for a Simple Trader broker set, else the algo's own key.
+    const optionTabs = () => [...document.querySelectorAll('.agx-tabbar .ag-tab[data-grp="option"]')].map(x => {
+        const tb = x.dataset.tb || '';
+        return { key: tb.replace(/^set:/, '') || '?', set: tb.startsWith('set:'), name: tabName(x) };
+    });
+
+    function make({ tabs, missing }) {
         const P = 'acap' + (++seq);
         const all = [].concat(...tabs.map(t => t.list.map(x => ({ ...x, id: x.r.id, tab: t }))));
         const of = new Map(all.map(x => [x.id, x]));
@@ -98,10 +114,12 @@
         };
         const others = () => {          // the algos this popup cannot count, read off the tab bar
             const b = [...document.querySelectorAll('.agx-tabbar .ag-tab[data-grp="stock"], .agx-tabbar .ag-tab[data-grp="selling"]')];
-            const name = (x) => [...x.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
-            const live = b.filter(x => x.querySelector('.agx-dot.live')).map(name);
-            return b.length ? `<div class="acap-note"><b>Not counted:</b> ${esc(b.map(name).join(', '))}. They trade shares or futures, or sell options, so they need share value or margin instead of option premium.`
-                + (live.length ? ` <b>Live now, so keep money aside for: ${esc(live.join(', '))}.</b>` : '') + '</div>' : '';
+            const live = b.filter(x => x.querySelector('.agx-dot.live')).map(tabName);
+            const so = document.querySelector('.agx-tabbar .ag-tab[data-grp="sopt"]');
+            return (missing.length ? `<div class="bc-warn"><b>Missing from these figures:</b> ${missing.map(m => `${esc(m.name)} (${esc(m.why)})`).join(', ')}. The real need is higher if it trades real money.</div>` : '')
+                + (so ? '<div class="acap-note"><b>Stock Option:</b> not counted here. Each set shows its own capital under 📋 Strategies on its tab.</div>' : '')
+                + (!b.length ? '' : `<div class="acap-note"><b>Not counted:</b> ${esc(b.map(tabName).join(', '))}. They trade shares or futures, or sell options, so they need share value or margin instead of option premium.`
+                + (live.length ? ` <b>Live now, so keep money aside for: ${esc(live.join(', '))}.</b>` : '') + '</div>');
         };
 
         function head(ctx) {
@@ -218,9 +236,8 @@
         b.popup = window.BtGroupCombined({
             prefix: P, selected: first, title: '💰 Capital needed', basis: 'net', from: '2020-01-01',
             subtitle: 'Every option-buying strategy on this page, BACKTESTed on its live settings and booked at the lots its accounts trade.',
-            defs: all.map(x => ({ id: x.id, n: x.r.n, name: `${x.r.name} · ${x.tab.title}`, group: x.tab.title, ep: x.r.ep, statusEp: x.r.status_ep,
-                symbol: x.r.symbol, interval: x.r.interval, lot: x.r.lot, side: x.r.side, build: () => x.r.body,
-                sizes: x.accounts.length ? x.accounts.map(a => a.lots) : [1], ...(x.r.min_start ? { minStart: x.r.min_start } : {}) })),
+            defs: all.map(x => ({ ...window.algoBacktestDef(x.r), name: `${x.r.name} · ${x.tab.title}`, group: x.tab.title,
+                sizes: x.accounts.length ? x.accounts.map(a => a.lots) : [1] })),
             lazy: true, loading: true, cache: true, twins: true, deploy: false, hide: ['Best', 'CapBtn', 'Rbi', 'Basis'],
             runLabel: '▶ Calculate', runTitle: 'Work out the ticked strategies on these dates. What is already calculated is read back.',
             csvName: 'algo_capital_trades.csv', top: (el, ctx) => { lastCtx = ctx; draw(el, ctx); },
@@ -234,13 +251,13 @@
         const btn = document.getElementById('acapOpenBtn'), label = btn && btn.innerHTML;
         if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bc-spin"></i> Loading…'; }
         try {
-            const tabs = await gather();
-            if (!tabs.length) throw new Error('no option-buying strategy is on this page');
+            const got = await gather();
+            if (!got.tabs.length) throw new Error(got.missing.length ? got.missing[0].why : 'no option-buying strategy is on this page');
             // a changed setting, account or lot size, or a new day, starts it afresh (finished runs come back from the cache)
-            const sig = new Date().toDateString() + JSON.stringify(tabs);
+            const sig = new Date().toDateString() + JSON.stringify(got);
             if (!box || box.sig !== sig) {
                 if (box) box.popup.remove();
-                box = Object.assign(make(tabs), { sig });
+                box = Object.assign(make(got), { sig });
             }
         } catch (e) {
             window.showNotification?.(`Capital could not open: ${e.message || e}`, 'error');

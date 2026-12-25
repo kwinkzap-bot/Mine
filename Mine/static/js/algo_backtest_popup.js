@@ -36,6 +36,8 @@
         };
     }
 
+    window.algoBacktestDef = toDef;         // 💰 Capital (algo_capital.js) runs the same rows
+
     function make(set, data) {
         const defs = data.rows.map(toDef), one = defs.length === 1;
         const box = { ids: defs.map(d => d.id) };

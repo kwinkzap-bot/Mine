@@ -134,11 +134,21 @@ def overnight_def(r: Dict[str, Any]) -> Dict[str, Any]:
                      f"stop {p['sl_pct']:g} %, sold {p['sell_at']} next session or 15:25 the same day if up {p['book_pct']:g} %", 'notes': []}
 
 
+def _book(username: str, algo) -> Dict[str, Any]:
+    """Where an algo outside the Simple Trader broker sets trades, for 💰 Capital: `algo` has settings / mode / accounts."""
+    return {'live': algo.mode(username) == 'live', 'enabled': bool(algo.settings(username)['enabled']),
+            'accounts': [{'i': a['instance'], 'name': a['name'], 'lots': a['lots']} for a in algo.accounts(username) if a['tradable']]}
+
+
 def defs(username: str, key: str) -> Dict[str, Any]:
-    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle | ovn. KeyError for anything else."""
+    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle | ovn. KeyError for anything else.
+
+    💰 Capital counts every tab of the Option group. A new one there needs its key here (its tab's data-tb), rows of 1 lot and,
+    when it is not a Simple Trader set, `book`; tests/test_algo_capital.py fails until it has them."""
     if key == 'ovn':
         from trading_app.service import overnight_momentum_set as oms
-        return {'title': oms.NAME, 'rows': [overnight_def(r) for r in oms.ROWS]}
+        from trading_app.algo.overnight_momentum import overnight_momentum_algo as ov
+        return {'title': oms.NAME, 'rows': [overnight_def(r) for r in oms.ROWS], 'book': _book(username, ov)}
     if key == 'straddle':
         from trading_app.algo.straddle import straddle_algo as sa
         return {'title': 'ATM Straddle', 'rows': [straddle_def(sa.settings(username))]}
