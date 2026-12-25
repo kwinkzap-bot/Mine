@@ -287,7 +287,7 @@ def test_the_page_carries_the_form_and_sends_what_the_route_reads():
     html = open(os.path.join(root, 'templates/backtest.html'), encoding='utf-8').read()
     js = open(os.path.join(root, 'static/js/backtest.js'), encoding='utf-8').read()
     assert html.count('value="range_break_ha"') == 1
-    assert '<option value="mine" selected>' in html and '<option value="range_break_ha" selected>' in html      # the page opens on it
+    assert '<option value="mine" selected>' in html and '<option value="range_break_ha">' in html
     assert "'overnight', true" not in js
     body = js[js.index('function hrbPayload()'):js.index('function hrbStocksChanged()')]
     for k in (*hre.DEFAULTS, 'stocks', 'symbols', 'price_options', 'lots'):

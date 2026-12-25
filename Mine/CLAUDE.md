@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 758 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 760 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -1860,7 +1860,7 @@ Tests: `tests/test_btst_momentum_engine.py`.
 
 From Raj Arora's video (Upsurge Club, youtube 5IC1dhPCRHI, Hindi). `Backtest/range_break_ha_engine.py` (pure), routes `POST /api/backtest/range-break-ha{,/optimise}` (+2, api 668,
 inventory 758; polled on `/backtest/triple-supertrend/status/<id>`), params row `#rangeBreakHaParamsRow` (`hrb*` ids), JS `runRangeBreakHa` / `runHrbOptimise` / `renderHrbBoard`, results in the
-multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default selection since the same day** (the user; the two `selected` options in `templates/backtest.html`, no JS picks a group now).
+multi-symbol ₹ view (`isWcb`). **Backtest only.** It was the /backtest default for part of that day.
 
 * **Rule**: range = first 10 minutes; first 5-minute Heikin-Ashi candle closing outside = signal candle; a 1-minute Heikin-Ashi candle closing past its end = confirmation; buy 0.04 % past
   that candle; stop at the signal candle's other end; at 1R stop to cost, 2R → 1R and so on. Bought as the stock's ATM CE / PE. A minute touching stop and target counts as the stop; a gap fills at the open.
@@ -1876,6 +1876,38 @@ multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default sele
 * **Lots** (`_hrb_lots`): the listed contracts first, then `_fno_lot_sizes` (today's list too since 25 Dec, see Shared helpers).
 
 Tests: `tests/test_range_break_ha_engine.py`.
+
+## ⚡ 1-Min Scalping, Option Selling backtest (`one_min_scalp`, ⛏️ Mine, 2026-12-25)
+
+From Darshan Rathod's video (Lemonn, youtube qtcuykoG8h8, Hindi). `Backtest/one_min_scalp_engine.py` (pure; the rule and every reading are in its docstring), `service/one_min_scalp_data.py`,
+routes `POST /api/backtest/one-min-scalp{,/optimise}` (+2, api 670, inventory 760; polled on `/backtest/triple-supertrend/status/<id>`), params row `#oneMinScalpParamsRow` (`msc*` ids), JS
+`runOneMinScalp` / `runMscOptimise` / `renderMscBoard`, results in the multi-symbol ₹ view (`isWcb`, `MSC_OPTION_COLS`). **Backtest only.** **The /backtest default selection since the same evening** (the user; the two `selected`
+options in `templates/backtest.html`, no JS picks a group).
+
+* **Rule**: NIFTY 1-minute. Above SMA 200 with RSI 14 under 35 → SELL a PE; below it with RSI over 65 → SELL a CE; ADX over 15. Strike 100 in the money. Stop 10 %, target 40 %, stop to cost once 20 % is made.
+  First sale 09:30, last 15:00, flat 15:24. Puts sold Fri / Mon / Tue and calls Mon / Tue use next week's expiry.
+* **Not in the video, my readings (boxes)**: ADX length 14; sold at the open of the minute after the signal; one position at a time; sells again at the next candle that qualifies (`level`; `cross` waits for a new
+  RSI cross); before September 2025 his expiry days are read as sessions left to the expiry (`video`; `weekday` = as spoken). Today's lot on every year. The card "CAGR" is net a year ÷ the Capital per Lot box
+  (₹2 L, his figure), not compounded. RBI-window entries are set aside, as elsewhere.
+* **Against his figures** (2023-01-01 → 2026-12-24, 1 lot of 65, his settings, no slippage; the last 5 days, on a weekly still listed, not in it): 1,543 trades, 34.8 % win, PF 1.14. Before brokerage ₹k by year 29 · 92 · 112 · 109, his 39 ·
+  79 · 93 · 52: about the same size, not the same years. **After ₹103 a trade ₹1.83 L** (−10 · 54 · 72 · 68), DD ₹32 k, worst −₹3.6 k. PE alone ₹67 k, CE alone ₹1.11 L with DD ₹46 k.
+* **Slippage decides it**: lost on each side, 0.1 % of the premium → ₹1.26 L, 0.25 % → ₹59 k, 0.5 % → −₹47 k. The page opens at 0, as the video says nothing. More than half the trades leave on a stop, bought back at market.
+* **The first search (without the filters below)**: #1 CE only, new cross, ADX > 15, stop 20 %, target 60 %, cost at 20 %: 604 trades, 48.7 %, ₹1.99 L, DD ₹25 k, worst −₹7.0 k, Score 7.7 (page 4.0). **It does not choose better rows for unseen years**: the best 20 of
+  2023-24 made money in 2025-26 in 19 cases but a median ₹35 k against ₹1.40 L for the page's settings; the best 20 of 2025-26 read on 2023-24: 17, ₹51 k against ₹43 k.
+* **Data**: one ICICI request an option session (1-minute, saved for good). 2023-01-01 → 2026-12-24 (but for the running weekly) is saved for the page settings and the whole Find Best Params grid; 2019-22 is about a third saved. Another strike or expiry
+  rule reads other options. Budget 400 requests a run in market hours, 3,500 after.
+* **Five settings that are not the video's (2026-12-25, the user: "increase win %, net, Score, PF, return, decrease DD and worst trade")**: off in the engine and route (`DEFAULTS`), on when the form opens (`PAGE_FILTERS`).
+  `trail_pct` 20 (stop at cost, then the lowest price + 20 % of the price sold at), `max_loss_pts` 50 (stop never further), `min_gap_pct` 0.05 (NIFTY that far from the SMA), `min_range` 0.5 (the day has moved half its 10-session
+  average range), `cooldown` 15 (minutes after a trade that made nothing). 978 days 2023-26, 1 lot, off → on: 1,543 → 890 trades, win 34.8 → 43.4 %, ₹1.83 L → ₹2.16 L, PF 1.14 → 1.30, DD ₹32.1 k → ₹20.8 k, worst −₹3.6 k → −₹3.4 k,
+  Score 4.0 → 9.0; at 0.25 % slippage ₹59 k → ₹1.46 L. Better in 2023-24, not in 2025-26 on net (₹1.40 L → ₹1.11 L; 2026 ₹68 k → ₹36 k), Score better in both; the 241 saved days of 2019-22 ₹77 k → ₹1.06 L. Chosen on the average of 10 settings, Score better on
+  10, 9 and 8 of 10 in the three periods. The distance, range and trail do the work; the cooldown adds little here.
+* **A steadier setting**: RSI 65 / 35, new cross, stop 20 %, no target, cost at 20 %, all five on: 793 trades, 55.7 %, ₹2.89 L, PF 1.37, DD ₹26.1 k, worst −₹3.4 k; every year 2019-26 positive, also at 0.25 % slippage (2019-22 partly read). Board row #59.
+* Tried, no help in all three periods: VWAP / day-open / previous-close / 5-day / 600-minute average side, SMA slope, VIX level or rise (less net), candle ATR, gap, weekdays, days to expiry, later first or earlier last entry, trades a day,
+  leaving on NIFTY crossing the SMA, time stops, an earlier square-off, stop on a closed candle, stops over 20 %. Not tried: a bought hedge (it would cut the margin, so raise the yearly return).
+* **⚡ Find Best Params**: 51,840 settings (`SWEEP_GRID`) in ~7 s after reading, all exits of an entry walked at once with numpy (was 4,224 in ~15 s). Only days on which EVERY option any setting could sell is saved are used, so all rows share the same days; on those a
+  row = BACKTEST (tests). A row needs one trade a week. **Its leaders still do not hold**: the best 20 of 2023-24 (the first 8 all PE only) made a median ₹29 k in 2025-26, 13 of 20 positive, against the page's ₹1.11 L; the best 20 of 2025-26 (the first 8 all CE only) ₹51 k in 2023-24, against ₹1.05 L.
+
+Tests: `tests/test_one_min_scalp_engine.py`.
 
 ## 🌙 Overnight Momentum live algo (/algo → Option, 2026-12-24)
 

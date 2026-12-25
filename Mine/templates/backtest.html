@@ -38,7 +38,8 @@
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
-                <option value="range_break_ha" selected>⏱️ 10-Min Range Breakout (Heikin-Ashi + 1-min confirm)</option>
+                <option value="range_break_ha">⏱️ 10-Min Range Breakout (Heikin-Ashi + 1-min confirm)</option>
+                <option value="one_min_scalp" selected>⚡ 1-Min Scalping, Option Selling (NIFTY, SMA 200 + RSI + ADX)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
                 <option value="double_calendar">📅 NIFTY Monthly Double Calendar (put calendar + call diagonal)</option>
@@ -2488,6 +2489,32 @@
                 <div class="form-group"><label for="ictOptions" title="On: each trade bought on the stock’s ATM CE (long) / PE (short), ICICI option minutes (cache only in market hours). Off: stock points × lot.">Price on options</label><input type="checkbox" id="ictOptions" checked></div>
                 <div class="form-group"><label for="ictLots">Lots</label><input type="number" id="ictLots" value="1" min="1" max="27"></div>
             </div>
+            <!-- ⚡ 1-Minute Option Selling Scalp (2026-12-25): Backtest/one_min_scalp_engine.py, POST /api/backtest/one-min-scalp -->
+            <div id="oneMinScalpParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="mscSma" title="NIFTY above it: only puts are sold. Below it: only calls">SMA</label><input type="number" id="mscSma" value="200" min="5" max="1000" step="1"></div>
+                <div class="form-group"><label for="mscRsi" title="On NIFTY’s 1-minute closes">RSI Length</label><input type="number" id="mscRsi" value="14" min="2" max="100" step="1"></div>
+                <div class="form-group"><label for="mscRsiLo" title="Above the SMA, a put is sold when RSI closes under this">Sell PE: RSI Under</label><input type="number" id="mscRsiLo" value="35" min="1" max="50" step="1"></div>
+                <div class="form-group"><label for="mscRsiHi" title="Below the SMA, a call is sold when RSI closes over this">Sell CE: RSI Over</label><input type="number" id="mscRsiHi" value="65" min="50" max="99" step="1"></div>
+                <div class="form-group"><label for="mscAdx" title="ADX 14 must be over this. 0 = off">ADX Over</label><input type="number" id="mscAdx" value="15" min="0" max="90" step="1"></div>
+                <div class="form-group"><label for="mscSide" title="Which option is sold">Sell</label><select id="mscSide"><option value="both" selected>Both PE and CE</option><option value="pe">PE only (NIFTY above the SMA)</option><option value="ce">CE only (NIFTY below the SMA)</option></select></div>
+                <div class="form-group"><label for="mscTrigger" title="After an exit: the next candle with RSI still past its level sells again, or RSI must first come back and cross it afresh. The video does not say.">Sell Again</label><select id="mscTrigger"><option value="level" selected>While RSI is past its level</option><option value="cross">Only on a new RSI cross</option></select></div>
+                <div class="form-group"><label for="mscItm" title="Distance from the ATM strike. In the money: the call below it, the put above it">Strike</label><select id="mscItm"><option value="100" selected>100 in the money</option><option value="50">50 in the money</option><option value="0">ATM</option><option value="200">200 in the money</option><option value="-100">100 out of the money</option></select></div>
+                <div class="form-group"><label for="mscExpiry" title="Video: puts sold on Fri, Mon, Tue and calls sold on Mon, Tue use next week’s expiry, the other days this week’s. Before September 2025, when NIFTY expired on Thursday, the matching days before expiry are used">Expiry</label><select id="mscExpiry"><option value="video" selected>As in the video (by days to expiry)</option><option value="weekday">As in the video (by weekday)</option><option value="current">Always this week</option><option value="next">Always next week</option></select></div>
+                <div class="form-group"><label for="mscSl" title="Over the price the option was sold at. 0 = none">Stop %</label><input type="number" id="mscSl" value="10" min="0" max="300" step="1"></div>
+                <div class="form-group"><label for="mscTarget" title="Under the price the option was sold at. 0 = none">Target %</label><input type="number" id="mscTarget" value="40" min="0" max="95" step="1"></div>
+                <div class="form-group"><label for="mscLock" title="Once this much is made the stop moves to the price sold at. 0 = never">Stop to Cost at %</label><input type="number" id="mscLock" value="20" min="0" max="95" step="1"></div>
+                <div class="form-group"><label for="mscTrail" title="Not in the video. Once the stop is at cost it also follows the option’s lowest price, this % of the price sold at above it: 20 means the stop is at cost when 20 % is made and locks 10 % when 30 % is made. Needs Stop to Cost. 0 = off">Then Trail by %</label><input type="number" id="mscTrail" value="20" min="0" max="95" step="1"></div>
+                <div class="form-group"><label for="mscMaxLoss" title="Not in the video. The stop is never further than this many option points, whatever Stop % says: 50 points is about ₹3,350 a lot with brokerage. 0 = off">Max Loss (points)</label><input type="number" id="mscMaxLoss" value="50" min="0" max="2000" step="5"></div>
+                <div class="form-group"><label for="mscGap" title="Not in the video. NIFTY must be at least this far from the SMA: 0.05 is about 12 points. 0 = off">Min Distance from SMA %</label><input type="number" id="mscGap" value="0.05" min="0" max="5" step="0.01"></div>
+                <div class="form-group"><label for="mscRange" title="Not in the video. NIFTY must already have moved this many times its average daily range of the last 10 sessions: 0.5 is half a usual day. 0 = off">Min Day Range (×)</label><input type="number" id="mscRange" value="0.5" min="0" max="5" step="0.1"></div>
+                <div class="form-group"><label for="mscCool" title="Not in the video. No new sale for this many minutes after a trade that made nothing. 0 = off">Wait After a Loss (min)</label><input type="number" id="mscCool" value="15" min="0" max="375" step="5"></div>
+                <div class="form-group"><label for="mscFrom">First Entry</label><input type="time" id="mscFrom" value="09:30" step="60"></div>
+                <div class="form-group"><label for="mscUntil">Last Entry</label><input type="time" id="mscUntil" value="15:00" step="60"></div>
+                <div class="form-group"><label for="mscSquare">Square-off</label><input type="time" id="mscSquare" value="15:24" step="60"></div>
+                <div class="form-group"><label for="mscSlip" title="Lost on the sale and again on the buy back, as a % of the option’s price. The video does not mention it">Slippage %</label><input type="number" id="mscSlip" value="0" min="0" max="10" step="0.1"></div>
+                <div class="form-group"><label for="mscCapital" title="Margin for one sold option: about ₹2 lakh in the video. Used for the yearly return only">Capital per Lot ₹</label><input type="number" id="mscCapital" value="200000" min="1000" max="10000000" step="1000"></div>
+                <div class="form-group"><label for="mscLots">Lots</label><input type="number" id="mscLots" value="1" min="1" max="27" step="1"></div>
+            </div>
             <!-- ⏱️ 10-Minute Range Breakout, Heikin-Ashi (2026-12-25): Backtest/range_break_ha_engine.py, POST /api/backtest/range-break-ha -->
             <div id="rangeBreakHaParamsRow" class="form-row" style="display:none">
                 <div class="form-group"><label for="hrbStocks" title="Which stocks are watched each day. Top movers: the F&amp;O stocks whose 09:15 price is furthest from yesterday’s close, up or down. My list: the names you type, every day.">Stocks</label><select id="hrbStocks"><option value="movers" selected>Top movers at 09:15</option><option value="list">My list</option></select></div>
@@ -3013,6 +3040,18 @@
                 </div>
                 <div class="opt-table-wrap">
                     <div id="hrbOptGrid"></div>
+                </div>
+            </div>
+            <div id="mscOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">⚡ 1-Min Scalping (Option Selling) Best Params</h4>
+                        <button id="mscRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
+                    </div>
+                    <small id="mscOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="mscOptGrid"></div>
                 </div>
             </div>
             <div id="ictOptimisePanel" style="display:none;">

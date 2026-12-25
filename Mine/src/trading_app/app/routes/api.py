@@ -11871,6 +11871,206 @@ def optimise_range_break_ha_api():
     return err or _hrb_start(q, _hrb_optimise, 'optimise')
 
 
+# ── ⚡ 1-Minute Option Selling Scalp (⛏️ Mine, 2026-12-25) ─────────────────────────────
+# NIFTY 1-minute: over the SMA 200 with RSI under 35 → sell a put, under it with RSI over 65 → sell a call (ADX over 15), 100 points in
+# the money; stop 10 %, target 40 %, stop to cost at 20 %. Rule: Backtest/one_min_scalp_engine.py (Darshan Rathod, Lemonn), prices
+# service/one_min_scalp_data.py. Polled on the 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>).
+_MSC_DEFAULT_START = '2023-01-01'
+_MSC_CAPITAL = 200000            # ₹ a lot, the video's figure for the margin of one sold option
+
+
+def _msc_request() -> Tuple[Optional[dict], Any]:
+    """The page's form, checked: ({start, end, params, lots, capital}, None) or (None, error reply)."""
+    from trading_app.Backtest.one_min_scalp_engine import DEFAULTS, EXPIRY_RULES, SIDES, TRIGGERS
+    data = request.get_json(silent=True) or {}
+    p = dict(DEFAULTS)
+
+    def num(k, lo, hi, default=None):
+        v = float(data[k]) if data.get(k) not in (None, '') else float(p[k] if default is None else default)
+        if not lo <= v <= hi:                   # NaN fails too
+            raise ValueError(f'{k} must be between {lo:g} and {hi:g}')
+        return v
+
+    def pick(k, choices):
+        v = data.get(k) or p[k]
+        if v not in choices:
+            raise ValueError(f'{k} must be one of {", ".join(choices)}')
+        return v
+
+    def at(k):
+        v = str(data.get(k) or p[k])[:5]
+        if not re.fullmatch(r'\d\d:[0-5]\d', v):
+            raise ValueError(f'{k} must be HH:MM')
+        return v
+    try:
+        start = str(data.get('start_date') or _MSC_DEFAULT_START)[:10]
+        end = str(data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+        first, last = (datetime.strptime(x, '%Y-%m-%d').date() for x in (start, end))
+        if first > last:
+            raise ValueError('From is after To')
+        p.update(sma_len=int(num('sma_len', 5, 1000)), rsi_len=int(num('rsi_len', 2, 100)), adx_len=int(num('adx_len', 2, 100)),
+                 rsi_hi=num('rsi_hi', 50, 99), rsi_lo=num('rsi_lo', 1, 50), adx_min=num('adx_min', 0, 90),
+                 side=pick('side', SIDES), trigger=pick('trigger', TRIGGERS), expiry_rule=pick('expiry_rule', EXPIRY_RULES),
+                 itm_pts=int(num('itm_pts', -500, 500)), sl_pct=num('sl_pct', 0, 300), target_pct=num('target_pct', 0, 95),
+                 lock_pct=num('lock_pct', 0, 95), slippage_pct=num('slippage_pct', 0, 10),
+                 trail_pct=num('trail_pct', 0, 95), max_loss_pts=num('max_loss_pts', 0, 2000), min_gap_pct=num('min_gap_pct', 0, 5),
+                 min_range=num('min_range', 0, 5), cooldown=int(num('cooldown', 0, 375)),
+                 entry_from=at('entry_from'), entry_until=at('entry_until'), square_off=at('square_off'))
+        if p['itm_pts'] % 50:
+            raise ValueError('itm_pts must be a multiple of 50')
+        if not '09:16' <= p['entry_from'] <= p['entry_until'] < p['square_off'] <= '15:29':
+            raise ValueError('First entry must be 09:16 or later, then last entry, then the square-off, which ends by 15:29')
+        lots = int(data.get('lots') or 1)
+        if not 1 <= lots <= 27:
+            raise ValueError('lots must be between 1 and 27')
+        capital = num('capital_per_lot', 1000, 10000000, _MSC_CAPITAL)
+    except (ValueError, TypeError) as e:
+        return None, (jsonify({'success': False, 'error': str(e)}), 400)
+    return {'start': first, 'end': last, 'params': p, 'lots': lots, 'capital': capital}, None
+
+
+def _msc_start(q: dict, work, what: str) -> EndpointResponse:
+    """Run `work(q, task)` in the background and answer with the task to poll."""
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0, 'unit': 'days read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        try:
+            task['payload'] = work(q, task)
+            task['status'] = 'complete'
+        except Exception as e:
+            logger.error(f'[1MinScalp] {what} failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+    threading.Thread(target=_run, name=f'msc-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+def _msc_prog(task: dict, unit: str):
+    def f(done, total):
+        task['progress'] = {'done': done, 'total': total, 'unit': unit}
+    return f
+
+
+def _msc_note(info: dict) -> List[str]:
+    if not info['missing_data']:
+        return []
+    why = (' Log in to ICICI and run it again.' if info['cache_only'] else
+           " ICICI's request limit for one run is used up; run it again to read more." if info['requests'] >= info['budget'] else
+           ' Run it again to retry them.')
+    return [f"{info['missing_data']} of {info['sessions']} days are not in this result: their option prices are not saved yet.{why}"]
+
+
+def _msc_book(trades: list, lots: int) -> list:
+    """Size the trades and take their costs."""
+    from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+    from trading_app.service.cpr_option_service import lot_size
+    lot, brok = int(lot_size('NIFTY')), brokerage_for(lots)
+    qty = lot * lots
+    for t in trades:
+        t.update(lot_size=lot, lots=lots, qty=qty, brokerage=brok, gross_pnl_rupees=round(t['pnl'] * qty, 2),
+                 sl_risk_rupees=round(t['entry_premium'] * qty, 2))
+        t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
+        t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
+    return trades
+
+
+def _msc_run(q: dict, task: dict) -> dict:
+    from trading_app.Backtest import index_contrib_engine as ice, one_min_scalp_engine as ose
+    from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+    from trading_app.service import one_min_scalp_data as osd
+    p, lots = q['params'], q['lots']
+    trades, info = osd.run(q['start'], q['end'], p, progress=_msc_prog(task, 'days read'))
+    kept, ev = _ebf.split(_msc_book(trades, lots))
+    n = len(kept)
+    st = ose.figures([t['pnl_rupees'] for t in kept], [t['exit_reason'] for t in kept], [t['entry_time'][:10] for t in kept], '')
+    gross = ice.stats([t['gross_pnl_rupees'] for t in kept])
+    notes = _msc_note(info)
+    if info['no_price']:
+        notes.append(f"{info['no_price']} signal(s) passed over: the option had no trade in those minutes.")
+    capital = q['capital'] * lots
+    years = max((q['end'] - max(q['start'], osd.SINCE)).days / 365.25, 1 / 12)
+    summary = summarize_trades(kept)
+    summary.update({
+        'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'], 'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
+        'avg_win_rupees': st['avg_win'], 'avg_loss_rupees': st['avg_loss'], 'profit_factor_rupees': st['pf'], 'max_drawdown_rupees': -st['dd'],
+        'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'], 'score': st['score'], 'years': st['years'],
+        'targets': st['targets'], 'stops': st['stops'], 'at_cost': st['at_cost'], 'trailed': st['trailed'], 'time_exits': st['time_exits'],
+        'capital_per_trade': capital, 'capital_needed': round(capital + st['dd'], 2),
+        'cagr_pct': round(st['net'] / years / capital * 100, 1),            # a plain yearly return: the size never grows
+        'total_brokerage': round(sum(t['brokerage'] for t in kept), 2), 'pnl_basis': 'stock_option', 'lots': lots,
+        'avg_minutes_held': round(sum(t['minutes_held'] for t in kept) / n, 1) if n else 0.0, 'avg_days_held': 0.0,
+        'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0, 'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0,
+        'symbols_no_data': 0, 'symbols_failed': 0, 'multi_symbol': True, 'sessions': info['sessions'], 'sessions_loaded': info['loaded'],
+        'icici_requests': info['requests'], **p, 'warning': ' '.join(notes) or None,
+    })
+    logger.info('[1MinScalp] %s..%s: %d trades, %d of %d days, %d requests', q['start'], q['end'], n, info['loaded'], info['sessions'], info['requests'])
+    return {'trades': kept, 'summary': summary, **_ebf.payload(ev, q['start'].isoformat(), None, lots, native=True)}
+
+
+def _msc_optimise(q: dict, task: dict) -> dict:
+    from trading_app.Backtest import one_min_scalp_engine as ose
+    from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+    from trading_app.service import one_min_scalp_data as osd
+    from trading_app.service.cpr_option_service import lot_size
+    p, lots = q['params'], q['lots']
+    days, reader, info = osd.prepare_sweep(q['start'], q['end'], p, progress=_msc_prog(task, 'days read'))
+    event = lambda ts: _ebf.event_for(ts) is not None                        # RBI days, as BACKTEST
+    # ★ = the page's own settings on the board's days, through BACKTEST's own walk
+    mine = _ebf.split(_msc_book([t for d in days for t in ose.run_day(d, p, reader)[0]], lots))[0]
+    half = days[len(days) // 2].day.isoformat() if days else ''
+    star = {**{k: p[k] for k in ose.SWEPT}, 'star': True, 'same': 1,
+            **ose.figures([t['pnl_rupees'] for t in mine], [t['exit_reason'] for t in mine], [t['entry_time'][:10] for t in mine], half)}
+    res = ose.sweep(days, p, reader, lots * int(lot_size('NIFTY')), brokerage_for(lots), skip=event, progress=_msc_prog(task, 'days walked'))
+    capital = q['capital'] * lots
+    years = max(((days[-1].day - days[0].day).days + 1) / 365.25 * len(days) / max(1, info['spanned']), 1 / 12) if days else 1.0
+    for r in res['rows'] + [star]:
+        r['cap_peak'] = capital
+        r['year_return'] = round(r['net'] / years / (capital + r['dd']) * 100, 1)
+    logger.info('[1MinScalp] optimise %s..%s: %d settings, %d rows, %d of %d days, %d requests', q['start'], q['end'], res['combos'],
+                len(res['rows']), info['loaded'], info['sessions'], info['requests'])
+    return {'rows': res['rows'], 'star': star, 'combos': res['combos'], 'meta': {
+        'start': q['start'].isoformat(), 'end': q['end'].isoformat(), 'lots': lots, 'sessions': info['sessions'], 'loaded': info['loaded'],
+        'first_read': info['first_read'], 'half': half, 'min_trades': res['min_trades'], 'distinct': res['distinct'], 'profitable': res['profitable'],
+        'slippage_pct': p['slippage_pct'], 'notes': _msc_note(info)}}
+
+
+@api_bp.route('/backtest/one-min-scalp', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_one_min_scalp_backtest_api():
+    """Start a 1-Minute Option Selling Scalp backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    Body: start_date, end_date; sma_len (200), rsi_len (14), rsi_hi / rsi_lo (65 / 35), adx_len (14), adx_min (15); side 'both' | 'pe' |
+    'ce' (the option sold); trigger 'level' | 'cross'; itm_pts (100, 0 = ATM, under 0 = out of the money); expiry_rule 'video' | 'weekday' |
+    'current' | 'next'; sl_pct (10), target_pct (40), lock_pct (20: stop to cost), each 0 = off; entry_from ('09:30'), entry_until
+    ('15:00'), square_off ('15:24'); slippage_pct (0, on each side); lots (1); capital_per_lot (200000). Not the video's, 0 = off:
+    trail_pct, max_loss_pts, min_gap_pct, min_range, cooldown (one_min_scalp_engine's docstring; the page sends its PAGE_FILTERS)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _msc_request()
+    return err or _msc_start(q, _msc_run, 'run')
+
+
+@api_bp.route('/backtest/one-min-scalp/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_one_min_scalp_api():
+    """⚡ Find Best Params for the 1-Minute Option Selling Scalp; body and polling as the backtest.
+
+    one_min_scalp_engine.SWEEP_GRID (RSI level, ADX, side, trigger, stop, target, stop to cost and the five filters) is walked; the lengths, strike, expiry
+    rule, times and slippage are the page's. All rows are read on the same days, those with every option saved. On those days a row
+    equals BACKTEST of its settings."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _msc_request()
+    return err or _msc_start(q, _msc_optimise, 'optimise')
+
+
 # ── NIFTY monthly ATM Straddle backtest (the page's ⚖️ ATM Straddle) ────────
 # Last Friday of the month at 15:15, sell the ATM CE + PE of NEXT month's
 # expiry; a position trade, out together only at +5 % / −5 % of the premium

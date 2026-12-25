@@ -889,7 +889,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
-        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow', 'bmOptimisePanel', 'rangeBreakHaParamsRow', 'hrbOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow', 'bmOptimisePanel', 'rangeBreakHaParamsRow', 'hrbOptimisePanel', 'oneMinScalpParamsRow', 'mscOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -965,7 +965,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'range_break_ha' || val === 'rsi_vwap' || val === 'btst_momentum' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'range_break_ha' || val === 'rsi_vwap' || val === 'btst_momentum' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'one_min_scalp' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1305,6 +1305,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2025-01-01';
+        } else if (val === 'one_min_scalp') {
+            // NIFTY and its weekly options, 1-minute candles: fixed by the rule, so no Symbol / Timeframe box. From: the video's first year.
+            const row = document.getElementById('oneMinScalpParamsRow');
+            if (row) row.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2023-01-01';
         } else if (val === 'index_contrib') {
             // NIFTY's 50 stocks, read off the Fyers 1-minute store; the rule picks the stocks, so no Symbol / Timeframe box.
             if (ictParamsRow) ictParamsRow.style.display = 'grid';
@@ -1468,7 +1475,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar', 'range_break_ha'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar', 'range_break_ha', 'one_min_scalp'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1935,6 +1942,19 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Option', 'Everything is read on the stock\'s own chart. The order is its ATM call for a buy and ATM put for a sell, at the prices of those minutes. Trades with no option price are left out and counted.'],
             ['Not in the video', 'How to rank the gainers and losers, the last entry time and the square-off time. Booking half at 1R is mentioned there but not built here, nor are the extra filters of the paid course.'],
             ['Costs', '₹ = option points × lot × lots, less brokerage. With "Price on Options" off: stock points × lot, less futures charges. No slippage in either.']] },
+        one_min_scalp: { sub: 'Sell a NIFTY weekly option when a 1-minute dip or bounce runs against the trend (Darshan Rathod, Lemonn)', steps: [
+            ['Idea', 'NIFTY is above its 200-minute average but has just dipped hard: the dip usually ends, so a put is sold. Below the average after a sharp bounce, a call is sold. The option also loses value with time, which helps the seller.'],
+            ['Sell a put', 'On NIFTY\'s 1-minute chart, one candle closes with the price above SMA 200, RSI 14 under 35 and ADX over 15.'],
+            ['Sell a call', 'The mirror: price below SMA 200, RSI over 65, ADX over 15.'],
+            ['Strike', '100 points in the money from the nearest 50: the call 100 below, the put 100 above. One option, no hedge.'],
+            ['Expiry', 'Puts sold on Friday, Monday or Tuesday and calls sold on Monday or Tuesday use next week\'s expiry; other days use this week\'s. Those days fit a Tuesday expiry. Before September 2025, when NIFTY expired on Thursday, the same number of days before expiry is used.'],
+            ['Stop loss', '10 % above the price sold at (sold at ₹100 → ₹110). Once the option has fallen 20 % (₹80), the stop moves to the price sold at.'],
+            ['Target', '40 % below the price sold at (₹60). RSI reaching the other side is not an exit.'],
+            ['Time', 'First trade at 09:30, none after 15:00, everything closed at 15:24.'],
+            ['Extra filters', 'Five boxes are not from the video. They are on when the page opens; 0 turns one off. Then Trail by: after the stop is at cost it follows the option down, so part of a bigger gain is kept. Max Loss: the stop is never more than 50 points away. Min Distance from SMA: NIFTY must be clearly on one side of the average. Min Day Range: NIFTY must already have moved half of a usual day. Wait After a Loss: 15 minutes without a new sale.'],
+            ['Not in the video', 'One position at a time. After an exit the next candle that still qualifies sells again; the Sell Again box can ask for a new RSI cross instead. The option is sold at the open of the minute after the signal. A minute that touches both stop and target counts as the stop.'],
+            ['Risk', 'A sold option can lose more than the stop says when price jumps past it: the fill is then the next price traded.'],
+            ['Costs', '₹ = option points × lot × lots, less brokerage. Slippage is 0 unless you set it, and with this many small trades it matters a lot. Prices are ICICI\'s 1-minute candles; days not saved yet are left out and counted.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
             ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
             ['Side', 'At Decide at (09:20 = stockmojo\'s 9:20 reading, the 09:20 minute\'s close included, so decided at 09:21:00): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
@@ -2111,6 +2131,7 @@ document.addEventListener('DOMContentLoaded', function() {
         option_breakout: 'trades on the option’s own candles, not the index',
         atm_straddle: 'a two-leg monthly straddle, not a single chart',
         btst_momentum: 'trades on the option’s own prices, not the index',
+        one_min_scalp: 'sells the option and exits on the option’s own price, not the index',
         double_calendar: 'a four-leg monthly option position, not a single chart',
         call_ratio: 'a three-leg monthly option position, not a single chart',
         swing_momentum: 'a monthly stock portfolio, not a single chart',
@@ -2458,6 +2479,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (_strat === 'range_break_ha') {
             await runRangeBreakHa();
+            return;
+        }
+        if (_strat === 'one_min_scalp') {
+            await runOneMinScalp();
             return;
         }
         if (_strat === 'index_contrib') {
@@ -4750,6 +4775,125 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     document.getElementById('hrbRecalcOptBtn')?.addEventListener('click', () => runHrbOptimise());
 
+    // ── ⚡ 1-Minute Option Selling Scalp — BACKTEST + ⚡ Find Best Params (polled on the 3 SuperTrend status route) ──
+    function mscPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            sma_len: parseInt(v('mscSma', 200)), rsi_len: parseInt(v('mscRsi', 14)), rsi_lo: parseFloat(v('mscRsiLo', 35)),
+            rsi_hi: parseFloat(v('mscRsiHi', 65)), adx_len: 14, adx_min: parseFloat(v('mscAdx', 15)), side: v('mscSide', 'both'),
+            trigger: v('mscTrigger', 'level'), itm_pts: parseInt(v('mscItm', 100)), expiry_rule: v('mscExpiry', 'video'),
+            sl_pct: parseFloat(v('mscSl', 10)), target_pct: parseFloat(v('mscTarget', 40)), lock_pct: parseFloat(v('mscLock', 20)),
+            trail_pct: parseFloat(v('mscTrail', 0)), max_loss_pts: parseFloat(v('mscMaxLoss', 0)), min_gap_pct: parseFloat(v('mscGap', 0)),
+            min_range: parseFloat(v('mscRange', 0)), cooldown: parseInt(v('mscCool', 0)),
+            entry_from: v('mscFrom', '09:30'), entry_until: v('mscUntil', '15:00'), square_off: v('mscSquare', '15:24'),
+            slippage_pct: parseFloat(v('mscSlip', 0)), capital_per_lot: parseFloat(v('mscCapital', 200000)),
+            lots: Math.max(1, parseInt(v('mscLots', 1))),
+        };
+    }
+    let _mscRun = 0;
+    /** Start `url` and poll it to its answer; null when another run (or another strategy) has taken over. */
+    async function _mscTask(url, title) {
+        const myRun = ++_mscRun;
+        const stale = () => myRun !== _mscRun || strategySelect?.value !== 'one_min_scalp';
+        _showOptLoader(title, 'Starting…');
+        try {
+            let data = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mscPayload()) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || `${title} failed`);
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (stale()) { if (myRun === _mscRun) _hideOptLoader(); return null; }
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader(title, `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            if (stale()) { if (myRun === _mscRun) _hideOptLoader(); return null; }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || `${title} failed`);
+            return data;
+        } catch (err) {
+            if (myRun !== _mscRun) return null;
+            _hideOptLoader();
+            console.error(`${title}:`, err);
+            window.showNotification(err.message || `${title} failed`, 'error');
+            return null;
+        }
+    }
+    async function runOneMinScalp() {
+        resultsArea.style.display = 'none';
+        ['btTradesSection', 'periodBreakdownSection'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        const data = await _mscTask('/api/backtest/one-min-scalp', 'Running 1-Min Scalping');
+        if (!data) {
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph && strategySelect?.value === 'one_min_scalp') ph.style.display = '';
+            return;
+        }
+        if (data.summary?.warning) window.showNotification(data.summary.warning, 'info');
+        displayResults(data);
+    }
+    async function runMscOptimise() {
+        const data = await _mscTask('/api/backtest/one-min-scalp/optimise', '1-Min Scalping: Find Best Params');
+        if (!data) return;
+        renderMscBoard(data);
+        const panel = document.getElementById('mscOptimisePanel');
+        if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    function applyMscRow(r) {
+        const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); };
+        set('mscRsiHi', r.rsi_hi); set('mscRsiLo', r.rsi_lo); set('mscAdx', r.adx_min); set('mscSide', r.side); set('mscTrigger', r.trigger);
+        set('mscSl', r.sl_pct); set('mscTarget', r.target_pct); set('mscLock', r.lock_pct);
+        set('mscTrail', r.trail_pct); set('mscMaxLoss', r.max_loss_pts); set('mscGap', r.min_gap_pct); set('mscRange', r.min_range); set('mscCool', r.cooldown);
+        window.showNotification('Settings filled. Press BACKTEST to see its trades.', 'success');
+        document.getElementById('oneMinScalpParamsRow')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function renderMscBoard(data) {
+        const m = data.meta || {};
+        const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
+        const meta = document.getElementById('mscOptMeta');
+        if (meta) meta.textContent = `${m.start} → ${m.end} · ${m.loaded} of ${m.sessions} days, the same for every row · ${(data.combos || 0).toLocaleString('en-IN')} settings tried, `
+            + `${(m.profitable || 0).toLocaleString('en-IN')} of ${(m.distinct || 0).toLocaleString('en-IN')} different ones made money · at least ${m.min_trades} trades · ${m.lots} lot · `
+            + (m.slippage_pct ? `slippage ${m.slippage_pct} % each side` : 'no slippage') + (m.notes?.length ? ' · ⚠ ' + m.notes.join(' ') : '')
+            + ' · chosen on these same dates, so expect less on new ones';
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const off = v => v ? `${v} %` : 'Off';
+        const cols = [
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate msc-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The page\'s own settings' : r.same > 1 ? `${r.same} settings book these same trades` : '' },
+            { key: 'side', label: 'Sell', sortable: true, format: v => ({ both: 'Both', pe: 'PE', ce: 'CE' }[v] || v) },
+            { key: 'rsi_hi', label: 'RSI', sortable: true, format: (v, r) => `${r.rsi_lo} / ${v}` },
+            { key: 'adx_min', label: 'ADX', sortable: true, format: v => v ? `> ${v}` : 'Any' },
+            { key: 'trigger', label: 'Again', sortable: true, format: v => v === 'cross' ? 'New cross' : 'At once' },
+            { key: 'sl_pct', label: 'Stop', sortable: true, format: off },
+            { key: 'target_pct', label: 'Target', sortable: true, format: off },
+            { key: 'lock_pct', label: 'To cost at', sortable: true, format: off },
+            { key: 'trail_pct', label: 'Trail', sortable: true, format: off, thTitle: 'After the stop is at cost, it follows the lowest price' },
+            { key: 'max_loss_pts', label: 'Max loss', sortable: true, format: v => v ? `${v} pts` : 'Off', thTitle: 'The stop is never further than this' },
+            { key: 'min_gap_pct', label: 'From SMA', sortable: true, format: v => v ? `> ${v} %` : 'Any', thTitle: 'How far NIFTY must be from the SMA' },
+            { key: 'min_range', label: 'Day range', sortable: true, format: v => v ? `> ${v} ×` : 'Any', thTitle: 'How much NIFTY must have moved, against its usual day' },
+            { key: 'cooldown', label: 'Wait', sortable: true, format: v => v ? `${v} min` : 'Off', thTitle: 'After a trade that made nothing' },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            _capGridCol(rows, r => r.dd, '. Margin: the Capital per Lot box'),
+            { key: 'year_return', label: 'Return a year', align: 'right', sortable: true, format: v => v == null ? '—' : `${v} %`, tone: DataGrid.sign, thTitle: 'Net ₹ a year ÷ Capital ₹, on the days read' },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true },
+            { key: 'avg', label: 'Avg ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'After brokerage. Slippage of 1 point costs ₹65 a lot' },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'targets', label: 'Target / Stop / At cost / Trailed / Time', render: (_, r) => `${r.targets} / ${r.stops} / ${r.at_cost} / ${r.trailed} / ${r.time_exits}` },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: `Before ${m.half}` },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: `From ${m.half}` },
+        ];
+        const grid = document.getElementById('mscOptGrid');
+        DataGrid.mountSortable(grid, { columns: cols, rows, empty: `No setting reached ${m.min_trades} trades`, rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => { const b = e.target.closest('.msc-use'); if (b) applyMscRow(rows[+b.dataset.i]); };
+    }
+    document.getElementById('mscRecalcOptBtn')?.addEventListener('click', () => runMscOptimise());
+
     // ── 🧮 Index Contribution ⚡ Find Best Params ──
     // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
     // the leaders on the stock options and ranks on that (Score = net ÷ max DD × win % ÷ 50). USE fills the boxes.
@@ -5545,7 +5689,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'range_break_ha' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'btst_momentum' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'range_break_ha' || strategySelect.value === 'one_min_scalp' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'btst_momentum' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -5771,6 +5915,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
                     + ` · capital ≈ ₹${Math.round(summary.capital_needed || 0).toLocaleString('en-IN')} (premium open at once + max drawdown)`
                     + (summary.filtered ? ` · ${summary.filtered} buys skipped by the filters` : '');
+                if (strategySelect.value === 'one_min_scalp') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')}`
+                    + ` · ${summary.targets || 0} target / ${summary.stops || 0} stopped / ${summary.at_cost || 0} out at cost / ${summary.trailed || 0} trailed out / ${summary.time_exits || 0} at ${summary.square_off}`
+                    + ` · ${summary.avg_minutes_held || 0} min a trade · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
+                    + (summary.slippage_pct ? ` · slippage ${summary.slippage_pct} % each side` : ' · no slippage')
+                    + ` · by year: ${Object.entries(summary.years || {}).map(([y, v]) => `${y} ${v < 0 ? '−' : ''}₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`).join(', ') || '—'}`;
                 netSubEl.textContent = sub;
             }
 
@@ -5781,7 +5930,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 cagrEl.textContent = cagr != null ? (cagr >= 0 ? '+' : '') + cagr.toFixed(1) + '%' : '—';
                 cagrEl.className   = 'stat-card__val ' + (cagr != null && cagr >= 0 ? 'stat-val-green' : 'stat-val-red');
             }
-            if (cagrSubEl) cagrSubEl.textContent = 'annualized, on capital-per-trade';
+            if (cagrSubEl) cagrSubEl.textContent = strategySelect.value === 'one_min_scalp'
+                ? `a year on ₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')}, not compounded` : 'annualized, on capital-per-trade';
         } else {
             if (rtpRow) rtpRow.style.display = 'none';
         }
@@ -6303,6 +6453,20 @@ document.addEventListener('DOMContentLoaded', function() {
           format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}` },
     ];
 
+    // ⚡ 1-Minute Option Selling Scalp: the option is SOLD first, so the entry is the price received
+    const MSC_OPTION_COLS = [
+        ...ICT_OPTION_COLS.slice(2, 5),
+        { ...ICT_OPTION_COLS[5], label: 'Sold at ₹',
+          title: (_, t) => `Signal candle ${t.signal_candle}: NIFTY ${t.entry_price}, SMA ${t.sma}, RSI ${t.rsi}, ADX ${t.adx} · stop ${t.sl_price ?? 'none'} · target ${t.target_price ?? 'none'}` },
+        ICT_OPTION_COLS[6],
+        { ...ICT_OPTION_COLS[7], label: 'Bought back ₹' },
+        ...ICT_OPTION_COLS.slice(8, 11),
+        { ...ICT_OPTION_COLS[11], label: 'Premium Received (₹)' },
+        ...ICT_OPTION_COLS.slice(12, -1),
+        { label: 'NIFTY entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
+          format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}` },
+    ];
+
     // Weekly CPR Breakout booked on the stock's option: the Entry/Exit Price
     // columns stay the STOCK's (the signal), these show the contract bought
     // and its premiums, and the stock's own move beside the option P&L.
@@ -6594,6 +6758,9 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'range_break_ha') {
             columns = HRB_OPTION_COLS;
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
+                   && strategySelect && strategySelect.value === 'one_min_scalp') {
+            columns = MSC_OPTION_COLS;
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'rsi_vwap') {
             columns = RV_OPTION_COLS;
@@ -7455,6 +7622,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'index_contrib') runIctOptimise();
         else if (strat === 'range_break_ha') runHrbOptimise();
+        else if (strat === 'one_min_scalp') runMscOptimise();
         else if (strat === 'rsi_vwap') runRvOptimise();
         else if (strat === 'btst_momentum') runBmOptimise();
         else if (strat === 'cpr_stack') runCsOptimise();
