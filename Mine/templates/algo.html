@@ -188,7 +188,7 @@
 <script src="{{ url_for('static', filename='js/algo_straddle.js') }}?v={{ sv('js/algo_straddle.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_stock_option.js') }}?v={{ sv('js/algo_stock_option.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_overnight.js') }}?v={{ sv('js/algo_overnight.js') }}"></script>
-<script>window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }}; window.SO_SETS = {{ (so_sets or [])|tojson }};</script>
+<script>window.INDEX_LOTS = {{ (index_lots or {})|tojson }}; window.MINE_TABS = {{ mine_tabs|tojson }}; window.PF_SETS = {{ (pf_sets or [])|tojson }}; window.SO_SETS = {{ (so_sets or [])|tojson }};</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
 <script src="{{ url_for('static', filename='js/strategy_brokers.js') }}?v={{ sv('js/strategy_brokers.js') }}"></script>
 <!-- 🧪 Backtest on a live strategy's header: the Backtest page's Combined popup, opened here on that strategy -->

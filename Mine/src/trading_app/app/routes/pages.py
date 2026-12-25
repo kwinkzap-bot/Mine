@@ -135,7 +135,9 @@ def dashboard():
 def backtest():
     """Backtest Strategy page."""
     from trading_app.service import overnight_momentum_set as oms
-    return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows(), bm_live={'name': oms.NAME, 'since': oms.SINCE, 'rows': oms.ROWS})
+    from trading_app.service.fno_contracts import index_lots
+    return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows(), bm_live={'name': oms.NAME, 'since': oms.SINCE, 'rows': oms.ROWS},
+                           index_lots=index_lots())
 
 
 def _mine_live_tabs():
@@ -328,7 +330,8 @@ def algo():
     except Exception as e:
         current_app.logger.error(f'[algo] Stock Option sets unreadable: {e}')
         so_sets = []
-    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets, so_sets=so_sets)
+    from trading_app.service.fno_contracts import index_lots
+    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets, so_sets=so_sets, index_lots=index_lots())
 
 
 @pages_bp.route('/trading')

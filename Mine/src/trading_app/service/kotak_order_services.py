@@ -955,12 +955,13 @@ class KotakOrderService:
         # Ultimate fallback if Kite fails - set quantity if not already set
         if not quantity:
             logging.warning(f"[KotakOrderService] Using fallback hardcoded lot size for {symbol}")
+            from trading_app.service.fno_contracts import index_lots
             symbol_upper = symbol.upper()
             if symbol_upper == 'NIFTY': quantity = 65
             elif symbol_upper == 'BANKNIFTY': quantity = 15
             elif symbol_upper == 'FINNIFTY': quantity = 40
             elif symbol_upper == 'MIDCPNIFTY': quantity = 50
-            elif symbol_upper == 'SENSEX': quantity = 20
+            elif symbol_upper == 'SENSEX': quantity = index_lots()['SENSEX']
             elif symbol_upper == 'BANKEX': quantity = 15
             else: quantity = 1
             resolved_quantity = quantity

@@ -64,6 +64,12 @@ def _block_outbound_side_effects(monkeypatch):
         eb._cache.update(mtime=None, events=[])
     except Exception:
         pass
+    # Index lots come from today's real contract list (service/fno_contracts.py); a test's must not change with the month.
+    try:
+        from trading_app.service import fno_contracts as _fc
+        monkeypatch.setattr(_fc, "index_lots", lambda today=None: {"NIFTY": 65, "BANKNIFTY": 30, "FINNIFTY": 60, "MIDCPNIFTY": 120, "SENSEX": 20})
+    except Exception:
+        pass
     # Option sessions shared between a backtest's threads: one test's fake candles must not answer the next one's.
     try:
         from trading_app.service import cpr_option_service as _cos

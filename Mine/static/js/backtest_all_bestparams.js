@@ -39,7 +39,7 @@
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
     const SYMBOLS = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
-    const LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+    const LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20, ...globalThis.INDEX_LOTS };
     const PREMIUM = { NIFTY: 250, BANKNIFTY: 500, SENSEX: 500 };
     const TF = { minute: '1m', '2minute': '2m', '3minute': '3m', '5minute': '5m', '15minute': '15m', '30minute': '30m', '60minute': '1h', day: '1d' };
     const tfLabel = (tf) => TF[tf] || tf;

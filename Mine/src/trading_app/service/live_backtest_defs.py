@@ -9,9 +9,8 @@ Nothing here runs a backtest, reads a broker or touches a thread.
 """
 from typing import Any, Dict, List
 
-from trading_app.service import simple_trader_live_engine as sim
+from trading_app.service import fno_contracts, simple_trader_live_engine as sim
 
-LOT = {'NIFTY': 65, 'BANKNIFTY': 30, 'SENSEX': 20}
 # Breeze serves no SENSEX option candles before this (the /backtest popups' minStart): older signals cannot be priced.
 SENSEX_FROM = '2023-10-24'
 # Simple Trader 1-7 → its route, by Spec.strategy (a portfolio copy keeps its original's).
@@ -70,7 +69,7 @@ def spec_def(sp, s: Dict[str, Any]) -> Dict[str, Any]:
     fam = sim.family(sp)
     window = {'entry_start': sp.entry_start, 'entry_end': sp.fixed.get('entry_end', '15:14'), 'exit_cutoff': sp.fixed.get('exit_cutoff', '15:14')}
     notes: List[str] = []
-    lot = LOT[sp.symbol]
+    lot = fno_contracts.index_lots()[sp.symbol]
     params = {k: s.get(k, v) for k, v in sp.params.items()}
     body: Dict[str, Any] = {
         'premium': s['premium'], 'price_options': True, 'direction': s['direction'], 'max_trades_per_day': s['max_trades'],
@@ -116,7 +115,7 @@ def straddle_def(s: Dict[str, Any]) -> Dict[str, Any]:
     wings = f", wings {_fmt(s['wings'])}" if s['wings'] else ''
     size = f"1 lot per ₹{s['per_lot']:,.0f} of the balance" if s['compounding'] else f"{s['lots']} lot{'s' if s['lots'] > 1 else ''}"
     return {'id': 'straddle', 'n': 0, 'name': 'NIFTY ATM Straddle', 'group': 'ATM Straddle', 'ep': 'option-selling',
-            'status_ep': 'option-selling/status', 'symbol': 'NIFTY', 'interval': '5minute', 'lot': LOT['NIFTY'], 'side': 'CE+PE',
+            'status_ep': 'option-selling/status', 'symbol': 'NIFTY', 'interval': '5minute', 'lot': fno_contracts.index_lots()['NIFTY'], 'side': 'CE+PE',
             'min_start': None,
             'body': {**{k: s[k] for k in keys}, 'capital_per_lot': s['per_lot'], 'exit_check': '1m', 'open_settle_secs': 60},
             'about': f"Sells the ATM CE + PE, {s['cadence']}, {str(s['entry_day']).replace('_', ' ')} {s['entry_time']}: target "
@@ -128,7 +127,7 @@ def overnight_def(r: Dict[str, Any]) -> Dict[str, Any]:
     """One 🌙 Overnight Momentum row → the /backtest/btst-momentum request."""
     p = r['params']
     return {'id': f"ovn-{r['id'].lower()}", 'n': r['n'], 'name': f"{r['symbol']} overnight", 'group': 'Overnight', 'ep': 'btst-momentum',
-            'status_ep': 'triple-supertrend/status', 'symbol': r['symbol'], 'interval': '5minute', 'lot': LOT[r['symbol']], 'side': 'CE+PE',
+            'status_ep': 'triple-supertrend/status', 'symbol': r['symbol'], 'interval': '5minute', 'lot': fno_contracts.index_lots()[r['symbol']], 'side': 'CE+PE',
             'min_start': '2024-05-27' if r['symbol'] == 'SENSEX' else None, 'body': {**p, 'slippage_pct': 0.5, 'lots': 1},
             'about': f"Weekly CE and PE near ₹{p['premium_min']:g}-{p['premium_max']:g} at {p['mark_at']}, bought when up {p['rise_pct']:g} % before {p['buy_until']}, "
                      f"stop {p['sl_pct']:g} %, sold {p['sell_at']} next session or 15:25 the same day if up {p['book_pct']:g} %", 'notes': []}

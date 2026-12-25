@@ -3099,54 +3099,10 @@ def get_candlestick_filter_results() -> EndpointResponse:
 
 
 def _fno_lot_sizes():
-    """{symbol: lot_size} for every F&O name in the cached NFO instrument
-    dump, plus the indices that dump never carries.
-
-    For each name the lot size comes from its NEAREST expiry >= today (lot
-    sizes get periodically revised by the exchange — older/expired contracts
-    still sitting in the cache can carry a stale value, so a straight "any
-    entry" pick is unreliable). Falls back to the latest available expiry if
-    every cached contract for that name has already expired.
-
-    Raises FileNotFoundError when the cache hasn't been built yet (the
-    caller decides whether that's fatal or just means "no ₹ sizing").
-    """
-    import json
-    import os
-    from datetime import date as _date
-
-    cache_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cache', 'nfo_instruments.json')
-    if not os.path.exists(cache_path):
-        raise FileNotFoundError('NFO instruments cache not found. Please login to refresh.')
-
-    with open(cache_path, 'r') as f:
-        instruments = json.load(f)
-
-    today_str = _date.today().isoformat()
-    by_name = {}   # name -> list of (expiry_str, lot_size)
-    for inst in instruments:
-        if inst.get('instrument_type') != 'FUT':
-            continue
-        name = inst.get('name')
-        expiry = inst.get('expiry')
-        lot_size = inst.get('lot_size')
-        if not name or not lot_size:
-            continue
-        by_name.setdefault(name, []).append((expiry or '', lot_size))
-
-    lot_sizes = {}
-    for name, rows in by_name.items():
-        rows.sort(key=lambda r: r[0])
-        upcoming = [r for r in rows if r[0] >= today_str]
-        lot_sizes[name] = (upcoming[0] if upcoming else rows[-1])[1]
-
-    # Known index lot sizes not present in the NFO (equity F&O) cache —
-    # SENSEX trades on BSE/BFO, not NFO, so it never appears above.
-    for idx, fallback_lot in (('NIFTY', 65), ('BANKNIFTY', 30),
-                              ('FINNIFTY', 60), ('MIDCPNIFTY', 120),
-                              ('SENSEX', 20)):
-        lot_sizes.setdefault(idx, fallback_lot)
-    return lot_sizes
+    """{symbol: lot} of every F&O stock and index in today's contract list (`service/fno_contracts`). Raises
+    FileNotFoundError without one (the caller decides whether that's fatal or just means "no ₹ sizing")."""
+    from trading_app.service import fno_contracts
+    return fno_contracts.lot_sizes()
 
 
 @api_bp.route('/backtest/symbols', methods=['GET'], strict_slashes=False)
@@ -3221,22 +3177,9 @@ def run_apex_reversal_backtest():
         from trading_app.service.kite_order_services import KiteService
         kite_service = KiteService(kite_instance=current_kite)
         
-        # We need the instrument token for the index or the FUT
-        # For simplicity, we'll try to find the token in the cache
-        import json
-        import os
-        cache_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cache', 'nfo_instruments.json')
-        
-        instrument_token = None
-        if os.path.exists(cache_path):
-            with open(cache_path, 'r') as f:
-                instruments = json.load(f)
-                for inst in instruments:
-                    if inst.get('name') == symbol and inst.get('instrument_type') == 'FUT':
-                        # Prefer the near month future for price data, or we could use the index token
-                        # Actually, index data is better for Apex Reversal logic if it's an index.
-                        instrument_token = inst.get('instrument_token')
-                        break
+        # The near-month future: a numeric Kite token
+        from trading_app.service.fno_contracts import near_future_token
+        instrument_token = near_future_token(symbol)
         
         if not instrument_token:
             # Fallback to index tokens if it's a major index
@@ -3259,9 +3202,7 @@ def run_apex_reversal_backtest():
             instrument_token = index_tokens.get(symbol)
             
         # Fyers and ICICI are both addressed by symbol string; only Kite takes
-        # the numeric token picked above. The NFO cache it comes from also goes
-        # stale — it was still handing out a June future in September — so the
-        # symbol below replaces it outright rather than filling in for it.
+        # the numeric token picked above, so the symbol below replaces it outright.
         if _speaks_symbols(current_kite):
             fyers_indices = {
                 'NIFTY': 'NSE:NIFTY50-INDEX',
@@ -3371,18 +3312,9 @@ def run_cpr_gap_backtest_api():
         if not current_kite:
             return jsonify({'success': False, 'error': 'Data provider initialization failed'}), 401
             
-        import json
-        import os
-        cache_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cache', 'nfo_instruments.json')
-        
-        instrument_token = None
-        if os.path.exists(cache_path):
-            with open(cache_path, 'r') as f:
-                instruments = json.load(f)
-                for inst in instruments:
-                    if inst.get('name') == symbol and inst.get('instrument_type') == 'FUT':
-                        instrument_token = inst.get('instrument_token')
-                        break
+        # The near-month future: a numeric Kite token
+        from trading_app.service.fno_contracts import near_future_token
+        instrument_token = near_future_token(symbol)
         
         if not instrument_token:
             index_tokens = {
@@ -11589,6 +11521,330 @@ def optimise_index_contrib_api():
 
 
 
+# ── ⏱️ 10-Minute Range Breakout, Heikin-Ashi (⛏️ Mine, 2026-12-25) ──────────────────────
+# First 10 minutes' range → a 5-minute Heikin-Ashi close outside it → a 1-minute one through that candle → entry just past it;
+# stop at the signal candle's other end, stepped up 1R at a time. Rule: Backtest/range_break_ha_engine.py (Raj Arora, Upsurge
+# Club). Stored Fyers minutes. Polled on the 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>).
+_HRB_DEFAULT_START = '2025-01-01'
+_HRB_INDICES = ('NIFTY', 'BANKNIFTY', 'SENSEX')
+_HRB_MIN_PRICED = 30             # a Find Best Params row is ranked on its options once this many of its trades have a price
+
+
+def _hrb_request() -> Tuple[Optional[dict], Any]:
+    """The page's form, checked: ({symbols, movers, start, end, params, lots, price_options}, None) or (None, error reply)."""
+    from trading_app.Backtest.range_break_ha_engine import DEFAULTS, RANGES, TRAILS
+    data = request.get_json(silent=True) or {}
+    p = dict(DEFAULTS)
+
+    def num(k, lo, hi):
+        v = float(data[k]) if data.get(k) not in (None, '') else p[k]
+        if not lo <= v <= hi:                   # NaN fails too
+            raise ValueError(f'{k} must be between {lo:g} and {hi:g}')
+        return v
+
+    def pick(k, choices):
+        v = data.get(k) if data.get(k) not in (None, '') else p[k]
+        if v not in choices:
+            raise ValueError(f'{k} must be one of {", ".join(str(c) for c in choices)}')
+        return v
+
+    def at(k):
+        v = str(data.get(k) or p[k])[:5]
+        if not re.fullmatch(r'\d\d:\d\d', v):
+            raise ValueError(f'{k} must be HH:MM')
+        return v
+    try:
+        start = str(data.get('start_date') or _HRB_DEFAULT_START)[:10]
+        end = str(data.get('end_date') or datetime.now().strftime('%Y-%m-%d'))[:10]
+        if datetime.strptime(start, '%Y-%m-%d') > datetime.strptime(end, '%Y-%m-%d'):
+            raise ValueError('From is after To')
+        p.update(range_min=pick('range_min', RANGES), candles=pick('candles', ('ha', 'normal')), confirm=pick('confirm', (True, False)),
+                 buffer_pct=num('buffer_pct', 0, 2), target_r=num('target_r', 0, 20), trail=pick('trail', TRAILS),
+                 max_risk_pct=num('max_risk_pct', 0, 20), direction=pick('direction', ('both', 'long', 'short')),
+                 top_n=int(num('top_n', 1, 20)), entry_until=at('entry_until'), square_off=at('square_off'))
+        if not '09:25' <= p['entry_until'] <= p['square_off'] <= '15:25':
+            raise ValueError('Last entry must be 09:25 or later and not after the square-off, which ends by 15:25')
+        lots = int(data.get('lots') or 1)
+        if not 1 <= lots <= 27:
+            raise ValueError('lots must be between 1 and 27')
+        listed = {s for s in _fno_lot_sizes() if s not in _INDEX_SYMBOLS_CS}
+        pick_stocks = str(data.get('stocks') or 'movers')
+        if pick_stocks not in ('movers', 'list'):
+            raise ValueError('stocks must be movers or list')
+        movers = pick_stocks == 'movers'
+        if movers:
+            symbols = sorted(listed)
+        else:
+            symbols = list(dict.fromkeys(s for s in re.split(r'[\s,;]+', str(data.get('symbols') or '').upper()) if s))
+            unknown = [s for s in symbols if s not in listed and s not in _HRB_INDICES]
+            if unknown:
+                raise ValueError(f"Not an F&O stock or NIFTY / BANKNIFTY / SENSEX: {', '.join(unknown[:8])}")
+            if not 1 <= len(symbols) <= 50:
+                raise ValueError('My list needs 1 to 50 names')
+            p['top_n'] = 0                      # every name in the list trades
+    except (ValueError, TypeError) as e:
+        return None, (jsonify({'success': False, 'error': str(e)}), 400)
+    except FileNotFoundError as e:
+        return None, (jsonify({'success': False, 'error': str(e)}), 404)
+    return {'symbols': symbols, 'movers': movers, 'start': start, 'end': end, 'params': p, 'lots': lots,
+            'price_options': data.get('price_options', True) is not False}, None
+
+
+def _hrb_prepare(q: dict, task: dict, max_n: int):
+    """Bring the stored minutes up to date (stocks as Index Contribution does; an index only outside market hours), then read them."""
+    from trading_app.Backtest import index_contrib_engine as ice, minute_candle_store as store, range_break_ha_engine as hre
+    notes = _ict_top_up(ice, [s for s in q['symbols'] if s not in _HRB_INDICES], q['end'], task)
+    own = [s for s in q['symbols'] if s in _HRB_INDICES]
+    if own and _sc_option_leg_cap() != _SC_OPTION_LEGS_MARKET:
+        fyers = get_fyers_adapter()
+        for s in own if fyers is not None else ():
+            last = ice.stored_through(s)
+            if last is None or last.strftime('%Y-%m-%d') < q['end']:
+                store.get_minute_history(fyers, _sp_instrument_token(fyers, s), s, last.strftime('%Y-%m-%d') if last is not None else q['start'],
+                                         q['end'], provider_tag='fyers', retain=False)
+
+    def _prog(done, total):
+        task['progress'] = {'done': done, 'total': total, 'unit': 'stocks read'}
+    prep = hre.prepare(q['symbols'], q['start'], q['end'], max_n, progress=_prog)
+    if prep.no_data:
+        notes.append(f"No stored minutes for {', '.join(prep.no_data[:10])}{' …' if len(prep.no_data) > 10 else ''}.")
+    # The option calendar runs past To: a trade near it is on a contract that expires after it.
+    after = (datetime.strptime(q['end'], '%Y-%m-%d') + timedelta(days=45)).strftime('%Y-%m-%d')
+    nifty = ice.read_store('NIFTY', q['start'], after)
+    days = {datetime.strptime(d, '%Y-%m-%d').date() for d in prep.sessions}
+    return prep, sorted(days | (set(nifty.index.date) if nifty is not None else set())), notes
+
+
+def _hrb_lots(symbols) -> Dict[str, int]:
+    """{symbol: today's lot}: the contracts still listed, else the saved contract list, never `lot_size`'s 65."""
+    from trading_app.service import cpr_option_service as cos
+    saved, out = _fno_lot_sizes(), {}
+    for s in set(symbols):
+        spec = None if cos.is_index(s) else cos.stock_spec(s)
+        out[s] = int((spec or {}).get('lot') or saved.get(s) or 1)
+    return out
+
+
+def _hrb_price(trades: list, prep, calendar: list, task: dict):
+    """(priced trades, info): each on its stock's ATM CE (buy) / PE (sell), an index on its usual premium. Saved option candles
+    first; then the newest contract-days never read, at most `_sc_option_leg_cap()` (none in market hours: the live algos
+    share those limits). A trade without a price is left out; `info['pending']` = keys of those a later run can still get."""
+    from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+    cap = _sc_option_leg_cap()
+    market = cap == _SC_OPTION_LEGS_MARKET
+    out, minutes, lots = [], {}, _hrb_lots(t['symbol'] for t in trades)
+
+    def _part(rows, cache_only, unit):
+        by_sym: Dict[str, list] = {}
+        for t in rows:
+            by_sym.setdefault(t['symbol'], []).append(t)
+        left, done = [], 0
+        for sym, ts in by_sym.items():
+            try:
+                if sym not in minutes:
+                    minutes[sym] = prep.minutes(sym)
+                for a in range(0, len(ts), 500):
+                    part = ts[a:a + 500]
+                    got, info = attach_option_legs(sym, part, _tst_premium(sym), 1, calendar=calendar, index_minutes=minutes[sym],
+                                                   cache_only=cache_only)
+                    for t in got:
+                        t.update(symbol=sym, lot_size=lots[sym], stock_pnl=t.get('index_pnl'),
+                                 option=f"{sym} {t.get('strike')} {t.get('option_type')} {t.get('expiry') or ''}".strip())
+                    out.extend(got)
+                    left += [part[n] for n in info.get('not_cached') or []]
+            except Exception as e:              # noqa: BLE001 — one stock's failure leaves the others standing
+                logger.warning('[RangeBreakHA] %s option pricing failed: %s', sym, e)
+                have = {t['_k'] for t in out} | {t['_k'] for t in left}
+                left += [t for t in ts if t['_k'] not in have]
+            done += len(ts)
+            task['progress'] = {'done': done, 'total': len(rows), 'unit': unit}
+        return left
+    cold = _part([dict(t, _k=n) for n, t in enumerate(trades)], True, 'trades read from saved option candles')
+    ask, days = [], set()
+    for t in sorted(cold, key=lambda t: t['entry_time'], reverse=True) if not market else ():
+        k = (t['symbol'], t['entry_time'][:10], t['type'])
+        if k in days or len(days) < cap:
+            days.add(k)
+            ask.append(t)
+    if ask:
+        _part(ask, False, f'trades fetched from ICICI (about {max(1, round(len(days) / 85))} min in all)')
+        have = {t['_k'] for t in out}
+        again = _part([t for t in ask if t['_k'] not in have], True, 'trades checked again')
+    else:
+        again = []
+    asked = {t['_k'] for t in ask}
+    pending = {t['_k'] for t in again} | {t['_k'] for t in cold if t['_k'] not in asked}
+    return out, {'pending': pending, 'unpriced': len(trades) - len(out), 'market': market}
+
+
+def _hrb_book(t: dict, lots: int, on_option: bool) -> dict:
+    """Size one trade and take its costs: BACKTEST and Find Best Params both book through here."""
+    from trading_app.Backtest.range_break_ha_engine import futures_charges
+    from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
+    qty = lots * t['lot_size']
+    a, b = t['entry_price'] * qty, t['exit_price'] * qty
+    t['qty'], t['gross_pnl_rupees'] = qty, round(t['pnl'] * qty, 2)
+    t['brokerage'] = brokerage_for(lots) if on_option else futures_charges(*((a, b) if t['type'] == 'Long' else (b, a)))
+    t['capital'] = round((t['entry_premium'] if on_option else t['entry_price']) * qty, 2)
+    t['sl_risk_rupees'] = t['capital'] if on_option else round(abs(t['entry_price'] - t['sl_price']) * qty, 2)
+    t['pnl_rupees'] = round(t['gross_pnl_rupees'] - t['brokerage'], 2)
+    t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
+    return t
+
+
+def _hrb_unpriced_note(info: dict, total: int) -> List[str]:
+    if not info['unpriced']:
+        return []
+    wait = len(info['pending'])
+    return [f"{info['unpriced']} of {total} trades have no option price and are left out"
+            + ('' if not wait else f"; {wait} of them are not read yet, run it again {'after 15:45' if info['market'] else 'to fetch more'}") + '.']
+
+
+def _hrb_start(q: dict, work, what: str) -> EndpointResponse:
+    """Run `work(q, task)` in the background and answer with the task to poll."""
+    task_id = uuid.uuid4().hex[:12]
+    task = {'status': 'running', 'started': _time.time(), 'progress': {'done': 0, 'total': 0, 'unit': 'stocks read'}}
+    with _tst_tasks_lock:
+        _tst_tasks[task_id] = task
+
+    def _run():
+        try:
+            task['payload'] = work(q, task)
+            task['status'] = 'complete'
+        except Exception as e:
+            logger.error(f'[RangeBreakHA] {what} failed: {e}', exc_info=True)
+            task['error'] = str(e)
+            task['status'] = 'error'
+    threading.Thread(target=_run, name=f'hrb-{task_id}', daemon=True).start()
+    return jsonify({'success': True, 'status': 'running', 'task_id': task_id, 'progress': task['progress']})
+
+
+def _hrb_run(q: dict, task: dict) -> dict:
+    from trading_app.Backtest import index_contrib_engine as ice, range_break_ha_engine as hre
+    from trading_app.Backtest.thirty_min_fakeout_engine import summarize_trades
+    p, lots, on_option = q['params'], q['lots'], q['price_options']
+    prep, calendar, notes = _hrb_prepare(q, task, p['top_n'])
+    trades = hre.run(prep, p)
+    if on_option:
+        booked, info = _hrb_price(trades, prep, calendar, task)
+        notes += _hrb_unpriced_note(info, len(trades))
+    else:
+        of_sym = _hrb_lots(t['symbol'] for t in trades)
+        booked = [dict(t, lot_size=of_sym[t['symbol']]) for t in trades]
+    for t in booked:
+        t.pop('_k', None)
+        _hrb_book(t, lots, on_option)
+    kept, ev = _ebf.split(booked)
+    kept.sort(key=lambda t: (t['entry_time'], t['rank']))
+    n = len(kept)
+    st, gross = ice.stats([t['pnl_rupees'] for t in kept]), ice.stats([t['gross_pnl_rupees'] for t in kept])
+    of = lambda *names: sum(1 for t in kept if t['exit_reason'].startswith(names))
+    summary = summarize_trades(kept)
+    summary.update({
+        'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'], 'total_pnl_rupees': st['net'],
+        'total_gross_pnl_rupees': gross['net'], 'avg_win_rupees': st['avg_win'], 'avg_loss_rupees': st['avg_loss'],
+        'profit_factor_rupees': st['pf'], 'max_drawdown_rupees': -st['dd'], 'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'],
+        'score': ice.score_of(st['net'], st['dd'], st['win']), 'avg_r': round(sum(t['r'] for t in kept) / n, 2) if n else 0.0,
+        'capital_per_trade': round(sum(t['capital'] for t in kept) / n, 2) if n else 0.0,
+        'total_brokerage': round(sum(t['brokerage'] for t in kept), 2), 'pnl_basis': 'stock_option' if on_option else 'stock', 'lots': lots,
+        'targets': of('Target'), 'stops': sum(1 for t in kept if t['exit_reason'] == 'Stop'), 'trailed': of('Stop at cost', 'Trailing'),
+        'time_exits': of('Square-off'), 'avg_days_held': 0.0, 'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0,
+        'symbols_scanned': len(q['symbols']), 'symbols_with_trades': len({t['symbol'] for t in kept}), 'symbols_no_data': len(prep.no_data),
+        'symbols_failed': 0, 'multi_symbol': True, 'sessions': len(prep.sessions), 'movers': q['movers'], **p, 'cagr_pct': 0.0,
+        'warning': ' '.join(notes) or None,
+    })
+    logger.info('[RangeBreakHA] %s..%s: %d trades on %d sessions (%s)', q['start'], q['end'], n, len(prep.sessions), summary['pnl_basis'])
+    return {'trades': kept, 'summary': summary, **_ebf.payload(ev, q['start'], None, lots)}
+
+
+def _hrb_optimise(q: dict, task: dict) -> dict:
+    from trading_app.Backtest import index_contrib_engine as ice, range_break_ha_engine as hre
+    p, lots, on_option = q['params'], q['lots'], q['price_options']
+    prep, calendar, notes = _hrb_prepare(q, task, max(*hre.SWEEP_GRID['top_n'], p['top_n']) if q['movers'] else 0)
+    lot_of = _hrb_lots(sd.symbol for sd in prep.days)
+
+    def _prog(done, total):
+        task['progress'] = {'done': done, 'total': total, 'unit': 'stock-days walked'}
+    event = lambda ts: _ebf.event_for(ts) is not None                        # RBI days, as BACKTEST
+    res = hre.sweep(prep, p, {s: n * lots for s, n in lot_of.items()}, skip=event, progress=_prog)
+    rows = res['rows']
+    star = {**{k: p[k] for k in hre.SWEPT}, 'star': True, 'same': 1, '_trades': [t for t in hre.run(prep, p) if not event(t['entry_time'])]}
+    lead = sorted(rows, key=lambda r: (-r['score'], -r['net']))[:_ICT_VERIFY_ROWS]
+    half = res.get('half') or ''
+
+    def _figures(row, booked):
+        rs = [t['pnl_rupees'] for t in booked]
+        st = ice.stats(rs)
+        row.update(st, score=ice.score_of(st['net'], st['dd'], st['win']),
+                   h1=round(sum(t['pnl_rupees'] for t in booked if t['entry_time'][:10] < half), 2),
+                   h2=round(sum(t['pnl_rupees'] for t in booked if t['entry_time'][:10] >= half), 2),
+                   targets=sum(t['exit_reason'] == 'Target' for t in booked), stops=sum(t['exit_reason'] == 'Stop' for t in booked),
+                   trailed=sum(t['exit_reason'] in ('Stop at cost', 'Trailing stop') for t in booked),
+                   time_exits=sum(t['exit_reason'].startswith('Square-off') for t in booked))
+    if on_option:
+        key = lambda t: (t['symbol'], t['entry_time'], t['entry_price'], t['exit_time'], t['exit_price'], t['type'])
+        pool: Dict[Tuple, dict] = {}
+        for r in lead + [star]:
+            for t in r['_trades']:
+                pool.setdefault(key(t), t)
+        keys = list(pool)
+        priced, info = _hrb_price(list(pool.values()), prep, calendar, task)
+        book = {keys[t['_k']]: _hrb_book(t, lots, True) for t in priced}
+        waiting = {keys[k] for k in info['pending']}
+        for r in lead + [star]:
+            mine = [key(t) for t in r['_trades']]
+            r.update(stock_net=r.get('net'), stock_score=r.get('score'), waiting=sum(k in waiting for k in mine))
+            _figures(r, [book[k] for k in mine if k in book])
+            r['basis'] = 'stock_option'
+        rows = sorted(lead, key=lambda r: (r['trades'] < _HRB_MIN_PRICED, -r['score'], -r['net']))
+        notes += _hrb_unpriced_note(info, len(pool))
+    else:
+        _figures(star, [_hrb_book(dict(t, lot_size=lot_of[t['symbol']]), lots, False) for t in star['_trades']])
+        for r in rows + [star]:
+            r['basis'] = 'stock'
+    for r in rows + [star]:
+        r['found'] = len(r.pop('_trades'))
+    logger.info('[RangeBreakHA] optimise %s..%s: %d combos, %d rows', q['start'], q['end'], res['combos'], len(rows))
+    return {'rows': rows, 'star': star, 'combos': res['combos'], 'meta': {
+        'start': q['start'], 'end': q['end'], 'lots': lots, 'sessions': len(prep.sessions), 'movers': q['movers'], 'symbols': len(q['symbols']),
+        'on_option': on_option, 'min_trades': hre.MIN_TRADES, 'half': half, 'buffer_pct': p['buffer_pct'], 'square_off': p['square_off'],
+        'notes': notes}}
+
+
+@api_bp.route('/backtest/range-break-ha', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def run_range_break_ha_backtest_api():
+    """Start a 10-Minute Range Breakout (Heikin-Ashi) backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
+
+    Body: start_date, end_date; stocks 'movers' (the top_n (3) F&O stocks a day that opened furthest from yesterday's close) |
+    'list' (every name in symbols, F&O stocks or NIFTY / BANKNIFTY / SENSEX); range_min 5 | 10 | 15 | 30; candles 'ha' | 'normal';
+    confirm (true: the 1-minute candle); buffer_pct (0.04); target_r (0 = none); trail 'step' | 'cost' | 'two_ha' | 'none';
+    max_risk_pct (0 = off: skip a trade whose stop is further than that); direction 'both' | 'long' | 'short'; entry_until
+    ('15:00'); square_off ('15:15'); price_options (true: the ATM CE / PE; false: the stock × lot after futures charges); lots (1)."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _hrb_request()
+    return err or _hrb_start(q, _hrb_run, 'run')
+
+
+@api_bp.route('/backtest/range-break-ha/optimise', methods=['POST'], strict_slashes=False)
+@csrf.exempt
+@require_user_auth
+def optimise_range_break_ha_api():
+    """⚡ Find Best Params for the 10-Minute Range Breakout; body and polling as the backtest.
+
+    range_break_ha_engine.SWEEP_GRID is walked on the stock's price after futures charges; the page's stocks, buffer and
+    square-off are the rule. With price_options the best 15 rows are booked again on the options and ranked on that. Every
+    row equals BACKTEST of its settings."""
+    auth_error = check_auth()
+    if auth_error:
+        return auth_error
+    q, err = _hrb_request()
+    return err or _hrb_start(q, _hrb_optimise, 'optimise')
+
+
 # ── NIFTY monthly ATM Straddle backtest (the page's ⚖️ ATM Straddle) ────────
 # Last Friday of the month at 15:15, sell the ATM CE + PE of NEXT month's
 # expiry; a position trade, out together only at +5 % / −5 % of the premium
@@ -12677,8 +12933,6 @@ def weekly_cpr_breakout_optimise_status(task_id):
 
 # ── Optimise-grid ₹ economics (mirrors the frontend so the leaderboard drops
 # combos whose Net P&L is negative *after brokerage*, not just in points) ──────
-_BT_LOT_VALUE_BY_SYMBOL = {'NIFTY': 65, 'BANKNIFTY': 30, 'SENSEX': 20}
-
 # Option strike ladder step, by index — the 2nd-candle option-basis P&L prices
 # its CE/PE leg on this ladder (NIFTY's 50 is the fallback, as in the engine).
 _OPT_STRIKE_STEP_BY_SYMBOL = {'NIFTY': 50, 'BANKNIFTY': 100, 'FINNIFTY': 50,
@@ -12691,7 +12945,8 @@ def _opt_strike_step(symbol: str) -> float:
 
 def _bt_lot_value(symbol: str) -> float:
     """₹ per point for one lot, by symbol (defaults to NIFTY's 65)."""
-    return _BT_LOT_VALUE_BY_SYMBOL.get((symbol or '').upper(), 65)
+    from trading_app.service.fno_contracts import index_lots
+    return index_lots().get((symbol or '').upper(), 65)
 
 def _bt_brokerage_per_trade(lots: int = 1) -> float:
     """Round-trip brokerage per trade for NIFTY, by lot count (matches backtest.js)."""
@@ -12739,7 +12994,8 @@ def place_live_order() -> EndpointResponse:
         kite_service = KiteService(kite_instance=kite)
         
         if not quantity:
-            _lot_map = {'NIFTY': 25, 'BANKNIFTY': 15, 'FINNIFTY': 40, 'MIDCPNIFTY': 75, 'SENSEX': 20}
+            from trading_app.service.fno_contracts import index_lots
+            _lot_map = {'NIFTY': 25, 'BANKNIFTY': 15, 'FINNIFTY': 40, 'MIDCPNIFTY': 75, 'SENSEX': index_lots()['SENSEX']}
             quantity = _lot_map.get(symbol, 1)
 
         result = kite_service.place_option_order(
@@ -12943,9 +13199,10 @@ def split_quantity_by_freeze_limit(symbol: str, total_qty: int, provider) -> lis
             logger.error(f"Error getting lot size for split from provider: {e}")
 
     if not lot_size or lot_size <= 1:
+        from trading_app.service.fno_contracts import index_lots
         if underlying == 'NIFTY': lot_size = 25
         elif underlying == 'BANKNIFTY': lot_size = 15
-        elif underlying == 'SENSEX': lot_size = 20
+        elif underlying == 'SENSEX': lot_size = index_lots()['SENSEX']
         elif underlying == 'FINNIFTY': lot_size = 40
         elif underlying == 'MIDCPNIFTY': lot_size = 75
         else: lot_size = 1
@@ -14740,10 +14997,11 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
                     lot_size = ks.get_lot_size(symbol)
 
             if not lot_size or lot_size <= 1:
+                from trading_app.service.fno_contracts import index_lots
                 s_upper = symbol.upper()
                 if s_upper == 'NIFTY': lot_size = 25
                 elif s_upper == 'BANKNIFTY': lot_size = 15
-                elif s_upper == 'SENSEX': lot_size = 20
+                elif s_upper == 'SENSEX': lot_size = index_lots()['SENSEX']
                 elif s_upper == 'FINNIFTY': lot_size = 40
                 elif s_upper == 'MIDCPNIFTY': lot_size = 75
                 else: lot_size = 1

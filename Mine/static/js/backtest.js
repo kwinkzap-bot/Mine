@@ -324,7 +324,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // (see fetchSymbols above). Falls back to NIFTY's lot size (65) for a
     // symbol not yet loaded / not in the F&O universe.
     function lotValueForSymbol(symbol) {
-        return lotSizeBySymbol[(symbol || '').toUpperCase()] || 65;
+        return lotSizeBySymbol[(symbol || '').toUpperCase()] || (window.INDEX_LOTS || {})[(symbol || '').toUpperCase()] || 65;
     }
     function applyLotValueForSymbol(symbol) {
         // "All Stocks" has no lot size of its own — the scan sizes each stock
@@ -655,96 +655,96 @@ document.addEventListener('DOMContentLoaded', function() {
         // A BANKNIFTY board (2026-12-07 evening, 2020-01-01 → 2026-12-07, ≈500 monthly, lot 30 — the 18:01 Find Best Params):
         // the 14 rows the user ticked — 1m #1-#5, 2m #1 #3, 3m #1-#5 and its ★ Default, 15m #1. `symbol` / `premium` / `lot`
         // set the form's symbol, Option Premium and Lot Value (a row without them is NIFTY ≈250, lot 65).
-        { n: 'b1', tab: 'BANKNIFTY - Buy - 1m - #1', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'b1', tab: 'BANKNIFTY - Buy - 1m - #1', symbol: 'BANKNIFTY', premium: 500, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '159 · ₹82,961', backtestOnly: true },
-        { n: 'b2', tab: 'BANKNIFTY - Buy - 1m - #2', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'b2', tab: 'BANKNIFTY - Buy - 1m - #2', symbol: 'BANKNIFTY', premium: 500, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '161 · ₹82,246', backtestOnly: true },
-        { n: 'b3', tab: 'BANKNIFTY - Buy - 1m - #3', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'b3', tab: 'BANKNIFTY - Buy - 1m - #3', symbol: 'BANKNIFTY', premium: 500, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '14:30', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '150 · ₹81,729', backtestOnly: true },
-        { n: 'b4', tab: 'BANKNIFTY - Buy - 1m - #4', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'b4', tab: 'BANKNIFTY - Buy - 1m - #4', symbol: 'BANKNIFTY', premium: 500, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:00', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '153 · ₹81,267', backtestOnly: true },
-        { n: 'b5', tab: 'BANKNIFTY - Buy - 1m - #5', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'b5', tab: 'BANKNIFTY - Buy - 1m - #5', symbol: 'BANKNIFTY', premium: 500, timeframe: 'minute', gates: 'ST+BB+EMA+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '14:30', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '151 · ₹80,993', backtestOnly: true },
-        { n: 'd1', tab: 'BANKNIFTY - Buy - 2m - #1', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '2minute', gates: 'ST+RSI+BB+CCI+PP', st_period: 7, st_mult: 2, bb_period: 15, bb_mult: 2.5, rsi_level: 70, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
+        { n: 'd1', tab: 'BANKNIFTY - Buy - 2m - #1', symbol: 'BANKNIFTY', premium: 500, timeframe: '2minute', gates: 'ST+RSI+BB+CCI+PP', st_period: 7, st_mult: 2, bb_period: 15, bb_mult: 2.5, rsi_level: 70, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '513 · ₹3,39,701', backtestOnly: true },
-        { n: 'd3', tab: 'BANKNIFTY - Buy - 2m - #3', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '2minute', gates: 'ST+RSI+BB+CCI+PP', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 2.5, rsi_level: 70, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
+        { n: 'd3', tab: 'BANKNIFTY - Buy - 2m - #3', symbol: 'BANKNIFTY', premium: 500, timeframe: '2minute', gates: 'ST+RSI+BB+CCI+PP', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 2.5, rsi_level: 70, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
           entry_start: '10:00', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '335 · ₹2,10,442', backtestOnly: true },
-        { n: 'e1', tab: 'BANKNIFTY - Buy - 3m - #1', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
+        { n: 'e1', tab: 'BANKNIFTY - Buy - 3m - #1', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
           entry_start: '09:30', entry_end: '14:30', max_trades_per_day: 5, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '281 · ₹2,41,636', backtestOnly: true },
-        { n: 'e2', tab: 'BANKNIFTY - Buy - 3m - #2', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
+        { n: 'e2', tab: 'BANKNIFTY - Buy - 3m - #2', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
           entry_start: '10:00', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '294 · ₹2,59,545', backtestOnly: true },
-        { n: 'e3', tab: 'BANKNIFTY - Buy - 3m - #3', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
+        { n: 'e3', tab: 'BANKNIFTY - Buy - 3m - #3', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
           entry_start: '10:00', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '288 · ₹2,56,146', backtestOnly: true },
-        { n: 'e4', tab: 'BANKNIFTY - Buy - 3m - #4', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
+        { n: 'e4', tab: 'BANKNIFTY - Buy - 3m - #4', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
           entry_start: '10:00', entry_end: '14:30', max_trades_per_day: 5, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '264 · ₹2,45,896', backtestOnly: true },
-        { n: 'e5', tab: 'BANKNIFTY - Buy - 3m - #5', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
+        { n: 'e5', tab: 'BANKNIFTY - Buy - 3m - #5', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+PP', st_period: 7, st_mult: 1.5, bb_period: 20, bb_mult: 2.5, rsi_level: 70, cpr_narrow: 0, stop_mode: 'touch',
           entry_start: '10:30', entry_end: '14:30', max_trades_per_day: 5, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '252 · ₹2,29,582', backtestOnly: true },
-        { n: 'es', tab: 'BANKNIFTY - Buy - 3m - ★ Default', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'es', tab: 'BANKNIFTY - Buy - 3m - ★ Default', symbol: 'BANKNIFTY', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '585 · ₹2,67,449', backtestOnly: true },
-        { n: 'g1', tab: 'BANKNIFTY - Buy - 15m - #1', symbol: 'BANKNIFTY', premium: 500, lot: 30, timeframe: '15minute', gates: 'ST+RSI+CCI+EMA+CPR', st_period: 7, st_mult: 1.5, rsi_level: 65, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'g1', tab: 'BANKNIFTY - Buy - 15m - #1', symbol: 'BANKNIFTY', premium: 500, timeframe: '15minute', gates: 'ST+RSI+CCI+EMA+CPR', st_period: 7, st_mult: 1.5, rsi_level: 65, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 1, exit_cutoff: '15:00', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '306 · ₹2,39,582', backtestOnly: true },
         // A SENSEX board (2026-12-07 night, ≈500 weekly, lot 20): the 16 rows the user ticked — 1m #1-#6, 2m #1 #3 #5,
         // 3m #1 #3 #6 and its ★ Default, 5m #1 #3 #5.
-        { n: 's1', tab: 'SENSEX - Buy - 1m - #1', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 14, st_mult: 1.5, bb_period: 15, bb_mult: 3.5, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 's1', tab: 'SENSEX - Buy - 1m - #1', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 14, st_mult: 1.5, bb_period: 15, bb_mult: 3.5, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '46 · ₹27,815', backtestOnly: true },
-        { n: 's2', tab: 'SENSEX - Buy - 1m - #2', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 's2', tab: 'SENSEX - Buy - 1m - #2', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 10, tsl_y: 5,
           board: '77 · ₹59,073', backtestOnly: true },
-        { n: 's3', tab: 'SENSEX - Buy - 1m - #3', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, wr_level: -40, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'touch',
+        { n: 's3', tab: 'SENSEX - Buy - 1m - #3', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, wr_level: -40, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'touch',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 10, tsl_y: 5,
           board: '73 · ₹48,212', backtestOnly: true },
-        { n: 's4', tab: 'SENSEX - Buy - 1m - #4', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, wr_level: -40, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'touch',
+        { n: 's4', tab: 'SENSEX - Buy - 1m - #4', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 2.5, bb_period: 20, bb_mult: 3.5, wr_level: -40, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'touch',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 10, tsl_y: 5,
           board: '72 · ₹47,393', backtestOnly: true },
-        { n: 's5', tab: 'SENSEX - Buy - 1m - #5', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 3.5, wr_level: -20, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 's5', tab: 'SENSEX - Buy - 1m - #5', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 3.5, wr_level: -20, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '54 · ₹32,118', backtestOnly: true },
-        { n: 's6', tab: 'SENSEX - Buy - 1m - #6', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 10, st_mult: 3, bb_period: 20, bb_mult: 3.5, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 's6', tab: 'SENSEX - Buy - 1m - #6', symbol: 'SENSEX', premium: 500, timeframe: 'minute', gates: 'ST+BB+%R+CCI+PP+CPR', st_period: 10, st_mult: 3, bb_period: 20, bb_mult: 3.5, wr_level: -30, cci_level: 0, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '68 · ₹44,189', backtestOnly: true },
-        { n: 'w1', tab: 'SENSEX - Buy - 2m - #1', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '2minute', gates: 'ST+RSI+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'w1', tab: 'SENSEX - Buy - 2m - #1', symbol: 'SENSEX', premium: 500, timeframe: '2minute', gates: 'ST+RSI+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '68 · ₹47,527', backtestOnly: true },
-        { n: 'w3', tab: 'SENSEX - Buy - 2m - #3', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '2minute', gates: 'ST+RSI+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'w3', tab: 'SENSEX - Buy - 2m - #3', symbol: 'SENSEX', premium: 500, timeframe: '2minute', gates: 'ST+RSI+BB+%R+CCI+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '69 · ₹46,993', backtestOnly: true },
-        { n: 'w5', tab: 'SENSEX - Buy - 2m - #5', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '2minute', gates: 'ST+RSI+BB+%R+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'w5', tab: 'SENSEX - Buy - 2m - #5', symbol: 'SENSEX', premium: 500, timeframe: '2minute', gates: 'ST+RSI+BB+%R+PP+CPR', st_period: 7, st_mult: 1.5, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 2, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '70 · ₹46,720', backtestOnly: true },
-        { n: 'u1', tab: 'SENSEX - Buy - 3m - #1', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
+        { n: 'u1', tab: 'SENSEX - Buy - 3m - #1', symbol: 'SENSEX', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -30, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '64 · ₹63,623', backtestOnly: true },
-        { n: 'u3', tab: 'SENSEX - Buy - 3m - #3', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -40, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
+        { n: 'u3', tab: 'SENSEX - Buy - 3m - #3', symbol: 'SENSEX', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -40, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '71 · ₹66,443', backtestOnly: true },
-        { n: 'u6', tab: 'SENSEX - Buy - 3m - #6', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -40, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
+        { n: 'u6', tab: 'SENSEX - Buy - 3m - #6', symbol: 'SENSEX', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 14, st_mult: 2, bb_period: 15, bb_mult: 3, rsi_level: 65, wr_level: -40, cci_level: 150, cpr_narrow: 0.2, stop_mode: 'touch',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 1, exit_cutoff: '15:14', sl_pct: 12, tsl_x: 10, tsl_y: 5,
           board: '66 · ₹56,049', backtestOnly: true },
-        { n: 'us', tab: 'SENSEX - Buy - 3m - ★ Default', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
+        { n: 'us', tab: 'SENSEX - Buy - 3m - ★ Default', symbol: 'SENSEX', premium: 500, timeframe: '3minute', gates: 'ST+RSI+BB+%R+CCI+EMA+PP+CPR', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100, cpr_narrow: 0.2, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 15, tsl_x: 15, tsl_y: 10,
           board: '295 · ₹38,277', backtestOnly: true },
-        { n: 'v1', tab: 'SENSEX - Buy - 5m - #1', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 14, st_mult: 1.5, bb_period: 20, bb_mult: 3, wr_level: -30, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
+        { n: 'v1', tab: 'SENSEX - Buy - 5m - #1', symbol: 'SENSEX', premium: 500, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 14, st_mult: 1.5, bb_period: 20, bb_mult: 3, wr_level: -30, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '114 · ₹56,884', backtestOnly: true },
-        { n: 'v3', tab: 'SENSEX - Buy - 5m - #3', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 10, st_mult: 1.5, bb_period: 20, bb_mult: 3, wr_level: -30, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
+        { n: 'v3', tab: 'SENSEX - Buy - 5m - #3', symbol: 'SENSEX', premium: 500, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 10, st_mult: 1.5, bb_period: 20, bb_mult: 3, wr_level: -30, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '114 · ₹55,922', backtestOnly: true },
-        { n: 'v5', tab: 'SENSEX - Buy - 5m - #5', symbol: 'SENSEX', premium: 500, lot: 20, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 3, wr_level: -20, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
+        { n: 'v5', tab: 'SENSEX - Buy - 5m - #5', symbol: 'SENSEX', premium: 500, timeframe: '5minute', gates: 'ST+BB+%R+CCI+EMA+PP', st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 3, wr_level: -20, cci_level: 150, cpr_narrow: 0, stop_mode: 'close',
           entry_start: '09:15', entry_end: '15:14', max_trades_per_day: 5, exit_cutoff: '15:14', sl_pct: 10, tsl_x: 10, tsl_y: 5,
           board: '103 · ₹61,400', backtestOnly: true },
     ];
@@ -775,7 +775,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // the row's index: NIFTY ≈250 / lot 65 unless it names another (the BANKNIFTY rows: ≈500, lot 30)
         selectedSymbol = t.symbol || 'NIFTY';
         if (symbolSearch) symbolSearch.value = selectedSymbol;
-        set('pcLotValue', t.lot || lotValueForSymbol(selectedSymbol));
+        set('pcLotValue', lotValueForSymbol(selectedSymbol));
         set('saiPriceOptions', true); set('saiPremium', String(t.premium || 250));
         set('saiSlPct', t.sl_pct ?? 15); set('saiTslX', t.tsl_x ?? 15); set('saiTslY', t.tsl_y ?? 10);   // the row's own stop
         set('saiCompound', false);
@@ -889,7 +889,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { const _ip = document.getElementById('ictOptimisePanel'); if (_ip) _ip.style.display = 'none'; }
         { const _rp = document.getElementById('rvOptimisePanel'); if (_rp) _rp.style.display = 'none'; }
         { const _cp = document.getElementById('csOptimisePanel'); if (_cp) _cp.style.display = 'none'; }
-        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow', 'bmOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        ['renkoStParamsRow', 'rsOptimisePanel', 'btstMomentumParamsRow', 'bmOptimisePanel', 'rangeBreakHaParamsRow', 'hrbOptimisePanel'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
         const sbrParamsRow  = document.getElementById('stBbRsiParamsRow');
         if (sbrParamsRow)  sbrParamsRow.style.display  = 'none';
         { const _sr = document.getElementById('simplerStatsRow'); if (_sr) _sr.style.display = 'none'; }
@@ -965,7 +965,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
-        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'rsi_vwap' || val === 'btst_momentum' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
+        if (optBtn)       optBtn.style.display       = (val === 'swing_momentum' || val === 'second_candle' || val === 'option_breakout' || val === 'thirty_min_fakeout' || val === 'ema_pullback' || val === 'weekly_cpr_breakout' || val === 'triple_st' || val === 'index_contrib' || val === 'range_break_ha' || val === 'rsi_vwap' || val === 'btst_momentum' || val === 'cpr_stack' || val === 'renko_supertrend' || val === 'atm_straddle' || val === 'call_ratio' || val === 'double_calendar' || val === 'hilega_milega' || val === 'ma_htf' || val === 'hull_suite' || val === 'oi_momentum' || SIMPLE_STRATS.includes(val)) ? '' : 'none';
         if (smGoLiveBtn)  smGoLiveBtn.style.display  = (val === 'swing_momentum') ? '' : 'none';
 
         // Hide optimise result panels when switching strategies
@@ -1166,8 +1166,8 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (scxParamsRow) scxParamsRow.style.display = 'grid';
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
-            const lotVal = document.getElementById('pcLotValue');     // SENSEX's lot is 20, not NIFTY's 65
-            if (lotVal) lotVal.value = 20;
+            const lotVal = document.getElementById('pcLotValue');
+            if (lotVal) lotVal.value = lotValueForSymbol('SENSEX');
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '5minute';
             if (startDateInput) startDateInput.value = '2023-10-24';
@@ -1181,8 +1181,8 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (swxParamsRow) swxParamsRow.style.display = 'grid';
             if (pcLotRow)     pcLotRow.style.display     = 'grid';
-            const lotVal = document.getElementById('pcLotValue');     // SENSEX's lot is 20, not NIFTY's 65
-            if (lotVal) lotVal.value = 20;
+            const lotVal = document.getElementById('pcLotValue');
+            if (lotVal) lotVal.value = lotValueForSymbol('SENSEX');
             if (intFg) intFg.style.display = '';
             if (intervalSelect) intervalSelect.value = '5minute';
             if (startDateInput) startDateInput.value = '2023-10-24';
@@ -1295,6 +1295,13 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (val === 'rsi_vwap') {
             // NIFTY + its CE / PE, 5-minute candles fixed by the rule: no Symbol / Timeframe box.
             if (rvParamsRow) rvParamsRow.style.display = 'grid';
+            if (symFg) symFg.style.display = 'none';
+            if (intFg) intFg.style.display = 'none';
+            if (startDateInput) startDateInput.value = '2025-01-01';
+        } else if (val === 'range_break_ha') {
+            // F&O stocks off the Fyers 1-minute store; the rule (or My list) picks them, so no Symbol / Timeframe box.
+            const row = document.getElementById('rangeBreakHaParamsRow');
+            if (row) row.style.display = 'grid';
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2025-01-01';
@@ -1461,7 +1468,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar', 'range_break_ha'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1514,7 +1521,7 @@ document.addEventListener('DOMContentLoaded', function() {
         SAI_ROWS.forEach((t, i) => {
             const opt = new Option(`🎓 ${i + 1}. ${t.tab}`, 'st_all_indicators');
             opt.dataset.saiRow = t.n;
-            opt.title = `Board: ${t.board} (${t.symbol || 'NIFTY'} 2020-01-01 →, ≈${t.premium || 250}, lot ${t.lot || 65}, SL ${t.sl_pct ?? 15} % / TSL ${t.tsl_x ?? 15}-${t.tsl_y ?? 10}, 1 lot)`;
+            opt.title = `Board: ${t.board} (${t.symbol || 'NIFTY'} 2020-01-01 →, ≈${t.premium || 250}, lot ${{ BANKNIFTY: 30, SENSEX: 20 }[t.symbol] || 65}, SL ${t.sl_pct ?? 15} % / TSL ${t.tsl_x ?? 15}-${t.tsl_y ?? 10}, 1 lot)`;
             strategySelect.appendChild(opt);
         });
     }
@@ -1597,7 +1604,7 @@ document.addEventListener('DOMContentLoaded', function() {
             strategySelect.appendChild(o);
         });
         const last = [...strategyStatusSelect.options].filter(o => /^pf_/.test(o.value)).pop() || [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
-        last.after(new Option(BM_LIVE.name, 'overnight', true, true));          // the page opens on it
+        last.after(new Option(BM_LIVE.name, 'overnight'));
     }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
@@ -1916,6 +1923,18 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Both', '🧩 Combined runs NIFTY and SENSEX, each on its own settings, and shows each alone and both as one account.'],
             ['Big winner', 'Not from the video. An option already up 150 % at 15:25 is sold then instead of being carried: that profit was given back overnight more often than it grew. This is only a few trades a year.'],
             ['Costs', 'Slippage 0.5 % on the buy and again on the sale, as in the video, then brokerage. ₹ = premium points × lot × lots. Prices are 5-minute bars from ICICI; days whose prices are not saved yet are left out and counted.']] },
+        range_break_ha: { sub: 'The first 10 minutes set the range; a breakout is bought only after two confirmations (Raj Arora, Upsurge Club)', steps: [
+            ['Idea', 'The first minutes swing both ways and hit stops on both sides. So nothing is bought at 09:15: wait to see how far buyers and sellers got, then join the side that goes further.'],
+            ['Stocks', 'The video uses a shortlist: pre-market gainers and losers, news, or five to ten favourites that move a lot. Here: the 3 F&O stocks that opened furthest from yesterday\'s close, up or down, or your own list.'],
+            ['Range', 'The highest and lowest price of the first 10 minutes, 09:15 to 09:25.'],
+            ['Signal candle', 'The first 5-minute Heikin-Ashi candle that closes outside the range: above for a buy, below for a sell. If a later 5-minute candle closes back inside, it is cancelled.'],
+            ['Confirmation', 'A 1-minute Heikin-Ashi candle that closes beyond the signal candle\'s high (buy) or low (sell).'],
+            ['Entry', 'When the price trades just past that 1-minute candle (0.04 %, ₹1 on a ₹2,600 stock). One trade a stock a day. If the stop is hit before the entry, wait for a new signal candle.'],
+            ['Stop loss', 'Just past the other end of the signal candle. That distance is 1R.'],
+            ['Exit', 'At 1R profit the stop moves to cost, at 2R to 1R, at 3R to 2R, and so on. No fixed target (box). Square-off 15:15.'],
+            ['Option', 'Everything is read on the stock\'s own chart. The order is its ATM call for a buy and ATM put for a sell, at the prices of those minutes. Trades with no option price are left out and counted.'],
+            ['Not in the video', 'How to rank the gainers and losers, the last entry time and the square-off time. Booking half at 1R is mentioned there but not built here, nor are the extra filters of the paid course.'],
+            ['Costs', '₹ = option points × lot × lots, less brokerage. With "Price on Options" off: stock points × lot, less futures charges. No slippage in either.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
             ['Points', 'Each NIFTY 50 stock\'s points = its weight in the index × (price − its 09:15 candle close) — the Index Contributors page\'s Intraday mode. Weights are fitted on the 4 sessions before each week. A day with any NIFTY stock missing its minutes is skipped.'],
             ['Side', 'At Decide at (09:20 = stockmojo\'s 9:20 reading, the 09:20 minute\'s close included, so decided at 09:21:00): green line (sum of positive points) on top → the positive side, CE; red line on top → the negative side, PE. Min lead = the gap needed, else no trade that day.'],
@@ -2437,6 +2456,10 @@ document.addEventListener('DOMContentLoaded', function() {
             await runTripleSt();
             return;
         }
+        if (_strat === 'range_break_ha') {
+            await runRangeBreakHa();
+            return;
+        }
         if (_strat === 'index_contrib') {
             await runIndexContrib();
             return;
@@ -2701,7 +2724,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.exit_cutoff    = sev('scxExitCutoff', '15:14');
                 payload.max_trades_per_day = parseInt(sev('scxMaxTrades', 5));
                 payload.lots           = Math.max(1, parseInt(document.getElementById('pcLots')?.value || 1));
-                payload.lot_value      = parseFloat(document.getElementById('pcLotValue')?.value || 20);
+                payload.lot_value      = parseFloat(document.getElementById('pcLotValue')?.value || lotValueForSymbol('SENSEX'));
                 payload.compounding    = document.getElementById('scxCompound')?.checked ?? false;
                 payload.start_capital  = sen('scxCapital', 25000);
                 payload.per_lot        = sen('scxPerLot', 0);
@@ -2737,7 +2760,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.exit_cutoff    = sev('swxExitCutoff', '15:14');
                 payload.max_trades_per_day = parseInt(sev('swxMaxTrades', 5));
                 payload.lots           = Math.max(1, parseInt(document.getElementById('pcLots')?.value || 1));
-                payload.lot_value      = parseFloat(document.getElementById('pcLotValue')?.value || 20);
+                payload.lot_value      = parseFloat(document.getElementById('pcLotValue')?.value || lotValueForSymbol('SENSEX'));
                 payload.compounding    = document.getElementById('swxCompound')?.checked ?? false;
                 payload.start_capital  = sen('swxCapital', 25000);
                 payload.per_lot        = sen('swxPerLot', 0);
@@ -4606,6 +4629,124 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     document.getElementById('rvRecalcOptBtn')?.addEventListener('click', () => runRvOptimise());
 
+    // ── ⏱️ 10-Minute Range Breakout, Heikin-Ashi — BACKTEST + ⚡ Find Best Params (polled on the 3 SuperTrend status route) ──
+    function hrbPayload() {
+        const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
+        return {
+            start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
+            stocks: v('hrbStocks', 'movers'), top_n: parseInt(v('hrbTop', 3)), symbols: v('hrbList', ''), direction: v('hrbDir', 'both'),
+            range_min: parseInt(v('hrbRange', 10)), candles: v('hrbCandles', 'ha'), confirm: v('hrbConfirm', 'true') === 'true',
+            buffer_pct: parseFloat(v('hrbBuffer', 0.04)), trail: v('hrbTrail', 'step'), target_r: parseFloat(v('hrbTarget', 0)),
+            max_risk_pct: parseFloat(v('hrbRisk', 0)), entry_until: v('hrbUntil', '15:00'), square_off: v('hrbSquare', '15:15'),
+            price_options: !!document.getElementById('hrbOptions')?.checked, lots: Math.max(1, parseInt(v('hrbLots', 1))),
+        };
+    }
+    function hrbStocksChanged() {
+        const list = document.getElementById('hrbStocks')?.value === 'list';
+        document.getElementById('hrbTopFg').style.display = list ? 'none' : '';
+        document.getElementById('hrbListFg').style.display = list ? '' : 'none';
+    }
+    document.getElementById('hrbStocks')?.addEventListener('change', hrbStocksChanged);
+    let _hrbRun = 0;
+    /** Start `url` and poll it to its answer; null when another run (or another strategy) has taken over. */
+    async function _hrbTask(url, title) {
+        const myRun = ++_hrbRun;
+        const stale = () => myRun !== _hrbRun || strategySelect?.value !== 'range_break_ha';
+        _showOptLoader(title, 'Starting…');
+        try {
+            let data = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hrbPayload()) })).json();
+            if (!data.success || !data.task_id) throw new Error(data.error || `${title} failed`);
+            const taskId = data.task_id;
+            while (true) {
+                await new Promise(r => setTimeout(r, 1500));
+                if (stale()) { if (myRun === _hrbRun) _hideOptLoader(); return null; }
+                data = await (await fetch(`/api/backtest/triple-supertrend/status/${taskId}`)).json();
+                if (data.status !== 'running') break;
+                const p = data.progress || {};
+                _showOptLoader(title, `${p.done || 0} / ${p.total || 0} ${p.unit || ''} · ${data.elapsed || 0}s`);
+            }
+            if (stale()) { if (myRun === _hrbRun) _hideOptLoader(); return null; }
+            _hideOptLoader();
+            if (!data.success || data.status === 'error') throw new Error(data.error || `${title} failed`);
+            return data;
+        } catch (err) {
+            if (myRun !== _hrbRun) return null;
+            _hideOptLoader();
+            console.error(`${title}:`, err);
+            window.showNotification(err.message || `${title} failed`, 'error');
+            return null;
+        }
+    }
+    async function runRangeBreakHa() {
+        resultsArea.style.display = 'none';
+        ['btTradesSection', 'periodBreakdownSection'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+        const data = await _hrbTask('/api/backtest/range-break-ha', 'Running 10-Min Range Breakout');
+        if (!data) {
+            const ph = document.getElementById('btRightPlaceholder');
+            if (ph && strategySelect?.value === 'range_break_ha') ph.style.display = '';
+            return;
+        }
+        if (data.summary?.warning) window.showNotification(data.summary.warning, 'info');
+        displayResults(data);
+    }
+    async function runHrbOptimise() {
+        const data = await _hrbTask('/api/backtest/range-break-ha/optimise', '10-Min Range Breakout: Find Best Params');
+        if (!data) return;
+        renderHrbBoard(data);
+        const panel = document.getElementById('hrbOptimisePanel');
+        if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    function applyHrbRow(r) {
+        const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); };
+        set('hrbRange', r.range_min); set('hrbCandles', r.candles); set('hrbConfirm', r.confirm); set('hrbDir', r.direction);
+        if (r.top_n) set('hrbTop', r.top_n);
+        set('hrbUntil', r.entry_until); set('hrbRisk', r.max_risk_pct); set('hrbTarget', r.target_r); set('hrbTrail', r.trail);
+        const box = document.getElementById('hrbOptions'); if (box) box.checked = r.basis === 'stock_option';
+        window.showNotification('Settings filled. BACKTEST will show this row\'s figures.', 'success');
+        document.getElementById('rangeBreakHaParamsRow')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function renderHrbBoard(data) {
+        const m = data.meta || {}, opt = m.on_option;
+        const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
+        const meta = document.getElementById('hrbOptMeta');
+        if (meta) meta.textContent = `${m.start} → ${m.end} · ${m.sessions || 0} days · ${m.movers ? 'top movers of ' + m.symbols + ' stocks' : m.symbols + ' names'}`
+            + ` · ${(data.combos || 0).toLocaleString('en-IN')} settings tried on the stock's price · at least ${m.min_trades} trades · ${m.lots} lot · `
+            + (opt ? 'the best 15 booked on their options and ranked on that' : 'stock price × lot after futures charges')
+            + ' · no slippage' + (m.notes?.length ? ' · ⚠ ' + m.notes.join(' ') : '') + ' · chosen on these same dates, so expect less on new ones';
+        const R = v => Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+        const sgn = v => v == null ? '—' : (v >= 0 ? '+₹' : '−₹') + R(v);
+        const TRAIL = { step: 'Steps up', cost: 'To cost', two_ha: 'Two candles', none: 'Fixed' };
+        const cols = [
+            { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate hrb-use" data-i="${rows.indexOf(r)}">USE</button>` },
+            { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The page\'s own settings' : r.same > 1 ? `${r.same} settings book these same trades` : '' },
+            ...(m.movers ? [{ key: 'top_n', label: 'Movers', sortable: true }] : []),
+            { key: 'direction', label: 'Side', sortable: true, format: v => ({ both: 'Both', long: 'Buy', short: 'Sell' }[v] || v) },
+            { key: 'range_min', label: 'Range', sortable: true, format: v => `${v}m` },
+            { key: 'candles', label: 'Candles', sortable: true, format: v => v === 'ha' ? 'Heikin-Ashi' : 'Normal' },
+            { key: 'confirm', label: '1-min', sortable: true, format: v => v ? 'On' : 'Off' },
+            { key: 'trail', label: 'Stop after 1R', sortable: true, format: v => TRAIL[v] || v },
+            { key: 'target_r', label: 'Target', sortable: true, format: v => v ? `1 : ${v}` : 'None' },
+            { key: 'max_risk_pct', label: 'Max stop %', sortable: true, format: v => v || 'Any' },
+            { key: 'entry_until', label: 'Until', sortable: true },
+            { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
+            { key: 'trades', label: 'Trades', align: 'right', sortable: true, render: (_, r) => opt && r.found !== r.trades ? `${r.waiting ? '⏳ ' : ''}${r.trades} of ${r.found}` : String(r.trades ?? '—'),
+              title: (_, r) => r.waiting ? `${r.waiting} trades have an option price still to be read: this row can change` : opt ? 'Trades with an option price, of all this setting takes' : '' },
+            { key: 'win', label: 'Win %', align: 'right', sortable: true },
+            { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
+            { key: 'pf', label: 'PF', align: 'right', sortable: true },
+            { key: 'avg', label: 'Avg ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'worst', label: 'Worst ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign },
+            { key: 'targets', label: 'Target / Stop / Trailed / 15:15', render: (_, r) => `${r.targets} / ${r.stops} / ${r.trailed} / ${r.time_exits}` },
+            { key: 'h1', label: '1st half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: `Before ${m.half}` },
+            { key: 'h2', label: '2nd half ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: `From ${m.half}` },
+        ];
+        const grid = document.getElementById('hrbOptGrid');
+        DataGrid.mountSortable(grid, { columns: cols, rows, empty: `No setting reached ${m.min_trades} trades`, rowClass: r => r._star ? 'opt-star-row' : '' });
+        grid.onclick = e => { const b = e.target.closest('.hrb-use'); if (b) applyHrbRow(rows[+b.dataset.i]); };
+    }
+    document.getElementById('hrbRecalcOptBtn')?.addEventListener('click', () => runHrbOptimise());
+
     // ── 🧮 Index Contribution ⚡ Find Best Params ──
     // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
     // the leaders on the stock options and ranks on that (Score = net ÷ max DD × win % ÷ 50). USE fills the boxes.
@@ -5367,7 +5508,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // server-side (lots × that stock's lot size) — the same ₹ cards.
         // 3 SuperTrend Touch is laid out the same way (multi-symbol, sized server-side).
         const isTst  = strategySelect && strategySelect.value === 'triple_st';
-        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'btst_momentum' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
+        const isWcb  = strategySelect && (strategySelect.value === 'weekly_cpr_breakout' || isTst || strategySelect.value === 'index_contrib' || strategySelect.value === 'range_break_ha' || strategySelect.value === 'rsi_vwap' || strategySelect.value === 'btst_momentum' || strategySelect.value === 'cpr_stack' || strategySelect.value === 'renko_supertrend');
         const isMultiSymbol = isTmf || isEmaAll || isWcb;
         // The strategies on the shared pcLots row are single-symbol and points-based too.
         const isPc   = strategySelect && (strategySelect.value === 'st_touch_break' || strategySelect.value === 'simpler_trader' || strategySelect.value === 'st_ema_rsi_cci' || strategySelect.value === 'st_rsi_pp_bb' || strategySelect.value === 'st_rsi_pp_bb_fut' || strategySelect.value === 'st_rsi_cci_wr_pp_bb_fut' || strategySelect.value === 'st_rsi_cpr_bb_sx' || strategySelect.value === 'st_rsi_cpr_bb_wr_sx' || strategySelect.value === 'st_all_indicators' || strategySelect.value === 'hilega_milega' || strategySelect.value === 'ma_htf' || strategySelect.value === 'hull_suite' || strategySelect.value === 'oi_momentum' || strategySelect.value === 'atm_straddle');
@@ -5587,6 +5728,8 @@ document.addEventListener('DOMContentLoaded', function() {
                             : ` · ≤ ${summary.max_open} open at once (${summary.skipped_cap || 0} skipped)`);
                 else if (isWcb) sub += ` · ${summary.targets || 0} target / ${summary.stops || 0} SL / ${summary.time_exits || 0} time`;
                 if (isWcb && summary.pnl_basis === 'stock_option') sub += ' · ATM option P&L';
+                if (strategySelect.value === 'range_break_ha') sub += ` · ${summary.trailed || 0} trailed out · avg ${summary.avg_r || 0}R on the stock`
+                    + (summary.pnl_basis === 'stock' ? ' · stock price × lot, futures charges' : '');
                 if (strategySelect.value === 'btst_momentum') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')} · ~₹${Math.round(summary.capital_per_trade || 0).toLocaleString('en-IN')} a buy${summary.booked ? ` · ${summary.booked} sold at 15:25` : ''}`
                     + ` · ${summary.time_exits || 0} sold next morning / ${summary.stops || 0} stopped (${summary.stops_same_day || 0} the same day) · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
                     + ` · capital ≈ ₹${Math.round(summary.capital_needed || 0).toLocaleString('en-IN')} (premium open at once + max drawdown)`
@@ -6106,6 +6249,10 @@ document.addEventListener('DOMContentLoaded', function() {
               + (t.sl_price != null ? ` · stock SL ${t.sl_price} · target ${t.target_price}` : ' · SL / target on the premium')
               + ` · rank ${t.rank ?? '—'} (${t.points ?? '—'} index pts at the decision)` },
     ];
+    const HRB_COLS_LAST = { ...ICT_OPTION_COLS[ICT_OPTION_COLS.length - 1],
+        title: (_, t) => `Range ${t.range_low} to ${t.range_high} · signal candle ${t.signal_candle}${t.confirm_candle ? ' · confirmed ' + t.confirm_candle : ''}`
+            + ` · stop ${t.sl_price} (${t.risk_pct} %) · ${t.r}R · opened ${t.gap_pct > 0 ? '+' : ''}${t.gap_pct} % from yesterday's close, mover #${t.rank}` };
+    const HRB_OPTION_COLS = [...ICT_OPTION_COLS.slice(0, -1), HRB_COLS_LAST];
     const RV_OPTION_COLS = [{ ...ICT_OPTION_COLS[0], label: 'Index' }, ...ICT_OPTION_COLS.slice(1, -1), RV_COLS_LAST];
 
     // 🌙 Overnight Option Momentum: the option's own prices, from the pick at 09:20 to the sale next morning
@@ -6407,6 +6554,9 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'index_contrib') {
             columns = ICT_OPTION_COLS;
+        } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
+                   && strategySelect && strategySelect.value === 'range_break_ha') {
+            columns = HRB_OPTION_COLS;
         } else if (multi && lastData.summary && lastData.summary.pnl_basis === 'stock_option'
                    && strategySelect && strategySelect.value === 'rsi_vwap') {
             columns = RV_OPTION_COLS;
@@ -7263,6 +7413,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (strat === 'weekly_cpr_breakout') runWcbOptimise(false);
         else if (strat === 'triple_st') runTstOptimise(false);
         else if (strat === 'index_contrib') runIctOptimise();
+        else if (strat === 'range_break_ha') runHrbOptimise();
         else if (strat === 'rsi_vwap') runRvOptimise();
         else if (strat === 'btst_momentum') runBmOptimise();
         else if (strat === 'cpr_stack') runCsOptimise();

@@ -482,6 +482,7 @@ window.BtCache = window.BtCache || (function () {
     }
 
     // One entry per Simple Trader strategy — keep in step with the strategy dropdown's 🎓 options.
+    const IDX_LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20, ...globalThis.INDEX_LOTS };      // today's lots, from the page
     const SIMPLE_DEFS = [
         { id: 'simpler_trader', name: '1. BB PP ST RSI WR', ep: 'st-bb-rsi', symbol: 'NIFTY', interval: '3minute', lot: 65, side: 'CE',
           // Quantman's run, fixed here exactly as applySimplerTraderPreset() sets the form.
@@ -528,17 +529,17 @@ window.BtCache = window.BtCache || (function () {
               wr_period: num('scwWrLen', 14), wr_level: num('scwWrLevel', -15),
               bb_period: num('scwBbLen', 20), bb_mult: num('scwBbMult', 3),
           }) },
-        { id: 'st_rsi_cpr_bb_sx', name: '6. ST RSI CPR BB Sensex', ep: 'st-rsi-cpr-bb-sx', symbol: 'SENSEX', interval: '5minute', lot: 20, side: 'CE', minStart: '2023-10-24',
+        { id: 'st_rsi_cpr_bb_sx', name: '6. ST RSI CPR BB Sensex', ep: 'st-rsi-cpr-bb-sx', symbol: 'SENSEX', interval: '5minute', lot: IDX_LOT.SENSEX, side: 'CE', minStart: '2023-10-24',
           build: () => ({
-              ...common('scx', { premium: 500, direction: 'long', lot: 20 }),
+              ...common('scx', { premium: 500, direction: 'long', lot: IDX_LOT.SENSEX }),
               st_period: num('scxStLen', 10), st_mult: num('scxStFactor', 1.5),
               rsi_period: num('scxRsiLen', 14), rsi_level: num('scxRsiLevel', 70),
               bb_period: num('scxBbLen', 20), bb_mult: num('scxBbMult', 2.5),
               cpr_wide: num('scxCprWide', 0.35),
           }) },
-        { id: 'st_rsi_cpr_bb_wr_sx', name: '7. ST RSI CPR BB WR SX2', ep: 'st-rsi-cpr-bb-wr-sx', symbol: 'SENSEX', interval: '5minute', lot: 20, side: 'CE', minStart: '2023-10-24',
+        { id: 'st_rsi_cpr_bb_wr_sx', name: '7. ST RSI CPR BB WR SX2', ep: 'st-rsi-cpr-bb-wr-sx', symbol: 'SENSEX', interval: '5minute', lot: IDX_LOT.SENSEX, side: 'CE', minStart: '2023-10-24',
           build: () => ({
-              ...common('swx', { premium: 500, direction: 'long', lot: 20 }),
+              ...common('swx', { premium: 500, direction: 'long', lot: IDX_LOT.SENSEX }),
               st_period: num('swxStLen', 10), st_mult: num('swxStFactor', 1.5),
               rsi_period: num('swxRsiLen', 14), rsi_level: num('swxRsiLevel', 68), rsi_cap: num('swxRsiCap', 80),
               wr_period: num('swxWrLen', 14), wr_level: num('swxWrLevel', -10),
@@ -552,7 +553,7 @@ window.BtCache = window.BtCache || (function () {
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
     // The payload is what stbApplyRow() + the BACKTEST button send for that row; only OPT P&L and Lots are the page's.
     const stbDef = (t, i) => {
-      const sx = t.symbol === 'SENSEX', lot = ({ SENSEX: 20, BANKNIFTY: 30 })[t.symbol] || 65;
+      const sx = t.symbol === 'SENSEX', lot = IDX_LOT[t.symbol] || 65;
       return {
         id: 'stb_' + t.n, name: `${t.serial || i + 1}. ${t.tab}`, ep: 'st-touch-break', symbol: t.symbol || 'NIFTY', live: { spec: t.n },
         interval: t.timeframe, lot, side: t.direction === 'short' ? 'PE' : 'CE', ...(sx ? { minStart: '2023-10-24' } : {}),
@@ -1341,7 +1342,7 @@ window.BtCache = window.BtCache || (function () {
     // DOMContentLoaded, after this file runs, so each popup is built on its first click. The payload is what picking the
     // row (hsApplyRow / tstApplyRow) + BACKTEST send; only OPT P&L and Lots are the page's.
     const hsDef = (t, i) => ({
-        id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: t.symbol || 'NIFTY', interval: t.timeframe, lot: t.lot || 65,
+        id: 'hs_' + t.n, name: `${i + 1}. Hull · ${t.tab}`, ep: 'hull-suite', symbol: t.symbol || 'NIFTY', interval: t.timeframe, lot: IDX_LOT[t.symbol] || 65,
         live: t.backtestOnly ? null : { kind: 'hs', symbol: 'NIFTY', tab: t.tab },
         side: t.direction === 'long' ? 'CE' : t.direction === 'short' ? 'PE' : null,
         build: () => ({
@@ -1354,7 +1355,7 @@ window.BtCache = window.BtCache || (function () {
             prev_range: t.prev_range || 0, today_range: t.today_range || 0, vix_rise: t.vix_rise || 0,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
-            lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 25000,
+            lots: lots(), lot_value: IDX_LOT[t.symbol] || 65, compounding: false, start_capital: 25000, per_lot: 25000,
         }),
     });
     const hsDefs = () => (window.BT_HS_ROWS || []).map(hsDef);
@@ -1366,7 +1367,7 @@ window.BtCache = window.BtCache || (function () {
         return rows.map(t => ({
         id: 'tst_' + t.n, name: `${sym(t)} ${rows.filter(r => sym(r) === sym(t)).indexOf(t) + 1}. ${t.tab}`,
         ep: 'triple-supertrend', statusEp: 'triple-supertrend/status', live: t.backtestOnly ? null : { kind: 'tst', symbol: sym(t), tab: t.tab },
-        symbol: sym(t), interval: t.timeframe || '5minute', lot: ({ SENSEX: 20, BANKNIFTY: 30 })[sym(t)] || 65,
+        symbol: sym(t), interval: t.timeframe || '5minute', lot: IDX_LOT[sym(t)] || 65,
         side: t.direction === 'sell' ? 'PE' : t.direction === 'buy' ? 'CE' : null,
         build: () => ({
             timeframe: t.timeframe || '5minute', direction: t.direction, tol_pct: t.tol_pct, min_wick_pct: t.min_wick_pct,
@@ -1391,7 +1392,7 @@ window.BtCache = window.BtCache || (function () {
             id: 'sai_' + t.n, name: `${i + 1}. ALL Ind · ${t.tab}`, ep: 'st-all-indicators', symbol: t.symbol || 'NIFTY',
             // a backtest-only row has no tab of its own, but a portfolio tab (🏆 All-round #1) may hold it: `own: false`
             live: { kind: 'sai', symbol: t.symbol || 'NIFTY', tab: t.tab, own: !t.backtestOnly },
-            interval: t.timeframe, lot: t.lot || 65, side: 'CE',
+            interval: t.timeframe, lot: IDX_LOT[t.symbol] || 65, side: 'CE',
             build: () => ({
                 premium: t.premium || 250, price_options: true, direction: 'long',
                 st_period: v('st_period'), st_mult: v('st_mult'), rsi_period: 14, rsi_level: v('rsi_level'), rsi_cap: 85,
@@ -1402,13 +1403,12 @@ window.BtCache = window.BtCache || (function () {
                 sl_pct: t.sl_pct ?? 15, tsl_x: t.tsl_x ?? 15, tsl_y: t.tsl_y ?? 10,      // the row's own stop
                 entry_start: v('entry_start'), entry_end: v('entry_end'), exit_cutoff: v('exit_cutoff'),
                 max_trades_per_day: v('max_trades_per_day'),
-                lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 0,
+                lots: lots(), lot_value: IDX_LOT[t.symbol] || 65, compounding: false, start_capital: 25000, per_lot: 0,
             }),
         };
     };
     const saiDefs = () => (window.BT_SAI_ROWS || []).map(saiDef);
     // A row with numbers of its own (📈 Highest return #1, window.PF_OWN): the def of its family built on those numbers.
-    const IDX_LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
     const ownDef = (r) => {
         const t = { ...r.t, lot: IDX_LOT[r.t.symbol] || 65 };
         const live = { kind: r.spec_kind, symbol: t.symbol, tab: t.tab, own: false };      // 🚀 Deploy finds it on its own tab

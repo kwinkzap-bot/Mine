@@ -38,6 +38,7 @@
                 <option value="ma_htf">📈 MA Cross + HTF</option>
                 <option value="hull_suite">〰️ Hull Suite (HMA 200 / 100 / 50 break)</option>
                 <option value="index_contrib">🧮 Index Contribution Top 5 (NIFTY stock options)</option>
+                <option value="range_break_ha" selected>⏱️ 10-Min Range Breakout (Heikin-Ashi + 1-min confirm)</option>
                 <option value="oi_momentum">🧮 OI + Premium Momentum (NIFTY ITM CE/PE)</option>
                 <option value="rsi_vwap">📊 RSI VWAP Logic (NIFTY + CE + PE, 5 min)</option>
                 <option value="double_calendar">📅 NIFTY Monthly Double Calendar (put calendar + call diagonal)</option>
@@ -2487,6 +2488,24 @@
                 <div class="form-group"><label for="ictOptions" title="On: each trade bought on the stock’s ATM CE (long) / PE (short), ICICI option minutes (cache only in market hours). Off: stock points × lot.">Price on options</label><input type="checkbox" id="ictOptions" checked></div>
                 <div class="form-group"><label for="ictLots">Lots</label><input type="number" id="ictLots" value="1" min="1" max="27"></div>
             </div>
+            <!-- ⏱️ 10-Minute Range Breakout, Heikin-Ashi (2026-12-25): Backtest/range_break_ha_engine.py, POST /api/backtest/range-break-ha -->
+            <div id="rangeBreakHaParamsRow" class="form-row" style="display:none">
+                <div class="form-group"><label for="hrbStocks" title="Which stocks are watched each day. Top movers: the F&amp;O stocks whose 09:15 price is furthest from yesterday’s close, up or down. My list: the names you type, every day.">Stocks</label><select id="hrbStocks"><option value="movers" selected>Top movers at 09:15</option><option value="list">My list</option></select></div>
+                <div class="form-group" id="hrbTopFg"><label for="hrbTop" title="How many movers are watched each day">Movers a Day</label><input type="number" id="hrbTop" value="3" min="1" max="20"></div>
+                <div class="form-group" id="hrbListFg" style="display:none"><label for="hrbList" title="F&amp;O stocks, or NIFTY, BANKNIFTY, SENSEX, separated by commas">My List</label><input type="text" id="hrbList" value="MUTHOOTFIN, RELIANCE, BHARTIARTL, SUZLON, MCX"></div>
+                <div class="form-group"><label for="hrbDir">Direction</label><select id="hrbDir"><option value="both" selected>Both (up → CE, down → PE)</option><option value="long">Buy only (CE)</option><option value="short">Sell only (PE)</option></select></div>
+                <div class="form-group"><label for="hrbRange" title="The high and low of the first minutes of the day">Opening Range</label><select id="hrbRange"><option value="5">First 5 min</option><option value="10" selected>First 10 min</option><option value="15">First 15 min</option><option value="30">First 30 min</option></select></div>
+                <div class="form-group"><label for="hrbCandles" title="The candles the breakout and the confirmation are read on. Orders are always filled at real prices.">Candles</label><select id="hrbCandles"><option value="ha" selected>Heikin-Ashi</option><option value="normal">Normal</option></select></div>
+                <div class="form-group"><label for="hrbConfirm" title="On: wait for a 1-minute candle to close beyond the 5-minute breakout candle, and enter past that one. Off: enter past the 5-minute candle.">1-min Confirmation</label><select id="hrbConfirm"><option value="true" selected>On</option><option value="false">Off</option></select></div>
+                <div class="form-group"><label for="hrbBuffer" title="How far past the candle the entry and the stop sit. ₹1 on a ₹2,600 stock is 0.04 %">Buffer %</label><input type="number" id="hrbBuffer" value="0.04" min="0" max="2" step="0.01"></div>
+                <div class="form-group"><label for="hrbTrail" title="R is the distance from the entry to the first stop">Stop After 1R</label><select id="hrbTrail"><option value="step" selected>Steps up: 1R → cost, 2R → 1R …</option><option value="cost">Moves to cost and stays</option><option value="two_ha">Under the last two 5-min candles</option><option value="none">Does not move</option></select></div>
+                <div class="form-group"><label for="hrbTarget" title="Sell when the stock has moved this many times the risk">Target</label><select id="hrbTarget"><option value="0" selected>None</option><option value="1">1 : 1</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select></div>
+                <div class="form-group"><label for="hrbRisk" title="Skip the trade when its stop is further than this from the entry. 0 = take every one">Max Stop Distance %</label><input type="number" id="hrbRisk" value="0" min="0" max="20" step="0.25"></div>
+                <div class="form-group"><label for="hrbUntil">Last Entry</label><input type="time" id="hrbUntil" value="15:00" step="60"></div>
+                <div class="form-group"><label for="hrbSquare">Square-off</label><input type="time" id="hrbSquare" value="15:15" step="60"></div>
+                <div class="form-group"><label for="hrbOptions" title="On: buys the stock’s ATM call (up) or put (down); trades with no option price are left out. Off: the stock’s own price × lot, after futures charges.">Price on Options</label><input type="checkbox" id="hrbOptions" checked></div>
+                <div class="form-group"><label for="hrbLots">Lots</label><input type="number" id="hrbLots" value="1" min="1" max="27"></div>
+            </div>
             <!-- 🧱 CPR Stack Reversal (2026-12-14): Backtest/cpr_stack_engine.py, POST /api/backtest/cpr-stack -->
             <div id="cprStackParamsRow" class="form-row" style="display:none">
                 <div class="form-group"><label for="csSymbol">Symbol</label><select id="csSymbol" title="The index or F&amp;O stock the CPRs and candles are read on. The trade is its own option: CE for a BUY, PE for a SELL — ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX) premium, the ATM strike for the other indices and every stock (its monthly contract)"><option value="NIFTY" selected>NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option><option value="FINNIFTY">FINNIFTY</option><option value="MIDCPNIFTY">MIDCPNIFTY</option></select></div>
@@ -2984,6 +3003,18 @@
                     <div id="rvOptGrid"></div>
                 </div>
             </div>
+            <div id="hrbOptimisePanel" style="display:none;">
+                <div class="opt-header">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <h4 style="margin:0;">⏱️ 10-Min Range Breakout Best Params</h4>
+                        <button id="hrbRecalcOptBtn" class="btn-recalculate rf-btn">Recalculate</button>
+                    </div>
+                    <small id="hrbOptMeta"></small>
+                </div>
+                <div class="opt-table-wrap">
+                    <div id="hrbOptGrid"></div>
+                </div>
+            </div>
             <div id="ictOptimisePanel" style="display:none;">
                 <div class="opt-header">
                     <div style="display:flex;align-items:center;gap:8px;">
@@ -3405,7 +3436,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }}; window.BM_LIVE = {{ (bm_live or {}) | tojson }};</script>
+<script>window.INDEX_LOTS = {{ (index_lots or {}) | tojson }}; window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }}; window.BM_LIVE = {{ (bm_live or {}) | tojson }};</script>
 <script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">

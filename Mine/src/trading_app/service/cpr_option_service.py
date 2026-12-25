@@ -52,7 +52,6 @@ from trading_app.service.expiry_calendar import expiry_on_or_after
 
 STRIKE_STEP = {'NIFTY': 50, 'BANKNIFTY': 100, 'FINNIFTY': 50, 'MIDCPNIFTY': 25, 'SENSEX': 100}
 BROKERAGE = 100.0   # ₹ per trade, taken off every ₹/lot figure; `pnl` in points stays gross
-LOT_SIZE = {'NIFTY': 65, 'BANKNIFTY': 30, 'FINNIFTY': 65, 'MIDCPNIFTY': 120, 'SENSEX': 20}
 EXPIRY_CADENCE = {'NIFTY': 'weekly', 'SENSEX': 'weekly'}      # the rest are monthly-only
 WEEKLY_SINCE = {'NIFTY': date(2019, 2, 11), 'SENSEX': date(2023, 5, 15)}   # NIFTY weekly options were listed from here; before it only the monthly contract existed
 OPTION_EXCHANGE = {'SENSEX': 'BFO'}
@@ -231,11 +230,11 @@ def strike_step(symbol: str) -> float:
 
 def lot_size(symbol: str) -> int:
     root = (symbol or '').upper()
-    if root not in LOT_SIZE:
-        spec = stock_spec(root)
-        if spec:
-            return spec['lot']
-    return LOT_SIZE.get(root, 65)
+    if is_index(root):
+        from trading_app.service.fno_contracts import index_lots
+        return index_lots()[root]
+    spec = stock_spec(root)
+    return spec['lot'] if spec else 65
 
 
 def _live_expiry(symbol: str, day: date) -> Optional[date]:

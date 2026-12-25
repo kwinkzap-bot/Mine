@@ -417,6 +417,18 @@ class KiteService:
             logging.error(f"[KiteService] Could not fall back to the previous cache: {e}")
             return False
 
+    @staticmethod
+    def _save_master(cache_file: str, disk_data: Dict[str, Any]) -> None:
+        """Whole or not at all: a write that breaks off leaves the previous file as it was."""
+        tmp = f'{cache_file}.{uuid.uuid4().hex}.tmp'
+        try:
+            with open(tmp, 'wb') as f:
+                pickle.dump(disk_data, f)
+            os.replace(tmp, cache_file)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
     def _load_instruments(self, p_type: str = 'kite'):
         """Fetch and prune instruments for memory efficiency (~70% reduction)."""
         global _global_instruments_cache
@@ -507,7 +519,7 @@ class KiteService:
                 # compare against — see _cached_segment_counts.
                 'segment_counts': counts
             }
-            with open(cache_file, 'wb') as f: pickle.dump(disk_data, f)
+            self._save_master(cache_file, disk_data)
             with _global_instruments_cache['lock']:
                 _global_instruments_cache[p_type] = {
                     'tokens_by_symbol': self._instrument_tokens_by_symbol,

@@ -82,7 +82,7 @@ PYTHONPATH=src ../.venv/bin/python -m pytest -q
 `trading_app` is not pip-installed; the rootdir `conftest.py` puts `src/` on
 the path.
 
-`tests/route_inventory.txt` is the golden URL surface — 750 rules with their
+`tests/route_inventory.txt` is the golden URL surface — 758 rules with their
 endpoints, methods and `strict_slashes`. **If a refactor commit's `git diff`
 touches it, the public API moved.** Regenerate only deliberately, with
 `python tests/regenerate_route_inventory.py`, in its own commit.
@@ -96,6 +96,13 @@ Use these before writing another copy:
 * `app/routes/api.py`, before `_sbr_opt_tasks`: `_sbr_route`, `_sbr_form`, `_sbr_read`, `_sbr_price_legs`, `_sbr_reply` … the one path
   behind the 12 ST + BB + RSI-style backtest routes; a new one of that family is a form, an engine and a reply. `_start_strategy_sweep` is the
   same for a Find Best Params that runs one `optimise` + `verify_on_option` module (Hilega Milega, MA + HTF, Hull Suite).
+* **F&O stocks and lots (2026-12-25)**: `service/fno_contracts.py` (`lot_sizes`, `near_future_token`; `_fno_lot_sizes` in api.py calls it) reads the contract lists KiteService saves
+  daily (`.cache/kite_` / `fyers_instruments_v3.pkl`, the one saved last; no download of its own). It replaced `.cache/nfo_instruments.json`, whose only writer went with the 9:20 strategy on
+  2026-06-28: 9 stocks' lots were wrong (TECHM 600, now 1,200) and 15 newer stocks missing, 8 delisted ones still there. That file is unread now; the dead writer `Kite_data_fetch_services.py` is deleted. The lot is the
+  nearest contract's, NSE only. An empty, cut-short or unreadable list never replaces a good one, and KiteService now saves its file whole or not at all. **No live order read the old file**: orders take their
+  lot from the contract itself or `resolve_standard_lot`. ₹ of saved boards for those stocks used the old lots. **SENSEX's lot is 20 up to its 31 Dec 2026
+  contract and 25 after it**: every index lot (`cos.lot_size`, `_bt_lot_value`, `live_backtest_defs`, the pages' `window.INDEX_LOTS`) comes from `fno_contracts.index_lots()`; never type one. A backtest books all its
+  trades at today's lot, so SENSEX ₹ reads 25 % higher (before brokerage) from January; board figures noted in this file are at 20. Tests get fixed lots (`conftest.py`). Tests: `tests/test_fno_contracts.py`.
 * Scanner routes: `_scan_date`, `_scan_cached`, `_no_token_reply`, `_error_reply`, `_job_progress`.
 * `service/live_engine_common.py` (live rule engines), `algo/common.py` (algo threads), `Backtest/optimise_common.py` (sweeps). Each module
   imports them under its old private name (`_uvar`, `_now`, `_r`), which is what the tests patch, so keep the alias.
@@ -1841,9 +1848,30 @@ From Sanket Thakar's video (Upsurge Club, youtube CBN8XJlk4Iw, Hindi). `Backtest
   settings into the form (`BmApply`; a list row changes its index only) and backtests them. "Only settings that buy CE and PE" is on by default. ~20 s.
   **It does not beat the page's settings on later months**: best pair chosen up to Feb 2025 / Aug 2025 / Feb 2026: Score 13.7 / 27.7 / 26.6 there, 6.0 / 1.6 / 0.2 after; the page's 4.7 / 2.2 / 1.1 after. The popup says so.
 * **Its ⛏️ Mine entry was removed the same night (the user)**. The engine, routes, form and Find Best Params stay: the 🌙 Overnight Momentum group (its only place on /backtest now) and the live algo below run on
-  them. /backtest opens on that group.
+  them. /backtest opened on that group until 2026-12-25.
 
 Tests: `tests/test_btst_momentum_engine.py`.
+
+## ⏱️ 10-Min Range Breakout backtest (`range_break_ha`, ⛏️ Mine, 2026-12-25)
+
+From Raj Arora's video (Upsurge Club, youtube 5IC1dhPCRHI, Hindi). `Backtest/range_break_ha_engine.py` (pure), routes `POST /api/backtest/range-break-ha{,/optimise}` (+2, api 668,
+inventory 758; polled on `/backtest/triple-supertrend/status/<id>`), params row `#rangeBreakHaParamsRow` (`hrb*` ids), JS `runRangeBreakHa` / `runHrbOptimise` / `renderHrbBoard`, results in the
+multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default selection since the same day** (the user; the two `selected` options in `templates/backtest.html`, no JS picks a group now).
+
+* **Rule**: range = first 10 minutes; first 5-minute Heikin-Ashi candle closing outside = signal candle; a 1-minute Heikin-Ashi candle closing past its end = confirmation; buy 0.04 % past
+  that candle; stop at the signal candle's other end; at 1R stop to cost, 2R → 1R and so on. Bought as the stock's ATM CE / PE. A minute touching stop and target counts as the stop; a gap fills at the open.
+* **Not in the video, my readings (boxes)**: which stocks (he has a shortlist by hand; here the 3 F&O stocks that opened furthest from yesterday's close, or My list), last entry 15:00, square-off 15:15, one trade
+  a stock a day, no fixed target. Not built: half out at 1R, his course's extra filters.
+* **His MUTHOOTFIN trade of 4 Nov 2026 matches**: signal 09:30, confirmed 09:43, bought 09:44, over 3R (a test, on the Fyers store).
+* **On options it barely earns** (page settings, 2026, 1 lot, after ₹103 a trade): 414 of 515 trades priced, 39.6 % win, PF 1.11, +₹77 k, DD ₹1.72 L; Jan-Jun −₹84 k, Jul-Dec +₹1.61 L. **1 % of premium lost to the bid–offer gap a
+  trade makes it about zero, 2 % a loss.** 2025 is mostly unread (ICICI).
+* **On the stock's price** (1 lot, futures charges, no slippage, 2025-26): 1,042 trades, 41.6 %, PF 1.14, +₹4.42 L, DD ₹2.45 L. Every year 2018-26 positive, but with today's F&O list. Normal candles did better than Heikin-Ashi (PF
+  1.24), and so did no confirmation (1.18).
+* **Find Best Params**: 27,648 settings on the stock's price (~15 s), best 15 re-priced on options; a row = BACKTEST (tests, and on the page). Stock price: the best 20 of 2025 made money in 2026 in 18 cases, of 2026 in 2025 in 19, but
+  no more than the page's settings did (median ₹2.25 L against ₹2.45 L; ₹1.37 L against ₹1.97 L). Option rows have 38-53 trades: too few to trust.
+* **Lots** (`_hrb_lots`): the listed contracts first, then `_fno_lot_sizes` (today's list too since 25 Dec, see Shared helpers).
+
+Tests: `tests/test_range_break_ha_engine.py`.
 
 ## 🌙 Overnight Momentum live algo (/algo → Option, 2026-12-24)
 
