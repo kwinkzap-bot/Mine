@@ -1046,8 +1046,41 @@
                     <input type="number" id="hsSlPct" value="25" min="0" max="90" step="5" title="Stop-loss on the OPTION: the leg is sold once its premium falls this % below the entry fill (filled at the level, or the open on a gap) — caps the loss of a wide index stop. 0 = off (the index stop only). Find Best Params prices its rows with it too.">
                 </div>
                 <div class="form-group">
+                    <label for="hsPremBe">Premium Lock When Up %</label>
+                    <input type="number" id="hsPremBe" value="0" min="0" step="5" title="Once the option is this % above its entry price, its stop moves up to Premium Lock At % (from the next minute). 0 = off. Find Best Params tries a few of these on every row.">
+                </div>
+                <div class="form-group">
+                    <label for="hsPremLock">Premium Lock At %</label>
+                    <input type="number" id="hsPremLock" value="0" min="0" step="1" title="Where the stop then rests: this % above the entry price. Works only with Premium Lock When Up % set.">
+                </div>
+                <div class="form-group">
                     <label for="hsTrail">ATR trail (×)</label>
                     <input type="number" id="hsTrail" value="0" min="0" step="0.5" title="With Breakeven at set: once it arms, the stop also follows the best price since then, this many × ATR(14) of the signal candle behind it — never back past the cost / lock level. 0 = off.">
+                </div>
+                </fieldset>
+                <fieldset class="ind-block"><legend>Day filters</legend>
+                <div class="form-group">
+                    <label for="hsPrevRange">Skip After a Wide Day (×)</label>
+                    <input type="number" id="hsPrevRange" value="0" min="0" step="0.1" title="No trades on the day after a session whose high-low range was at least this many times the 10-day average range. 0 = off; Find Best Params tries 1.3 and 1.5.">
+                </div>
+                <div class="form-group">
+                    <label for="hsTodayRange">Wait for Today&#39;s Range (×)</label>
+                    <input type="number" id="hsTodayRange" value="0" min="0" step="0.05" title="No trades until today&#39;s high-low range is more than this share of the 10-day average range. 0 = off; Find Best Params tries 0.3 and 0.35.">
+                </div>
+                <div class="form-group">
+                    <label for="hsVixRise">Skip if VIX Is Up %</label>
+                    <input type="number" id="hsVixRise" value="0" min="0" step="1" title="No trades while India VIX is at least this % above its average close of the last 10 days. 0 = off; Find Best Params tries 10.">
+                </div>
+                </fieldset>
+                <fieldset class="ind-block"><legend>Find Best Params</legend>
+                <div class="form-group">
+                    <label for="hsLaterYears">Later Years Check</label>
+                    <select id="hsLaterYears" title="Find Best Params also searches again without the newest years, then shows what the rows it chose made in those years. It takes about twice as long. BACKTEST does not use it.">
+                        <option value="0">Off</option>
+                        <option value="1">Last 1 year</option>
+                        <option value="2" selected>Last 2 years</option>
+                        <option value="3">Last 3 years</option>
+                    </select>
                 </div>
                 </fieldset>
                 <fieldset class="ind-block"><legend>Session</legend>

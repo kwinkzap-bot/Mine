@@ -318,6 +318,10 @@
 /* Per-timeframe optimisation grids */
 .opt-tf-block { border-top: 3px solid var(--oip-border); }
 .opt-tf-block:first-child { border-top: none; }
+/* Hull Suite's later-years check, under each timeframe's board */
+.opt-later { border-top: 1px dashed var(--oip-border); padding-top: 8px; margin-top: 8px; }
+.opt-later-head { padding: 0 10px 8px; font-size: 12px; color: var(--oip-text); }
+.opt-later-head > span { display: block; margin-top: 3px; max-width: 900px; color: var(--text-secondary, #64748b); }
 .opt-tf-title {
     display: flex; align-items: baseline; gap: 8px;
     padding: 6px 12px; font-size: 12px; font-weight: 700;

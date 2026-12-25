@@ -2343,6 +2343,25 @@ the `pcLots` row).
   original ★ rows 0 (as live). Capping index risk (60/80/100 pts) cut net 20-65 %: not kept. **A Combined book's DD is mostly
   row overlap**: six rows that are 15m look-alikes = ₹21 L / DD ₹1.93 L; one row per timeframe ₹12.4 L / DD ₹82 k (net ÷ DD
   11 → 15). A book-wide daily loss cap helped a varied set (₹8 k: 14.7 → 20) but hurt the look-alikes; not built.
+* **Day filters, fitted premium exit, Worst trade column (2026-12-25, the user: "increase win %, Opt P&L, PF, reduce Max DD and worst trade")**, backtest
+  only (the live Hull specs do not read them; engine and route default off). Boxes: **Skip After a Wide Day** (`prev_range`: yesterday's range ≥ × the 10-session
+  average), **Wait for Today's Range** (`today_range`), **Skip if VIX Is Up %** (`vix_rise`, over its 10-session average close; `vix` = stored minutes, unknown = trades),
+  **Premium Lock When Up % / At %** (`prem_be_pct` / `prem_lock_pct` = `_premium_stop`'s be / lock). The walk tries the filters. The board now books the best
+  40 index rows of each chart on the option (`SHORTLIST`), tries `premium_exits` on each (never a looser stop than the page's) and shows the best 10; ★ keeps the page's own exit.
+  Each trade is priced once (`price_pool`). NIFTY 2020-01-01 → 2026-12-24, cache-priced, 1 lot, #1 before → after: 3m Score 8.6 → 14.1, ₹4.92 L → ₹5.93 L, PF 1.36 → 1.56, DD
+  ₹47.8 k → ₹37.4 k, worst −₹4.5 k both; 5m 15.1 → 20.4, ₹2.97 L → ₹3.89 L, PF 1.65 → 1.95, DD ₹22.3 k → ₹21.8 k, worst −₹4.5 k → −₹3.6 k; 15m 15.0 → 24.8, ₹3.16 L → ₹3.44 L,
+  win 52 → 56 %, PF 1.68 → 2.04, DD ₹21.9 k → ₹15.6 k, worst −₹4.5 k → −₹3.6 k.
+  **In-sample; it does not choose better rows for unseen years.** Median Score of the 10 rows, old → new search: chosen on 2020-22 and read on 2023-26: 3m 3.3 → 3.8, 5m −0.2 → −0.3,
+  15m 4.1 → 2.3; chosen on 2020-24 and read on 2025-26: 3m 0.1 → 0.3, 5m −0.4 → −0.2, 15m 2.2 → 0.1. **The 5m leaders lost money later in both splits, old and new.** The filters alone on the OLD
+  picks helped 3m in both splits (net ₹2.67 L → ₹3.42 L; ₹22 k → ₹97 k), 15m in one of two, 5m hardly; their thresholds were chosen with all years in view.
+  **Later years check (same day, the user: "Add the check")**: box `hsLaterYears` (Off / 1 / 2 / 3 years, default 2; `later_years` on the sweep route, absent = off, so 🔎 All Best Params does not run it).
+  `hso.later_check` repeats the whole search on candles ending that many years before the last, books the rows it chose on the years after, and the page lists them under each board (`hsLaterCheck`, Early / Later
+  figures, USE). About twice the time. NIFTY, chosen before 25 Dec 2024, read to 24 Dec 2026: 3m 8 of 10 made money (middle ₹38 k), 5m 2 of 10 (−₹12 k), 15m 5 of 10 (₹2 k). A failure leaves the boards standing with a note.
+  **Second round the same day, nothing kept**: 1,600 random settings a chart, then the real search chosen on early years and read later. Majority of 3 / 5 line lengths, a 15m / 1-hour
+  Hull agreeing, a break buffer (0.15 ATR): no steady gain. Ranking the search on net instead of Score: better on index points in every split, not on options. Premium locks 10 -> 2 / 12 -> 3 / 15 -> 3 added to
+  Find Best Params: same #1 rows, later years better on 15m, worse on 3m. By hand they raise win % (3m #1 with SL 12, lock 12 -> 3: win 44 -> 51 %, worst -₹4.5 k -> -₹2.4 k, DD ₹37.4 k -> ₹35.6 k, net ₹5.93 L -> ₹5.13 L).
+  Tried, no help in both halves: 5 / 10 / 20 / 50-day average side, 5-day stretch, max ADX, first 30-minute range, candle body / size, days to expiry, premium targets.
+  Bug fixed: `attach_option_legs` keeps only the newest 3,000 trades of a call, so a 3m board's older ones were reported as "2,045 of 9,402 not priced yet" for ever.
 * **🛡 Book rules on every 🧩 Combined popup (same evening, the user: "max drawdown is very high")**: `BtCombinedReport`
   (shared by every Combined popup, Find Best Params' included) takes **Pause a row after N losses** and **Max open**
   (localStorage `bt_combined_rules_v1`, 0 = off, the default) and filters the merged book before every card, chart, panel

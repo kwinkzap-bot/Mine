@@ -40,6 +40,12 @@ What the video says, and how it is read here (anything the video leaves open is 
   `trail_atr` > 0 (needs `breakeven_rr`) also trails that armed stop behind the trade's best
   price since it armed, `trail_atr` × ATR(14) of the signal candle away — never back past the
   cost / lock level; exit reason `ATR trail`.
+* Three day filters (2026-12-25, not the video's; 0 = off, the default), read at the signal candle's close. A day
+  without the numbers they need is let through:
+    `prev_range`   skip the day after a session whose range was at least this many times the 10-session average range
+    `today_range`  skip while today's range so far is at most this share of that average
+    `vix_rise`     skip while India VIX is at least this % over its average close of the 10 sessions before (`vix` =
+                   its 1-minute closes)
 * Square-off at `exit_cutoff` (15:15). One trade at a time, `max_trades_per_day`.
 
 Fills are walked on 1-MINUTE bars when the caller passes them (`minutes`), so the order of the
@@ -60,6 +66,7 @@ from trading_app.Backtest.st_bb_rsi_engine import _parse_hhmm, _r, summarise
 from trading_app.Backtest.event_blackout_filter import excludes_events
 
 STOP_MODES = ('signal', 'two_bar')
+AVG_DAYS = 10            # sessions the day filters average over
 
 
 def wma(values: np.ndarray, period: int) -> np.ndarray:
@@ -103,7 +110,8 @@ class HullSuiteEngine:
                  lock_to_rr: float = 0.0, trail_atr: float = 0.0,
                  direction: str = 'both', entry_start: str = '09:20', entry_end: str = '14:30',
                  exit_cutoff: str = '15:15', max_trades_per_day: int = 2,
-                 bar_minutes: Optional[int] = None):
+                 bar_minutes: Optional[int] = None, prev_range: float = 0.0, today_range: float = 0.0,
+                 vix_rise: float = 0.0, vix: Optional[pd.Series] = None):
         self.df = self._frame(df)
         self.minutes = self._frame(minutes) if minutes is not None and len(minutes) else None
         self.slow_len = max(2, int(slow_len))
@@ -126,6 +134,10 @@ class HullSuiteEngine:
         self.entry_end = _parse_hhmm(entry_end, 14 * 60 + 30)
         self.exit_cutoff = _parse_hhmm(exit_cutoff, 15 * 60 + 15)
         self.max_trades_per_day = max(1, int(max_trades_per_day))
+        self.prev_range = max(0.0, float(prev_range or 0))
+        self.today_range = max(0.0, float(today_range or 0))
+        self.vix_rise = max(0.0, float(vix_rise or 0))
+        self.vix = vix
         if bar_minutes:
             self.bar_minutes = int(bar_minutes)
         elif len(self.df) > 1:
@@ -153,6 +165,32 @@ class HullSuiteEngine:
         c = self.df['close'].to_numpy(dtype=float)
         return {'slow': hma(c, self.slow_len), 'medium': hma(c, self.medium_len),
                 'fast': hma(c, self.fast_len)}
+
+    def _day_readings(self) -> Dict[str, np.ndarray]:
+        """What the day filters read at each candle's close (NaN = not known): the session before's range and today's
+        range so far, both ÷ the average range of the 10 sessions before today; India VIX's % over its average close of
+        the 10 sessions before."""
+        cached = getattr(self, '_day_cache', None)
+        if cached is not None:
+            return cached
+        df = self.df
+        day = df.index.normalize()
+        by = df.groupby(day)
+        rng = by['high'].max() - by['low'].min()
+        avg = pd.Series(rng.rolling(AVG_DAYS).mean().shift(1).reindex(day).to_numpy(), index=df.index)
+        so_far = by['high'].cummax() - by['low'].cummin()
+        rise = np.full(len(df), np.nan)
+        if self.vix is not None and len(self.vix):
+            v = self.vix
+            vday = v.index.normalize()
+            base = v.groupby(vday).last().rolling(AVG_DAYS).mean().shift(1).reindex(day).to_numpy()
+            # the last minute that has closed when the candle does, of the same session
+            at = np.searchsorted(v.index.values, (df.index + pd.Timedelta(minutes=self.bar_minutes)).values) - 1
+            ok = (at >= 0) & (vday.values[np.maximum(at, 0)] == day.values)
+            rise[ok] = ((v.to_numpy(dtype=float)[at] / base - 1.0) * 100.0)[ok]
+        self._day_cache = {'prev': (rng.shift(1).reindex(day).to_numpy() / avg).to_numpy(),
+                           'today': (so_far / avg).to_numpy(), 'vix': rise}
+        return self._day_cache
 
     def signals(self) -> Dict[str, Any]:
         """+1 / −1 on a closed chart candle that is a long / short signal candle."""
@@ -198,6 +236,15 @@ class HullSuiteEngine:
             sig[fresh_up & in_window] = 1
         if self.direction in ('short', 'both'):
             sig[fresh_dn & in_window] = -1
+        if self.prev_range > 0 or self.today_range > 0 or self.vix_rise > 0:
+            d = self._day_readings()
+            with np.errstate(invalid='ignore'):             # NaN compares False: let through
+                if self.prev_range > 0:
+                    sig[d['prev'] >= self.prev_range] = 0
+                if self.today_range > 0:
+                    sig[d['today'] <= self.today_range] = 0
+                if self.vix_rise > 0:
+                    sig[d['vix'] >= self.vix_rise] = 0
         return {'signal': sig, **ind}
 
     # ── Trades ─────────────────────────────────────────────────────────────────

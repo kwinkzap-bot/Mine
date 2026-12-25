@@ -1350,6 +1350,8 @@ window.BtCache = window.BtCache || (function () {
             slow_slope: t.slow_slope, pullback_bars: t.pullback_bars, pullback_pct: t.pullback_pct, max_wait: t.max_wait,
             stop_mode: t.stop_mode, stop_buffer: t.stop_buffer, max_risk: t.max_risk, rr: t.rr, breakeven_rr: t.breakeven_rr,
             lock_to_rr: t.lock_to_rr || 0, trail_atr: t.trail_atr || 0, sl_pct: t.sl_pct || 0,
+            prem_be_pct: t.prem_be_pct || 0, prem_lock_pct: t.prem_lock_pct || 0,
+            prev_range: t.prev_range || 0, today_range: t.today_range || 0, vix_rise: t.vix_rise || 0,
             entry_start: t.entry_start, entry_end: t.entry_end, exit_cutoff: t.exit_cutoff,
             max_trades_per_day: t.max_trades_per_day,
             lots: lots(), lot_value: t.lot || 65, compounding: false, start_capital: 25000, per_lot: 25000,

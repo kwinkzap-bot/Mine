@@ -340,8 +340,8 @@ def test_a_cold_symbols_option_candles_are_fetched_once_newest_first_and_capped(
         return trades, {}
     monkeypatch.setattr(hso, 'attach_option_legs', fake_legs)
     rows = [([mk(d) for d in range(1, 9)], 5), ([mk(d) for d in range(4, 12)], 5)]     # shared days 4-8
-    got = hso.warm_option_cache('BANKNIFTY', rows, 300, [], None, cap=4)
-    assert got == {'trades': 11, 'cold': 9, 'fetched': 4, 'left': 5}
+    pool, got = hso.price_pool('BANKNIFTY', rows, 300, [], None, 4, [(25.0, 0.0, 0.0)])
+    assert got == {'trades': 11, 'cold': 9, 'fetched': 4, 'left': 5, 'lot': None} and len(pool) == 6
     assert sorted(live, reverse=True) == [mk(d)['entry_time'] for d in (11, 10, 9, 8)]    # newest first, once each
     assert hso.cold_leg_cap(__import__('datetime').datetime(2026, 11, 26, 11, 0)) == hso.COLD_LEGS_MARKET
     assert hso.cold_leg_cap(__import__('datetime').datetime(2026, 11, 26, 18, 0)) == hso.COLD_LEGS_AFTER
@@ -366,24 +366,144 @@ def test_board_ranks_on_win_rate_times_net_over_drawdown_after_costs():
     assert [(r['win_rate'], r['total_pnl']) for r in ordered][:2] == [(40, 8000), (45, 9000)]
 
 
-def test_board_rows_are_priced_with_the_pages_premium_stop(monkeypatch):
-    # verify_on_option prices the board as the run does, so the page's Premium SL % reaches attach_option_legs.
+def test_a_board_over_the_pricing_calls_limit_loses_no_trades(monkeypatch):
+    """25 Dec 2026: the 3m board's 5,000 trades went into one call that drops all but the newest 3,000, and the page
+    said "2,045 of 9,402 trades not priced yet" for ever."""
     from trading_app.Backtest import hull_suite_optimise as hso
+    monkeypatch.setattr(hso, 'MAX_OPTION_LEGS', 3)
+    sizes = []
+
+    def fake_legs(symbol, trades, *a, **k):
+        sizes.append(len(trades))
+        return trades[-3:], {'lot': 65, 'not_cached': []}
+    monkeypatch.setattr(hso, 'attach_option_legs', fake_legs)
+    trades = [{'entry_time': f'2026-01-{d:02d} 10:00:00', 'type': 'Long', 'entry_price': 100.0} for d in range(1, 9)]
+    pool, got = hso.price_pool('NIFTY', [(trades, 3)], 250, [], None, 10, [(25.0, 0.0, 0.0)])
+    assert len(pool) == 8 and got['left'] == 0 and max(sizes) == 3
+
+
+def test_premium_exits_start_with_the_pages_and_are_never_looser_than_its_stop():
+    from trading_app.Backtest import hull_suite_optimise as hso
+    exits = hso.premium_exits({'sl_pct': 25, 'prem_be_pct': 40, 'prem_lock_pct': 20})
+    assert exits[0] == (25, 40, 20) and {e[0] for e in exits} == {25, 20}
+    assert {e[0] for e in hso.premium_exits({'sl_pct': 15})} == {15}
+    assert {e[0] for e in hso.premium_exits({'sl_pct': 0})} == {0, 20, 25}
+
+
+def test_each_row_takes_its_best_premium_exit_and_the_page_row_keeps_its_own(monkeypatch):
+    """The board prices every trade once with all the exits beside it; the row it shows is the book BACKTEST gives with
+    the exit it names, worst trade included."""
+    from trading_app.Backtest import hull_suite_optimise as hso
+    page = {'slow_len': 40, 'medium_len': 20, 'fast_len': 10, 'pullback_bars': 0, 'sl_pct': 25, 'premium': 250,
+            'lots': 1, 'lot_value': 65}
+    exits = hso.premium_exits(page)
+
+    def fake_legs(symbol, trades, premium, mpb, *a, alt_exits=None, **k):
+        assert [(s, b, l) for s, _t, b, l in alt_exits] == exits
+        out = []
+        for n, t in enumerate(trades):              # every third trade falls to its stop, the others gain 10
+            hit = [{'exit': 100.0 - s, 'time': '15:00', 'kind': 'Stop Loss'} if n % 3 == 0 else None
+                   for s, *_ in alt_exits]
+            out.append(dict(t, entry_premium=100.0, exit_premium=110.0, pnl=10.0, result='WIN', alt_exits=hit))
+        return out, {'lot': 65, 'not_cached': []}
+    monkeypatch.setattr(hso, 'attach_option_legs', fake_legs)
+    mins = _wave_days()
+    df = _five(mins)
+    row = {**{k: page[k] for k in ('slow_len', 'medium_len', 'fast_len', 'pullback_bars')}, 'total_pnl': 0, 'profit_factor': 0}
+    res = {'results': [dict(row)], 'current': dict(row), 'recent_from': '',
+           'swept': ['slow_len', 'medium_len', 'fast_len', 'pullback_bars']}
+    hso.verify_on_option(res, df, page, 5, 'NIFTY', [], '', minutes=mins)
+    best, cur = res['results'][0], res['current']
+    assert cur['total_trades'] >= 3 and (cur['sl_pct'], best['sl_pct']) == (25, 20)
+    assert cur['worst_rs'] == -25 * 65 - 103 and best['worst_rs'] == -20 * 65 - 103
+    assert best['net_rs'] > cur['net_rs'] and res['swept'][-3:] == hso.PREMIUM_KEYS
+    assert best['worst_rs'] == min(t[9] for t in best['book'])
+
+
+def _filter_days():
+    """14 sessions: range 100 each, the 12th 300 wide."""
+    frames = []
+    for n, day in enumerate(pd.bdate_range('2026-07-06', periods=14)):
+        half = 150 if n == 11 else 50
+        frames.append(_bars(24000 + half * np.sin(np.linspace(0, 2 * np.pi, 75)), start=f'{day.date()} 09:15',
+                            minutes=5, spread=0.0))
+    return pd.concat(frames)
+
+
+def test_day_filters_read_only_what_was_known_at_the_candles_close():
+    df = _filter_days()
+    days = df.index.normalize()
+    uniq = list(dict.fromkeys(days))
+    vix = pd.concat([_bars([v] * 375, start=f'{d.date()} 09:15', minutes=1, spread=0.0)['close']
+                     for d, v in zip(uniq, [10.0] * 12 + [12.0, 10.0])])
+    vix.loc[uniq[12]:uniq[12] + pd.Timedelta(hours=10)] = 10.0            # the 13th day's jump comes at 10:01
+    e = HullSuiteEngine(df, bar_minutes=5, vix=vix)
+    r = e._day_readings()
+    assert np.isnan(r['prev'][days == uniq[9]]).all()                     # under 10 sessions: not known
+    rng = [df[days == d]['high'].max() - df[days == d]['low'].min() for d in uniq]
+    assert np.allclose(r['prev'][days == uniq[12]], rng[11] / np.mean(rng[2:12]))
+    today = r['today'][days == uniq[12]]
+    assert (np.diff(today) >= 0).all() and today[0] < today[-1] == pytest.approx(rng[12] / np.mean(rng[2:12]))
+    at = {t.strftime('%H:%M'): v for t, v in zip(df.index[days == uniq[12]], r['vix'][days == uniq[12]])}
+    assert at['09:55'] == pytest.approx(0) and at['10:00'] == pytest.approx(20)      # closes 10:00 / 10:05
+    # cutting the frame after a candle changes nothing it read
+    cut = HullSuiteEngine(df.iloc[:12 * 75 + 20], bar_minutes=5, vix=vix)._day_readings()
+    for k in r:
+        assert np.allclose(cut[k], r[k][:12 * 75 + 20], equal_nan=True)
+
+
+def test_day_filters_drop_signals_and_let_unknown_days_through():
+    df = _five(_wave_days(16))
+    kw = dict(slow_len=40, medium_len=20, fast_len=10, pullback_bars=0, bar_minutes=5)
+    e = HullSuiteEngine(df, **kw)
+    base, d = e.signals()['signal'], e._day_readings()
+    assert (base != 0).sum() > 10
+    for name, key, val in (('prev_range', 'prev', 1.0), ('today_range', 'today', 0.5)):
+        got = HullSuiteEngine(df, **kw, **{name: val}).signals()['signal']
+        drop = d[key] >= val if key == 'prev' else d[key] <= val
+        assert (got == np.where(drop, 0, base)).all() and (got != base).any()
+    assert (HullSuiteEngine(df, **kw, vix_rise=1).signals()['signal'] == base).all()     # no VIX: nothing dropped
+
+
+def test_later_check_chooses_on_the_early_years_alone_and_books_the_rest(monkeypatch):
+    """The rows come from a search that never saw the later years; their later figures are the row's own trades there."""
+    from trading_app.Backtest import hull_suite_optimise as hso
+    mins = pd.concat([_wave_days().pipe(lambda d: d.set_axis(d.index + pd.Timedelta(days=364 * n))) for n in range(3)])
+    bars = _five(mins)
+    page = {'slow_len': 40, 'medium_len': 20, 'fast_len': 10, 'pullback_bars': 0, 'sl_pct': 25, 'premium': 250,
+            'lots': 1, 'lot_value': 65, 'interval': '5minute'}
     seen = []
 
-    def fake_attach(symbol, trades, premium, mpb, progress, **kw):
-        seen.append(kw.get('sl_pct'))
-        return [], {'unpriced': 0, 'lot': 65}
+    def fake_search(bars_for, data, start, minutes, progress=None, timeframes=None, **k):
+        seen.append((bars_for('5minute').index[-1], minutes.index[-1]))
+        eng = hso.build(bars_for('5minute'), data, 5, minutes)
+        row = {**hso._row_params(eng), 'total_pnl': 0, 'profit_factor': 0, 'timeframe': '5minute'}
+        board = {'timeframe': '5minute', 'results': [dict(row)], 'current': dict(row), 'recent_from': '', 'qualified': 1,
+                 'passed': 1, 'total_combos_tested': 1, 'swept': ['timeframe'] + list(hso._row_params(eng))}
+        return hso._combined([board], board['current'], '5minute')
 
-    monkeypatch.setattr('trading_app.Backtest.st_bb_rsi_engine.attach_option_legs', fake_attach)
-    monkeypatch.setattr(hso, 'attach_option_legs', fake_attach, raising=False)
-    mins = _wave_days(3)
-    df = _five(mins)
-    row = {'slow_len': 40, 'medium_len': 20, 'fast_len': 10, 'pullback_bars': 0, 'total_pnl': 0, 'profit_factor': 0}
-    res = {'results': [dict(row)], 'current': None, 'swept': list(row), 'recent_from': ''}
-    try:
-        hso.verify_on_option(res, df, {'premium': 250, 'sl_pct': 25}, 5, 'NIFTY', [], '', minutes=mins,
-                             shortlist=1, cache_only=True)
-    except Exception:
-        pass                                   # an empty priced book may not summarise; only the call matters
-    assert seen and all(v == 25 for v in seen)
+    def fake_legs(symbol, trades, premium, mpb, *a, alt_exits=None, **k):
+        return [dict(t, entry_premium=100.0, exit_premium=110.0, pnl=10.0, result='WIN', alt_exits=[None] * len(alt_exits))
+                for t in trades], {'lot': 65, 'not_cached': []}
+    monkeypatch.setattr(hso, 'optimise_timeframes', fake_search)
+    monkeypatch.setattr(hso, 'attach_option_legs', fake_legs)
+    monkeypatch.setattr(hso, 'LATER_MIN_SESSIONS', 1)
+    start = str(mins.index[0].date())
+    args = (lambda tf: bars, page, 'NIFTY', [], start, mins, 1)
+    got = hso.later_check(*args, cold_cap=0, timeframes=('5minute',))
+    split = pd.Timestamp(got['split'])
+    assert seen and max(seen[0]) < split <= mins.index[-1]
+    row = got['boards'][0]['rows'][0]
+    eng = hso.build(bars, page, 5, mins)
+    dates = [t['entry_time'][:10] for t in eng.simulate()]
+    before, after = sum(d < got['split'] for d in dates), sum(d >= got['split'] for d in dates)
+    assert after and before and (row['early']['total_trades'], row['later']['total_trades']) == (before, after)
+    assert row['later']['net_rs'] == after * (10 * 65 - 103) and got['boards'][0]['profitable'] == 1
+    assert got['boards'][0]['current']['later'] == row['later']
+
+
+def test_later_check_says_when_there_are_too_few_days():
+    from trading_app.Backtest import hull_suite_optimise as hso
+    mins = _wave_days()
+    got = hso.later_check(lambda tf: None, {}, 'NIFTY', [], str(mins.index[0].date()), mins, 2)
+    assert 'Too few days' in got['note'] and 'boards' not in got

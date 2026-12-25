@@ -6067,10 +6067,25 @@ def _run_hull_suite_optimise(data):
             return cache[tf]
 
         n_bars = _sbr_bars(minutes, r.interval, r.start)[1]
+        data['_vix'] = _vix_closes(r.end)
         res = hso.optimise_timeframes(bars_for, data, from_date=r.start, minutes=minutes, progress=progress)
-        return n_bars, res, lambda: hso.verify_timeframes(
-            res, bars_for, data, r.symbol, sorted(set(minutes.index.date)), r.start, minutes=minutes,
-            progress=lambda k, n, **kw: progress(k, n, **{'stage': 'pricing', **kw}))
+
+        def price():
+            calendar = sorted(set(minutes.index.date))
+            hso.verify_timeframes(res, bars_for, data, r.symbol, calendar, r.start, minutes=minutes,
+                                  progress=lambda k, n, **kw: progress(k, n, **{'stage': 'pricing', **kw}))
+            years = min(5, max(0, int(data.get('later_years', 0) or 0)))
+            if not years:
+                return
+            try:        # the same search on the years before, then what its rows made after: the board stands without it
+                res['later'] = hso.later_check(
+                    bars_for, data, r.symbol, calendar, r.start, minutes, years,
+                    progress=lambda k, n, **kw: progress(k, n, stage='later years check', timeframe=kw.get('timeframe', '')),
+                    cold_cap=hso.cold_leg_cap() - res['option_cache']['fetched'])
+            except Exception as e:      # noqa: BLE001
+                logger.warning('[HULL OPT] later-years check failed: %s', e, exc_info=True)
+                res['later'] = {'note': f'The later-years check failed ({e}). The boards above are complete.'}
+        return n_bars, res, price
     return _start_strategy_sweep(data, '5minute', 'HULL', sweep)
 
 
@@ -6713,6 +6728,9 @@ def run_hull_suite_backtest_api(data):
     _sbr_atm_stock(f)
     # Premium stop-loss % on the option leg (0 = none): caps the loss of a wide index stop (2026-12-05).
     hs_sl_pct = min(90.0, f.sl_pct)
+    # Once the premium is `prem_be` % over the fill, its stop rests `prem_lock` % over it (0 = off, 2026-12-25).
+    prem_be, prem_lock = (max(0.0, float(data.get(k, 0) or 0)) for k in ('prem_be_pct', 'prem_lock_pct'))
+    vix_rise = float(data.get('vix_rise', 0) or 0)
     minutes_per_bar = _sbr_bar_minutes(f.interval, 5)
     slow_len = int(data.get('slow_len', 200) or 200)
     # The slow Hull needs ~slow_len + √slow_len candles of run-in (200 × 5 min ≈ 3 sessions).
@@ -6743,6 +6761,10 @@ def run_hull_suite_backtest_api(data):
         exit_cutoff=data.get('exit_cutoff', '15:15'),
         max_trades_per_day=int(data.get('max_trades_per_day', 2) or 2),
         bar_minutes=minutes_per_bar,
+        prev_range=float(data.get('prev_range', 0) or 0),
+        today_range=float(data.get('today_range', 0) or 0),
+        vix_rise=vix_rise,
+        vix=_vix_closes(f.end) if vix_rise > 0 else None,
     )
     return _sbr_reply(
         f, engine, bars, 'HULL BT', 'hull', 'hull_suite',
@@ -6751,9 +6773,11 @@ def run_hull_suite_backtest_api(data):
                     pullback_pct=engine.pullback_pct, max_wait=engine.max_wait, stop_mode=engine.stop_mode,
                     stop_buffer=engine.stop_buffer, max_risk=engine.max_risk, rr=engine.rr,
                     breakeven_rr=engine.breakeven_rr, lock_to_rr=engine.lock_to_rr, trail_atr=engine.trail_atr,
-                    direction=engine.direction, sl_pct=hs_sl_pct),
+                    direction=engine.direction, sl_pct=hs_sl_pct, prem_be_pct=prem_be, prem_lock_pct=prem_lock,
+                    prev_range=engine.prev_range, today_range=engine.today_range, vix_rise=engine.vix_rise),
         ran_extra=lambda e: {'setups': getattr(e, 'setups', {})}, say_cache_only=True,
-        price=_sbr_price_legs(f, engine, bars, minutes_per_bar, index_minutes=bars.minutes, sl_pct=hs_sl_pct))
+        price=_sbr_price_legs(f, engine, bars, minutes_per_bar, index_minutes=bars.minutes, sl_pct=hs_sl_pct,
+                               be_pct=prem_be, lock_pct=prem_lock))
 
 
 def _om_params(data):
@@ -12310,27 +12334,31 @@ def _dc_parse(data: dict):
     return start_dt, end_dt, params, lots, max(10000.0, float(data.get('capital_per_lot', 100000)))
 
 
+def _vix_closes(end):
+    """India VIX's stored 1-minute closes, topped up to `end` (the store starts in 2020). None when it cannot be read: a
+    filter on it then lets every trade through."""
+    from trading_app.Backtest import minute_candle_store as store
+    from trading_app.service import oi_momentum_data as omd
+    try:
+        omd._top_up('INDIAVIX', pd.Timestamp(end).date())
+        closes = store._load_disk(store._cache_key('fyers', 'INDIAVIX'))['df']['close']
+        return closes.tz_localize(None) if getattr(closes.index, 'tz', None) is not None else closes
+    except Exception as exc:                    # noqa: BLE001
+        logger.warning('India VIX unavailable: %s', exc)
+        return None
+
+
 def _dc_vix(days, hm) -> dict:
     """{entry day: India VIX at `hm`} from the stored minutes, topped up to the last day asked for. A day without one is left
     out (the store starts in 2020), and the VIX filter then lets that month through."""
-    from trading_app.Backtest import minute_candle_store as store
-    from trading_app.service import oi_momentum_data as omd
+    closes = _vix_closes(max(days)) if days else None
     out: dict = {}
-    if not days:
-        return out
-    try:
-        omd._top_up('INDIAVIX', max(days))
-        entry = store._load_disk(store._cache_key('fyers', 'INDIAVIX'))
-        closes = entry['df']['close']
-        if getattr(closes.index, 'tz', None) is not None:
-            closes = closes.tz_localize(None)
+    if closes is not None:
         for d in days:
             at = pd.Timestamp(d) + pd.Timedelta(hours=hm[0], minutes=hm[1])
             seen = closes[pd.Timestamp(d):at - pd.Timedelta(minutes=1)]       # bars that have finished by then
             if len(seen):
                 out[d] = float(seen.iloc[-1])
-    except Exception as exc:                    # noqa: BLE001 — the run goes on without the filter, and says how many
-        logger.warning('[DoubleCalendar] India VIX unavailable: %s', exc)
     return out
 
 

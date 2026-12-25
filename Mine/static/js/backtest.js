@@ -569,6 +569,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const HS_ROW_IDS = { slow_len: 'hsSlow', medium_len: 'hsMedium', fast_len: 'hsFast', pullback_bars: 'hsPbBars',
         max_wait: 'hsMaxWait', rr: 'hsRr', slope_bars: 'hsSlope', slow_slope: 'hsSlowSlope', pullback_pct: 'hsPbPct',
         stop_mode: 'hsStopMode', stop_buffer: 'hsStopBuf', max_risk: 'hsMaxRisk', breakeven_rr: 'hsBe', lock_to_rr: 'hsLock', trail_atr: 'hsTrail', sl_pct: 'hsSlPct',
+        prem_be_pct: 'hsPremBe', prem_lock_pct: 'hsPremLock', prev_range: 'hsPrevRange', today_range: 'hsTodayRange', vix_rise: 'hsVixRise',
         direction: 'hsDirection', entry_start: 'hsEntryStart', entry_end: 'hsEntryEnd', exit_cutoff: 'hsExitCutoff',
         max_trades_per_day: 'hsMaxTrades' };
     function hsSelectedRow() {
@@ -2944,6 +2945,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.lock_to_rr     = hsn('hsLock', 0);
                 payload.trail_atr      = hsn('hsTrail', 0);
                 payload.sl_pct         = hsn('hsSlPct', 0);
+                payload.prem_be_pct    = hsn('hsPremBe', 0);
+                payload.prem_lock_pct  = hsn('hsPremLock', 0);
+                payload.prev_range     = hsn('hsPrevRange', 0);
+                payload.today_range    = hsn('hsTodayRange', 0);
+                payload.vix_rise       = hsn('hsVixRise', 0);
                 payload.entry_start    = hsv('hsEntryStart', '09:20');
                 payload.entry_end      = hsv('hsEntryEnd', '14:30');
                 payload.exit_cutoff    = hsv('hsExitCutoff', '15:15');
@@ -7351,7 +7357,9 @@ document.addEventListener('DOMContentLoaded', function() {
                       max_wait: ['Break within', 'MaxWait'], rr: ['Target R', 'Rr'],
                       slope_bars: ['Slope', 'Slope'], slow_slope: ['Slow agrees', 'SlowSlope'],
                       stop_buffer: ['Stop buf', 'StopBuf'], max_risk: ['Max risk', 'MaxRisk'],
-                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] },
+                      breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'],
+                      prev_range: ['Prev day <', 'PrevRange'], today_range: ['Today >', 'TodayRange'], vix_rise: ['VIX rise <', 'VixRise'],
+                      sl_pct: ['Prem SL %', 'SlPct'], prem_be_pct: ['Prem lock up %', 'PremBe'], prem_lock_pct: ['Prem lock at %', 'PremLock'] },
         // ALL Indicators (prefix 'sai'): each priced row's premium stop, fitted on the option (2026-12-07)
         st_all_indicators: { sl_pct: ['Prem SL %', 'SlPct'], tsl_x: ['TSL X %', 'TslX'], tsl_y: ['TSL Y %', 'TslY'] },
         // ST Touch Break's 2026-12-05 boxes (prefix 'stb'): trend filter and exits in R
@@ -7408,8 +7416,16 @@ document.addEventListener('DOMContentLoaded', function() {
         const show  = (v, k) => k === 'timeframe' ? (SBR_TF_LABEL[v] || v || '–')
                               : typeof v === 'boolean' ? (v ? 'on' : 'off') : (v ?? '–');
         const swept = data.swept || [];
-        const varies = swept.filter(k => new Set(rows.map(r => String(r[k]))).size > 1);
-        const held   = swept.filter(k => !varies.includes(k) && rows.length && rows[0][k] !== undefined)
+        // The day filters and the premium exit are six settings: two columns, or the results are pushed off the screen.
+        const FILTERS = ['prev_range', 'today_range', 'vix_rise'], EXIT = ['sl_pct', 'prem_be_pct', 'prem_lock_pct'];
+        const dayFilter = r => [r.prev_range ? `prev day <${r.prev_range}×` : '', r.today_range ? `today >${r.today_range}×` : '',
+                                r.vix_rise ? `VIX <+${r.vix_rise}%` : ''].filter(Boolean).join(' · ') || '–';
+        const premExit = r => [r.sl_pct ? `SL ${r.sl_pct}%` : '', r.prem_be_pct ? `lock +${r.prem_lock_pct}% at +${r.prem_be_pct}%` : '']
+            .filter(Boolean).join(' · ') || '–';
+        const any = ks => rows.some(r => ks.some(k => r[k]));
+        const plain = swept.filter(k => !FILTERS.includes(k) && !EXIT.includes(k));
+        const varies = plain.filter(k => new Set(rows.map(r => String(r[k]))).size > 1);
+        const held   = plain.filter(k => !varies.includes(k) && rows.length && rows[0][k] !== undefined)
             .map(k => `${label(k)} ${show(rows[0][k], k)}`);
         const idxPts = r => isOpt ? (r.index_pnl ?? null) : r.total_pnl;
         const optPts = r => isOpt ? r.total_pnl : null;
@@ -7424,24 +7440,30 @@ document.addEventListener('DOMContentLoaded', function() {
         const cols = [
             { label: '#', key: null, fmt: (r, i) => r._current ? '★' : i + 1 },
             ...varies.map(k => ({ label: label(k), key: k, fmt: r => show(r[k], k) })),
+            ...(any(FILTERS) ? [{ label: 'Day filter', key: null,
+                fmt: r => `<span title="Trades only when yesterday's range, today's range so far and India VIX are within these (× = of the 10-day average range)">${dayFilter(r)}</span>` }] : []),
+            ...(isOpt && any(EXIT) ? [{ label: 'Premium exit', key: null,
+                fmt: r => `<span title="Stop on the option's price, and the profit it locks once up that much">${premExit(r)}</span>` }] : []),
             // The board's order: (net ÷ max DD) × (win % ÷ 50), after costs (hull_suite_optimise.balanced_score).
             { label: 'Score', key: 'score', fmt: r => `<b title="(net P&L ÷ max drawdown) × (win % ÷ 50), after brokerage — the board's ranking">${(r.score ?? 0).toFixed(2)}</b>` },
             { label: 'Trades', key: 'total_trades', fmt: r => r.total_trades },
             { label: 'Win%', key: 'win_rate', fmt: r => `${(r.win_rate ?? 0).toFixed(0)}%` },
-            { label: 'Index P&L (pts)', key: 'index_pnl', fmt: r => _scPtsCell(idxPts(r)) },
-            { label: isOpt ? 'Index P&L (₹, gross)' : 'Index P&L (₹, net)', key: isOpt ? 'index_net_inr' : 'net_pnl_inr',
-              fmt: r => _scInrCell(idxRs(r)) },
             ...(isOpt ? [
                 { label: 'Opt P&L (pts)', key: 'option_pnl', fmt: r => _scPtsCell(optPts(r)) },
                 { label: 'Opt P&L (₹, net)', key: 'net_pnl_inr', fmt: r => _scInrCell(optRs(r)) },
             ] : []),
-            // Max DD sits beside the P&L it is read against (the results card's Max Drawdown);
-            // at the far right it was hidden under the USE column and Brokerage was read as it.
+            // Max DD, the worst trade and the profit factor sit beside the P&L they are read against; at the far right
+            // Max DD was hidden under the USE column and Brokerage was read as it. The index's figures come last.
             { label: 'Max DD (₹)', key: 'max_drawdown', fmt: r => `<span class="pnl-negative">-₹${Math.round(Math.abs(ddRs(r))).toLocaleString('en-IN')}</span>`
                 + ` <small style="color:var(--text-secondary,#64748b)">(${Math.abs(r.max_drawdown || 0).toFixed(1)} pts)</small>` },
+            ...(isOpt ? [{ label: 'Worst trade (₹)', key: 'worst_rs',
+                           fmt: r => r.worst_rs == null ? '—' : `<span class="pnl-negative">-₹${Math.abs(Math.round(r.worst_rs)).toLocaleString('en-IN')}</span>` }] : []),
+            { label: 'Prof. Factor', key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
             { label: 'Brokerage (₹)', key: 'brokerage_inr', fmt: r => { const b = brok(r);
                 return b == null ? '—' : `<span class="pnl-negative">-₹${Math.round(b).toLocaleString('en-IN')}</span>`; } },
-            { label: 'Prof. Factor', key: 'profit_factor', fmt: r => (r.profit_factor || 0).toFixed(2) },
+            { label: 'Index P&L (pts)', key: 'index_pnl', fmt: r => _scPtsCell(idxPts(r)) },
+            { label: isOpt ? 'Index P&L (₹, gross)' : 'Index P&L (₹, net)', key: isOpt ? 'index_net_inr' : 'net_pnl_inr',
+              fmt: r => _scInrCell(idxRs(r)) },
             { label: '', key: null, fmt: () => '' },   // Use button
         ];
         const derived = {
@@ -7511,6 +7533,7 @@ document.addEventListener('DOMContentLoaded', function() {
             applyFn: applySbrStrategyResult('hull_suite', data.swept || []),
             stateStore: _hsOptGroupsByTf, derivedSort: derived, defaultSortKey: 'score',
         });
+        if (container) hsLaterCheck(container, groups, data);
         // Open the page's own timeframe's board (the rest stay folded, as Candle Breakout's).
         const page = groups.findIndex(g => g.tf === (data.current || {}).timeframe);
         const block = container && container.querySelectorAll('.opt-tf-block')[page >= 0 ? page : 0];
@@ -7518,10 +7541,74 @@ document.addEventListener('DOMContentLoaded', function() {
         if (title && block.querySelector('.opt-table-wrap.collapsed-hide')) title.click();
     }
 
+    // Under each board: the same search made without the newest years, and what the rows it chose made in those years
+    // (hull_suite_optimise.later_check). These are other rows than the board's, which has seen every year.
+    function hsLaterCheck(container, groups, data) {
+        const later = data.later;
+        if (!later) return;
+        const label = (k) => (((SBR_PARAM_BY.hull_suite || {})[k]) || SBR_PARAM[k] || [k])[0];
+        const day = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const inr = v => `<span class="${v < 0 ? 'pnl-negative' : 'pnl-positive'}">${v < 0 ? '-' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}</span>`;
+        const loss = v => `<span class="pnl-negative">-₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}</span>`;
+        container.querySelectorAll('.opt-tf-block').forEach((block, gi) => {
+            const box = document.createElement('div');
+            box.className = 'opt-later';
+            const b = (later.boards || []).find(x => x.timeframe === groups[gi].tf);
+            block.querySelector('.opt-table-wrap').appendChild(box);
+            if (!b || !b.rows.length) {
+                box.innerHTML = '<div class="opt-later-head"><b>Later years check</b><span></span></div>';
+                box.querySelector('span').textContent = later.note || 'No row to check on this timeframe.';
+                return;
+            }
+            const n = b.rows.length, m = b.median;
+            box.innerHTML = `<div class="opt-later-head"><b>Later years check: ${b.profitable} of ${n} rows made money after ${day(later.split)}</b>
+                <span>These rows were chosen using only the days before ${day(later.split)}. "Later" is what they made from then to ${day(later.to)}.
+                Middle row later: ${inr(m.net_rs)}, max drawdown ${loss(m.max_dd_rs)}, ${m.win_rate.toFixed(0)}% win.
+                They are not the same rows as the board above.${later.left ? ` ${later.left.toLocaleString('en-IN')} trades have no option price yet.` : ''}</span></div><div class="opt-later-grid"></div>`;
+            const rows = [...(b.current ? [{ ...b.current, _current: true }] : []), ...b.rows.map((r, i) => ({ ...r, _n: i + 1 }))];
+            const SKIP = ['timeframe', 'sl_pct', 'prem_be_pct', 'prem_lock_pct'];
+            const varies = Object.keys(b.rows[0]).filter(k => !SKIP.includes(k) && typeof b.rows[0][k] !== 'object'
+                && new Set(b.rows.map(r => String(r[k]))).size > 1);
+            const show = v => typeof v === 'boolean' ? (v ? 'on' : 'off') : v;
+            const OFF = ['prev_range', 'today_range', 'vix_rise'];      // 0 = the filter is off
+            const settings = r => [...varies.filter(k => r[k] || !OFF.includes(k)).map(k => `${label(k)} ${show(r[k])}`), r.sl_pct ? `Premium SL ${r.sl_pct}%` : '',
+                                   r.prem_be_pct ? `lock +${r.prem_lock_pct}% at +${r.prem_be_pct}%` : ''].filter(Boolean).join(' · ');
+            const col = (part, key, title, fmt) => ({ key: `${part}_${key}`, label: title, sortable: true,
+                sortValue: r => r[part][key] ?? 0, render: (_, r) => fmt(r[part][key] ?? 0) });
+            DataGrid.mountSortable(box.querySelector('.opt-later-grid'), {
+                rows,
+                columns: [
+                    { key: '_n', label: '#', sortable: true, sortValue: r => r._current ? 0 : r._n, render: (_, r) => r._current ? '★' : r._n },
+                    col('early', 'score', 'Early Score', v => v.toFixed(2)), col('early', 'net_rs', 'Early P&L (₹)', inr),
+                    col('later', 'score', 'Later Score', v => `<b>${v.toFixed(2)}</b>`), col('later', 'net_rs', 'Later P&L (₹)', inr),
+                    col('later', 'total_trades', 'Trades', v => v), col('later', 'win_rate', 'Win%', v => `${v.toFixed(0)}%`),
+                    col('later', 'max_dd_rs', 'Max DD (₹)', loss), col('later', 'worst_rs', 'Worst trade (₹)', loss),
+                    col('later', 'profit_factor', 'Prof. Factor', v => v.toFixed(2)),
+                    { key: 'settings', label: 'Settings', sortable: false, render: (_, r) => r._current ? 'Your current settings' : settings(r) },
+                    // the last column is the pinned one, as on the boards
+                    { key: '_use', label: '', sortable: false, render: (_, r, i) => `<button class="btn-opt-use" data-idx="${i}">USE</button>` },
+                ],
+                onSorted: shown => { box._rows = shown; },
+                rowClass: r => r._current ? 'opt-default' : '',
+                defaultSort: { key: '_n', dir: 'asc' },
+            });
+            box.addEventListener('click', e => {
+                const btn = e.target.closest('.btn-opt-use');
+                const row = btn && (box._rows || rows)[parseInt(btn.dataset.idx, 10)];
+                if (row) applySbrStrategyResult('hull_suite', data.swept || [])(row);
+            });
+        });
+    }
+
     function applySbrStrategyResult(strategy, swept) {
         return (r) => {
             const pre = SBR_PREFIX[strategy];
             const parts = [];
+            // a Hull Suite row saved before 2026-12-25 has none of these: off, not what the last row left in the boxes
+            if (strategy === 'hull_suite') ['prev_range', 'today_range', 'vix_rise', 'prem_be_pct', 'prem_lock_pct'].forEach(k => {
+                const el = document.getElementById(HS_ROW_IDS[k]);
+                if (el && r[k] === undefined) el.value = 0;
+            });
             swept.forEach(k => {
                 if (k === 'timeframe' && r[k]) {
                     const sel = document.getElementById('interval');
@@ -9144,6 +9231,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 window._btCapture = null;
                 if (!cap) throw new Error('Could not read this strategy\'s settings');
                 stratBody = { ...cap.payload, strategy };
+                if (strategy === 'hull_suite') stratBody.later_years = parseInt(document.getElementById('hsLaterYears')?.value || 0);
                 _showOptLoader('Finding best params…', 'Starting…');   // the run's own start hid it
             }
             const resp = await fetch('/api/backtest/st-bb-rsi/optimise', {
@@ -9205,6 +9293,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     : (p.timeframe ? `${SBR_TF_LABEL[p.timeframe] || p.timeframe} · ` : '');
                 _showOptLoader('Finding best params…', p.stage === 'fetching option candles'
                     ? `fetching option candles from Breeze (newest first) · ${p.done} / ${p.total} trades · ${data.elapsed || 0}s`
+                    : p.stage === 'later years check'
+                    ? `later years check · ${where}${p.done} / ${p.total} · ${data.elapsed || 0}s`
                     : p.stage === 'pricing'
                     ? `${where}pricing the best on the option · ${p.done} / ${p.total}${p.legs_total ? ` (row ${p.legs_done} / ${p.legs_total} legs)` : ''} · ${data.elapsed || 0}s`
                     : (p.total ? `${where}${p.done} / ${p.total} combos · ${data.elapsed || 0}s` : `reading candles · ${data.elapsed || 0}s`));
