@@ -122,3 +122,21 @@ def test_future_sessions_start_after_the_day():
     from datetime import date
     s = soc.future_sessions(date(2026, 12, 17))
     assert s[0] == date(2026, 12, 18) and s[-1] >= date(2026, 12, 17) + timedelta(days=110)
+
+
+def test_a_carried_trade_the_backtest_did_not_take_is_not_explained_by_todays_reading(candles):
+    """30 Dec 2026, AUBANK: bought 20 minutes into the backtest's own trade and sold the next morning. The page said "not
+    touching", which was the 31st's reading."""
+    r = {**row('5minute', rr=0), 'set': '1'}
+    days = sorted(set(candles.index.date))
+    d = traded_day(candles, r, days[70:-1])
+    nxt = days[days.index(d) + 1]
+    base = lambda s, since: candles[candles.index < pd.Timestamp(nxt)]
+    view = soc.eng.View(base('', ''), candles[candles.index.date == nxt], '5minute', datetime(nxt.year, nxt.month, nxt.day, 16, 0))
+    bt = soc.replay(r, view, str(d), str(d), datetime(d.year, d.month, d.day, 16, 0))[0]
+    late = (datetime.strptime(bt['entry_time'][:16], '%Y-%m-%d %H:%M') + timedelta(minutes=1)).strftime('%H:%M')
+    live = side(sid=r['id'], day=str(d), side=bt['direction'], entry_time=late, exit_time='09:15', exit_day=str(nxt), symbol='ABC 5m')
+    got = soc.compare([r], [live], datetime(nxt.year, nxt.month, nxt.day, 16, 0), base, lambda s: candles[candles.index.date == nxt],
+                      stacked={r['id']: 'not touching'})
+    x = next(x for x in got['rows'] if x['live'])
+    assert x['note'] == f"No backtest trade: it was still in its {bt['entry_time'][11:16]} {bt['direction']}"

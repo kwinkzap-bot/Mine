@@ -175,6 +175,7 @@ def compare(rows: List[Dict[str, Any]], live: List[Dict[str, Any]], now: datetim
 
     bt: List[Dict[str, Any]] = []
     unpriced = 0
+    taken: Dict[str, List[Dict[str, Any]]] = {}      # every trade of the replay, for what a live trade alone ran into
     for symbol, base in bases.items():
         mins = load_today(symbol)
         got = eng.today_minutes(mins, now) if mins is not None else eng.frame([])
@@ -192,7 +193,8 @@ def compare(rows: List[Dict[str, Any]], live: List[Dict[str, Any]], now: datetim
             if tf not in views:
                 views[tf] = eng.View(base, got, tf, now)
             mine = {(t['day'], t['entry_time']) for t in live if t['sid'] == r['id']}
-            trades = [t for t in replay(r, views[tf], start, today, now, event_for)
+            taken[r['id']] = replay(r, views[tf], start, today, now, event_for)
+            trades = [t for t in taken[r['id']]
                       if t['entry_time'][:10] == today or t['open'] or t['exit_time'][:10] >= today
                       or (t['entry_time'][:10], t['entry_time'][11:16]) in mine]
             lot = None
@@ -215,7 +217,12 @@ def compare(rows: List[Dict[str, Any]], live: List[Dict[str, Any]], now: datetim
                 x['note'] = f"Live took no trade here: it read the CPRs as “{known[t['sid']]}”"
         elif x['status'] == 'live_only':
             sym = t['symbol'].rsplit(' ', 1)[0]
-            why = ('the strategy is no longer in this set' if t['sid'] not in names else failed.get(sym) or stacked.get(t['sid']))
+            at = f"{t['day']} {t.get('entry_time')}"
+            held = next((b for b in taken.get(t['sid'], []) if b['entry_time'][:16] < at <= b['exit_time'][:16]), None)
+            # `stacked` is today's reading: it says nothing about a trade taken on an earlier day (30 Dec 2026, AUBANK)
+            why = ('the strategy is no longer in this set' if t['sid'] not in names else failed.get(sym)
+                   or (f"it was still in its {held['entry_time'][11:16]} {held['direction']}" if held else None)
+                   or (stacked.get(t['sid']) if t['day'] == today else None))
             if why:
                 x['note'] = f'No backtest trade: {why}'
     warn = []

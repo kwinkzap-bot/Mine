@@ -350,21 +350,25 @@ class StBbRsiAlgo:
         return eng.time_exits(day, hhmm, cutoff)
 
     def _kite(self):
-        """The Kite session the orders go through — the first flagged account's, else
-        instance 1. Pricing off the broker that fills the order keeps the strike picked
+        """The Kite session prices are read from: the first flagged account's, else instance 1, else any other
+        Kite login — the first one Kite gives prices to (broker 2 takes orders but may not read them, 31 Dec 2026).
+        A Fyers account is not a Kite login. Pricing off the broker that fills the order keeps the strike picked
         and the premium booked on one contract and one feed: DATA_PROVIDER=FYERS served
         stale spot and option quotes once its 5,000/day cap was hit (2026-10-21: NIFTY spot
         22,971 against a real ~22,750, a 23200 PE quoted 263 that filled at 503; SENSEX
         got no quote at all)."""
         try:
             from trading_app.app.routes.api import get_kite
-            from trading_app.service.price_kite import PriceKite        # reads only; every order takes its own session
-            for a in _accts(self.username, self.p):
-                if a.get('stoppable'):
-                    k = get_kite(user=self.username, instance=a['instance'])
-                    if k:
-                        return PriceKite.of(k)
-            return PriceKite.of(get_kite(user=self.username, instance=1))
+            from trading_app.service.price_kite import PriceKite, choose        # reads only; every order takes its own session
+            ids = [a['instance'] for a in _accts(self.username, self.p) if a.get('stoppable') and a.get('type') != 'fyers'] + [1]
+
+            def logins():
+                for i in dict.fromkeys(ids):
+                    yield get_kite(user=self.username, instance=i)
+                for i in range(1, 21):
+                    if i not in ids and _uvar(self.username, f'BROKER_{i}_TYPE').lower() in ('zerodha', 'kite'):
+                        yield get_kite(user=self.username, instance=i)
+            return PriceKite.of(choose(logins()))
         except Exception as e:
             logger.debug(f'[{self.p.tag}] no Kite session: {e}')
             return None

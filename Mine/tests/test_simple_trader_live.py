@@ -344,6 +344,21 @@ def test_the_stop_is_walked_on_the_options_minutes_from_the_minute_before_the_en
     assert t['status'] == 'closed' and t['result'] == 'Trailing SL'
 
 
+@pytest.mark.parametrize('confirm, ref, stop', [(False, 478.0, 382.4), (True, 436.0, 348.8)])
+def test_a_touch_break_bought_at_its_level_has_its_stop_off_the_fill(confirm, ref, stop):
+    """31 Dec 2026, spec 160: bought at 478, its 20 % stop rested at 348.80 (off the 436 close of the minute before); the
+    backtest measures it from the entry. One confirmed at the candle's close keeps the close before, as the backtest."""
+    a = _FakeAlgo('u', algo.PROFILES[160], None)
+    t = {'n': 1, 'type': 'Long', 'status': 'open', 'confirm': confirm, 'entry_time': '10:45', 'signal_bar': '2026-12-31 10:30:00',
+         'legs': {'paper': {'entry': 478.0, 'open': True}}, 'option': {'symbol': 'SENSEX', 'strike': 81200, 'type': 'CE'}}
+    a.state = {'day': {'date': '2026-12-31', 'trades': [t]}, 'log': []}
+    a._settings = lambda: {'sl_pct': 20, 'tsl_x': 0, 'tsl_y': 0}
+    a.minutes = [_m('10:44', 440, 445, 430, 436.0), _m('10:45', 436, 505, 380, 480), _m('10:46', 480, 490, 470, 475)]
+    a._after_mark(t, 475.0)
+    assert t['status'] == 'open'                       # the entry minute's own low (380) is before the buy
+    assert (t['ref_entry'], t['stop']) == (ref, stop)
+
+
 def test_without_option_minutes_the_poll_only_trail_still_runs_from_the_fill(paper):
     bars, i = _first_entry(3)
     a = _FakeAlgo('u', algo.PROFILES[3], bars)

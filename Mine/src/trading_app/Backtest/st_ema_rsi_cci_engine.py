@@ -286,6 +286,7 @@ def price_with_reentries(engine: 'StEmaRsiCciEngine', trades: List[Dict[str, Any
     by_day: Dict[str, List[Dict[str, Any]]] = {}
     for t in trades:
         by_day.setdefault(t['entry_time'][:10], []).append(t)
+    stop_after_win = getattr(engine, 'stop_after_win', False)          # 🎓 Simple Trader: done for the day once one won
     queue = {d: list(v) for d, v in by_day.items()}
     taken = {d: 0 for d in by_day}
     done: List[Dict[str, Any]] = []
@@ -308,7 +309,10 @@ def price_with_reentries(engine: 'StEmaRsiCciEngine', trades: List[Dict[str, Any
                 n = queue[d].pop(0) if queue[d] else None
             else:
                 done.append(p)
-                if p.get('exit_reason') in _STOPS and p['exit_time'] < t['exit_time']:
+                if stop_after_win and p['pnl'] > 0 and not p.get('event_blackout'):
+                    queue[d] = [x for x in queue[d] if x.get('event_blackout')]      # set aside, but still listed
+                    n = queue[d].pop(0) if queue[d] else None
+                elif p.get('exit_reason') in _STOPS and p['exit_time'] < t['exit_time']:
                     queue[d] = []
                     n = engine.trade_after(d, p['exit_time'], taken[d])
                     info['reentries'] += 1 if n else 0

@@ -792,18 +792,21 @@ document.addEventListener('DOMContentLoaded', function() {
     // window.ST_FULL is the server saying it reads them; without it they stay hidden and are not sent.
     const ST_FULL_IDS = { direction: 'saiDirection', exit_on: 'saiExitOn', rsi_exit: 'saiRsiExit', pivots: 'saiPivots',
         htf: 'saiHtf', bb_offset: 'saiBbOffset', require_green: 'saiGreen', use_future: 'saiFuture',
-        avg5: 'saiAvg5', prem_be_pct: 'saiPremBe', prem_lock_pct: 'saiPremLock' };
-    // The last three need window.ST_FULL 2 (2026-12-31): hidden and not sent until the server reads them.
-    const ST_FULL2 = { avg5: 'off', prem_be_pct: 0, prem_lock_pct: 0 };
-    const stFull2 = () => window.ST_FULL >= 2;
-    // What the form opens with (once a page load): both sides, a PE only under the 5-day average, the profit lock.
+        avg5: 'saiAvg5', prem_be_pct: 'saiPremBe', prem_lock_pct: 'saiPremLock',
+        stop_after_win: 'saiStopWin', max_prev_range: 'saiMaxPrev', min_ema_atr: 'saiMinEma' };
+    // Those from avg5 on came later (2026-12-31): hidden and not sent until the server reads them (window.ST_FULL 2, 3).
+    const ST_FULL2 = { avg5: 'off', prem_be_pct: 0, prem_lock_pct: 0 }, ST_FULL3 = { stop_after_win: false, max_prev_range: 0, min_ema_atr: 0 };
+    const stFull2 = () => window.ST_FULL >= 2, stFull3 = () => window.ST_FULL >= 3;
+    // What the form opens with (once a page load): both sides, a PE only under the 5-day average, the profit lock,
+    // and the three rules that skip weaker trades.
     let stFullOpened = false;
     function stFullOpen() {
         document.querySelectorAll('[data-st-full2]').forEach(el => { el.style.display = stFull2() ? '' : 'none'; });
+        document.querySelectorAll('[data-st-full3]').forEach(el => { el.style.display = stFull3() ? '' : 'none'; });
         if (stFullOpened || !stFull2()) return;
         stFullOpened = true;
-        const start = { saiDirection: 'both', saiAvg5: 'pe', saiPremBe: 8, saiPremLock: 1 };
-        Object.entries(start).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+        const start = { saiDirection: 'both', saiAvg5: 'pe', saiPremBe: 8, saiPremLock: 1, ...(stFull3() ? { saiStopWin: true, saiMaxPrev: 1.3, saiMinEma: 1.75 } : {}) };
+        Object.entries(start).forEach(([id, v]) => { const el = document.getElementById(id); if (el) { if (v === true) el.checked = true; else el.value = v; } });
     }
     const stFullOn = () => !!(window.ST_FULL && strategySelect?.selectedOptions[0]?.dataset.stOne);
     function stFullPayload() {
@@ -811,13 +814,13 @@ document.addEventListener('DOMContentLoaded', function() {
         const out = { full: true };
         Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
-            if (!el || (k in ST_FULL2 && !stFull2())) return;
+            if (!el || (k in ST_FULL2 && !stFull2()) || (k in ST_FULL3 && !stFull3())) return;
             out[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (parseFloat(el.value) || 0) : el.value;
         });
         return out;
     }
     function stFullApply(r) {
-        if (r.avg5 === undefined) r = { ...ST_FULL2, ...r };      // a row from before these boxes had them off
+        r = { ...ST_FULL2, ...ST_FULL3, ...r };      // a row from before these boxes had them off
         Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
             if (!el || r[k] === undefined) return;
@@ -831,6 +834,8 @@ document.addEventListener('DOMContentLoaded', function() {
         return [{ short: 'Buy PE', both: 'CE + PE' }[r.direction] || 'Buy CE',
             r.avg5 === 'pe' ? 'PE under 5-day average' : r.avg5 === 'both' ? '5-day average side' : '',
             r.prem_be_pct ? `lock +${r.prem_lock_pct}% at +${r.prem_be_pct}%` : '',
+            r.stop_after_win ? 'stop after a win' : '', r.max_prev_range ? `not after a day over ${r.max_prev_range}× range` : '',
+            r.min_ema_atr ? `${r.min_ema_atr} ATR from EMA 20` : '',
             r.exit_on === 'rsi' ? `exit RSI ${r.rsi_exit}` : r.exit_on === 'both' ? `exit SuperTrend or RSI ${r.rsi_exit}` : '',
             r.pivots === 'demark' ? 'Demark' : '', r.htf && r.htf !== 'off' ? `${r.htf} trend` : '',
             r.bb_offset ? `BB offset ${r.bb_offset}` : '', r.require_green ? 'green candle' : '',

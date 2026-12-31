@@ -13,6 +13,10 @@ with its own switch) plus what the seven runs have and that one does not:
                      (width under a line), so its 0.35 goes in `cpr_narrow`.
   * `avg5`           off | pe | both: take a PE only while the candle closes under NIFTY's average close of the 5
                      sessions before today (both: and a CE only over it). Not one of the seven's (2026-12-31).
+  * `min_ema_atr`    skip a signal closing nearer than this many ATR(14) to the 20-candle EMA, on the trade's side
+                     (0 = off); `max_prev_range`: no trade on the day after one whose range was over this many
+                     times the average of the last 10 sessions (0 = off); `stop_after_win`: no more trades that
+                     day once one has made money. Not the seven's either (2026-12-31).
   * `htf`, `require_green`, `bb_offset`   strategy 1's (the base engine already reads them)
 
 A separate class, so that the engine the live algos build (StAllIndicatorsEngine) is not touched. With
@@ -44,11 +48,15 @@ def _first_at_or_after(mask: np.ndarray) -> np.ndarray:
 
 class SimpleTraderFullEngine(StAllIndicatorsEngine):
     def __init__(self, df, direction: str = 'long', exit_on: str = 'st', rsi_exit: float = 55.0,
-                 pivots: str = 'traditional', avg5: str = 'off', **kw):
+                 pivots: str = 'traditional', avg5: str = 'off', min_ema_atr: float = 0.0,
+                 max_prev_range: float = 0.0, stop_after_win: bool = False, on_option: bool = True, **kw):
         self.exit_on = exit_on if exit_on in EXITS else 'st'
         self.rsi_exit = float(rsi_exit)
         self.pivots = pivots if pivots in PIVOTS else 'traditional'
         self.avg5 = avg5 if avg5 in AVG5 else 'off'
+        self.min_ema_atr, self.max_prev_range = max(0.0, float(min_ema_atr)), max(0.0, float(max_prev_range))
+        # On options the winner is known only once priced: `price_with_reentries` ends the day. On the index, `simulate`.
+        self.stop_after_win, self.on_option = bool(stop_after_win), bool(on_option)
         super().__init__(df, **kw)
         self.direction = direction if direction in ('long', 'short', 'both') else 'long'
 
@@ -66,6 +74,37 @@ class SimpleTraderFullEngine(StAllIndicatorsEngine):
             line = pd.Series(b['c']).groupby(day).last().rolling(5).mean().shift(1)
             self._ind_cache['avg5'] = day.map(line).to_numpy(dtype=float)
         return self._ind_cache['avg5']
+
+    def _from_ema(self) -> np.ndarray:
+        """Per bar, how far the close is over the 20-candle EMA, in ATR(14)."""
+        if 'from_ema' not in self._ind_cache:
+            b = self._base()
+            h, l, c = (np.asarray(b[k], dtype=float) for k in ('h', 'l', 'c'))
+            prev = np.r_[c[:1], c[:-1]]
+            tr = np.maximum(h - l, np.maximum(np.abs(h - prev), np.abs(l - prev)))
+            atr = pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
+            self._ind_cache['from_ema'] = (c - ema(c, 20)) / np.maximum(atr, 1e-9)
+        return self._ind_cache['from_ema']
+
+    def _prev_range(self) -> np.ndarray:
+        """Per bar, yesterday's high - low over the average of the 10 sessions ending yesterday (NaN = not known)."""
+        if 'prev_range' not in self._ind_cache:
+            b = self._base()
+            day = pd.Series([str(t)[:10] for t in b['ts']])
+            r = pd.Series(b['h']).groupby(day).max() - pd.Series(b['l']).groupby(day).min()
+            self._ind_cache['prev_range'] = day.map((r / r.rolling(10).mean()).shift(1)).to_numpy(dtype=float)
+        return self._ind_cache['prev_range']
+
+    def simulate(self, **over):
+        trades = super().simulate(**over)
+        if not self.stop_after_win or self.on_option:
+            return trades
+        out, won = [], None
+        for t in trades:
+            if t['entry_time'][:10] != won:
+                out.append(t)
+                won = t['entry_time'][:10] if t['pnl'] > 0 else won
+        return out
 
     def signals(self, **over) -> Dict[str, Any]:
         sg = StBbRsiEngine.signals(self, **over)            # both sides, mirrored; the parents keep the long one only
@@ -91,6 +130,12 @@ class SimpleTraderFullEngine(StAllIndicatorsEngine):
                 dn = dn & (c < line)
                 if self.avg5 == 'both':
                     up = up & (c > line)
+            if self.min_ema_atr:
+                far = self._from_ema()
+                up, dn = up & (far > self.min_ema_atr), dn & (far < -self.min_ema_atr)
+            if self.max_prev_range:
+                calm = ~(self._prev_range() > self.max_prev_range)          # not known = trades
+                up, dn = up & calm, dn & calm
         sg['signal'] = np.where((sg['signal'] == 1) & up, 1, np.where((sg['signal'] == -1) & dn, -1, 0))
         sg['cci'], sg['ema'] = cci_v, ema_v
         return sg

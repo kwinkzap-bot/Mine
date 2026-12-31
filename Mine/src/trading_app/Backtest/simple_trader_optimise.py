@@ -116,6 +116,12 @@ FULL_RANK = 'score'
 FULL_ROWS = 15                                    # rows a `full` board shows (the user, 2026-12-31)
 
 
+# The rules that skip weaker trades. A search priced on options walks the index without them and `verify_on_option`
+# applies them to the rows it picked: searched with them on, the rows chosen on 2020-23 did worse on 2024-26.
+SKIP_RULES = ('stop_after_win', 'max_prev_range', 'min_ema_atr')
+SPARE_ROWS = 6                                    # priced beyond FULL_ROWS, as two rows can end with the same trades
+
+
 def lock_of(d: Dict[str, Any]) -> Tuple[float, float]:
     """(lock when up %, lock at %) of a `full` request; (0, 0) = off, and always without `full`."""
     be, at = (max(0.0, _f(d, k, 0)) for k in LOCK_KEYS)
@@ -130,7 +136,8 @@ def full_settings(d: Dict[str, Any]) -> Dict[str, Any]:
     """The extra boxes of a `full` request, as the engine takes them. The run and the sweep both read them here."""
     return dict(direction=str(d.get('direction', 'long')), exit_on=str(d.get('exit_on', 'st')),
                 rsi_exit=_f(d, 'rsi_exit', 55), pivots=str(d.get('pivots', 'traditional')),
-                avg5=str(d.get('avg5', 'off')),
+                avg5=str(d.get('avg5', 'off')), min_ema_atr=max(0.0, _f(d, 'min_ema_atr', 0)),
+                max_prev_range=max(0.0, _f(d, 'max_prev_range', 0)), stop_after_win=bool(d.get('stop_after_win', False)),
                 htf=str(d.get('htf', 'off') or 'off').lower(), require_green=bool(d.get('require_green', False)),
                 bb_offset=int(_f(d, 'bb_offset', 0)), use_future=bool(d.get('use_future', False)))
 
@@ -151,6 +158,7 @@ def _all_ind(df, d):
         from trading_app.Backtest.simple_trader_full_engine import SimpleTraderFullEngine
         build, more = SimpleTraderFullEngine, full_settings(d)
         more.pop('use_future')                          # the candles it is given, not the engine's
+        more['on_option'] = on('price_options')
     return build(
         df, st_period=int(_f(d, 'st_period', 10)), st_mult=_f(d, 'st_mult', 2),
         rsi_period=int(_f(d, 'rsi_period', 14)), rsi_level=_f(d, 'rsi_level', 60),
@@ -515,6 +523,8 @@ def optimise_timeframes(strategy: str, bars_for: Callable[[str], Optional[pd.Dat
     says which kind it is). The page's own settings are `current` on its Timeframe's board."""
     page_tf = str(data.get('interval') or '')
     boards = {}
+    if is_full(data) and bool(data.get('price_options', True)):
+        data = {k: v for k, v in data.items() if k not in SKIP_RULES}
     modes = {'intraday': FULL_TIMEFRAMES} if is_full(data) else TIMEFRAMES
     for mode, tfs in modes.items():
         for tf in tfs:
@@ -672,7 +682,7 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
     seen = {tuple(t['entry_time'] for t in todo[0][1])} if todo else set()
     limit = shortlist if shortlist is not None else (GATE_SHORTLIST if 'gates' in names else SHORTLIST)
     for row in res['results']:
-        if len(todo) - (cur is not None) >= limit:
+        if len(todo) - (cur is not None) >= limit + (SPARE_ROWS if is_full(data) else 0):
             break
         trades = trades_for(row)
         sig = tuple(t['entry_time'] for t in trades)
@@ -747,8 +757,9 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
         progress(len(todo), len(todo))
     ordered, passed = rank_quality(rows, current, min_board=res.get('min_board_trades', MIN_BOARD_TRADES),
                                    by=by)
-    if full:                    # every priced row stays, best Score first
-        ordered = sorted(rows, key=lambda r: (-r['score'], -r['net_rs'], r['max_dd_rs']))
+    if full:                    # every priced row stays, best Score first; one of those that made the same trades
+        rows = list({repr(r['book']): r for r in reversed(rows)}.values())
+        ordered = sorted(rows, key=lambda r: (-r['score'], -r['net_rs'], r['max_dd_rs']))[:limit]
         if current is not None and current.get('rank'):
             current['rank'] = 1 + sum(r['score'] > current['score'] for r in ordered)
         res['rank_by'] = by

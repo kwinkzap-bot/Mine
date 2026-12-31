@@ -886,7 +886,8 @@ class MarketScheduler:
 
     def _run_evening_check(self) -> None:
         try:
-            if not self.is_trading_day():
+            from trading_app.app.utils.trading_calendar import is_trading_day
+            if not is_trading_day(datetime.now().date()):      # a holiday too: on Christmas 2026 it named 42 algos as not run
                 return
             from trading_app.service import evening_check
             evening_check.run_once(self._algo_username())

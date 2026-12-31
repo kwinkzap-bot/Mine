@@ -1116,7 +1116,8 @@ class TMFAlgo:
 
     def _get_ltp_one(self, svc: Any, symbol: str) -> Optional[float]:
         try:
-            ltp = svc.kite.ltp(f'NSE:{symbol}')
+            from trading_app.service.price_kite import ltp_for              # an account that trades may not read prices
+            ltp = ltp_for(svc.kite, f'NSE:{symbol}')
             return (ltp.get(f'NSE:{symbol}') or {}).get('last_price')
         except Exception as e:
             # Was silently swallowed, which is why every observed square-off

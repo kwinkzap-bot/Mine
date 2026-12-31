@@ -356,13 +356,10 @@ class StockOptionAlgo:
         return svc
 
     def _quote_svc(self) -> Optional[Any]:
-        """Prices and contracts, in paper too: any Kite login, the trading accounts first."""
-        for a in sorted(accounts(self.username), key=lambda a: not a['tradable']):
-            if a['type'] in ('zerodha', 'kite'):
-                svc = self._svc(a['instance'])
-                if svc is not None:
-                    return svc
-        return None
+        """Prices and contracts, in paper too: a Kite login that may read prices, the trading accounts first."""
+        from trading_app.service.price_kite import choose
+        return choose((self._svc(a['instance']) for a in sorted(accounts(self.username), key=lambda a: not a['tradable'])
+                       if a['type'] in ('zerodha', 'kite')), lambda svc: getattr(svc, 'kite', None))
 
     def _contracts(self, symbol: str) -> List[Dict[str, Any]]:
         svc = self._quote_svc()

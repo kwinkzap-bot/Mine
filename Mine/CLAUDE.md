@@ -1576,6 +1576,12 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   forming 1-minute bar, at the latest the closed one). (2) 30-Min Fakeout MUTHOOTFIN: the 11:23 minute touched the stop between polls and paper held to
   12:20. A paper leg within 0.5 % of a level now has its closed minutes read (`_paper_minutes`); live legs have orders resting at the broker.
 
+* **2026-12-31: prices were asked of a login that may not read them.** Zerodha gives prices only to an API key with paid data: here broker 1, not 2 or 7. Put on 📈 (and Overnight), broker 2 also became the price source and every
+  read was refused (`PermissionException`). `price_kite.choose` / `can_read` now take the first login Kite answers (asked once; a refused one again after 10 min), for the chassis, Stock Option, Overnight, 1-Min Scalping and the Straddle; `ltp_for`
+  does it for the two order paths that need a price. **An account can take orders without being able to read prices: never read a price from the order's own login directly.** Same day: a Touch Break bought at its level (no close
+  confirmation) had its premium stop off the minute-before close, now off the fill as the backtest (`_intrabar`; spec 160: 348.80 → 382.40). The evening check skips market holidays. Stock Option Compare no longer explains a carried trade by today's CPR reading.
+  30 Dec's two mismatches were the Mac asleep with its lid closed on battery: the app ran a few seconds every 15 minutes. Nothing in the app can prevent that.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 

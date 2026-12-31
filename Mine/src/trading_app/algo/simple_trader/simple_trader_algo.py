@@ -545,6 +545,12 @@ class SimpleTraderAlgo(StBbRsiAlgo):
 
     # ── the option's own stop ──────────────────────────────────────────
 
+    def _intrabar(self, t) -> bool:
+        """Was this trade bought inside a candle, at a level, rather than at a candle's close? The backtest prices the two
+        differently. 31 Dec 2026, spec 160 (Touch Break, no close confirmation): bought at 478.00, its 20 % stop was set
+        off the 436.00 close of the minute before (348.80, i.e. 27 % under the fill); the backtest's is off the entry."""
+        return self.spec.kind in _INTRA or (self.spec.kind == 'tb' and not t.get('confirm'))
+
     def _after_mark(self, t: Dict[str, Any], px: float) -> bool:
         legs = t.get('legs') or {}
         fill = next((l['entry'] for l in legs.values() if l.get('open') and l.get('entry')), None)
@@ -559,9 +565,9 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         # 13 % step, not two: the backtest's trail at 264.60 took it out at 11:43, live rode to the
         # SuperTrend exit at 255.25. So the same candles are read here, as the backtest reads them.
         bars = self._option_minutes(t)
-        intra = self.spec.kind in _INTRA
+        intra = self._intrabar(t)
         if t.get('ref_entry') is None and intra:
-            # An intrabar entry (Hull Suite): the backtest's premium stop is measured from the leg's entry — the
+            # An intrabar entry (Hull Suite, 3 SuperTrend, a Touch Break bought at its level): the backtest's premium stop is measured from the leg's entry — the
             # option read where the index crossed inside the entry minute, i.e. the fill — and walked from the
             # minute AFTER it (cpr_option_service.legs_at → _premium_stop(bars, leg['entry'], t_in, …)).
             t['ref_entry'] = round(float(fill), 2)
@@ -662,7 +668,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         the earlier candles' highs had set, else None."""
         base_st = sim.stop_level(entry, entry, s['sl_pct'], s['tsl_x'], s['tsl_y'])
         # intrabar kinds walk from the minute after the entry minute, the rest from the entry minute (after the one before)
-        before = (str(t.get('entry_time') or '')[:5] or None) if self.spec.kind in _INTRA else _minute_before(t.get('entry_time'))
+        before = (str(t.get('entry_time') or '')[:5] or None) if self._intrabar(t) else _minute_before(t.get('entry_time'))
         if not bars or not before:
             return base_st, None
         from trading_app.service.cpr_option_service import _premium_stop
@@ -732,7 +738,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
 
     def _settled_strike(self, t, opt_type, s):
         pick = super()._pick_strike(t, opt_type, s)
-        if not pick or self.spec.kind in _INTRA or (self.spec.kind == 'tb' and not t.get('confirm')):
+        if not pick or self._intrabar(t):
             return pick
         step = self._chain_step()
         cheaper = step if opt_type == 'CE' else -step

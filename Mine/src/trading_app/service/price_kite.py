@@ -6,11 +6,15 @@ direct; if that fails or takes too long it is asked once more through the proxy,
 
 **No order can go out of this session**: every call that would change anything at the broker is refused here. Orders use
 the sessions `provider_logic.get_kite` hands out, which are untouched. `ALGO_PRICE_DIRECT=false` (restart) turns it off.
+
+**Not every login may read prices**: Kite gives them only to an API key with the paid data. On 2026-12-31 broker 2 was put on
+the 📈 tab, its algos then took their prices from broker 2, and every read was refused for as long as they traded. `choose`
+takes the first login that Kite answers, so an account can take the orders while another one reads the prices.
 """
 import os
 import threading
 import time
-from typing import Any, Dict, Tuple
+from typing import Any, Callable, Dict, Iterable, Tuple
 
 import requests
 from kiteconnect import KiteConnect
@@ -28,6 +32,13 @@ _REFUSED = ('place_', 'modify_', 'cancel_', 'exit_', 'delete_', 'convert_', '_po
 _clients: Dict[Tuple, '_Pair'] = {}
 _guard = threading.Lock()
 
+REFUSED_SECS = 600.0          # a login Kite refused prices to is asked again after this long
+UNKNOWN_SECS = 30.0           # a login that could not be asked (the network) is taken as good for this long
+_can: Dict[str, Tuple[bool, float]] = {}      # access token -> (reads prices, until when that is believed)
+_served: Dict[str, Any] = {}                  # 'last' -> the pair that answered last
+_probe = threading.Lock()
+_NO = (kex.PermissionException, kex.TokenException)
+
 
 class _Pair:
     """One login's direct and proxied clients, kept so their connections stay open."""
@@ -37,6 +48,11 @@ class _Pair:
             return KiteConnect(api_key=kite.api_key, access_token=kite.access_token, timeout=wait, proxies=proxies)
         self.direct, self.proxied = client(DIRECT_WAIT, None), client(PROXY_WAIT, dict(kite.proxies or {}))
         self.skip_until = 0.0
+        self.token = kite.access_token
+
+    def _answered(self) -> None:
+        _can[self.token] = (True, float('inf'))              # a token lives one day; a refusal later replaces this
+        _served['last'] = self
 
     def read(self, name: str, args, kw) -> Any:
         began = time.monotonic()
@@ -44,18 +60,86 @@ class _Pair:
         try:
             if began >= self.skip_until:
                 try:
-                    return getattr(self.direct, name)(*args, **kw)
+                    got = getattr(self.direct, name)(*args, **kw)
+                    self._answered()
+                    return got
                 # the network, an unreadable answer, or Kite not serving this address: not Kite's answer to the question
                 except (requests.exceptions.RequestException, kex.DataException, kex.PermissionException) as e:
                     self.skip_until = time.monotonic() + SKIP_SECS
                     logger.warning(f'[PriceKite] direct {name} failed after {time.monotonic() - began:.1f} s '
                                    f'({type(e).__name__}): asking through the proxy')
             way = 'proxy'
-            return getattr(self.proxied, name)(*args, **kw)
+            got = getattr(self.proxied, name)(*args, **kw)
+            self._answered()
+            return got
+        except _NO as e:
+            _can[self.token] = (False, time.monotonic() + REFUSED_SECS)
+            logger.warning(f'[PriceKite] login {str(self.direct.api_key)[:4]}… may not read prices ({e}): another login is '
+                           f'used for {REFUSED_SECS / 60:.0f} minutes')
+            raise
         finally:
             took = time.monotonic() - began
             if took >= SLOW_SECS:
                 logger.warning(f'[PriceKite] {name} took {took:.1f} s ({way})')
+
+
+def _pair_of(kite) -> _Pair:
+    key = (kite.api_key, kite.access_token, str(sorted((kite.proxies or {}).items())))
+    with _guard:
+        pair = _clients.get(key)
+        if pair is None:
+            if len(_clients) > 8:                         # yesterday's logins
+                _clients.clear()
+            pair = _clients[key] = _Pair(kite)
+    return pair
+
+
+def can_read(kite) -> bool:
+    """Does Kite give this login prices? Asked once (one small read), then known. True when it cannot be asked now."""
+    if not isinstance(kite, KiteConnect):                  # a test's, another broker's
+        return True
+
+    def known():
+        ok, until = _can.get(kite.access_token, (None, 0.0))
+        return ok if time.monotonic() < until else None
+    ok = known()
+    if ok is None:
+        with _probe:
+            ok = known()                                   # asked by another thread while this one waited
+            if ok is None:
+                try:
+                    _pair_of(kite).read('ltp', (['NSE:NIFTY 50'],), {})
+                    ok = True
+                except _NO:
+                    ok = False
+                except Exception:
+                    _can[kite.access_token] = (True, time.monotonic() + UNKNOWN_SECS)
+                    ok = True
+    return ok
+
+
+def choose(items: Iterable[Any], kite_of: Callable[[Any], Any] = lambda k: k) -> Any:
+    """The first of `items` whose login reads prices, else the first one there is (None without any)."""
+    first = None
+    for it in items:
+        if it is None:
+            continue
+        if can_read(kite_of(it)):
+            return it
+        first = it if first is None else first
+    return first
+
+
+def ltp_for(kite, key: str) -> Dict[str, Any]:
+    """`kite.ltp(key)`; a login refused prices is answered by the one that read them last. For the order paths, which
+    hold only the account that trades."""
+    try:
+        return kite.ltp(key)
+    except kex.PermissionException:
+        pair = _served.get('last')
+        if pair is None:
+            raise
+        return pair.read('ltp', ([key],), {})
 
 
 class PriceKite:
@@ -69,14 +153,7 @@ class PriceKite:
         """`kite` itself when it is not a Kite login (a test's, another broker's) or the switch is off."""
         if not isinstance(kite, KiteConnect) or os.getenv('ALGO_PRICE_DIRECT', 'true').strip().lower() == 'false':
             return kite
-        key = (kite.api_key, kite.access_token, str(sorted((kite.proxies or {}).items())))
-        with _guard:
-            pair = _clients.get(key)
-            if pair is None:
-                if len(_clients) > 8:                     # yesterday's logins
-                    _clients.clear()
-                pair = _clients[key] = _Pair(kite)
-        return cls(kite, pair)
+        return cls(kite, _pair_of(kite))
 
     def __getattr__(self, name):
         if name.startswith(_REFUSED):
@@ -86,4 +163,4 @@ class PriceKite:
         return getattr(self._kite, name)
 
 
-__all__ = ['PriceKite']
+__all__ = ['PriceKite', 'can_read', 'choose', 'ltp_for']

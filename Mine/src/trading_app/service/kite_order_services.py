@@ -805,7 +805,8 @@ class KiteService:
                     
                     # Fetch LTP to calculate padded limit price
                     prefix = 'BFO' if symbol.upper() == 'SENSEX' else 'NFO'
-                    _ltp_raw = self.kite.ltp(f"{prefix}:{ts}")
+                    from trading_app.service.price_kite import ltp_for      # this account may not read prices itself
+                    _ltp_raw = ltp_for(self.kite, f"{prefix}:{ts}")
                     ltp_res: Dict[str, Any] = _ltp_raw if isinstance(_ltp_raw, dict) else {}
                     if f"{prefix}:{ts}" in ltp_res:
                         current_price = (ltp_res.get(f"{prefix}:{ts}") or {}).get('last_price', 0)

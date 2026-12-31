@@ -14,23 +14,25 @@ PROXY = {'http': 'http://p', 'https': 'http://p'}
 @pytest.fixture()
 def net(monkeypatch):
     """Every HTTP request any Kite client makes: (method, path, proxied, timeout); `fail` decides what breaks."""
-    monkeypatch.setattr(pk, '_clients', {})
+    for memory in ('_clients', '_can', '_served'):
+        monkeypatch.setattr(pk, memory, {})
     SharedKite._books.clear()
     seen, fail = [], {}
 
     def request(self, route, method, url_args=None, params=None, is_json=False, query_params=None):
         way = 'proxy' if self.proxies else 'direct'
         seen.append((method, route, way, self.timeout))
-        if way in fail:
-            raise fail[way]
+        for k in (way, self.access_token):
+            if k in fail:
+                raise fail[k]
         return {'NSE:A': {'last_price': 5.0, 'instrument_token': 1}}
     monkeypatch.setattr(KiteConnect, '_request', request)
     net.seen, net.fail = seen, fail
     return net
 
 
-def _login():
-    k = KiteConnect(api_key='k', access_token='t', timeout=30)
+def _login(token='t'):
+    k = KiteConnect(api_key='k', access_token=token, timeout=30)
     k.proxies = dict(PROXY)
     return k
 
@@ -120,3 +122,75 @@ def test_the_algos_read_direct_and_their_order_sessions_are_the_real_logins(net,
     assert s._ltps(['NSE:A']) == {'NSE:A': 5.0} and net.seen[-1][2] == 'direct'
     assert s._quote('NSE:A') and net.seen[-1][2] == 'direct'
     assert Svc.kite.proxies == PROXY and isinstance(Svc.kite, KiteConnect)
+
+
+NO = kex.PermissionException('Insufficient permission for that call.')
+
+
+def test_a_login_kite_refuses_prices_to_is_passed_over_and_asked_again_later(net, monkeypatch):
+    """31 Dec 2026: broker 2 was put on the 📈 tab, and every price its algos asked for was refused."""
+    clock = {'t': 100.0}
+    monkeypatch.setattr(pk.time, 'monotonic', lambda: clock['t'])
+    net.fail['two'] = NO
+    two, one = _login('two'), _login('one')
+    assert pk.choose([None, two, one]) is one
+    asked = len(net.seen)
+    assert pk.choose([two, one]) is one and len(net.seen) == asked         # known: not asked at every price
+    net.fail.clear(); clock['t'] += pk.REFUSED_SECS + 1
+    assert pk.choose([two, one]) is two
+
+
+def test_a_login_that_stops_reading_prices_is_left_at_its_next_read(net):
+    two, one = _login('two'), _login('one')
+    assert pk.choose([two, one]) is two
+    net.fail['two'] = kex.TokenException('expired')
+    with pytest.raises(kex.TokenException):
+        pk.PriceKite.of(two).ltp(['NSE:A'])
+    assert pk.choose([two, one]) is one
+
+
+def test_with_the_network_down_or_no_login_that_reads_the_first_one_stands(net):
+    two, one = _login('two'), _login('one')
+    net.fail.update(two=requests.exceptions.ConnectionError(), one=NO)
+    assert pk.choose([two, one]) is two                                    # could not be asked: not held against it
+    net.fail['three'] = NO
+    three = _login('three')
+    assert pk.choose([three, one]) is three and pk.choose([]) is None
+
+
+def test_every_algo_reads_prices_from_a_login_that_may(net, monkeypatch):
+    from trading_app.algo.simple_trader import simple_trader_algo as algo
+    from trading_app.algo.stock_option import stock_option_algo as so
+    from trading_app.algo.straddle import straddle_algo as sd
+    from trading_app.app.routes import api
+    net.fail['t2'] = NO
+    logins = {i: _login(f't{i}') for i in (1, 2, 3)}
+    asked = []
+    monkeypatch.setattr(api, 'get_kite', lambda user=None, instance=None: asked.append(instance) or logins.get(instance))
+    monkeypatch.setattr(algo.base, '_uvar', lambda u, name, default='': '')
+    flagged = [{'instance': 3, 'type': 'fyers', 'stoppable': True}, {'instance': 2, 'type': 'zerodha', 'stoppable': True}]
+    monkeypatch.setattr(algo.base, 'accounts', lambda u, p=None: flagged)
+    a = algo.SimpleTraderAlgo('u', algo.PROFILES[1])
+    assert a._kite().access_token == 't1' and 3 not in asked               # a Fyers account is no Kite login
+
+    class Svc:
+        def __init__(self, i):
+            self.kite = logins[i]
+    rows = [{'instance': i, 'type': 'zerodha', 'tradable': i == 2} for i in (1, 2)]
+    for mod, cls in ((so, so.StockOptionAlgo), (sd, sd.StraddleAlgo)):
+        monkeypatch.setattr(mod, 'accounts', lambda u, *a: list(reversed(rows)))
+        monkeypatch.setattr(mod, '_uvar', lambda u, name, default='': '')
+        x = cls.__new__(cls)
+        x.username = 'u'
+        monkeypatch.setattr(x, '_svc', Svc, raising=False)
+        assert x._quote_svc().kite is logins[1], mod.__name__
+
+
+def test_an_order_path_whose_account_may_not_read_prices_is_answered_by_one_that_does(net):
+    net.fail['two'] = NO
+    two = _login('two')
+    with pytest.raises(kex.PermissionException):
+        pk.ltp_for(two, 'NSE:A')                                           # nobody has answered yet: as before
+    pk.PriceKite.of(_login('one')).ltp(['NSE:A'])
+    assert pk.ltp_for(two, 'NSE:A')['NSE:A']['last_price'] == 5.0
+    assert not any('order' in s[0] for s in net.seen)

@@ -1,5 +1,5 @@
 """The evening check: the ⚖ Compare answers of every algo read into one message (2026-12-17). No broker, no network."""
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -140,3 +140,21 @@ def test_it_can_not_order():
     src = open(ec.__file__).read()
     for word in ('place_order', '_dispatch_order', 'get_kite', 'modify_order', 'cancel_order'):
         assert word not in src
+
+
+@pytest.mark.parametrize('day, runs', [((2026, 12, 25), 0), ((2026, 12, 24), 1), ((2026, 12, 26), 0)])
+def test_it_does_not_run_on_a_market_holiday(monkeypatch, day, runs):
+    """Christmas 2026 is a Friday: the check named 42 algos as not run."""
+    from trading_app.app import scheduler as sch
+    ran = []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(*day, 16, 5)
+    monkeypatch.setattr(sch, 'datetime', Clock)
+    monkeypatch.setattr(ec, 'run_once', lambda user: ran.append(user))
+    s = sch.MarketScheduler.__new__(sch.MarketScheduler)
+    s._algo_username = lambda: 'u'
+    s._run_evening_check()
+    assert len(ran) == runs

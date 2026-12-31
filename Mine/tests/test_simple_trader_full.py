@@ -310,3 +310,90 @@ def test_a_sensex_search_starts_where_its_options_can_be_priced(monkeypatch):
     assert go('SENSEX', full=True) == go('NIFTY', full=True) == go('SENSEX', full=True, price_options=False) == go('SENSEX') == 200
     assert asked == [('SENSEX', '2024-05-27'), ('NIFTY', '2020-01-01'), ('SENSEX', '2020-01-01'), ('SENSEX', '2020-01-01')]
     assert go('FINNIFTY', full=True) == go('SBIN', full=True) == 400 and len(asked) == 4
+
+
+# ── The rules that skip weaker trades (2026-12-31) ────────────────────────────
+
+def _kept_by(engine, trades):
+    """Of `trades`, those whose signal candle the engine's two entry rules let through."""
+    ts = [str(t) for t in engine._base()['ts']]
+    far, prev, out = engine._from_ema(), engine._prev_range(), []
+    for t in trades:
+        k = ts.index(t['entry_time']) - 1
+        side = 1 if t['type'] == 'Long' else -1
+        if side * far[k] > 1.5 and not prev[k] > 1.1:
+            out.append(t['entry_time'])
+    return out
+
+
+def test_near_the_average_and_after_a_wide_day_nothing_is_taken(bars):
+    run = lambda **k: sto._all_ind(bars, FULL(direction='both', **LOOSE, **k))
+    all_, few = run(), run(min_ema_atr=1.5, max_prev_range=1.1)
+    ts = [str(t) for t in few._base()['ts']]
+    got = few.simulate()
+    assert 5 < len(got) < len(all_.simulate())
+    assert _kept_by(few, got) == [t['entry_time'] for t in got]                  # each one passes both rules
+    day = pd.Series([t[:10] for t in ts])
+    r = (pd.Series(few._base()['h']).groupby(day).max() - pd.Series(few._base()['l']).groupby(day).min()).tolist()
+    at = [i for i, t in enumerate(ts) if t[:10] == sorted(set(day))[20]][0]       # the 21st session, by hand
+    assert few._prev_range()[at] == pytest.approx(r[19] / (sum(r[10:20]) / 10))
+    assert np.isnan(few._prev_range()[0])
+
+
+def test_the_day_ends_with_its_first_winner():
+    from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
+    t = lambda hm, pnl, **k: dict(entry_time=f'2026-01-02 {hm}:00', exit_time=f'2026-01-02 {hm}:30', pnl=pnl, exit_reason='ST', **k)
+    legs = lambda batch, prog=None: ([dict(x) for x in batch], {})
+    run = lambda stop, *tt: [x['entry_time'][11:16] for x in price_with_reentries(
+        SimpleNamespace(max_trades_per_day=5, stop_after_win=stop), list(tt), legs)[0]]
+    day = (t('10:00', -5), t('11:00', 7), t('12:00', 9))
+    assert run(False, *day) == ['10:00', '11:00', '12:00'] and run(True, *day) == ['10:00', '11:00']
+    # a trade set aside for an RBI day is not a winner, and stays on the list after one
+    assert run(True, t('10:00', 5, event_blackout='RBI'), t('11:00', -7)) == ['10:00', '11:00']
+    assert run(True, t('11:00', 5), t('10:00', -7, event_blackout='RBI')) == ['10:00', '11:00']
+
+
+def test_without_options_the_index_trade_ends_the_day(post):
+    base = post(full=True, max_trades_per_day=5)[1]['trades']
+    got = post(full=True, max_trades_per_day=5, stop_after_win=True)[1]
+    want, won = [], set()
+    for t in base:
+        if t['entry_time'][:10] not in won:
+            want.append(t['entry_time'])
+            if t['pnl'] > 0:
+                won.add(t['entry_time'][:10])
+    assert [t['entry_time'] for t in got['trades']] == want and len(want) < len(base)
+    assert got['ran']['params']['stop_after_win'] is True and got['ran']['params']['max_prev_range'] == 0
+
+
+def test_the_search_leaves_the_skip_rules_to_the_pricing(bars, monkeypatch):
+    """Priced on options, rows are picked without them; on the index alone the search itself uses them."""
+    built = []
+    monkeypatch.setitem(sto.SPECS, 'st_all_indicators', (lambda df, d: built.append(d) or sto._all_ind(df, d),
+                                                         lambda d: [
+        ('st_period', (10,)), ('st_mult', (2.0,)), ('bb_period', (20,)), ('bb_mult', (1.0,)), ('rsi_level', (55,)),
+        ('wr_level', (-45,)), ('cci_level', (20,))], False))
+    monkeypatch.setattr(sto, '_simulate_one', lambda *a: [])
+    page = FULL(**LOOSE, stop_after_win=True, max_prev_range=1.3, min_ema_atr=1.75)
+    sto.optimise_timeframes('st_all_indicators', lambda tf: bars, page)
+    assert built and not any(k in d for d in built for k in sto.SKIP_RULES)
+    built.clear()
+    sto.optimise_timeframes('st_all_indicators', lambda tf: bars, dict(page, price_options=False))
+    assert built and all(d['stop_after_win'] and d['min_ema_atr'] == 1.75 for d in built)
+    board = {'results': [{'st_period': 7}]}
+    sto.stamp_full(board, page)                                   # USE brings them back
+    assert [board['results'][0][k] for k in sto.SKIP_RULES] == [True, 1.3, 1.75]
+
+
+def test_a_board_shows_a_book_once(bars, monkeypatch):
+    legs = lambda symbol, trades, *a, **k: ([dict(t, pnl=4.0 if n % 2 else -3.0, result='WIN' if n % 2 else 'LOSS',
+                                                  option_entry=250.0) for n, t in enumerate(trades)], {'lot': 65, 'unpriced': 0})
+    monkeypatch.setattr(sto, 'attach_option_legs', legs)
+    d = FULL(direction='both', lots=1, lot_value=65, **LOOSE)
+    index = sto._all_ind(bars, d)
+    from trading_app.Backtest import st_bb_rsi_engine as sb
+    row = sb.summarise(index.simulate())
+    res = {'results': [dict(row, st_period=n) for n in (5, 6, 7, 8, 9)], 'swept': ['st_period'], 'recent_from': ''}
+    sto.verify_on_option('st_all_indicators', res, bars, d, 'NIFTY', '3minute', None, False, '2025-01-01', shortlist=3)
+    books = [repr(r['book']) for r in res['results']]
+    assert len(books) == len(set(books)) and 0 < len(books) <= 3

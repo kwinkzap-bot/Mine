@@ -333,16 +333,13 @@ class StraddleAlgo:
         return svc
 
     def _quote_svc(self) -> Optional[Any]:
-        """Quotes and the contract list work in paper too: any active Kite login."""
+        """Quotes and the contract list work in paper too: any active Kite login that may read prices."""
+        from trading_app.service.price_kite import choose
         ids = [a['instance'] for a in accounts(self.username) if a['type'] in ('zerodha', 'kite')]
         for i in range(1, 21):
             if i not in ids and _uvar(self.username, f'BROKER_{i}_TYPE').lower() == 'zerodha':
                 ids.append(i)
-        for i in ids:
-            svc = self._svc(i)
-            if svc is not None:
-                return svc
-        return None
+        return choose((self._svc(i) for i in ids), lambda svc: getattr(svc, 'kite', None))
 
     def _instruments(self) -> List[Dict[str, Any]]:
         svc = self._quote_svc()
