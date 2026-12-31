@@ -16,7 +16,7 @@ SENSEX_FROM = '2023-10-24'
 # Simple Trader 1-7 → its route, by Spec.strategy (a portfolio copy keeps its original's).
 SIMPLE_EP = {1: 'st-bb-rsi', 2: 'st-ema-rsi-cci', 3: 'st-rsi-pp-bb', 4: 'st-rsi-pp-bb-fut', 5: 'st-rsi-cci-wr-pp-bb-fut',
              6: 'st-rsi-cpr-bb-sx', 7: 'st-rsi-cpr-bb-wr-sx'}
-KEYS = tuple(sim.SETS) + ('straddle', 'ovn')
+KEYS = tuple(sim.SETS) + ('straddle', 'ovn', 'scp')
 
 _LABEL = {'premium': 'premium', 'max_trades': 'trades a day', 'sl_pct': 'premium SL %', 'tsl_x': 'TSL X %', 'tsl_y': 'TSL Y %',
           'direction': 'direction', 'outside_bar': 'outside bar', 'vwap_side': 'VWAP side', 'min_adx': 'min ADX', 'color': 'candle colour'}
@@ -133,6 +133,18 @@ def overnight_def(r: Dict[str, Any]) -> Dict[str, Any]:
                      f"stop {p['sl_pct']:g} %, sold {p['sell_at']} next session or 15:25 the same day if up {p['book_pct']:g} %", 'notes': []}
 
 
+def scalp_def(r: Dict[str, Any]) -> Dict[str, Any]:
+    """One ⚡ 1-Min Scalping row → the /backtest/one-min-scalp request."""
+    from trading_app.service.one_min_scalp_set import SINCE
+    p = r['params']
+    return {'id': f"scp-{r['id'].lower()}", 'n': r['n'], 'name': f"{r['symbol']} 1-min scalping", 'group': '1-Min Scalping', 'ep': 'one-min-scalp',
+            'status_ep': 'triple-supertrend/status', 'symbol': r['symbol'], 'interval': 'minute', 'lot': fno_contracts.index_lots()[r['symbol']], 'side': 'CE+PE',
+            'min_start': SINCE if r['symbol'] == 'SENSEX' else None, 'body': {**p, 'lots': 1, 'capital_per_lot': 200000},
+            'about': f"Sells the weekly option in the money when RSI crosses {p['rsi_lo']:g} / {p['rsi_hi']:g} against the SMA 200 side: stop {p['sl_pct']:g} %, "
+                     f"to cost at {p['lock_pct']:g} % then {p['trail_pct']:g} % trail, {'target ' + _fmt(p['target_pct']) + ' %' if p['target_pct'] else 'no target'}, out {p['square_off']}",
+            'notes': ['no slippage is counted; live pays the bid–offer gap and sells a few seconds after the candle closes']}
+
+
 def _book(username: str, algo) -> Dict[str, Any]:
     """Where an algo outside the Simple Trader broker sets trades, for 💰 Capital: `algo` has settings / mode / accounts."""
     return {'live': algo.mode(username) == 'live', 'enabled': bool(algo.settings(username)['enabled']),
@@ -140,7 +152,7 @@ def _book(username: str, algo) -> Dict[str, Any]:
 
 
 def defs(username: str, key: str) -> Dict[str, Any]:
-    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle | ovn. KeyError for anything else.
+    """{title, rows} of one /algo tab: simple | ar1 | bs1 | hr1 | straddle | ovn | scp. KeyError for anything else.
 
     💰 Capital counts every tab of the Option group. A new one there needs its key here (its tab's data-tb), rows of 1 lot and,
     when it is not a Simple Trader set, `book`; tests/test_algo_capital.py fails until it has them."""
@@ -148,6 +160,10 @@ def defs(username: str, key: str) -> Dict[str, Any]:
         from trading_app.service import overnight_momentum_set as oms
         from trading_app.algo.overnight_momentum import overnight_momentum_algo as ov
         return {'title': oms.NAME, 'rows': [overnight_def(r) for r in oms.ROWS], 'book': _book(username, ov)}
+    if key == 'scp':
+        from trading_app.service import one_min_scalp_set as oss
+        from trading_app.algo.one_min_scalp import one_min_scalp_algo as sc
+        return {'title': oss.NAME, 'from': oss.SINCE, 'rows': [scalp_def(r) for r in oss.ROWS], 'book': _book(username, sc)}
     if key == 'straddle':
         from trading_app.algo.straddle import straddle_algo as sa
         return {'title': 'ATM Straddle', 'rows': [straddle_def(sa.settings(username))]}

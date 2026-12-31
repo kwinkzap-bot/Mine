@@ -20717,5 +20717,45 @@
     "idx_fut_oi": null,
     "fii_fut_oi": null,
     "FII_Index_futures": 0
+  },
+  {
+    "date": "2026-12-28",
+    "symbol": "NIFTY",
+    "ce_oi": 212067295,
+    "pe_oi": 197513930,
+    "open": 25280.8,
+    "high": 25390.65,
+    "low": 25163.55,
+    "close": 25390.65,
+    "idx_fut_oi": 15262845,
+    "fii_fut_oi": -116003,
+    "FII_Index_futures": -823.71
+  },
+  {
+    "date": "2026-12-29",
+    "symbol": "NIFTY",
+    "ce_oi": 100670245,
+    "pe_oi": 71183840,
+    "open": 25401.3,
+    "high": 25428.95,
+    "low": 25141.8,
+    "close": 25274.85,
+    "vwap": 25251.03,
+    "idx_fut_oi": null,
+    "fii_fut_oi": null,
+    "FII_Index_futures": 0
+  },
+  {
+    "date": "2026-12-30",
+    "symbol": "NIFTY",
+    "ce_oi": 189778160,
+    "pe_oi": 99700315,
+    "open": 25322.3,
+    "high": 25496.3,
+    "low": 25027.25,
+    "close": 25078.65,
+    "idx_fut_oi": 13023530,
+    "fii_fut_oi": -90613,
+    "FII_Index_futures": -890.53
   }
 ]

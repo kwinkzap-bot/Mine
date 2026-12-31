@@ -1,14 +1,14 @@
 /* 🧪 Backtest on a live strategy's header (/algo, 2026-12-10, the user: "Instead of backtest button link, if we click its
  * open the popup with combined popup and display the data as per that live algo").
  *
- * algoBacktestOpen(set) — set = the tab (simple · ar1 · bs1 · hr1 · straddle · ovn).
+ * algoBacktestOpen(set) — set = the tab (simple · ar1 · bs1 · hr1 · straddle · ovn · scp).
  * Opens the Backtest page's Combined popup (backtest_combined.js, BtGroupCombined) with EVERY strategy of the tab ticked and
  * BACKTESTs them one after another, the 💰 capital panel filling in as they finish (the same evening, the user: "start run the
  * Run logic for all 18 … remove the Capital needed button"). "Choose strategies" unfolds the ticks. Each row's request
  * comes from the server (GET /api/algo/backtest-defs/<set>, service/live_backtest_defs.py), built on the settings the live
  * thread reads, so an edited number is in the backtest. Read on every press: a changed setting, or a new day (the page
  * stays open for days and To is today), starts the popup afresh; otherwise what has already run is shown as it is.
- * No live order, setting or thread is touched here.
+ * No live order, setting or thread is touched here. /backtest's ⚡ 1-Min Scalping group opens it too ('scp').
  */
 (function () {
     'use strict';
@@ -32,6 +32,7 @@
             lot: r.lot, side: r.side, about: r.about, notes: r.notes || [], live: { spec: r.n }, build: () => r.body,
             ...(r.min_start ? { minStart: r.min_start } : {}),
             ...(r.ep === 'btst-momentum' ? { native: true, adapt: t => ({ ...t, lots: t.qty / t.lot_size }), warnOf: d => (d.summary && d.summary.warning) || '' } : {}),
+            ...(r.ep === 'one-min-scalp' ? { native: true, adapt: t => ({ ...t, option_type: t.option_type + ' sold' }), warnOf: d => (d.summary && d.summary.warning) || '' } : {}),
             ...(one ? { adapt: straddleTrade, native: true, warnOf: straddleNote } : {}),
         };
     }
@@ -39,15 +40,15 @@
     window.algoBacktestDef = toDef;         // 💰 Capital (algo_capital.js) runs the same rows
 
     function make(set, data) {
-        const defs = data.rows.map(toDef), one = defs.length === 1;
+        const defs = data.rows.map(toDef), one = defs.length === 1, margin = one || set === 'scp';      // sold options need margin, not premium: no 💰
         const box = { ids: defs.map(d => d.id) };
         box.popup = window.BtGroupCombined({
-            prefix: 'abt' + (++seq), defs, selected: [], title: `Backtest — ${data.title}`, basis: 'net', from: '2020-01-01',
-            lazy: true, grouped: new Set(defs.map(d => d.group)).size > 1, deploy: false, hide: one ? ['Best', 'CapBtn', 'Rbi'] : [],
+            prefix: 'abt' + (++seq), defs, selected: [], title: `Backtest — ${data.title}`, basis: 'net', from: data.from || '2020-01-01',
+            lazy: true, grouped: new Set(defs.map(d => d.group)).size > 1, deploy: false, hide: one ? ['Best', 'CapBtn', 'Rbi'] : margin ? ['CapBtn'] : [],
             subtitle: 'The live strategies of this tab BACKTESTed on their live settings, 1 lot, each on its own index and candles. ₹ = premium points × lots × lot size.',
             csvName: `backtest_${set}_live.csv`,
             picks: () => one ? [] : [{ label: `All ${defs.length} of ${data.title}`, title: 'Tick every strategy of the tab', ids: defs.map(x => x.id) }],
-            capital: !one, loading: true,
+            capital: !margin, loading: true,
             about: (on) => {
                 const note = (t) => `<br>ⓘ ${esc(t.charAt(0).toUpperCase() + t.slice(1))}.`;
                 // several ticked: only what differs from their own settings; one: its rule as well

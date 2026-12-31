@@ -11875,13 +11875,13 @@ def optimise_range_break_ha_api():
 # NIFTY 1-minute: over the SMA 200 with RSI under 35 → sell a put, under it with RSI over 65 → sell a call (ADX over 15), 100 points in
 # the money; stop 10 %, target 40 %, stop to cost at 20 %. Rule: Backtest/one_min_scalp_engine.py (Darshan Rathod, Lemonn), prices
 # service/one_min_scalp_data.py. Polled on the 3 SuperTrend status route (/backtest/triple-supertrend/status/<id>).
-_MSC_DEFAULT_START = '2023-01-01'
+_MSC_DEFAULT_START = '2020-01-01'
 _MSC_CAPITAL = 200000            # ₹ a lot, the video's figure for the margin of one sold option
 
 
 def _msc_request() -> Tuple[Optional[dict], Any]:
     """The page's form, checked: ({start, end, params, lots, capital}, None) or (None, error reply)."""
-    from trading_app.Backtest.one_min_scalp_engine import DEFAULTS, EXPIRY_RULES, SIDES, TRIGGERS
+    from trading_app.Backtest.one_min_scalp_engine import ACTIONS, DEFAULTS, EXPIRY_RULES, SIDES, SYMBOLS, TRIGGERS
     data = request.get_json(silent=True) or {}
     p = dict(DEFAULTS)
 
@@ -11909,15 +11909,21 @@ def _msc_request() -> Tuple[Optional[dict], Any]:
         if first > last:
             raise ValueError('From is after To')
         p.update(sma_len=int(num('sma_len', 5, 1000)), rsi_len=int(num('rsi_len', 2, 100)), adx_len=int(num('adx_len', 2, 100)),
-                 rsi_hi=num('rsi_hi', 50, 99), rsi_lo=num('rsi_lo', 1, 50), adx_min=num('adx_min', 0, 90),
+                 rsi_hi=num('rsi_hi', 50, 99), rsi_lo=num('rsi_lo', 1, 50), adx_min=num('adx_min', 0, 90), symbol=pick('symbol', SYMBOLS), action=pick('action', ACTIONS),
                  side=pick('side', SIDES), trigger=pick('trigger', TRIGGERS), expiry_rule=pick('expiry_rule', EXPIRY_RULES),
-                 itm_pts=int(num('itm_pts', -500, 500)), sl_pct=num('sl_pct', 0, 300), target_pct=num('target_pct', 0, 95),
-                 lock_pct=num('lock_pct', 0, 95), slippage_pct=num('slippage_pct', 0, 10),
+                 itm_pts=int(num('itm_pts', -500, 500)), sl_pct=num('sl_pct', 0, 300), target_pct=num('target_pct', 0, 1000),
+                 lock_pct=num('lock_pct', 0, 1000), slippage_pct=num('slippage_pct', 0, 10),
                  trail_pct=num('trail_pct', 0, 95), max_loss_pts=num('max_loss_pts', 0, 2000), min_gap_pct=num('min_gap_pct', 0, 5),
-                 min_range=num('min_range', 0, 5), cooldown=int(num('cooldown', 0, 375)),
+                 min_range=num('min_range', 0, 5), cooldown=int(num('cooldown', 0, 375)), vix_mins=int(num('vix_mins', 0, 120)),
                  entry_from=at('entry_from'), entry_until=at('entry_until'), square_off=at('square_off'))
+        if p['action'] != 'buy' and max(p['target_pct'], p['lock_pct']) > 95:
+            raise ValueError('A sold option can make at most 95 %: lower Target % and Stop to Cost at %')
         if p['itm_pts'] % 50:
             raise ValueError('itm_pts must be a multiple of 50')
+        if p['symbol'] != 'NIFTY' and p['itm_pts'] % 100:
+            raise ValueError('SENSEX strikes are 100 apart: choose ATM, 100 or 200')
+        if p['symbol'] != 'NIFTY' and p['expiry_rule'] == 'weekday':
+            raise ValueError('The weekday rule is for NIFTY, whose options expire on Tuesday')
         if not '09:16' <= p['entry_from'] <= p['entry_until'] < p['square_off'] <= '15:29':
             raise ValueError('First entry must be 09:16 or later, then last entry, then the square-off, which ends by 15:29')
         lots = int(data.get('lots') or 1)
@@ -11926,7 +11932,7 @@ def _msc_request() -> Tuple[Optional[dict], Any]:
         capital = num('capital_per_lot', 1000, 10000000, _MSC_CAPITAL)
     except (ValueError, TypeError) as e:
         return None, (jsonify({'success': False, 'error': str(e)}), 400)
-    return {'start': first, 'end': last, 'params': p, 'lots': lots, 'capital': capital}, None
+    return {'start': first, 'end': last, 'params': p, 'lots': lots, 'capital': capital, 'books': data.get('books') is True}, None
 
 
 def _msc_start(q: dict, work, what: str) -> EndpointResponse:
@@ -11967,14 +11973,32 @@ def _msc_book(trades: list, lots: int) -> list:
     """Size the trades and take their costs."""
     from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
     from trading_app.service.cpr_option_service import lot_size
-    lot, brok = int(lot_size('NIFTY')), brokerage_for(lots)
-    qty = lot * lots
+    brok = brokerage_for(lots)
+    lot_of = {s: int(lot_size(s)) for s in {t['symbol'] for t in trades}}
     for t in trades:
+        lot = lot_of[t['symbol']]
+        qty = lot * lots
         t.update(lot_size=lot, lots=lots, qty=qty, brokerage=brok, gross_pnl_rupees=round(t['pnl'] * qty, 2),
                  sl_risk_rupees=round(t['entry_premium'] * qty, 2))
         t['pnl_rupees'] = round(t['gross_pnl_rupees'] - brok, 2)
         t['result'] = 'WIN' if t['pnl_rupees'] > 0 else ('LOSS' if t['pnl_rupees'] < 0 else 'SCRATCH')
     return trades
+
+
+def _msc_capital(q: dict, dearest: Dict[str, float]) -> float:
+    """Money blocked at the most: the margin box for a sold option, the dearest premium paid ({index: ₹}) for a bought one."""
+    from trading_app.Backtest.one_min_scalp_engine import actions
+    p, does = q['params'], actions(q['params'])
+    margin = q['capital'] * q['lots'] * (2 if p['symbol'] == 'BOTH' else 1) if 'sell' in does else 0
+    return round(margin + sum(dearest.values()), 2) if 'buy' in does else margin
+
+
+def _msc_dearest(trades: list) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for t in trades:
+        if t['action'] == 'BUY':
+            out[t['symbol']] = max(out.get(t['symbol'], 0.0), t['sl_risk_rupees'])
+    return out
 
 
 def _msc_run(q: dict, task: dict) -> dict:
@@ -11990,8 +12014,8 @@ def _msc_run(q: dict, task: dict) -> dict:
     notes = _msc_note(info)
     if info['no_price']:
         notes.append(f"{info['no_price']} signal(s) passed over: the option had no trade in those minutes.")
-    capital = q['capital'] * lots
-    years = max((q['end'] - max(q['start'], osd.SINCE)).days / 365.25, 1 / 12)
+    capital = _msc_capital(q, _msc_dearest(kept)) or 1.0
+    years = max((q['end'] - max(q['start'], osd.bmd.SINCE.get(p['symbol'], osd.SINCE))).days / 365.25, 1 / 12)
     summary = summarize_trades(kept)
     summary.update({
         'wins': st['wins'], 'losses': n - st['wins'], 'win_rate': st['win'], 'total_pnl_rupees': st['net'], 'total_gross_pnl_rupees': gross['net'],
@@ -11999,10 +12023,13 @@ def _msc_run(q: dict, task: dict) -> dict:
         'worst_trade_rupees': st['worst'], 'avg_trade_rupees': st['avg'], 'score': st['score'], 'years': st['years'],
         'targets': st['targets'], 'stops': st['stops'], 'at_cost': st['at_cost'], 'trailed': st['trailed'], 'time_exits': st['time_exits'],
         'capital_per_trade': capital, 'capital_needed': round(capital + st['dd'], 2),
+        'by_action': {a: {'trades': len(r), 'net': round(sum(r), 2)} for a in ('SELL', 'BUY')
+                      for r in [[t['pnl_rupees'] for t in kept if t['action'] == a]] if r},
         'cagr_pct': round(st['net'] / years / capital * 100, 1),            # a plain yearly return: the size never grows
         'total_brokerage': round(sum(t['brokerage'] for t in kept), 2), 'pnl_basis': 'stock_option', 'lots': lots,
         'avg_minutes_held': round(sum(t['minutes_held'] for t in kept) / n, 1) if n else 0.0, 'avg_days_held': 0.0,
-        'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0, 'symbols_scanned': 1, 'symbols_with_trades': 1 if n else 0,
+        'avg_pnl_pct': round(sum(t['pnl_pct'] for t in kept) / n, 2) if n else 0.0, 'symbols_scanned': 2 if p['symbol'] == 'BOTH' else 1,
+        'symbols_with_trades': len({t['symbol'] for t in kept}),
         'symbols_no_data': 0, 'symbols_failed': 0, 'multi_symbol': True, 'sessions': info['sessions'], 'sessions_loaded': info['loaded'],
         'icici_requests': info['requests'], **p, 'warning': ' '.join(notes) or None,
     })
@@ -12023,18 +12050,25 @@ def _msc_optimise(q: dict, task: dict) -> dict:
     half = days[len(days) // 2].day.isoformat() if days else ''
     star = {**{k: p[k] for k in ose.SWEPT}, 'star': True, 'same': 1,
             **ose.figures([t['pnl_rupees'] for t in mine], [t['exit_reason'] for t in mine], [t['entry_time'][:10] for t in mine], half)}
-    res = ose.sweep(days, p, reader, lots * int(lot_size('NIFTY')), brokerage_for(lots), skip=event, progress=_msc_prog(task, 'days walked'))
-    capital = q['capital'] * lots
+    res = ose.sweep(days, p, reader, {s: lots * int(lot_size(s)) for s in ose.INDEX}, brokerage_for(lots), skip=event, progress=_msc_prog(task, 'days walked'),
+                    **(dict(books=True, keep=60, keep_net=30) if q['books'] else {}))
+    if q['books']:
+        star['book'] = ose.book_of(mine, res['sales'])
+    margin = q['capital'] * lots * (2 if p['symbol'] == 'BOTH' else 1)
     years = max(((days[-1].day - days[0].day).days + 1) / 365.25 * len(days) / max(1, info['spanned']), 1 / 12) if days else 1.0
+    star['cap_peak'] = _msc_capital(q, _msc_dearest(mine))
+    for r in res['rows']:                            # a board row is one action; two indices bought together are counted as twice the dearest
+        r['cap_peak'] = margin if r['action'] == 'sell' else round(r['premium'] * (2 if p['symbol'] == 'BOTH' else 1), 2)
     for r in res['rows'] + [star]:
-        r['cap_peak'] = capital
-        r['year_return'] = round(r['net'] / years / (capital + r['dd']) * 100, 1)
+        r['year_return'] = round(r['net'] / years / max(r['cap_peak'] + r['dd'], 1) * 100, 1)
     logger.info('[1MinScalp] optimise %s..%s: %d settings, %d rows, %d of %d days, %d requests', q['start'], q['end'], res['combos'],
                 len(res['rows']), info['loaded'], info['sessions'], info['requests'])
-    return {'rows': res['rows'], 'star': star, 'combos': res['combos'], 'meta': {
+    more = {'sales': res['sales'], 'sale_keys': ose.SALE_KEYS, 'reasons': ose.REASONS, 'brokerage': brokerage_for(lots),
+            'qty': {s: lots * int(lot_size(s)) for s in ose.INDEX}} if q['books'] else {}
+    return {'rows': res['rows'], 'star': star, 'combos': res['combos'], **more, 'meta': {
         'start': q['start'].isoformat(), 'end': q['end'].isoformat(), 'lots': lots, 'sessions': info['sessions'], 'loaded': info['loaded'],
         'first_read': info['first_read'], 'half': half, 'min_trades': res['min_trades'], 'distinct': res['distinct'], 'profitable': res['profitable'],
-        'slippage_pct': p['slippage_pct'], 'notes': _msc_note(info)}}
+        'slippage_pct': p['slippage_pct'], 'symbol': p['symbol'], 'notes': _msc_note(info)}}
 
 
 @api_bp.route('/backtest/one-min-scalp', methods=['POST'], strict_slashes=False)
@@ -12043,11 +12077,11 @@ def _msc_optimise(q: dict, task: dict) -> dict:
 def run_one_min_scalp_backtest_api():
     """Start a 1-Minute Option Selling Scalp backtest; returns {'task_id'} to poll at /backtest/triple-supertrend/status/<id>.
 
-    Body: start_date, end_date; sma_len (200), rsi_len (14), rsi_hi / rsi_lo (65 / 35), adx_len (14), adx_min (15); side 'both' | 'pe' |
-    'ce' (the option sold); trigger 'level' | 'cross'; itm_pts (100, 0 = ATM, under 0 = out of the money); expiry_rule 'video' | 'weekday' |
+    Body: start_date, end_date; symbol 'NIFTY' | 'SENSEX' | 'BOTH' (distances stay in NIFTY points); action 'sell' | 'buy' | 'both' (sell a PE / buy a CE above the SMA, the mirror below it); sma_len (200), rsi_len (14), rsi_hi / rsi_lo (65 / 35), adx_len (14), adx_min (15); side 'both' | 'pe' |
+    'ce' (above / below the SMA, by the option sold there); trigger 'level' | 'cross'; itm_pts (100, 0 = ATM, under 0 = out of the money); expiry_rule 'video' | 'weekday' |
     'current' | 'next'; sl_pct (10), target_pct (40), lock_pct (20: stop to cost), each 0 = off; entry_from ('09:30'), entry_until
     ('15:00'), square_off ('15:24'); slippage_pct (0, on each side); lots (1); capital_per_lot (200000). Not the video's, 0 = off:
-    trail_pct, max_loss_pts, min_gap_pct, min_range, cooldown (one_min_scalp_engine's docstring; the page sends its PAGE_FILTERS)."""
+    trail_pct, max_loss_pts, min_gap_pct, min_range, cooldown, vix_mins (one_min_scalp_engine's docstring; the page sends its PAGE_FILTERS)."""
     auth_error = check_auth()
     if auth_error:
         return auth_error
@@ -16295,15 +16329,17 @@ def algo_stock_option_set() -> EndpointResponse:
 
 # ── 🌙 Overnight Momentum (algo/overnight_momentum): the ticked NIFTY + SENSEX pair of /backtest's Overnight Option Momentum ──
 
-def _ovn_answer(what: str, fn: Callable[[Any, str], Any]) -> EndpointResponse:
-    """One reply for its routes: a ValueError is the user's to mend (400), anything else is ours (500)."""
+def _ovn_answer(what: str, fn: Callable[[Any, str], Any], name: str = 'overnight-momentum') -> EndpointResponse:
+    """One reply for the routes of an algo that runs Stock Option's order code on its own books (`name`): a ValueError is the user's to mend (400), anything else is ours (500)."""
     try:
-        from trading_app.algo.overnight_momentum import overnight_momentum_algo as ov
+        import importlib
+        key = name.replace('-', '_')
+        ov = importlib.import_module(f'trading_app.algo.{key}.{key}_algo')
         return jsonify({'success': True, **fn(ov, _so_user())})
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
-        logger.error(f'[overnight-momentum/{what}] {e}', exc_info=True)
+        logger.error(f'[{name}/{what}] {e}', exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -16340,14 +16376,18 @@ def algo_overnight_status() -> EndpointResponse:
 @require_user_auth
 def algo_overnight_settings() -> EndpointResponse:
     """{mode} | {lots} (paper) | {broker, active, lots} (one account). Read at the next entry: no restart."""
+    return _ovn_save('overnight-momentum')
+
+
+def _ovn_save(name: str) -> EndpointResponse:
     def save(ov, username):
         from trading_app.app.utils.user_env import UserEnvManager
         saves = ov.clean_settings(request.get_json(silent=True) or {})
         if saves and not UserEnvManager.save_user_vars(username, saves):
             raise RuntimeError('Settings could not be saved')
-        logger.warning(f'[overnight-momentum/settings] {username}: {saves}')
+        logger.warning(f'[{name}/settings] {username}: {saves}')
         return {'saved': saves, 'mode': ov.mode(username)}
-    return _ovn_answer('settings', save)
+    return _ovn_answer('settings', save, name)
 
 
 @api_bp.route('/algo/overnight-momentum/history', methods=['GET'])
@@ -16356,13 +16396,17 @@ def algo_overnight_settings() -> EndpointResponse:
 @require_user_auth
 def algo_overnight_history() -> EndpointResponse:
     """Every closed trade, paper and live, newest first."""
+    return _ovn_trades('overnight-momentum')
+
+
+def _ovn_trades(name: str) -> EndpointResponse:
     def read(ov, _):
         rows = ov.load_history()[::-1]
         return {'trades': rows, 'count': len(rows)}
-    return _ovn_answer('history', read)
+    return _ovn_answer('history', read, name)
 
 
-def _ovn_enable(on: bool) -> EndpointResponse:
+def _ovn_enable(on: bool, name: str = 'overnight-momentum') -> EndpointResponse:
     def save(ov, username):
         from trading_app.app.utils.user_env import UserEnvManager
         if not UserEnvManager.save_user_vars(username, {f'{ov.PREFIX}_ENABLED': 'true' if on else 'false'}):
@@ -16371,7 +16415,7 @@ def _ovn_enable(on: bool) -> EndpointResponse:
             return {'message': 'Started' if ov.ensure_running(username, source='start-button') else 'Enabled. It runs 08:45-15:30 on trading days'}
         n = len(ov.load_state().get('positions') or {})
         return {'message': f'No new entries. {n} open position(s) still managed' if n else 'Stopped'}
-    return _ovn_answer('start' if on else 'stop', save)
+    return _ovn_answer('start' if on else 'stop', save, name)
 
 
 @api_bp.route('/algo/overnight-momentum/start', methods=['POST'])
@@ -16398,6 +16442,10 @@ def algo_overnight_stop() -> EndpointResponse:
 @require_user_auth
 def algo_overnight_square_off() -> EndpointResponse:
     """Close one open position ({id}) or all of them ({all: true}) on the next poll."""
+    return _ovn_close('overnight-momentum')
+
+
+def _ovn_close(name: str) -> EndpointResponse:
     def close(ov, username):
         data = request.get_json(silent=True) or {}
         if not data.get('id') and data.get('all') is not True:
@@ -16409,7 +16457,81 @@ def algo_overnight_square_off() -> EndpointResponse:
         if not n:
             raise ValueError('No such open position')
         return {'message': f'Closing {n} position(s)'}
-    return _ovn_answer('square-off', close)
+    return _ovn_answer('square-off', close, name)
+
+
+# ── ⚡ 1-Min Scalping (algo/one_min_scalp): the ticked NIFTY + SENSEX pair of /backtest's 1-Min Scalping, options sold ──
+
+@api_bp.route('/algo/one-min-scalp/status', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_status() -> EndpointResponse:
+    """Its settings, accounts, each index's last candle and today's signals, and the open positions."""
+    def read(sc, username):
+        inst = sc.get_instance(username)
+        running = bool(inst and inst.is_running())
+        state = inst.state if running else sc.load_state()
+        day = state.get('day') or {}
+        fresh = day.get('date') == datetime.now().strftime('%Y-%m-%d')
+        positions = []
+        for p in list((state.get('positions') or {}).values()):
+            legs = [{'key': a['key'], 'name': a['name'], 'lots': a['lots'], 'held': sum(int(h) for h in a['held'].values()),
+                     'cash': round(float(a['cash']), 2), 'unconfirmed': a.get('unconfirmed')} for a in p['accounts'].values()]
+            mark = p.get('mark')
+            positions.append({k: p.get(k) for k in ('id', 'symbol', 'mode', 'right', 'strike', 'expiry', 'tsym', 'px', 'sl', 'target', 'stop_name', 'entry_time',
+                                                    'entry_premium', 'spot', 'mark', 'exit', 'lot_size')}
+                             | {'legs': legs, 'pnl': round(sum(a['cash'] + a['held'] * mark for a in legs), 2) if mark else None})
+        return {'running': running, 'name': sc.NAME, 'settings': sc.settings(username), 'mode': sc.mode(username), 'accounts': sc.accounts(username),
+                'rows': [{**r, 'now': (day.get('now') or {}).get(r['symbol']) if fresh else None} for r in sc.ROWS],
+                'signals': list(day.get('signals') or []) if fresh else [], 'positions': positions, 'log': (state.get('log') or [])[-60:],
+                'updated': state.get('updated') if fresh else None}
+    return _ovn_answer('status', read, 'one-min-scalp')
+
+
+@api_bp.route('/algo/one-min-scalp/settings', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_settings() -> EndpointResponse:
+    """{mode} | {lots} (paper) | {broker, active, lots} (one account). Read at the next entry: no restart."""
+    return _ovn_save('one-min-scalp')
+
+
+@api_bp.route('/algo/one-min-scalp/history', methods=['GET'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_history() -> EndpointResponse:
+    """Every closed trade, paper and live, newest first."""
+    return _ovn_trades('one-min-scalp')
+
+
+@api_bp.route('/algo/one-min-scalp/start', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_start() -> EndpointResponse:
+    """Allow new sales and start the thread (SCP_ENABLED)."""
+    return _ovn_enable(True, 'one-min-scalp')
+
+
+@api_bp.route('/algo/one-min-scalp/stop', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_stop() -> EndpointResponse:
+    """No new sales until Start. Open positions are still managed until they are bought back."""
+    return _ovn_enable(False, 'one-min-scalp')
+
+
+@api_bp.route('/algo/one-min-scalp/square-off', methods=['POST'])
+@csrf.exempt
+@limiter.exempt
+@require_user_auth
+def algo_scalp_square_off() -> EndpointResponse:
+    """Buy back one open position ({id}) or all of them ({all: true}) on the next poll."""
+    return _ovn_close('one-min-scalp')
 
 
 @api_bp.route('/algo/straddle/status', methods=['GET'])

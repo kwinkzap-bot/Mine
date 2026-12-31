@@ -628,6 +628,18 @@
         ovnOpen();
     };
 
+    // ⚡ 1-Min Scalping: the same, options sold.
+    const scpRow = t => ({ ...t, option_type: t.option_type + ' sold' });
+    let scpOpen = null;
+    window.scpCombinedOpen = function () {
+        scpOpen = scpOpen || makeCombined({
+            title: 'Combined — ⚡ 1-Min Scalping (Live Algos)', subtitle: 'Every booked trade of the 2 strategies merged into one book.', csvName: 'combined_scalping_live.csv',
+            defs: ['NIFTY', 'SENSEX'].map((sym, i) => ({ id: 'scp-' + sym, n: i + 1, name: `${i + 1}. ${sym}`, symbol: sym, side: 'CE sold', group: '1-Min Scalping',
+                                                         api: '/api/algo/one-min-scalp/history', adapt: t => t.symbol === sym ? scpRow(t) : null })),
+        });
+        scpOpen();
+    };
+
     // 3 SuperTrend: tabs = the page's tst_tabs ({n, tab, symbol}); a Both tab's rows carry their own option_type.
     // One index's or every index's (the strategy list's 🧩 Combined), as ST Touch Break's.
     const tstOpen = {};
@@ -694,7 +706,7 @@
     // One book per Option / Stock / Option Selling group (algo.js `_algoGroup`): the Stock tab's
     // Active Trade merges 30-Min Fakeout + EMA Confluence, Option Selling the ATM Straddle, Option
     // every other algo.
-    const GROUP_OF = { tmf: 'stock', ema: 'stock', str: 'selling' };
+    const GROUP_OF = { tmf: 'stock', ema: 'stock', str: 'selling', scp: 'selling' };
     const WORD = { option: 'Option', stock: 'Stock', selling: 'Option Selling', sopt: 'Stock Option' };
     const allOpen = {};
     window.allAlgosCombinedOpen = function () {
@@ -707,6 +719,7 @@
                 { id: 'str', name: 'ATM Straddle', symbol: 'NIFTY', side: 'Short Straddle', group: 'Positional',
                   api: '/api/algo/straddle/history', adapt: ADAPT.str },
                 ...(window.SO_SETS || []).map(x => ({ id: 'so-' + x.id, so: 1, name: x.name, symbol: 'Stocks', side: 'CE', group: 'Stock Option', api: '/api/algo/stock-option/history?set=' + x.id })),
+                { id: 'scp', name: '1-Min Scalping', symbol: 'NIFTY + SENSEX', side: 'CE sold', group: '⚡ 1-Min Scalping', api: '/api/algo/one-min-scalp/history', adapt: scpRow },
                 { id: 'ovn', name: 'Overnight Momentum', symbol: 'NIFTY + SENSEX', side: 'CE', group: '🌙 Overnight Momentum', api: '/api/algo/overnight-momentum/history' },
                 { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',
                   api: '/api/algo/ema-confluence/history', adapt: ADAPT.ema },

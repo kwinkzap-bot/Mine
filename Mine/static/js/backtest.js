@@ -1306,12 +1306,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intFg) intFg.style.display = 'none';
             if (startDateInput) startDateInput.value = '2025-01-01';
         } else if (val === 'one_min_scalp') {
-            // NIFTY and its weekly options, 1-minute candles: fixed by the rule, so no Symbol / Timeframe box. From: the video's first year.
+            // NIFTY and its weekly options, 1-minute candles: fixed by the rule, so no Symbol / Timeframe box. India VIX minutes start in 2020.
             const row = document.getElementById('oneMinScalpParamsRow');
             if (row) row.style.display = 'grid';
             if (symFg) symFg.style.display = 'none';
             if (intFg) intFg.style.display = 'none';
-            if (startDateInput) startDateInput.value = '2023-01-01';
+            if (startDateInput) startDateInput.value = document.getElementById('mscSymbol')?.value === 'NIFTY' ? '2020-01-01' : '2024-05-27';
+            window.MscLiveRow?.();
         } else if (val === 'index_contrib') {
             // NIFTY's 50 stocks, read off the Fyers 1-minute store; the rule picks the stocks, so no Symbol / Timeframe box.
             if (ictParamsRow) ictParamsRow.style.display = 'grid';
@@ -1475,7 +1476,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
     const STRATEGY_STATUS = {
         simpler: ['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'],
-        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar', 'range_break_ha', 'one_min_scalp'],
+        mine:    ['second_candle', 'oi_momentum', 'index_contrib', 'rsi_vwap', 'double_calendar', 'range_break_ha'],
         live:    ['thirty_min_fakeout', 'swing_momentum', 'ema_pullback', 'atm_straddle'],
         success: ['option_breakout', 'expiry_breakout', 'triple_st', 'hull_suite', 'cpr_stack', 'st_all_indicators', 'st_touch_break'],   // the last five moved from mine 2026-12-17
         testing: ['renko_supertrend', 'weekly_cpr_breakout', 'hilega_milega', 'ma_htf', 'call_ratio'],
@@ -1612,6 +1613,22 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         const last = [...strategyStatusSelect.options].filter(o => /^pf_/.test(o.value)).pop() || [...strategyStatusSelect.options].find(o => o.value === MINE_GROUP);
         last.after(new Option(BM_LIVE.name, 'overnight'));
+    }
+    // ⚡ 1-Min Scalping (2026-12-26): the NIFTY + SENSEX pair the /algo → Selling tab trades (service/one_min_scalp_set.py): the strategy's
+    // only place since its ⛏️ Mine entry went (2026-12-27), and what the page opens on. 🧩 Combined there runs this pair as one account (algo_backtest_popup.js, the live tab's 🧪 Backtest).
+    const MSC_LIVE = window.MSC_LIVE && (window.MSC_LIVE.rows || []).length ? window.MSC_LIVE : null;
+    if (MSC_LIVE && strategySelect && strategyStatusSelect) {
+        PF_GROUP.scalping = 'msc';
+        MSC_LIVE.rows.forEach((r, i) => {
+            const p = r.params, o = new Option(`⚡ ${i + 1}. ${r.symbol} · sell, RSI ${p.rsi_lo} / ${p.rsi_hi}, stop ${p.sl_pct} %, ${p.target_pct ? `target ${p.target_pct} %` : 'no target'}, out ${p.square_off}`, 'one_min_scalp');
+            o.dataset.pf = 'msc';
+            o.dataset.mscRow = r.symbol;
+            o.title = `Trades on /algo → Selling → ${MSC_LIVE.name}`;
+            strategySelect.appendChild(o);
+        });
+        const all = [...strategyStatusSelect.options], last = all.find(o => o.value === 'overnight') || all.filter(o => /^pf_/.test(o.value)).pop() || all.find(o => o.value === MINE_GROUP);
+        last.after(new Option(MSC_LIVE.name, 'scalping'));
+        strategyStatusSelect.value = 'scalping';
     }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
@@ -1950,9 +1967,11 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Expiry', 'Puts sold on Friday, Monday or Tuesday and calls sold on Monday or Tuesday use next week\'s expiry; other days use this week\'s. Those days fit a Tuesday expiry. Before September 2025, when NIFTY expired on Thursday, the same number of days before expiry is used.'],
             ['Stop loss', '10 % above the price sold at (sold at ₹100 → ₹110). Once the option has fallen 20 % (₹80), the stop moves to the price sold at.'],
             ['Target', '40 % below the price sold at (₹60). RSI reaching the other side is not an exit.'],
-            ['Time', 'First trade at 09:30, none after 15:00, everything closed at 15:24.'],
-            ['Extra filters', 'Five boxes are not from the video. They are on when the page opens; 0 turns one off. Then Trail by: after the stop is at cost it follows the option down, so part of a bigger gain is kept. Max Loss: the stop is never more than 50 points away. Min Distance from SMA: NIFTY must be clearly on one side of the average. Min Day Range: NIFTY must already have moved half of a usual day. Wait After a Loss: 15 minutes without a new sale.'],
-            ['Not in the video', 'One position at a time. After an exit the next candle that still qualifies sells again; the Sell Again box can ask for a new RSI cross instead. The option is sold at the open of the minute after the signal. A minute that touches both stop and target counts as the stop.'],
+            ['Time', 'In the video: first trade at 09:30, none after 15:00, everything closed at 15:24.'],
+            ['Sell, Buy or both', 'The video only sells. Buy takes the same signal by buying the other option, also 100 points in the money: a call after a dip above the average, a put after a bounce below it. Stop, target, cost and trail are then percentages of the price paid. Sell + Buy does both at every signal, each with one position at a time. The extra filters were chosen on selling.'],
+            ['Extra filters', 'The Settings box switches between these and the video\'s own numbers. Six boxes are not from the video; 0 turns one off. Then Trail by: after the stop is at cost it follows the option down, so part of a bigger gain is kept. Max Loss: the stop is never more than 50 points away. Min Distance from SMA: NIFTY must be clearly on one side of the average. Min Day Range: NIFTY must already have moved half of a usual day. Wait After a Loss: 15 minutes without a new sale. Skip If VIX Is Up: no sale while India VIX is higher than 8 minutes ago, because options are getting dearer. The last sale is also earlier (14:45) and the close later (15:28).'],
+            ['Index', 'The video trades NIFTY only. SENSEX runs the same rule on SENSEX weekly options (from 27 May 2024; 300 points in the money, stop at most 165 points). Both runs the two as one account, each with one position at a time, so capital is counted twice.'],
+            ['Not in the video', 'One position at a time. After an exit the next candle that still qualifies sells again; the Trade Again box can ask for a new RSI cross instead. The option is sold at the open of the minute after the signal. A minute that touches both stop and target counts as the stop.'],
             ['Risk', 'A sold option can lose more than the stop says when price jumps past it: the fill is then the next price traded.'],
             ['Costs', '₹ = option points × lot × lots, less brokerage. Slippage is 0 unless you set it, and with this many small trades it matters a lot. Prices are ICICI\'s 1-minute candles; days not saved yet are left out and counted.']] },
         index_contrib: { sub: 'NIFTY Index Contribution at 09:20 → the top 5 stocks of the winning side, bought on their ATM options', steps: [
@@ -4780,12 +4799,12 @@ document.addEventListener('DOMContentLoaded', function() {
         const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
         return {
             start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
-            sma_len: parseInt(v('mscSma', 200)), rsi_len: parseInt(v('mscRsi', 14)), rsi_lo: parseFloat(v('mscRsiLo', 35)),
+            symbol: v('mscSymbol', 'NIFTY'), action: v('mscAction', 'sell'), sma_len: parseInt(v('mscSma', 200)), rsi_len: parseInt(v('mscRsi', 14)), rsi_lo: parseFloat(v('mscRsiLo', 35)),
             rsi_hi: parseFloat(v('mscRsiHi', 65)), adx_len: 14, adx_min: parseFloat(v('mscAdx', 15)), side: v('mscSide', 'both'),
             trigger: v('mscTrigger', 'level'), itm_pts: parseInt(v('mscItm', 100)), expiry_rule: v('mscExpiry', 'video'),
             sl_pct: parseFloat(v('mscSl', 10)), target_pct: parseFloat(v('mscTarget', 40)), lock_pct: parseFloat(v('mscLock', 20)),
             trail_pct: parseFloat(v('mscTrail', 0)), max_loss_pts: parseFloat(v('mscMaxLoss', 0)), min_gap_pct: parseFloat(v('mscGap', 0)),
-            min_range: parseFloat(v('mscRange', 0)), cooldown: parseInt(v('mscCool', 0)),
+            min_range: parseFloat(v('mscRange', 0)), cooldown: parseInt(v('mscCool', 0)), vix_mins: parseInt(v('mscVix', 0)),
             entry_from: v('mscFrom', '09:30'), entry_until: v('mscUntil', '15:00'), square_off: v('mscSquare', '15:24'),
             slippage_pct: parseFloat(v('mscSlip', 0)), capital_per_lot: parseFloat(v('mscCapital', 200000)),
             lots: Math.max(1, parseInt(v('mscLots', 1))),
@@ -4841,18 +4860,57 @@ document.addEventListener('DOMContentLoaded', function() {
         if (panel) { panel.style.display = ''; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     }
     function applyMscRow(r) {
+        document.getElementById('mscAction').value = r.action || 'sell';
         const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = String(val); };
         set('mscRsiHi', r.rsi_hi); set('mscRsiLo', r.rsi_lo); set('mscAdx', r.adx_min); set('mscSide', r.side); set('mscTrigger', r.trigger);
         set('mscSl', r.sl_pct); set('mscTarget', r.target_pct); set('mscLock', r.lock_pct);
-        set('mscTrail', r.trail_pct); set('mscMaxLoss', r.max_loss_pts); set('mscGap', r.min_gap_pct); set('mscRange', r.min_range); set('mscCool', r.cooldown);
+        set('mscTrail', r.trail_pct); set('mscMaxLoss', r.max_loss_pts); set('mscGap', r.min_gap_pct); set('mscRange', r.min_range); set('mscCool', r.cooldown); set('mscVix', r.vix_mins);
+        set('mscPreset', 'own');
         window.showNotification('Settings filled. Press BACKTEST to see its trades.', 'success');
         document.getElementById('oneMinScalpParamsRow')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    // 🧩 Combined (backtest_msc_combined.js)
+    window.MscForm = { payload: mscPayload, apply(symbol, row, also) {
+        const el = document.getElementById('mscSymbol');
+        if (el.value !== symbol) { el.value = symbol; el.dispatchEvent(new Event('change')); }
+        document.getElementById('mscSlip').value = also.slippage_pct;
+        applyMscRow(row);
+    } };
+    // Settings box: whole sets of numbers. 'improved' = the engine's own page settings (one_min_scalp_engine PAGE_FILTERS + PAGE_TIMES)
+    const _MSC_VIDEO = { mscSma: 200, mscRsi: 14, mscRsiLo: 35, mscRsiHi: 65, mscAdx: 15, mscSide: 'both', mscTrigger: 'level', mscItm: 100, mscExpiry: 'video',
+        mscSl: 10, mscTarget: 40, mscLock: 20, mscTrail: 0, mscMaxLoss: 0, mscGap: 0, mscRange: 0, mscCool: 0, mscVix: 0, mscFrom: '09:30', mscUntil: '15:00', mscSquare: '15:24' };
+    const _MSC_IMPROVED = { ..._MSC_VIDEO, mscTrail: 20, mscMaxLoss: 50, mscGap: 0.05, mscRange: 0.5, mscCool: 15, mscVix: 8, mscUntil: '14:45', mscSquare: '15:28' };
+    const _MSC_PRESETS = { improved: _MSC_IMPROVED, best: { ..._MSC_IMPROVED, mscAdx: 0, mscTrigger: 'cross', mscSl: 15, mscLock: 15, mscGap: 0 }, video: _MSC_VIDEO };
+    document.getElementById('mscPreset')?.addEventListener('change', e => {
+        for (const [id, val] of Object.entries(_MSC_PRESETS[e.target.value] || {})) { const el = document.getElementById(id); if (el) el.value = String(val); }
+    });
+    // The ⚡ 1-Min Scalping group: its row's settings on the form.
+    const _MSC_BOX = { symbol: 'mscSymbol', action: 'mscAction', sma_len: 'mscSma', rsi_len: 'mscRsi', rsi_lo: 'mscRsiLo', rsi_hi: 'mscRsiHi', adx_min: 'mscAdx', side: 'mscSide', trigger: 'mscTrigger',
+        itm_pts: 'mscItm', expiry_rule: 'mscExpiry', sl_pct: 'mscSl', target_pct: 'mscTarget', lock_pct: 'mscLock', trail_pct: 'mscTrail', max_loss_pts: 'mscMaxLoss', min_gap_pct: 'mscGap',
+        min_range: 'mscRange', cooldown: 'mscCool', vix_mins: 'mscVix', entry_from: 'mscFrom', entry_until: 'mscUntil', square_off: 'mscSquare', slippage_pct: 'mscSlip' };
+    window.MscLiveRow = () => {
+        const row = strategySelect?.selectedOptions[0]?.dataset.mscRow, live = window.MSC_LIVE, box = id => document.getElementById(id), start = box('startDate');
+        if (row) {
+            const p = live.rows.find(r => r.symbol === row).params;
+            for (const [k, id] of Object.entries(_MSC_BOX)) if (p[k] != null) box(id).value = String(p[k]);
+            box('mscPreset').value = 'own';
+            box('mscLots').value = 1;
+            box('mscCapital').value = 200000;
+            start.value = live.since;
+        }
+    };
+    window.MscLiveRow();
+    // SENSEX options have prices from 27 May 2024 only
+    const _mscFrom = () => document.getElementById('mscSymbol')?.value === 'NIFTY' ? '2020-01-01' : '2024-05-27';
+    document.getElementById('mscSymbol')?.addEventListener('change', () => { document.getElementById('startDate').value = _mscFrom(); });
+    document.getElementById('oneMinScalpParamsRow')?.addEventListener('input', e => {
+        if (e.target.id in _MSC_VIDEO) document.getElementById('mscPreset').value = 'own';       // changed by hand
+    });
     function renderMscBoard(data) {
         const m = data.meta || {};
         const rows = [{ ...(data.star || {}), _star: true }, ...(data.rows || [])];
         const meta = document.getElementById('mscOptMeta');
-        if (meta) meta.textContent = `${m.start} → ${m.end} · ${m.loaded} of ${m.sessions} days, the same for every row · ${(data.combos || 0).toLocaleString('en-IN')} settings tried, `
+        if (meta) meta.textContent = `${m.symbol === 'BOTH' ? 'NIFTY + SENSEX' : m.symbol} · ${m.start} → ${m.end} · ${m.loaded} of ${m.sessions} days, the same for every row · ${(data.combos || 0).toLocaleString('en-IN')} settings tried, `
             + `${(m.profitable || 0).toLocaleString('en-IN')} of ${(m.distinct || 0).toLocaleString('en-IN')} different ones made money · at least ${m.min_trades} trades · ${m.lots} lot · `
             + (m.slippage_pct ? `slippage ${m.slippage_pct} % each side` : 'no slippage') + (m.notes?.length ? ' · ⚠ ' + m.notes.join(' ') : '')
             + ' · chosen on these same dates, so expect less on new ones';
@@ -4862,24 +4920,27 @@ document.addEventListener('DOMContentLoaded', function() {
         const cols = [
             { key: '_use', label: 'Use', render: (_, r) => `<button class="btn-recalculate msc-use" data-i="${rows.indexOf(r)}">USE</button>` },
             { key: '_rank', label: '#', render: (_, r) => r._star ? '★' : String(rows.indexOf(r)), title: (_, r) => r._star ? 'The page\'s own settings' : r.same > 1 ? `${r.same} settings book these same trades` : '' },
-            { key: 'side', label: 'Sell', sortable: true, format: v => ({ both: 'Both', pe: 'PE', ce: 'CE' }[v] || v) },
+            { key: 'action', label: 'Action', sortable: true, format: v => ({ sell: 'Sell', buy: 'Buy', both: 'Sell + Buy' }[v] || v) },
+            { key: 'side', label: 'Option', sortable: true, thTitle: 'PE sold or CE bought: index above the SMA. CE sold or PE bought: below it',
+              format: (v, r) => v === 'both' ? 'Both' : r.action === 'both' ? (v === 'pe' ? 'Above SMA' : 'Below SMA') : (v === 'pe') === (r.action !== 'buy') ? 'PE' : 'CE' },
             { key: 'rsi_hi', label: 'RSI', sortable: true, format: (v, r) => `${r.rsi_lo} / ${v}` },
             { key: 'adx_min', label: 'ADX', sortable: true, format: v => v ? `> ${v}` : 'Any' },
             { key: 'trigger', label: 'Again', sortable: true, format: v => v === 'cross' ? 'New cross' : 'At once' },
             { key: 'sl_pct', label: 'Stop', sortable: true, format: off },
             { key: 'target_pct', label: 'Target', sortable: true, format: off },
             { key: 'lock_pct', label: 'To cost at', sortable: true, format: off },
-            { key: 'trail_pct', label: 'Trail', sortable: true, format: off, thTitle: 'After the stop is at cost, it follows the lowest price' },
+            { key: 'trail_pct', label: 'Trail', sortable: true, format: off, thTitle: 'After the stop is at cost, it follows the option’s best price' },
             { key: 'max_loss_pts', label: 'Max loss', sortable: true, format: v => v ? `${v} pts` : 'Off', thTitle: 'The stop is never further than this' },
             { key: 'min_gap_pct', label: 'From SMA', sortable: true, format: v => v ? `> ${v} %` : 'Any', thTitle: 'How far NIFTY must be from the SMA' },
             { key: 'min_range', label: 'Day range', sortable: true, format: v => v ? `> ${v} ×` : 'Any', thTitle: 'How much NIFTY must have moved, against its usual day' },
             { key: 'cooldown', label: 'Wait', sortable: true, format: v => v ? `${v} min` : 'Off', thTitle: 'After a trade that made nothing' },
+            { key: 'vix_mins', label: 'VIX', sortable: true, format: v => v ? `Not up in ${v} min` : 'Any', thTitle: 'No sale while India VIX is higher than this many minutes before' },
             { key: 'score', label: 'Score', align: 'right', strong: true, sortable: true, thTitle: '(Net ÷ Max DD) × (Win % ÷ 50)' },
             { key: 'trades', label: 'Trades', align: 'right', sortable: true },
             { key: 'win', label: 'Win %', align: 'right', sortable: true },
             { key: 'net', label: 'Net ₹', align: 'right', strong: true, sortable: true, format: sgn, tone: DataGrid.sign },
             { key: 'dd', label: 'Max DD ₹', align: 'right', sortable: true, format: v => v ? '−₹' + R(v) : '₹0', tone: v => v ? 'neg' : '' },
-            _capGridCol(rows, r => r.dd, '. Margin: the Capital per Lot box'),
+            _capGridCol(rows, r => r.dd, '. Sold: the Capital per Lot box. Bought: the dearest option paid for'),
             { key: 'year_return', label: 'Return a year', align: 'right', sortable: true, format: v => v == null ? '—' : `${v} %`, tone: DataGrid.sign, thTitle: 'Net ₹ a year ÷ Capital ₹, on the days read' },
             { key: 'pf', label: 'PF', align: 'right', sortable: true },
             { key: 'avg', label: 'Avg ₹', align: 'right', sortable: true, format: sgn, tone: DataGrid.sign, thTitle: 'After brokerage. Slippage of 1 point costs ₹65 a lot' },
@@ -4893,6 +4954,7 @@ document.addEventListener('DOMContentLoaded', function() {
         grid.onclick = e => { const b = e.target.closest('.msc-use'); if (b) applyMscRow(rows[+b.dataset.i]); };
     }
     document.getElementById('mscRecalcOptBtn')?.addEventListener('click', () => runMscOptimise());
+    document.getElementById('mscPairBtn')?.addEventListener('click', () => window.MscCombined?.open());
 
     // ── 🧮 Index Contribution ⚡ Find Best Params ──
     // The page's Decide at / Reference / Candle / Refit are the rule; the server sweeps the rest on stock ₹, re-prices
@@ -5916,6 +5978,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     + ` · capital ≈ ₹${Math.round(summary.capital_needed || 0).toLocaleString('en-IN')} (premium open at once + max drawdown)`
                     + (summary.filtered ? ` · ${summary.filtered} buys skipped by the filters` : '');
                 if (strategySelect.value === 'one_min_scalp') sub = `brok: ₹${Math.round(totalBrok).toLocaleString('en-IN')}`
+                    + (summary.action === 'both' ? ' · ' + Object.entries(summary.by_action || {}).map(([a, r]) => `${a === 'BUY' ? 'bought' : 'sold'}: ${r.trades} trades, ${r.net < 0 ? '−' : ''}₹${Math.round(Math.abs(r.net)).toLocaleString('en-IN')}`).join(' / ') : '')
                     + ` · ${summary.targets || 0} target / ${summary.stops || 0} stopped / ${summary.at_cost || 0} out at cost / ${summary.trailed || 0} trailed out / ${summary.time_exits || 0} at ${summary.square_off}`
                     + ` · ${summary.avg_minutes_held || 0} min a trade · ${summary.sessions_loaded || 0} of ${summary.sessions || 0} days read`
                     + (summary.slippage_pct ? ` · slippage ${summary.slippage_pct} % each side` : ' · no slippage')
@@ -6453,17 +6516,18 @@ document.addEventListener('DOMContentLoaded', function() {
           format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}` },
     ];
 
-    // ⚡ 1-Minute Option Selling Scalp: the option is SOLD first, so the entry is the price received
+    // ⚡ 1-Minute Option Scalp: a SELL's entry is the price received, a BUY's the price paid
     const MSC_OPTION_COLS = [
         ...ICT_OPTION_COLS.slice(2, 5),
-        { ...ICT_OPTION_COLS[5], label: 'Sold at ₹',
-          title: (_, t) => `Signal candle ${t.signal_candle}: NIFTY ${t.entry_price}, SMA ${t.sma}, RSI ${t.rsi}, ADX ${t.adx} · stop ${t.sl_price ?? 'none'} · target ${t.target_price ?? 'none'}` },
+        { key: 'action', label: 'Action', sortable: true, render: v => DataGrid.badge(v || 'SELL', v === 'BUY' ? 'pos' : 'neg') },
+        { ...ICT_OPTION_COLS[5], label: 'Entry ₹',
+          title: (_, t) => `Signal candle ${t.signal_candle}: ${t.symbol} ${t.entry_price}, SMA ${t.sma}, RSI ${t.rsi}, ADX ${t.adx} · stop ${t.sl_price ?? 'none'} · target ${t.target_price ?? 'none'}` },
         ICT_OPTION_COLS[6],
-        { ...ICT_OPTION_COLS[7], label: 'Bought back ₹' },
+        { ...ICT_OPTION_COLS[7], label: 'Exit ₹' },
         ...ICT_OPTION_COLS.slice(8, 11),
-        { ...ICT_OPTION_COLS[11], label: 'Premium Received (₹)' },
+        { ...ICT_OPTION_COLS[11], label: 'Premium (₹)' },
         ...ICT_OPTION_COLS.slice(12, -1),
-        { label: 'NIFTY entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
+        { label: 'Index entry → exit', sortable: true, sortValue: t => t.stock_pnl || 0,
           format: (_, t) => `${(+t.entry_price || 0).toFixed(2)} → ${(+t.exit_price || 0).toFixed(2)}` },
     ];
 

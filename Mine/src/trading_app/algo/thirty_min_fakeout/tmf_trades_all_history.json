@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "LT",
+    "direction": "BUY",
+    "qty": 120,
+    "entry_price": 4161.8,
+    "exit_price": 4142.5,
+    "sl_price": 4142.5,
+    "target_price": 4215.0,
+    "pnl": -2316.0,
+    "reason": "SL Hit",
+    "entry_time": "2026-12-31T11:01:25.930391",
+    "exit_time": "2026-12-31T11:36:09.743297",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-31"
+  },
+  {
     "symbol": "HDFCBANK",
     "direction": "BUY",
     "qty": 582,

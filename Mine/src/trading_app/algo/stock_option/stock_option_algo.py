@@ -219,6 +219,15 @@ def load_state() -> Dict[str, Any]:
 
 
 class StockOptionAlgo:
+    # The order that opens a position and the one that closes it. algo/one_min_scalp sells first: `held` is then negative.
+    OPENS, CLOSES, CLOSED = 'BUY', 'SELL', 'SOLD'
+    PRODUCT = 'NRML'
+    CLOSE_CUSHION = 0.0        # share of the price a closing LIMIT is set past the live book, so a running price still fills it
+
+    @property
+    def _sign(self) -> int:
+        return 1 if self.OPENS == 'BUY' else -1
+
     def __init__(self, username: str):
         self.username = username
         self._stop_event = threading.Event()
@@ -415,7 +424,7 @@ class StockOptionAlgo:
             return {'success': False, 'error': f'no Kite session at broker {instance}', 'sent': False}
         try:
             return svc.place_option_order(symbol=symbol, strike=0, option_type='', transaction_type=action, quantity=int(qty),
-                                          product='NRML', tradingsymbol=tsym, price=price, tag=tag)
+                                          product=self.PRODUCT, tradingsymbol=tsym, price=price, tag=tag)
         except Exception as e:
             return {'success': False, 'error': str(e)}
 
@@ -440,14 +449,14 @@ class StockOptionAlgo:
         return ('DONE' if status in ('COMPLETE', 'CANCELLED') else 'REJECTED' if status == 'REJECTED' else 'PENDING'), fq, ap
 
     def _broker_nets(self, instance: int) -> Dict[str, int]:
-        """{tradingsymbol: signed NRML quantity}. Raises when unreadable."""
+        """{tradingsymbol: signed quantity of this algo's product}. Raises when unreadable."""
         svc = self._svc(instance)
         if svc is None:
             raise RuntimeError(f'no Kite session at broker {instance}')
         rows = (svc.kite.positions() or {}).get('net')
         if rows is None:
             raise RuntimeError('positions unreadable')
-        return {r['tradingsymbol']: int(r.get('quantity') or 0) for r in rows if r.get('product') == 'NRML'}
+        return {r['tradingsymbol']: int(r.get('quantity') or 0) for r in rows if r.get('product') == self.PRODUCT}
 
     def _wait(self, secs: float) -> None:
         _time.sleep(secs)
@@ -526,7 +535,7 @@ class StockOptionAlgo:
         if acct['key'] == 'paper':
             q = self._quote(key)
             hit = eng.walk_book((q.get('depth') or {}).get(side), qty)
-            price = hit[0] if hit else float(q.get('last_price') or 0) if action == 'SELL' else 0.0
+            price = hit[0] if hit else float(q.get('last_price') or 0) if action == self.CLOSES else 0.0
             if price > 0:
                 self._credit(acct, tsym, action, qty, price)
                 self._save_state()
@@ -546,13 +555,15 @@ class StockOptionAlgo:
             if not levels:
                 break
             hit = eng.walk_book(levels, left)
-            if not hit and action == 'BUY':
+            if not hit and action == self.OPENS:
                 break
-            price = hit[1] if hit else float(levels[-1]['price'])          # a thin book: sell what it takes, then again
+            price = hit[1] if hit else float(levels[-1]['price'])          # a thin book: close what it takes, then again
             if first is None:
                 first = price
-            if action == 'BUY' and price > first * (1 + _CHASE):
+            if action == self.OPENS and (price - first) * self._sign > first * _CHASE:
                 break
+            if action == self.CLOSES and self.CLOSE_CUSHION:
+                price = round(round(price * (1 - self._sign * self.CLOSE_CUSHION) / 0.05) * 0.05, 2)
             tag = 'so' + uuid.uuid4().hex[:14]
             acct['working'] = {'tag': tag, 'oid': None, 'day': self._clock().date().isoformat(), 'tsym': tsym, 'action': action, 'qty': left, 'price': price}
             self._save_state()                                             # before the order
@@ -581,10 +592,10 @@ class StockOptionAlgo:
         return done()
 
     def _flatten(self, pos: Dict[str, Any], acct: Dict[str, Any], marks: Dict[str, float]) -> bool:
-        """Sell everything this account holds for the position, capped at the broker's net. True when flat."""
+        """Close everything this account holds for the position, capped at the broker's net. True when flat."""
         if acct['key'] != 'paper' and (_time.time() < acct.get('hold_until', 0) or not self._resolve(acct)):
             return False
-        held = {t: int(h) for t, h in acct['held'].items() if int(h) > 0}
+        held = {t: int(h) * self._sign for t, h in acct['held'].items() if int(h) * self._sign > 0}
         if not held:
             return True
         nets = None
@@ -596,7 +607,7 @@ class StockOptionAlgo:
                             f'{e}. The exit is retried; square off by hand if this continues', once=f"nets-{acct['key']}")
                 return False
         for tsym, h in held.items():
-            real = h if nets is None else min(h, max(0, nets.get(tsym, 0)))
+            real = h if nets is None else min(h, max(0, nets.get(tsym, 0) * self._sign))
             if real < h:
                 # Less at the broker than on our books. Believed only when a second read, seconds later, says the same.
                 seen = acct.setdefault('short_seen', {}).get(tsym)
@@ -605,13 +616,13 @@ class StockOptionAlgo:
                         acct['short_seen'][tsym] = [real, _time.time()]
                     continue
                 self._alert('stock_option_failed', f"Stock Option: {tsym} differs at {acct['name']}",
-                            f'ours {h}, broker {nets.get(tsym, 0)}. Closed elsewhere? Only the overlap is sold',
+                            f'ours {h * self._sign}, broker {nets.get(tsym, 0)}. Closed elsewhere? Only the overlap is closed',
                             once=f"diff-{acct['key']}-{tsym}")
                 acct['unconfirmed'] = True
-                self._credit(acct, tsym, 'SELL', h - real, float(marks.get(tsym) or 0))
+                self._credit(acct, tsym, self.CLOSES, h - real, float(marks.get(tsym) or 0))
             if real:
                 acct.pop('last_order', None)
-                if not self._trade(pos, acct, tsym, 'SELL', real) and acct.get('last_order') in ('REJECTED', 'REFUSED'):
+                if not self._trade(pos, acct, tsym, self.CLOSES, real) and acct.get('last_order') in ('REJECTED', 'REFUSED'):
                     acct['hold_until'] = _time.time() + _REFUSED_SECS       # not a rejected order every two seconds
         self._save_state()
         return not any(int(v) for v in acct['held'].values()) and not acct.get('working')
@@ -1057,7 +1068,7 @@ class StockOptionAlgo:
             for a in p['accounts'].values():
                 a.pop('working', None)
                 for t, h in list(a['held'].items()):
-                    self._credit(a, t, 'SELL', int(h), float(marks.get(t) or 0))
+                    self._credit(a, t, self.CLOSES, abs(int(h)), float(marks.get(t) or 0))
                 a['unconfirmed'] = True
             self._alert('stock_option_failed', f"{p['set_name']}: {p['tsym']} expired while not watched",
                         'booked at the last price seen. A stock option in the money is settled by DELIVERY: CHECK THE BROKER')
@@ -1134,20 +1145,20 @@ class StockOptionAlgo:
                 self._alert('stock_option_failed', f'Stock Option: cannot read positions at {names[inst]}', str(e), once=f'nets-{inst}')
                 continue
             for t, h in held.items():
-                if h > nets.get(t, 0):
+                if h * self._sign > nets.get(t, 0) * self._sign:
                     self._alert('stock_option_failed', f'Stock Option: {t} differs at {names[inst]}', f'ours {h}, broker {nets.get(t, 0)}', once=f'diff-{inst}-{t}')
 
     def _book(self, pid: str, p: Dict[str, Any], now: datetime) -> None:
         from trading_app.Backtest.st_bb_rsi_engine import brokerage_for
         legs, gross, charges = {}, 0.0, 0.0
         for key, a in p['accounts'].items():
-            bought = [f for f in a.get('fills', []) if f['action'] == 'BUY']
+            bought = [f for f in a.get('fills', []) if f['action'] == self.OPENS]        # the opening fills: sales when it sells first
             if not bought:
                 continue
             c = brokerage_for(a['lots']) * len({f['tsym'] for f in bought})
-            first, sold = bought[0]['tsym'], [f for f in a['fills'] if f['action'] == 'SELL']
+            first, sold = bought[0]['tsym'], [f for f in a['fills'] if f['action'] == self.CLOSES]
             legs[key] = {'name': a['name'], 'lots': a['lots'], 'qty': sum(f['qty'] for f in bought if f['tsym'] == first),
-                         'entry': self._avg([a], 'BUY', first), 'exit': self._avg([a], 'SELL', sold[-1]['tsym']) if sold else None,
+                         'entry': self._avg([a], self.OPENS, first), 'exit': self._avg([a], self.CLOSES, sold[-1]['tsym']) if sold else None,
                          'entry_time': bought[0]['t'], 'exit_time': sold[-1]['t'] if sold else _stamp(now),
                          'pnl': round(float(a['cash']), 2), 'charges': c, 'fills': a['fills'], 'unconfirmed': a.get('unconfirmed') or None}
             gross += float(a['cash'])
@@ -1163,7 +1174,7 @@ class StockOptionAlgo:
                    'entry_premium': one['entry'], 'exit_premium': one['exit'], 'gap_pct': p.get('gap_pct'), 'legs': legs,
                    'pnl': round(gross, 2), 'charges': round(charges, 2), 'net': round(gross - charges, 2)}
             self._add_history(row)
-            self._alert('stock_option_exit', f"{p['set_name']} ({p['mode']}): SOLD {p['tsym']} @ {one['exit']}",
+            self._alert('stock_option_exit', f"{p['set_name']} ({p['mode']}): {self.CLOSED} {p['tsym']} @ {one['exit']}",
                         f"{p['exit']['reason']} · ₹{row['net']:,.0f} after charges")
         self._save_state()
 

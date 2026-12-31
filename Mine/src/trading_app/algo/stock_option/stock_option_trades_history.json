@@ -3892,5 +3892,731 @@
   "pnl": -612.5,
   "charges": 103.0,
   "net": -715.5
+ },
+ {
+  "id": "2-13d5d1a22b-20261217101513",
+  "sid": "2-13d5d1a22b",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 72,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "BRITANNIA",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <1 \u00b7 excl >3 \u00b7 both \u00b7 ST side \u00b7 ST 7/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 4850.0,
+  "expiry": "2026-12-29",
+  "tsym": "BRITANNIA26DEC4850PE",
+  "contracts": [
+   "BRITANNIA26DEC4850PE"
+  ],
+  "rolls": 0,
+  "lot_size": 125,
+  "signal_candle": "2026-12-17 09:15",
+  "entry_time": "2026-12-17 10:15:13",
+  "exit_time": "2026-12-30 09:16:51",
+  "result": "Expired unattended",
+  "index_entry": 4847.9,
+  "index_exit": 4690.0,
+  "sl": 4960.66,
+  "target": 4622.37,
+  "entry_premium": 79.75,
+  "exit_premium": 167.9,
+  "gap_pct": 2.15,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 125,
+    "entry": 79.75,
+    "exit": 167.9,
+    "entry_time": "2026-12-17 10:15:13",
+    "exit_time": "2026-12-30 09:16:51",
+    "pnl": 11018.75,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-17 10:15:13",
+      "tsym": "BRITANNIA26DEC4850PE",
+      "action": "BUY",
+      "qty": 125,
+      "price": 79.75
+     },
+     {
+      "t": "2026-12-30 09:16:51",
+      "tsym": "BRITANNIA26DEC4850PE",
+      "action": "SELL",
+      "qty": 125,
+      "price": 167.9
+     }
+    ],
+    "unconfirmed": true
+   }
+  },
+  "pnl": 11018.75,
+  "charges": 103.0,
+  "net": 10915.75
+ },
+ {
+  "id": "2-1e940f0e52-20261218101510",
+  "sid": "2-1e940f0e52",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 394,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "WAAREEENER",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <0.75 \u00b7 sell \u00b7 ST side \u00b7 ST 10/3 \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 2160.0,
+  "expiry": "2026-12-29",
+  "tsym": "WAAREEENER26DEC2160PE",
+  "contracts": [
+   "WAAREEENER26DEC2160PE"
+  ],
+  "rolls": 0,
+  "lot_size": 175,
+  "signal_candle": "2026-12-18 09:15",
+  "entry_time": "2026-12-18 10:15:10",
+  "exit_time": "2026-12-30 09:16:51",
+  "result": "Expired unattended",
+  "index_entry": 2156.5,
+  "index_exit": 1929.6,
+  "sl": 2337.45,
+  "target": null,
+  "entry_premium": 72.95,
+  "exit_premium": 234.1,
+  "gap_pct": 0.9,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 175,
+    "entry": 72.95,
+    "exit": 234.1,
+    "entry_time": "2026-12-18 10:15:11",
+    "exit_time": "2026-12-30 09:16:51",
+    "pnl": 28201.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-18 10:15:11",
+      "tsym": "WAAREEENER26DEC2160PE",
+      "action": "BUY",
+      "qty": 175,
+      "price": 72.95
+     },
+     {
+      "t": "2026-12-30 09:16:51",
+      "tsym": "WAAREEENER26DEC2160PE",
+      "action": "SELL",
+      "qty": 175,
+      "price": 234.1
+     }
+    ],
+    "unconfirmed": true
+   }
+  },
+  "pnl": 28201.25,
+  "charges": 103.0,
+  "net": 28098.25
+ },
+ {
+  "id": "1-14370380cf-20261221121510",
+  "sid": "1-14370380cf",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 11,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "BAJAJFINSV",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <0.75 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 1.5 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1840.0,
+  "expiry": "2026-12-29",
+  "tsym": "BAJAJFINSV26DEC1840PE",
+  "contracts": [
+   "BAJAJFINSV26DEC1840PE"
+  ],
+  "rolls": 0,
+  "lot_size": 300,
+  "signal_candle": "2026-12-21 11:15",
+  "entry_time": "2026-12-21 12:15:10",
+  "exit_time": "2026-12-30 09:16:51",
+  "result": "Expired unattended",
+  "index_entry": 1837.1,
+  "index_exit": 1818.6,
+  "sl": 1878.15,
+  "target": 1775.53,
+  "entry_premium": 22.9,
+  "exit_premium": 26.0,
+  "gap_pct": 1.54,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 300,
+    "entry": 22.9,
+    "exit": 26.0,
+    "entry_time": "2026-12-21 12:15:10",
+    "exit_time": "2026-12-30 09:16:51",
+    "pnl": 930.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-21 12:15:10",
+      "tsym": "BAJAJFINSV26DEC1840PE",
+      "action": "BUY",
+      "qty": 300,
+      "price": 22.9
+     },
+     {
+      "t": "2026-12-30 09:16:51",
+      "tsym": "BAJAJFINSV26DEC1840PE",
+      "action": "SELL",
+      "qty": 300,
+      "price": 26.0
+     }
+    ],
+    "unconfirmed": true
+   }
+  },
+  "pnl": 930.0,
+  "charges": 103.0,
+  "net": 827.0
+ },
+ {
+  "id": "1-dd44a308c4-20261222131510",
+  "sid": "1-dd44a308c4",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 62,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "SOLARINDS",
+  "timeframe": "60minute",
+  "label": "near 0.25 \u00b7 narrow <1 \u00b7 both \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 19500.0,
+  "expiry": "2027-01-25",
+  "tsym": "SOLARINDS27JAN19500PE",
+  "contracts": [
+   "SOLARINDS27JAN19500PE"
+  ],
+  "rolls": 0,
+  "lot_size": 25,
+  "signal_candle": "2026-12-22 12:15",
+  "entry_time": "2026-12-22 13:15:10",
+  "exit_time": "2026-12-30 10:54:16",
+  "result": "ST stop",
+  "index_entry": 19400.0,
+  "index_exit": 19390.0,
+  "sl": 19997.21,
+  "target": 17608.37,
+  "entry_premium": 786.75,
+  "exit_premium": 496.95,
+  "gap_pct": 6.43,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 25,
+    "entry": 786.75,
+    "exit": 496.95,
+    "entry_time": "2026-12-22 13:15:10",
+    "exit_time": "2026-12-30 10:54:26",
+    "pnl": -7245.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 13:15:10",
+      "tsym": "SOLARINDS27JAN19500PE",
+      "action": "BUY",
+      "qty": 25,
+      "price": 786.75
+     },
+     {
+      "t": "2026-12-30 10:54:26",
+      "tsym": "SOLARINDS27JAN19500PE",
+      "action": "SELL",
+      "qty": 25,
+      "price": 496.95
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -7245.0,
+  "charges": 103.0,
+  "net": -7348.0
+ },
+ {
+  "id": "2-dd44a308c4-20261222131510",
+  "sid": "2-dd44a308c4",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 338,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "SOLARINDS",
+  "timeframe": "60minute",
+  "label": "near 0.25 \u00b7 narrow <1 \u00b7 both \u00b7 ST side \u00b7 ST 7/3 \u00b7 3 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 19500.0,
+  "expiry": "2027-01-25",
+  "tsym": "SOLARINDS27JAN19500PE",
+  "contracts": [
+   "SOLARINDS27JAN19500PE"
+  ],
+  "rolls": 0,
+  "lot_size": 25,
+  "signal_candle": "2026-12-22 12:15",
+  "entry_time": "2026-12-22 13:15:10",
+  "exit_time": "2026-12-30 10:54:16",
+  "result": "ST stop",
+  "index_entry": 19400.0,
+  "index_exit": 19390.0,
+  "sl": 19997.21,
+  "target": 17608.37,
+  "entry_premium": 786.75,
+  "exit_premium": 496.3,
+  "gap_pct": 6.43,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 25,
+    "entry": 786.75,
+    "exit": 496.3,
+    "entry_time": "2026-12-22 13:15:11",
+    "exit_time": "2026-12-30 10:55:10",
+    "pnl": -7261.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 13:15:11",
+      "tsym": "SOLARINDS27JAN19500PE",
+      "action": "BUY",
+      "qty": 25,
+      "price": 786.75
+     },
+     {
+      "t": "2026-12-30 10:55:10",
+      "tsym": "SOLARINDS27JAN19500PE",
+      "action": "SELL",
+      "qty": 25,
+      "price": 496.3
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -7261.25,
+  "charges": 103.0,
+  "net": -7364.25
+ },
+ {
+  "id": "2-e78f7477a9-20261222131510",
+  "sid": "2-e78f7477a9",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 296,
+  "date": "2026-12-30",
+  "mode": "paper",
+  "symbol": "PIDILITIND",
+  "timeframe": "60minute",
+  "label": "near 0.75 \u00b7 narrow <0.5 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1580.0,
+  "expiry": "2027-01-25",
+  "tsym": "PIDILITIND27JAN1580PE",
+  "contracts": [
+   "PIDILITIND27JAN1580PE"
+  ],
+  "rolls": 0,
+  "lot_size": 500,
+  "signal_candle": "2026-12-22 12:15",
+  "entry_time": "2026-12-22 13:15:10",
+  "exit_time": "2026-12-30 10:55:12",
+  "result": "ST stop",
+  "index_entry": 1571.8,
+  "index_exit": 1582.0,
+  "sl": 1603.93,
+  "target": 1507.53,
+  "entry_premium": 46.75,
+  "exit_premium": 24.95,
+  "gap_pct": 7.89,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 500,
+    "entry": 46.75,
+    "exit": 24.95,
+    "entry_time": "2026-12-22 13:15:10",
+    "exit_time": "2026-12-30 10:55:14",
+    "pnl": -10900.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 13:15:10",
+      "tsym": "PIDILITIND27JAN1580PE",
+      "action": "BUY",
+      "qty": 500,
+      "price": 46.75
+     },
+     {
+      "t": "2026-12-30 10:55:14",
+      "tsym": "PIDILITIND27JAN1580PE",
+      "action": "SELL",
+      "qty": 500,
+      "price": 24.95
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -10900.0,
+  "charges": 103.0,
+  "net": -11003.0
+ },
+ {
+  "id": "2-6d597f881e-20261230105636",
+  "sid": "2-6d597f881e",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 33,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "AUBANK",
+  "timeframe": "5minute",
+  "label": "near 0.05 \u00b7 narrow <0.5 \u00b7 excl >3 \u00b7 both \u00b7 ST side \u00b7 ST 10/2 \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 950.0,
+  "expiry": "2027-01-25",
+  "tsym": "AUBANK27JAN950PE",
+  "contracts": [
+   "AUBANK27JAN950PE"
+  ],
+  "rolls": 0,
+  "lot_size": 500,
+  "signal_candle": "2026-12-30 10:50",
+  "entry_time": "2026-12-30 10:56:36",
+  "exit_time": "2026-12-31 09:15:07",
+  "result": "Square-off (late)",
+  "index_entry": 949.4,
+  "index_exit": 958.9,
+  "sl": 954.84,
+  "target": null,
+  "entry_premium": 30.95,
+  "exit_premium": 21.25,
+  "gap_pct": 0.97,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 500,
+    "entry": 30.95,
+    "exit": 21.25,
+    "entry_time": "2026-12-30 10:56:36",
+    "exit_time": "2026-12-31 09:15:07",
+    "pnl": -4850.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-30 10:56:36",
+      "tsym": "AUBANK27JAN950PE",
+      "action": "BUY",
+      "qty": 500,
+      "price": 30.95
+     },
+     {
+      "t": "2026-12-31 09:15:07",
+      "tsym": "AUBANK27JAN950PE",
+      "action": "SELL",
+      "qty": 500,
+      "price": 21.25
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -4850.0,
+  "charges": 103.0,
+  "net": -4953.0
+ },
+ {
+  "id": "2-9e971ce214-20261222101508",
+  "sid": "2-9e971ce214",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 164,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "HYUNDAI",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <2 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 7/3 \u00b7 1.5 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1840.0,
+  "expiry": "2027-01-25",
+  "tsym": "HYUNDAI27JAN1840PE",
+  "contracts": [
+   "HYUNDAI27JAN1840PE"
+  ],
+  "rolls": 0,
+  "lot_size": 275,
+  "signal_candle": "2026-12-22 09:15",
+  "entry_time": "2026-12-22 10:15:08",
+  "exit_time": "2026-12-31 09:15:07",
+  "result": "ST stop",
+  "index_entry": 1847.5,
+  "index_exit": 1808.7,
+  "sl": 1895.28,
+  "target": 1775.82,
+  "entry_premium": 65.1,
+  "exit_premium": 79.9,
+  "gap_pct": 2.25,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 275,
+    "entry": 65.1,
+    "exit": 79.9,
+    "entry_time": "2026-12-22 10:15:09",
+    "exit_time": "2026-12-31 09:15:08",
+    "pnl": 4070.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-22 10:15:09",
+      "tsym": "HYUNDAI27JAN1840PE",
+      "action": "BUY",
+      "qty": 275,
+      "price": 65.1
+     },
+     {
+      "t": "2026-12-31 09:15:08",
+      "tsym": "HYUNDAI27JAN1840PE",
+      "action": "SELL",
+      "qty": 275,
+      "price": 79.9
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 4070.0,
+  "charges": 103.0,
+  "net": 3967.0
+ },
+ {
+  "id": "2-0fe89677a0-20261231103008",
+  "sid": "2-0fe89677a0",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 241,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "MCX",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.15 \u00b7 both \u00b7 ST 10/2 \u00b7 2/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 3900.0,
+  "expiry": "2027-01-25",
+  "tsym": "MCX27JAN3900CE",
+  "contracts": [
+   "MCX27JAN3900CE"
+  ],
+  "rolls": 0,
+  "lot_size": 225,
+  "signal_candle": "2026-12-31 10:25",
+  "entry_time": "2026-12-31 10:30:08",
+  "exit_time": "2026-12-31 11:35:05",
+  "result": "ST stop",
+  "index_entry": 3880.9,
+  "index_exit": 3866.7,
+  "sl": 3841.93,
+  "target": null,
+  "entry_premium": 155.7,
+  "exit_premium": 146.0,
+  "gap_pct": 1.0,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 225,
+    "entry": 155.7,
+    "exit": 146.0,
+    "entry_time": "2026-12-31 10:30:09",
+    "exit_time": "2026-12-31 11:35:07",
+    "pnl": -2182.5,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 10:30:09",
+      "tsym": "MCX27JAN3900CE",
+      "action": "BUY",
+      "qty": 225,
+      "price": 155.7
+     },
+     {
+      "t": "2026-12-31 11:35:07",
+      "tsym": "MCX27JAN3900CE",
+      "action": "SELL",
+      "qty": 225,
+      "price": 146.0
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -2182.5,
+  "charges": 103.0,
+  "net": -2285.5
+ },
+ {
+  "id": "2-0fe89677a0-20261231114004",
+  "sid": "2-0fe89677a0",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 241,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "MCX",
+  "timeframe": "5minute",
+  "label": "near 0.35 \u00b7 narrow <0.15 \u00b7 both \u00b7 ST 10/2 \u00b7 2/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 3900.0,
+  "expiry": "2027-01-25",
+  "tsym": "MCX27JAN3900CE",
+  "contracts": [
+   "MCX27JAN3900CE"
+  ],
+  "rolls": 0,
+  "lot_size": 225,
+  "signal_candle": "2026-12-31 11:35",
+  "entry_time": "2026-12-31 11:40:04",
+  "exit_time": "2026-12-31 11:45:05",
+  "result": "ST stop",
+  "index_entry": 3879.2,
+  "index_exit": 3878.0,
+  "sl": 3890.15,
+  "target": null,
+  "entry_premium": 154.75,
+  "exit_premium": 151.5,
+  "gap_pct": 0.68,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 225,
+    "entry": 154.75,
+    "exit": 151.5,
+    "entry_time": "2026-12-31 11:40:04",
+    "exit_time": "2026-12-31 11:45:06",
+    "pnl": -731.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 11:40:04",
+      "tsym": "MCX27JAN3900CE",
+      "action": "BUY",
+      "qty": 225,
+      "price": 154.75
+     },
+     {
+      "t": "2026-12-31 11:45:06",
+      "tsym": "MCX27JAN3900CE",
+      "action": "SELL",
+      "qty": 225,
+      "price": 151.5
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -731.25,
+  "charges": 103.0,
+  "net": -834.25
+ },
+ {
+  "id": "2-300e0a02e2-20261231102008",
+  "sid": "2-300e0a02e2",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 237,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "MAXHEALTH",
+  "timeframe": "5minute",
+  "label": "near 0.25 \u00b7 narrow <0.5 \u00b7 both \u00b7 ST 7/3 \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1090.0,
+  "expiry": "2027-01-25",
+  "tsym": "MAXHEALTH27JAN1090PE",
+  "contracts": [
+   "MAXHEALTH27JAN1090PE"
+  ],
+  "rolls": 0,
+  "lot_size": 525,
+  "signal_candle": "2026-12-31 10:15",
+  "entry_time": "2026-12-31 10:20:08",
+  "exit_time": "2026-12-31 12:00:05",
+  "result": "ST stop",
+  "index_entry": 1089.9,
+  "index_exit": 1097.4,
+  "sl": 1103.93,
+  "target": null,
+  "entry_premium": 30.55,
+  "exit_premium": 27.5,
+  "gap_pct": 1.15,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 525,
+    "entry": 30.55,
+    "exit": 27.5,
+    "entry_time": "2026-12-31 10:20:09",
+    "exit_time": "2026-12-31 12:00:06",
+    "pnl": -1601.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 10:20:09",
+      "tsym": "MAXHEALTH27JAN1090PE",
+      "action": "BUY",
+      "qty": 525,
+      "price": 30.55
+     },
+     {
+      "t": "2026-12-31 12:00:06",
+      "tsym": "MAXHEALTH27JAN1090PE",
+      "action": "SELL",
+      "qty": 525,
+      "price": 27.5
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -1601.25,
+  "charges": 103.0,
+  "net": -1704.25
  }
 ]

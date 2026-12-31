@@ -227,7 +227,7 @@ window.BtCombinedReport = function (o) {
         const dowEntries = dows.map((n, i) => byDow.has(i) ? { label: n, s: stats(byDow.get(i)) } : null).filter(Boolean);
         const byYear = [...groupBy(rows, r => r.entry.slice(0, 4))].sort().map(([k, v]) => ({ label: k, s: stats(v) }));
         const bySym = [...groupBy(rows, r => r.symbol)].map(([k, v]) => ({ label: k, s: stats(v) }));
-        const bySide = [...groupBy(rows, r => r.side === 'CE+PE' ? 'Straddle sold (CE + PE)' : r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
+        const bySide = [...groupBy(rows, r => / (sold|bought)$/.test(r.side) ? r.side : r.side === 'CE+PE' ? 'Straddle sold (CE + PE)' : r.side === 'PE' ? 'Put Option Long' : 'Call Option Long')].map(([k, v]) => ({ label: k, s: stats(v) }));
         const ofSid = groupBy(rows, r => r.sid);        // once, not one filter of every trade per strategy
         const byStrat = o.groups().map(g => ({ label: `<i class="bc-dot" style="background:${g.color}"></i>${esc(g.name)}`,
                                                 plain: g.name, s: stats(ofSid.get(g.id) || []) }));
@@ -1510,15 +1510,17 @@ window.BtCache = window.BtCache || (function () {
     const isSc = () => !!strat && strat.value === 'second_candle';
     const isCs = () => !!strat && strat.value === 'cpr_stack';          // its own copy of the 🔖 Saved rows (backtest_saved_combined.js)
     const isBm = () => !!strat && strat.value === 'btst_momentum';      // NIFTY + SENSEX (backtest_btst_combined.js)
+    const isMsc = () => !!strat && strat.value === 'one_min_scalp';     // the live tab's pair (algo_backtest_popup.js); its Best Params popup opens from the board
     const isStb = () => !!stb && !!group && group.value === 'success' && !!strat && strat.value === 'st_touch_break';   // listed in ✅ Success since 2026-12-17
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
     const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() ? '' : 'none';
+        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() || isMsc() ? '' : 'none';
         btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
                   : isCs() ? 'List every saved CPR Stack strategy, backtest them all (5 min and 1 hour) and see the total capital they need'
                   : isBm() ? 'Backtest NIFTY and SENSEX, each on its own settings, and see them as one book'
+                  : isMsc() ? 'Backtest the NIFTY and SENSEX strategies of the live tab and see them as one account'
                   : isStb() ? 'Run every ST Touch Break row and see them merged into one book'
                   : isHs() ? 'Run every Hull Suite ★ row and see them merged into one book'
                   : isTst() ? 'Run every 3 SuperTrend ★ row and see them merged into one book'
@@ -1532,6 +1534,7 @@ window.BtCache = window.BtCache || (function () {
     btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
         : isCs() && window.BtSavedCombined ? window.BtSavedCombined.open()
         : isBm() && window.BtstCombined ? window.BtstCombined.open()
+        : isMsc() && window.algoBacktestOpen ? window.algoBacktestOpen('scp')
         : pfId() ? pfGroup(pfId()).open() : isStb() ? stb.open() : isHs() ? hsGroup().open() : isTst() ? tstGroup().open() : simple.open()));
 })();
 

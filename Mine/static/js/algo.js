@@ -2,7 +2,7 @@
 'use strict';
 
 let _activeTimer       = null;
-const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option', 'overnight',
+const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option', 'overnight', 'scalp',
     'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
@@ -15,7 +15,7 @@ const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option', 'o
 // 'ar1-' for a sub-tab of a portfolio top tab (🏆 ar1 · ⭐ bs1 · 📈 hr1 — whatever window.PF_SETS lists), else null
 const _pfPrefix = t => ((window.PF_SETS || []).map(s => s.id + '-').find(x => t.startsWith(x))) || null;
 const _ALGO_STOCK_TABS = ['tmf', 'ema-confluence', 'swing-momentum'];
-const _ALGO_SELLING_TABS = ['straddle'];   // Option Selling: the short-premium algos
+const _ALGO_SELLING_TABS = ['straddle', 'scalp'];   // Option Selling: the short-premium algos
 const _ALGO_SOPT_TABS = ['stock-option'];   // Stock Option: CPR Stack sets on stock options
 const _ALGO_GROUPS = ['option', 'stock', 'selling', 'sopt'];
 const _ALGO_GROUP_LABEL = { option: 'Option', stock: 'Stock', selling: 'Option Selling', sopt: 'Stock Option' };
@@ -48,6 +48,7 @@ const _ACTIVE_LOT = _NIFTY_LOT_SIZE;
 //   bought option       premium × quantity
 //   30-Min Fakeout      share value ÷ 5, the leverage it sizes with (TMF_EQUITY_LEVERAGE)
 //   EMA Confluence      a future's margin is the broker's and changes daily: ≈ 20 % of the contract, shown with ≈
+//   1-Min Scalping      sold options: ≈ ₹2 lakh of margin a lot (algo_scalp.js)
 const _CAP_LOT = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20, ...globalThis.INDEX_LOTS };
 const _CAP_MIS_LEVERAGE = 5;
 const _CAP_FUT_MARGIN = 0.20;
@@ -281,6 +282,8 @@ const _ACTIVE_SOURCES = [
       histUrl: '/api/algo/stock-option/history', open: (s, d) => _soOpen(s, d), done: (s, t) => _soDone(s, t) },
     { label: '🌙 Overnight Momentum', go: 'overnight', url: '/api/algo/overnight-momentum/status',
       histUrl: '/api/algo/overnight-momentum/history', open: (s, d) => _ovnOpen(s, d), done: (s, t) => _ovnDone(s, t) },
+    { label: '⚡ 1-Min Scalping', group: 'selling', go: 'scalp', url: '/api/algo/one-min-scalp/status',
+      histUrl: '/api/algo/one-min-scalp/history', open: (s, d) => _scpOpen(s, d), done: (s, t) => _scpDone(s, t) },
     ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
         label: `Simple Trader ${n}`, tab: 'Simple Trader', url: `/api/algo/simple-trader-${n}/status`,
         histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
@@ -915,6 +918,7 @@ function algoSwitch(tab) {
     if (typeof _strClearTimers === 'function') _strClearTimers();
     if (typeof _soClearTimers === 'function') _soClearTimers();
     if (typeof _ovnClearTimers === 'function') _ovnClearTimers();
+    if (typeof _scpClearTimers === 'function') _scpClearTimers();
     if (typeof _stbbClearTimers === 'function') _stbbClearTimers();
     if (typeof _emacClearTimers === 'function') _emacClearTimers();
     if (window.AlgoDash && !_algoDash) AlgoDash.hide();
@@ -932,6 +936,8 @@ function algoSwitch(tab) {
         _soActivate();
     } else if (tab === 'overnight') {
         _ovnActivate();
+    } else if (tab === 'scalp') {
+        _scpActivate();
     } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
         _stbbActivate(tab);
     } else if (tab === 'ema-confluence') {

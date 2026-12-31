@@ -1,4 +1,4 @@
-"""1-Minute Option Selling Scalp on NIFTY weekly options (2026-12-25).
+"""1-Minute Option Scalp on NIFTY weekly options, sold (the video) or bought (2026-12-25).
 
 From "1-Minute Scalping Strategy for Nifty Weekly Options", Darshan Rathod on Lemonn (youtube qtcuykoG8h8, Hindi). What he says:
 
@@ -22,10 +22,20 @@ the same days since September 2025 and the matching ones in the Thursday years; 
 A minute that touches both the stop and the target counts as the stop; a stop or target the minute opened past fills at that
 open; the stop moved to cost works from the next minute. Pure: nothing here reaches a broker or the network.
 
-Five settings that are NOT the video's (2026-12-25, all off in DEFAULTS, the page opens with PAGE_FILTERS): `trail_pct`, once the
+Six settings that are NOT the video's (2026-12-25 and 26, all off in DEFAULTS, the page opens with PAGE_FILTERS): `trail_pct`, once the
 stop is at cost it also follows the lowest price of the minutes before, that % of the price sold at above it; `max_loss_pts`, the stop
 is never further than this many points; `min_gap_pct`, NIFTY at least this % away from the SMA; `min_range`, NIFTY has already moved
-this many times its average range of the 10 sessions before; `cooldown`, minutes without a sale after a trade that made nothing.
+this many times its average range of the 10 sessions before; `cooldown`, minutes without a sale after a trade that made nothing;
+`vix_mins`, no sale while India VIX is higher than that many minutes before (options are getting dearer). The page also sells its last
+option earlier and leaves later than he does (14:45, 15:28).
+
+`symbol` (2026-12-26, not the video's either): 'SENSEX' runs the same rule on SENSEX weekly options, 'BOTH' on the two as one account,
+each with one position at a time of its own. Distances are always given in NIFTY points; INDEX has what they are on SENSEX.
+
+`action` (2026-12-26, not the video's either): 'buy' takes the same signal by BUYING the other option, 100 points in the money: a call on
+the up side, a put on the down side. Stop, target, cost, trail and max loss are the same percentages the other way round. 'both' does
+the two at every signal, each with one position at a time of its own. `side` is the side of the SMA, named after the option SOLD there:
+'pe' = above it (sell PE / buy CE), 'ce' = below it (sell CE / buy PE). The page's filters were chosen on selling.
 """
 from __future__ import annotations
 
@@ -39,14 +49,19 @@ import pandas as pd
 
 from trading_app.Backtest.index_contrib_engine import N_MIN, OPEN_MIN, _hm, _stamp, _stats, score_of
 
-DEFAULTS = dict(sma_len=200, rsi_len=14, rsi_hi=65.0, rsi_lo=35.0, adx_len=14, adx_min=15.0, side='both', trigger='level', itm_pts=100,
+DEFAULTS = dict(symbol='NIFTY', action='sell', sma_len=200, rsi_len=14, rsi_hi=65.0, rsi_lo=35.0, adx_len=14, adx_min=15.0, side='both', trigger='level', itm_pts=100,
                 expiry_rule='video', sl_pct=10.0, target_pct=40.0, lock_pct=20.0, entry_from='09:30', entry_until='15:00',
-                square_off='15:24', slippage_pct=0.0, trail_pct=0.0, max_loss_pts=0.0, min_gap_pct=0.0, min_range=0.0, cooldown=0)
-PAGE_FILTERS = dict(trail_pct=20.0, max_loss_pts=50.0, min_gap_pct=0.05, min_range=0.5, cooldown=15)     # what the page opens with
+                square_off='15:24', slippage_pct=0.0, trail_pct=0.0, max_loss_pts=0.0, min_gap_pct=0.0, min_range=0.0, cooldown=0, vix_mins=0)
+PAGE_FILTERS = dict(trail_pct=20.0, max_loss_pts=50.0, min_gap_pct=0.05, min_range=0.5, cooldown=15, vix_mins=8)
+PAGE_TIMES = dict(entry_until='14:45', square_off='15:28')               # the page opens with both
 SIDES = ('both', 'pe', 'ce')
+ACTIONS = ('sell', 'buy', 'both')
 TRIGGERS = ('level', 'cross')
 EXPIRY_RULES = ('video', 'weekday', 'current', 'next')
 STEP = 50
+# 100-point strikes on SENSEX, which stands about 3.3 times higher: 100 NIFTY points in the money = 300, a 50-point stop = 165
+INDEX = {'NIFTY': dict(step=STEP, itm=1, points=1.0), 'SENSEX': dict(step=100, itm=3, points=3.3)}
+SYMBOLS = ('NIFTY', 'SENSEX', 'BOTH')
 LATE = 2                        # minutes the option may go without a trade after the signal and still be sold
 MIN_TRADES = 60                 # of a board row, or one a week when that is more
 RANGE_DAYS = 10
@@ -55,14 +70,14 @@ NEXT_LEFT = {'PE': 2, 'CE': 1}                       # the same as sessions left
 
 SWEEP_GRID: Dict[str, Tuple] = dict(
     rsi_hi=(60.0, 65.0, 70.0), adx_min=(0.0, 15.0, 20.0, 25.0), side=SIDES, trigger=TRIGGERS, min_gap_pct=(0.0, 0.05), min_range=(0.0, 0.5),
-    sl_pct=(10.0, 15.0, 20.0), target_pct=(40.0, 60.0, 0.0), lock_pct=(0.0, 15.0, 20.0), trail_pct=(0.0, 20.0), max_loss_pts=(0.0, 50.0),
+    vix_mins=(0, 8), sl_pct=(10.0, 15.0, 20.0), target_pct=(40.0, 60.0, 0.0), lock_pct=(0.0, 15.0, 20.0), trail_pct=(0.0, 20.0), max_loss_pts=(0.0, 50.0),
     cooldown=(0, 15))
-_ENTRY = ('rsi_hi', 'adx_min', 'trigger', 'min_gap_pct', 'min_range', 'side')
+_ENTRY = ('rsi_hi', 'adx_min', 'trigger', 'min_gap_pct', 'min_range', 'vix_mins', 'side')
 _EXIT = ('sl_pct', 'target_pct', 'lock_pct', 'trail_pct', 'max_loss_pts')
-SWEPT = ('rsi_hi', 'rsi_lo', 'adx_min', 'side', 'trigger', *_EXIT, 'min_gap_pct', 'min_range', 'cooldown')      # rsi_lo = 100 − rsi_hi
+SWEPT = ('action', 'rsi_hi', 'rsi_lo', 'adx_min', 'side', 'trigger', *_EXIT, 'min_gap_pct', 'min_range', 'cooldown', 'vix_mins')      # rsi_lo = 100 − rsi_hi
 
 Bars = np.ndarray               # 4 × 375 open / high / low / close, NaN where the option did not trade
-Contract = Tuple[date, int, str]                     # expiry, strike, 'CE' | 'PE'
+Contract = Tuple                                     # (expiry, strike, 'CE' | 'PE'), and the index's name when it is not NIFTY
 
 
 class NotRead(Exception):
@@ -80,6 +95,8 @@ class Day:
     adx: np.ndarray
     expiry: Dict[str, date] = field(default_factory=dict)
     moved: Optional[np.ndarray] = None                # the day's range up to each candle ÷ the average range of the sessions before
+    vix: Optional[np.ndarray] = None                  # India VIX's minute closes, the last one carried over a missing minute
+    symbol: str = 'NIFTY'
 
 
 def index_days(df: pd.DataFrame, p: Dict[str, Any], start: date, end: date) -> List[Day]:
@@ -129,7 +146,7 @@ def uses_next(rule: str, side: str, day: date, expiry: date, sessions: Sequence[
 
 
 def signals(d: Day, p: Dict[str, Any]) -> np.ndarray:
-    """Per candle: 1 = sell a put, −1 = sell a call, 0 = nothing, on the candle's close. Only candles whose NEXT minute may sell."""
+    """Per candle: 1 = up (sell a put / buy a call), −1 = down (sell a call / buy a put), 0 = nothing, on the candle's close. Only candles whose NEXT minute may sell."""
     lo, hi = float(p['rsi_lo']), float(p['rsi_hi'])
     with np.errstate(invalid='ignore'):
         strong = d.adx > float(p['adx_min'])
@@ -141,6 +158,9 @@ def signals(d: Day, p: Dict[str, Any]) -> np.ndarray:
             strong = strong & (np.abs(d.close / d.sma - 1) * 100 > float(p['min_gap_pct']))
         if p.get('min_range') and d.moved is not None:
             strong = strong & (d.moved > float(p['min_range']))
+        n = int(p.get('vix_mins') or 0)
+        if n and d.vix is not None:                  # not known: trades
+            strong = strong & ~(d.vix > np.concatenate((d.vix[:n], d.vix[:-n])))
         out = np.where((d.close > d.sma) & put & strong, 1, np.where((d.close < d.sma) & call & strong, -1, 0))
     if p['side'] == 'pe':
         out[out < 0] = 0
@@ -151,12 +171,28 @@ def signals(d: Day, p: Dict[str, Any]) -> np.ndarray:
     return out
 
 
+def actions(p: Dict[str, Any]) -> Tuple[str, ...]:
+    a = p.get('action') or 'sell'
+    return ('sell', 'buy') if a == 'both' else (a,)
+
+
+def option_of(sig: int, action: str) -> str:
+    return 'PE' if (sig > 0) == (action == 'sell') else 'CE'
+
+
 def contract_of(d: Day, i: int, side: str, itm: int) -> Contract:
-    atm = int(np.floor(d.close[i] / STEP + 0.5)) * STEP
-    return d.expiry[side], atm - itm if side == 'CE' else atm + itm, side
+    ix = INDEX[d.symbol]
+    atm = int(np.floor(d.close[i] / ix['step'] + 0.5)) * ix['step']
+    con = d.expiry[side], atm + itm * ix['itm'] * (-1 if side == 'CE' else 1), side
+    return con if d.symbol == 'NIFTY' else (*con, d.symbol)
 
 
-# ── One sold option ──────────────────────────────────────────────────────────
+def cap_of(d: Day, max_loss_pts: float) -> float:
+    """Max loss in the option points of the day's index."""
+    return float(max_loss_pts or 0) * INDEX[d.symbol]['points']
+
+
+# ── One option ──────────────────────────────────────────────────────────
 
 def _first(mask: np.ndarray) -> int:
     k = int(mask.argmax()) if len(mask) else 0
@@ -171,10 +207,16 @@ def sell(bars: Bars, i: int, sq: int) -> Optional[Tuple[int, float]]:
     return None
 
 
+def mirrored(bars: Bars) -> Bars:
+    """The prices negated: buying at 100 is selling at −100, so `sell` and `exit_of` serve a bought option too."""
+    return -bars[[0, 2, 1, 3]]
+
+
 def exit_of(bars: Bars, m: int, px: float, sl_pct: float, target_pct: float, lock_pct: float, sq: int, trail_pct: float = 0.0,
             max_loss_pts: float = 0.0, seen: Optional[Dict[Any, Any]] = None) -> Tuple[int, float, str]:
     """(minute, price, reason) of buying back an option sold at `px` at the open of minute `m`. `seen`: a dict kept by a caller that
-    asks for many settings of the SAME sale, so each level is looked for once."""
+    asks for many settings of the SAME sale, so each level is looked for once. A bought option: `mirrored` bars and a price under 0."""
+    w = 1 if px >= 0 else -1                         # a percentage of the price, whichever way it is written
     seen = {} if seen is None else seen
     if 0 not in seen:
         seen[0] = bars[0, m:sq], bars[1, m:sq], bars[2, m:sq]
@@ -188,17 +230,17 @@ def exit_of(bars: Bars, m: int, px: float, sl_pct: float, target_pct: float, loc
                 k = find()
             k = seen[key] = n if k < 0 else k
         return k
-    levels = ([px * (1 + sl_pct / 100)] if sl_pct else []) + ([px + max_loss_pts] if max_loss_pts else [])
+    levels = ([px * (1 + w * sl_pct / 100)] if sl_pct else []) + ([px + max_loss_pts] if max_loss_pts else [])
     stop, why = min(levels, default=np.inf), 'Stop'
     s = hit(('s', stop), lambda: _first(h >= stop)) if levels else n
-    t = hit(('l', target_pct), lambda: _first(l <= px * (1 - target_pct / 100))) if target_pct else n
+    t = hit(('l', target_pct), lambda: _first(l <= px * (1 - w * target_pct / 100))) if target_pct else n
     if lock_pct:
-        k = hit(('l', lock_pct), lambda: _first(l <= px * (1 - lock_pct / 100)))
+        k = hit(('l', lock_pct), lambda: _first(l <= px * (1 - w * lock_pct / 100)))
         if k < s and k < t:                          # from the next minute the stop is the price sold at, or closer when it trails
             if ('c', k, trail_pct) not in seen:
                 level = np.full(n - k - 1, px)
                 if trail_pct:
-                    level = np.minimum(level, np.fmin.accumulate(l)[k:-1] + px * trail_pct / 100)
+                    level = np.minimum(level, np.fmin.accumulate(l)[k:-1] + w * px * trail_pct / 100)
                 with np.errstate(invalid='ignore'):
                     c = _first(h[k + 1:] >= level)
                 seen['c', k, trail_pct] = (n, px) if c < 0 else (k + 1 + c, float(level[c]))
@@ -207,7 +249,7 @@ def exit_of(bars: Bars, m: int, px: float, sl_pct: float, target_pct: float, loc
     if s < n and s <= t:
         return m + s, max(stop, float(o[s])) if s else stop, why
     if t < n:
-        level = px * (1 - target_pct / 100)
+        level = px * (1 - w * target_pct / 100)
         return m + t, min(level, float(o[t])) if t else level, 'Target'
     if 'end' not in seen:
         k = next((k for k in range(sq, N_MIN) if not np.isnan(bars[0, k])), -1)            # flat at the open of the square-off minute
@@ -219,49 +261,69 @@ def exit_of(bars: Bars, m: int, px: float, sl_pct: float, target_pct: float, loc
     return seen['end']
 
 
+def level_now(px: float, p: Dict[str, Any], cap: float, low: Optional[float]) -> Tuple[float, str, Optional[float]]:
+    """(stop, its name, target) of an option sold at `px`, for the minute after the ones whose lowest price is `low` (None: the first
+    minute). `exit_of` said one minute at a time, for algo/one_min_scalp; a test holds the two equal."""
+    levels = ([px * (1 + p['sl_pct'] / 100)] if p['sl_pct'] else []) + ([px + cap] if cap else [])
+    stop, why = min(levels, default=float('inf')), 'Stop'
+    if p['lock_pct'] and low is not None and low <= px * (1 - p['lock_pct'] / 100):
+        stop = min(px, low + px * p['trail_pct'] / 100) if p.get('trail_pct') else px
+        why = 'Stop at cost' if stop >= px else 'Trailing stop'
+    return stop, why, px * (1 - p['target_pct'] / 100) if p['target_pct'] else None
+
+
 Reader = Callable[[Contract, date], Optional[Bars]]  # None = the option did not trade that day; raises NotRead
 
 
 def run_day(d: Day, p: Dict[str, Any], read: Reader) -> Tuple[List[Dict[str, Any]], int]:
-    """(the day's trades, signals passed over because the option had no price). One position at a time."""
+    """(the day's trades, signals passed over because the option had no price). One position at a time, one of each with action 'both'."""
+    if p.get('action') == 'both':
+        a, b = (run_day(d, {**p, 'action': x}, read) for x in actions(p))
+        return sorted(a[0] + b[0], key=lambda t: t['entry_time']), a[1] + b[1]
+    action = actions(p)[0]
+    w = 1 if action == 'sell' else -1
     sig, sq = signals(d, p), _hm(p['square_off'])
     slip = float(p['slippage_pct']) / 100
     out, no_price, free = [], 0, 0                   # `free`: the first candle that may signal again
     for i in np.flatnonzero(sig):
         if i < free:
             continue
-        side = 'PE' if sig[i] > 0 else 'CE'
+        side = option_of(sig[i], action)
         con = contract_of(d, i, side, int(p['itm_pts']))
         bars = read(con, d.day)
+        if bars is not None and w < 0:
+            bars = mirrored(bars)
         got = sell(bars, i, sq) if bars is not None else None
         if got is None:
             no_price += 1
             continue
         m, raw = got
-        px = raw * (1 - slip)
-        x, out_px, why = exit_of(bars, m, px, p['sl_pct'], p['target_pct'], p['lock_pct'], sq, p.get('trail_pct', 0), p.get('max_loss_pts', 0))
-        out.append(_row(d, i, con, m, px, x, out_px * (1 + slip), why, p))
+        px = raw * (1 - w * slip)
+        x, out_px, why = exit_of(bars, m, px, p['sl_pct'], p['target_pct'], p['lock_pct'], sq, p.get('trail_pct', 0),
+                                 cap_of(d, p.get('max_loss_pts', 0)))
+        out.append(_row(d, i, con, m, px, x, out_px * (1 + w * slip), why, p, 1 if sig[i] > 0 else -1))
         free = x                                     # the exit minute's own close may signal again
         if out[-1]['pnl'] <= 0:
             free += int(p.get('cooldown') or 0)
     return out, no_price
 
 
-def _row(d: Day, i: int, con: Contract, m: int, px: float, x: int, out_px: float, why: str, p: Dict[str, Any]) -> Dict[str, Any]:
-    expiry, strike, side = con
-    long = side == 'PE'
-    a, b = round(px, 2), round(out_px, 2)
+def _row(d: Day, i: int, con: Contract, m: int, px: float, x: int, out_px: float, why: str, p: Dict[str, Any],
+         up: int) -> Dict[str, Any]:
+    expiry, strike, side = con[:3]
+    long, w = up > 0, 1 if px >= 0 else -1
+    a, b = round(px, 2), round(out_px, 2)            # under 0 when the option was bought
     spot = lambda k: float(next((v for v in d.close[k::-1] if not np.isnan(v)), np.nan))
     i0, i1 = round(spot(i), 2), round(spot(x), 2)
     day = d.day.isoformat()
-    stops = ([px * (1 + p['sl_pct'] / 100)] if p['sl_pct'] else []) + ([px + p['max_loss_pts']] if p.get('max_loss_pts') else [])
+    stops = ([px * (1 + w * p['sl_pct'] / 100)] if p['sl_pct'] else []) + ([px + cap_of(d, p['max_loss_pts'])] if p.get('max_loss_pts') else [])
     return {
-        'symbol': 'NIFTY', 'type': 'Long' if long else 'Short', 'direction': 'BUY' if long else 'SELL', 'option_type': side, 'strike': strike,
+        'action': 'SELL' if w > 0 else 'BUY', 'symbol': d.symbol, 'type': 'Long' if long else 'Short', 'direction': 'BUY' if long else 'SELL', 'option_type': side, 'strike': strike,
         'expiry': expiry.isoformat(), 'entry_time': _stamp(day, m), 'exit_time': _stamp(day, x),
-        'entry_premium': a, 'exit_premium': b, 'pnl': round(a - b, 2), 'pnl_pct': round((a - b) / a * 100, 2) if a else 0.0,
+        'entry_premium': abs(a), 'exit_premium': abs(b), 'pnl': round(a - b, 2), 'pnl_pct': round((a - b) / abs(a) * 100, 2) if a else 0.0,
         'exit_reason': why, 'entry_price': i0, 'exit_price': i1, 'stock_pnl': round((i1 - i0) * (1 if long else -1), 2),
-        'sl_price': round(min(stops), 2) if stops else None,
-        'target_price': round(px * (1 - p['target_pct'] / 100), 2) if p['target_pct'] else None,
+        'sl_price': max(0.0, round(w * min(stops), 2)) if stops else None,
+        'target_price': round(w * px * (1 - w * p['target_pct'] / 100), 2) if p['target_pct'] else None,
         'rsi': round(float(d.rsi[i]), 1), 'adx': round(float(d.adx[i]), 1), 'sma': round(float(d.sma[i]), 2),
         'signal_candle': _stamp(day, i)[11:16], 'minutes_held': x - m}
 
@@ -272,13 +334,13 @@ def widest(p: Dict[str, Any], grid: Dict[str, Sequence]) -> Dict[str, Any]:
     """The loosest entry of the grid and of the page: every contract any row can sell is among its candles."""
     his = [*grid['rsi_hi'], p['rsi_hi']]
     return {**p, 'rsi_hi': min(his), 'rsi_lo': max(*(100 - x for x in grid['rsi_hi']), p['rsi_lo']), 'adx_min': min(*grid['adx_min'], p['adx_min']),
-            'side': 'both', 'trigger': 'level', 'min_gap_pct': 0.0, 'min_range': 0.0}
+            'side': 'both', 'trigger': 'level', 'min_gap_pct': 0.0, 'min_range': 0.0, 'vix_mins': 0}
 
 
 def contracts_for(d: Day, p: Dict[str, Any]) -> List[Contract]:
     """Every contract a qualifying candle of the day points at."""
     sig = signals(d, p)
-    return sorted({contract_of(d, i, 'PE' if sig[i] > 0 else 'CE', int(p['itm_pts'])) for i in np.flatnonzero(sig)})
+    return sorted({contract_of(d, i, option_of(sig[i], a), int(p['itm_pts'])) for i in np.flatnonzero(sig) for a in actions(p)})
 
 
 def combos(grid: Dict[str, Sequence]) -> Tuple[List[Dict[str, Any]], List[Tuple[float, ...]]]:
@@ -292,16 +354,54 @@ def combos(grid: Dict[str, Sequence]) -> Tuple[List[Dict[str, Any]], List[Tuple[
     return entries, list(exits)
 
 
-def sweep(days: Sequence[Day], p: Dict[str, Any], read: Reader, qty: int, cost: float, *, skip: Optional[Callable[[str], bool]] = None,
+REASONS = ('Stop', 'Stop at cost', 'Trailing stop', 'Target', 'Square-off')
+SALE_KEYS = ('symbol', 'action', 'option_type', 'strike', 'entry', 'entry_premium')        # entry: minutes since 1970, IST
+
+
+def epoch(day: str, m: int) -> int:
+    return (date.fromisoformat(day) - date(1970, 1, 1)).days * 1440 + OPEN_MIN + int(m)
+
+
+def sale_of(symbol: str, action: str, side: str, strike: int, at: int, px: float) -> List[Any]:
+    return [symbol, action.upper(), side, int(strike), at, px]
+
+
+def book_of(trades: Sequence[Dict[str, Any]], sales: List[List[Any]]) -> List[Any]:
+    """BACKTEST trades as a row's `book`; their entries are added to `sales`."""
+    at = lambda s: epoch(s[:10], _hm(s[11:16]))
+    out: List[Any] = []
+    for t in trades:
+        out += [len(sales), at(t['exit_time']), t['exit_premium'], REASONS.index(t['exit_reason'])]
+        sales.append(sale_of(t['symbol'], t['action'], t['option_type'], t['strike'], at(t['entry_time']), t['entry_premium']))
+    return out
+
+
+def sweep(days: Sequence[Day], p: Dict[str, Any], read: Reader, qty: Any, cost: float, *, skip: Optional[Callable[[str], bool]] = None,
           grid: Optional[Dict[str, Sequence]] = None, keep: int = 100, keep_net: int = 50, min_trades: Optional[int] = None,
-          progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
+          progress: Optional[Callable[[int, int], None]] = None, books: bool = False) -> Dict[str, Any]:
     """Every setting of the grid over `days` (all of whose contracts `read` must have), each row equal to `run_day` of its settings
-    booked at `qty` and `cost` ₹ a trade. A setting the grid does not name is the page's. `skip(entry_time)` leaves a trade out, as
+    booked at `qty` ({index: units}, or one number) and `cost` ₹ a trade. A setting the grid does not name is the page's. `skip(entry_time)` leaves a trade out, as
     BACKTEST's event days do.
 
     Each signal candle is sold once and bought back under every exit setting; an entry setting is then walked for all exits and
-    cooldowns at once: `free[v]` is the first candle at which variant v may sell again."""
+    cooldowns at once: `free[v]` is the first candle at which variant v may sell again.
+
+    `books` (🧩 Combined): `sales` = every option entered, `SALE_KEYS` each, and each row's `book` = its trades as one flat list, four
+    numbers a trade: which sale, exit time (minutes since 1970, IST), exit price, reason (its place in REASONS)."""
     grid = grid or SWEEP_GRID
+    if p.get('action') == 'both':                    # half the board each, or the stronger one would fill it
+        two = [sweep(days, {**p, 'action': a}, read, qty, cost, skip=skip, grid=grid, keep=keep // 2, keep_net=keep_net // 2, min_trades=min_trades, books=books,
+                     progress=(lambda n, of, k=k: progress(n + k * of, 2 * of)) if progress else None) for k, a in enumerate(actions(p))]
+        rows = sorted((r for t in two for r in t['rows']), key=lambda r: (-r['score'], -r['net']))
+        if books:                                    # one list of sales: the buying ones after the selling ones
+            first = len(two[0]['sales'])
+            for r in rows:
+                if r['action'] == 'buy':
+                    r['book'] = [v + first if i % 4 == 0 else v for i, v in enumerate(r['book'])]
+            two[0]['sales'] = two[0]['sales'] + two[1]['sales']
+        return {**two[0], 'rows': rows, **{k: two[0][k] + two[1][k] for k in ('combos', 'profitable', 'distinct')}}
+    action = actions(p)[0]
+    w = 1 if action == 'sell' else -1
     grid = {k: tuple(grid.get(k) or (p.get(k, 0),)) for k in (*_ENTRY, *_EXIT, 'cooldown')}
     min_trades = min_trades or max(MIN_TRADES, len(days) // 5)
     entries, exits = combos(grid)
@@ -312,6 +412,9 @@ def sweep(days: Sequence[Day], p: Dict[str, Any], read: Reader, qty: int, cost: 
     money: List[np.ndarray] = []
     why: List[List[str]] = []
     when: List[str] = []
+    sales: List[List[Any]] = []
+    left: List[List[Tuple[int, float]]] = []         # `books`: per sale, exit minute and price under each exit setting
+    paid: List[float] = []                           # ₹ of premium at the entry
     walked: List[List[Tuple[np.ndarray, np.ndarray]]] = [[] for _ in entries]              # per entry: (sales, sales × variants taken)
     sides = {'both': (1, -1), 'pe': (1,), 'ce': (-1,)}
     for n, d in enumerate(days):
@@ -335,21 +438,27 @@ def sweep(days: Sequence[Day], p: Dict[str, Any], read: Reader, qty: int, cost: 
                         continue
                     sale = sold.get(i)
                     if sale is None:
-                        side = 'PE' if sig[i] > 0 else 'CE'
-                        bars = read(contract_of(d, i, side, int(p['itm_pts'])), d.day)
+                        bars = read(contract_of(d, i, option_of(sig[i], action), int(p['itm_pts'])), d.day)
+                        if bars is not None and w < 0:
+                            bars = mirrored(bars)
                         s = sell(bars, i, sq) if bars is not None else None
                         if s is None:
                             sold[i] = -1
                             continue
-                        m, px, seen = s[0], s[1] * (1 - slip), {}
-                        got = [exit_of(bars, m, px, sl, tgt, lock, sq, trail, cap, seen) for sl, tgt, lock, trail, cap in exits]
-                        pts = [round(round(px, 2) - round(b * (1 + slip), 2), 2) for _, b, _ in got]
+                        m, px, seen = s[0], s[1] * (1 - w * slip), {}
+                        got = [exit_of(bars, m, px, sl, tgt, lock, sq, trail, cap_of(d, cap), seen) for sl, tgt, lock, trail, cap in exits]
+                        pts = [round(round(px, 2) - round(b * (1 + w * slip), 2), 2) for _, b, _ in got]
                         sale = sold[i] = len(money)
                         out_at.append(np.tile(np.array([x for x, _, _ in got], dtype=np.int32), len(cools))
                                       + np.where(np.tile(np.array(pts) <= 0, len(cools)), wait, 0).astype(np.int32))
-                        money.append(np.array([round(round(v * qty, 2) - cost, 2) for v in pts]))
+                        money.append(np.array([round(round(v * (qty[d.symbol] if isinstance(qty, dict) else qty), 2) - cost, 2) for v in pts]))
                         why.append([w for _, _, w in got])
                         when.append(day)
+                        if books:
+                            con = contract_of(d, i, option_of(sig[i], action), int(p['itm_pts']))
+                            sales.append(sale_of(d.symbol, action, con[2], con[1], epoch(day, m), round(abs(px), 2)))
+                            left.append([(x, round(abs(b * (1 + w * slip)), 2)) for x, b, _ in got])
+                        paid.append(round(abs(px), 2) * (qty[d.symbol] if isinstance(qty, dict) else qty))
                         skipped[sale] = bool(skip and skip(_stamp(day, m)))
                     if sale < 0:
                         continue
@@ -392,11 +501,18 @@ def sweep(days: Sequence[Day], p: Dict[str, Any], read: Reader, qty: int, cost: 
     for _, _, ei, v, same in lead:
         ids = np.concatenate([a[b[:, v]] for a, b in walked[ei]])
         x = v % nx
-        rows.append({**entries[ei], **dict(zip(_EXIT, exits[x])), 'cooldown': cools[v // nx], 'same': same,
+        rows.append({'action': action, 'premium': round(max(paid[i] for i in ids), 2), **entries[ei], **dict(zip(_EXIT, exits[x])), 'cooldown': cools[v // nx], 'same': same,
                      **figures(rs[ids, x], [why[i][x] for i in ids], dates[ids], half)})
+        if books:
+            rows[-1]['book'] = [v for i in ids.tolist() for v in (i, epoch(when[i], left[i][x][0]), left[i][x][1], REASONS.index(why[i][x]))]
+    if books:                                        # only the sales some row uses
+        used = {s: n for n, s in enumerate(sorted({s for r in rows for s in r['book'][::4]}))}
+        sales = [sales[s] for s in used]
+        for r in rows:
+            r['book'] = [used[v] if i % 4 == 0 else v for i, v in enumerate(r['book'])]
     top = sorted(rows[:keep], key=lambda r: (-r['score'], -r['net'])) + rows[keep:]
     return {'rows': top, 'combos': len(entries) * nx * len(cools), 'half': half, 'profitable': sum(r[1] > 0 for r in ranked),
-            'distinct': len(ranked), 'min_trades': min_trades}
+            'distinct': len(ranked), 'min_trades': min_trades, **({'sales': sales} if books else {})}
 
 
 def figures(rs: Sequence[float], reasons: Sequence[str], dates: Sequence[str], half: str) -> Dict[str, Any]:

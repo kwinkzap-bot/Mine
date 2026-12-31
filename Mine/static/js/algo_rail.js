@@ -88,8 +88,8 @@
         timer = setTimeout(refresh, 10000);
     }
 
-    // One strategy's page; 🌙 Overnight Momentum's rows (data-ovn) belong to algo_overnight.js.
-    const show = r => r.dataset.ovn ? _ovnShow(r.dataset.ovn) : r.dataset.key && _stbbShowOne(r.dataset.key);
+    // One strategy's page; 🌙 Overnight Momentum's rows (data-ovn) belong to algo_overnight.js, ⚡ 1-Min Scalping's (data-scp) to algo_scalp.js.
+    const show = r => r.dataset.scp ? _scpShow(r.dataset.scp) : r.dataset.ovn ? _ovnShow(r.dataset.ovn) : r.dataset.key && _stbbShowOne(r.dataset.key);
     // Rows carry no onclick of their own (126 panels × up to 37 rows): one listener for every list.
     document.addEventListener('click', e => {
         const r = e.target.closest && e.target.closest('.agx-row');

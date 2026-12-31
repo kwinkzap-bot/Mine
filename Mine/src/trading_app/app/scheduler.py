@@ -305,6 +305,24 @@ class MarketScheduler:
             misfire_grace_time=60,
         )
 
+        # ⚡ 1-Min Scalping (sells NIFTY + SENSEX options, paper by default): up before the open to read the earlier candles.
+        self.scheduler.add_job(
+            self._start_scalp,
+            CronTrigger(day_of_week='mon-fri', hour=8, minute=51, second=20, timezone='Asia/Kolkata'),
+            id='one_min_scalp_start',
+            name='1-Min Scalping Algo Start',
+            replace_existing=True,
+            misfire_grace_time=600,
+        )
+        self.scheduler.add_job(
+            self._watchdog_scalp,
+            CronTrigger(day_of_week='mon-fri', hour='9-15', minute='*/2', second=50, timezone='Asia/Kolkata'),
+            id='one_min_scalp_watchdog',
+            name='1-Min Scalping Algo Watchdog',
+            replace_existing=True,
+            misfire_grace_time=60,
+        )
+
         # ST + BB + RSI (the Backtest page's strategy run live on NIFTY options,
         # paper by default): up at 09:05 so it is watching before the first
         # 3-minute candle closes at 09:18, with the same watchdog shape.
@@ -911,6 +929,24 @@ class MarketScheduler:
     def _watchdog_overnight(self) -> None:
         self._ensure_overnight_running(source='Watchdog')
 
+    # ── ⚡ 1-Min Scalping ─────────────────────────────────────────────────────
+
+    def _ensure_scalp_running(self, source: str = '') -> None:
+        """Start the 1-Min Scalping thread on a trading day when it may sell or holds a position."""
+        try:
+            if not self.is_trading_day():
+                return
+            from trading_app.algo.one_min_scalp import one_min_scalp_algo
+            one_min_scalp_algo.ensure_running(self._algo_username(), source=source)
+        except Exception as e:
+            logger.error(f"[Scalp {source}] _ensure_scalp_running failed: {e}", exc_info=True)
+
+    def _start_scalp(self) -> None:
+        self._ensure_scalp_running(source='Scheduler')
+
+    def _watchdog_scalp(self) -> None:
+        self._ensure_scalp_running(source='Watchdog')
+
     # ── ST + BB + RSI ────────────────────────────────────────────────────────
 
     def _ensure_stbb_running(self, source: str = '') -> None:
@@ -1329,6 +1365,7 @@ def init_scheduler(app):
         market_scheduler._ensure_straddle_running(source='Startup')
         market_scheduler._ensure_stock_option_running(source='Startup')
         market_scheduler._ensure_overnight_running(source='Startup')
+        market_scheduler._ensure_scalp_running(source='Startup')
         market_scheduler._ensure_stbb_running(source='Startup')
         # And the Telegram-call engine, for the case this restart is exactly
         # what it has to survive: a live position with a stop resting at the

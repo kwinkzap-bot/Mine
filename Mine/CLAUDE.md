@@ -1881,8 +1881,8 @@ Tests: `tests/test_range_break_ha_engine.py`.
 
 From Darshan Rathod's video (Lemonn, youtube qtcuykoG8h8, Hindi). `Backtest/one_min_scalp_engine.py` (pure; the rule and every reading are in its docstring), `service/one_min_scalp_data.py`,
 routes `POST /api/backtest/one-min-scalp{,/optimise}` (+2, api 670, inventory 760; polled on `/backtest/triple-supertrend/status/<id>`), params row `#oneMinScalpParamsRow` (`msc*` ids), JS
-`runOneMinScalp` / `runMscOptimise` / `renderMscBoard`, results in the multi-symbol ₹ view (`isWcb`, `MSC_OPTION_COLS`). **Backtest only.** **The /backtest default selection since the same evening** (the user; the two `selected`
-options in `templates/backtest.html`, no JS picks a group).
+`runOneMinScalp` / `runMscOptimise` / `renderMscBoard`, results in the multi-symbol ₹ view (`isWcb`, `MSC_OPTION_COLS`). **Backtest only.** **Its ⛏️ Mine entry was removed on 2026-12-27 (the user)**: it is
+only in the ⚡ 1-Min Scalping group now (below).
 
 * **Rule**: NIFTY 1-minute. Above SMA 200 with RSI 14 under 35 → SELL a PE; below it with RSI over 65 → SELL a CE; ADX over 15. Strike 100 in the money. Stop 10 %, target 40 %, stop to cost once 20 % is made.
   First sale 09:30, last 15:00, flat 15:24. Puts sold Fri / Mon / Tue and calls Mon / Tue use next week's expiry.
@@ -1906,8 +1906,57 @@ options in `templates/backtest.html`, no JS picks a group).
   leaving on NIFTY crossing the SMA, time stops, an earlier square-off, stop on a closed candle, stops over 20 %. Not tried: a bought hedge (it would cut the margin, so raise the yearly return).
 * **⚡ Find Best Params**: 51,840 settings (`SWEEP_GRID`) in ~7 s after reading, all exits of an entry walked at once with numpy (was 4,224 in ~15 s). Only days on which EVERY option any setting could sell is saved are used, so all rows share the same days; on those a
   row = BACKTEST (tests). A row needs one trade a week. **Its leaders still do not hold**: the best 20 of 2023-24 (the first 8 all PE only) made a median ₹29 k in 2025-26, 13 of 20 positive, against the page's ₹1.11 L; the best 20 of 2025-26 (the first 8 all CE only) ₹51 k in 2023-24, against ₹1.05 L.
+* **Second round (2026-12-26, the user: more net, Score, PF, less DD and worst trade)**: `vix_mins` 8 (box Skip If VIX Is Up In: no sale while India VIX is higher than that many minutes before; minutes from the
+  store, 2020 on, unknown = trades) and `PAGE_TIMES` (last sale 14:45, out 15:28). Both open on the page; engine / route default to the video's. Box **Settings** (`mscPreset`, page only): With extra filters · Best of the
+  search · As in the video · Your own. 2020-01-01 → 2026-12-24 (1,723 days, 1 lot, no slippage), video → yesterday's page → now: 2,673 → 1,556 → 1,172 trades, win 33.5 → 41.7 → 43.2 %, ₹1.84 L → ₹3.25 L → ₹3.86 L, PF 1.08 → 1.26 →
+  1.42, DD ₹1.07 L → ₹32.6 k → ₹18.9 k, worst −₹4.5 k → −₹4.6 k → −₹3.4 k, Score 1.2 → 8.3 → 17.7, every year positive. At 0.25 % slippage −₹35 k → ₹2.11 L → ₹3.06 L.
+  VIX: every value 5-15 min beat no filter on Score; most of the gain is in 2020-22 and 2024, 2025 got worse (₹82 k → ₹62 k). 8 was chosen with all years in view.
+* **Best of the search** = board #1 of 2020-26 (103,680 settings, ~25 s): ADX any, new cross, stop 15 %, target 40 %, cost at 15 %, no SMA distance: 1,369 trades, 48.9 %, ₹4.58 L, PF 1.40, DD ₹19.0 k, Score 23.5; ₹3.55 L at 0.25 % slippage. Its
+  neighbours score 15-20. **The search still does not beat the page on other years**: best 20 of 2020-23 read on 2024-26: 20 of 20 positive, median ₹74 k against ₹2.21 L; best 20 of 2024-26 on 2020-23: 20 of 20, ₹1.57 L against ₹1.65 L.
+* Tried in the second round, no steady help in 2020-22, 2023-24 and 2025-26 alike: option spikes, option against its day average, premium or time-value bands, day loss / profit limits, trades a day, taking profit on RSI, leaving when NIFTY
+  crosses the SMA, letting losers go late, stepped trails, both positions together, a weekday, 600 / 1,500-minute average side, half of the day's range, VIX against its 10-day average, PE and CE with separate settings.
+  Strike and expiry (2023-26, 91-99 % of the days saved): ATM falls less but earns less, 200 in the money earns more only in 2025-26 with a larger DD, always this / next week no better in both halves. Kept: 100 in the money, the video's expiry days.
+* **Index box: NIFTY · SENSEX · Both (2026-12-26, third round)**: `symbol` (default NIFTY). Distances stay in NIFTY points; `INDEX` turns them into SENSEX's (strike distance × 3 on 100-point strikes, max loss × 3.3), lot 20, from 27 May
+  2024, same rule for the expiry by sessions left. `BOTH` = two books of one position each on one account, capital counted twice, trades in day order. A SENSEX contract carries its index as a 4th field, which `Reader` sends to BFO.
+  **A test the filters were not chosen on**: 2024-05-27 → 2026-12-23, 1 lot each, no slippage: SENSEX with the page's settings 455 trades, 44.8 %, ₹2.04 L, PF 1.54, DD ₹23.5 k (video's settings ₹1.38 L, 1.17, ₹36.3 k; NIFTY same days ₹1.77 L, 1.45,
+  ₹18.7 k); Both ₹3.81 L, PF 1.49, DD ₹35.1 k, ₹2.95 L at 0.25 % slippage. The VIX filter helped there too (off: ₹1.78 L, PF 1.37); Min Day Range did not (off: ₹2.38 L). **Best of the search did worse there** (₹1.37 L, PF 1.28): fitted to NIFTY.
+  Find Best Params on SENSEX still has ~730 option sessions to ask ICICI for.
+* Third round, tried on NIFTY 2020-26 and not kept: waiting for a turn, for RSI to come back or for a close past the signal candle, limit sales 1-5 % higher, delays, 5 / 15 / 75-minute EMA side or slope, realised against implied volatility, weekly loss limits,
+  gap, yesterday's range, VIX level, VWAP / day open / previous close side, max ADX, fast-move skip, days to expiry, part exits, other SMA / RSI lengths. Two lots with two stops (10 / 20 %) looked better in every period until the extra order was charged.
+* **Action box: Sell · Buy · Sell + Buy (2026-12-26 evening, the user)**: `action` (default sell). Buy takes the same signal with the other option, 100 in the money (above the SMA a CE, below it a PE); exits are the same percentages the other way round, through
+  `mirrored` bars (prices negated) in the one `exit_of`, so selling is unchanged. `side` 'pe' / 'ce' = above / below the SMA whichever action. Both = a book each. Capital: the margin box for a sale, the dearest premium paid for a purchase (`_msc_capital`). Find Best
+  Params follows the box; Both gives selling and buying rows half the board each. **Buying is clearly weaker**, 2020-01-01 → 2026-12-23, page settings, 1 lot, sell / buy / both: NIFTY ₹3.86 L / ₹1.66 L / ₹5.51 L, PF 1.42 / 1.16 / 1.28, DD ₹18.9 k / ₹38.8 k / ₹52.9 k, Score
+  17.7 / 3.3 / 8.5; at 0.25 % slippage ₹3.06 L / ₹76 k / ₹3.82 L. SENSEX from May 2024 ₹2.00 L / ₹3 k / ₹2.03 L. The video's own settings lose ₹1.82 L bought. Judged on already-saved days only, everything looked worse: those are the choppy days (both options had been sold), not a fair sample.
+* **🧩 Combined, NIFTY + SENSEX Best Params (2026-12-26 night, the user)**: the header's button on this strategy → `static/js/backtest_msc_combined.js` (`MscCombined`), a popup of its own on `backtest_btst_combined.js`'s figures and pair search and the shared
+  `BtCombinedReport`. Opening it runs Find Best Params for both (kept in `BtCache` as `msccomb|v1|<body>` once 98 % of the days are read; raise v1 when the same body means something else; ↻ runs again), from 27 May 2024, on the form's other boxes; Action and Slippage % are
+  its own. Every row of both boards (60 by Score + 30 by net each, and ★ the page's) has a tick box; the ticked ones are one account. ⚡ Optimize: every NIFTY row × every SENSEX row, or one alone, best 5 by five picks; "both sides" only by default. USE fills the form (`MscForm`).
+  Route `books: true` → `sales` + each row's flat `book` (`ose.sweep`). First run, sell, 1 lot, no slippage: ★ both ₹3.84 L, DD ₹36.0 k, Score 9.5; best pair ₹7.13 L, DD ₹40.5 k, 18.8 (chosen on the same days). Tests: `tests/test_msc_combined.py`.
+* A SENSEX option request without `exchange='BFO'` answers "nothing", and that is saved for good as no prices.
 
 Tests: `tests/test_one_min_scalp_engine.py`.
+
+## ⚡ 1-Min Scalping live algo (/algo → Selling, 2026-12-26)
+
+The pair the user ticked in the 🧩 Combined popup (⭐ Best score #5: NIFTY #61 + SENSEX #55), live. **Sells weekly options with no hedge. Paper by default; the live order path has only met a
+made-up broker.** `service/one_min_scalp_set.py` holds the two rows. NIFTY: RSI 60 / 40 new cross, ADX > 15, stop 20 %, no target, cost at 15 % then 20 % trail, 0.05 % off the SMA, half the usual day range. SENSEX: the
+same RSI, target 60 %, cost at 20 %, 15 minutes after a loss. Both 09:30-14:45, flat **15:24** (the ticked rows said 15:28).
+
+* `algo/one_min_scalp/one_min_scalp_algo.py` = the rule over **Stock Option's order code**, which since that day works in either direction (`OPENS` / `CLOSES` / `PRODUCT` / `CLOSE_CUSHION`, `_sign`; `held` is negative
+  for a short): **a change to `_trade` / `_flatten` / `_reconcile` / `_book` there changes three algos**. Routes `/api/algo/one-min-scalp/{status,settings,history,start,stop,square-off}` (+6, api 676, inventory 766), jobs
+  `one_min_scalp_start|watchdog`, startup recovery. State `one_min_scalp_state.json` (ignored), trades `one_min_scalp_trades_history.json` (**to be tracked**).
+* Env: `SCP_MODE` `SCP_ENABLED` `SCP_LOTS` (paper); `BROKER_<i>_SCP_ACTIVE|LOTS`, zerodha only. Live = `SCP_MODE=live` AND such an account. Read at each entry.
+* **MIS, not NRML**: Simple Trader buys options as NRML at the same account, and the broker would net the two. Zerodha closes MIS options itself from about 15:25, hence 15:24. That is the only thing that closes a short
+  when this app is down: **nothing rests at the broker**.
+* A signal is read once at each minute's close; one read more than 50 s late is missed. A too-wide quote is asked again until then. The stop is watched each second or two and again on each closed minute (`level_now` = the
+  backtest's `exit_of`, a test). A buy-back is a LIMIT 1 % over the offer and retries until flat, with no price limit; it never buys more than the broker's net.
+* 📅 Events blocks it (group `scp`). In 🧪 Backtest and Combined; not in 💰 Capital (margin), ⚖ Compare, the evening check or 🧾 Brokers (the tab has its own accounts).
+* **/backtest group ⚡ 1-Min Scalping** (after 🌙, same day, the user): the two rows (`window.MSC_LIVE`, options `data-msc-row`, `MscLiveRow` fills the form). **The strategy's only place since 27 Dec, when the user had its
+  ⛏️ Mine entry removed**, and what /backtest opens on (set in backtest.js); engine, routes, form and Find Best Params stay. 🧩 Combined there = the live tab's 🧪 Backtest popup (`algoBacktestOpen('scp')`, from 27 May 2024): 1,632 trades, ₹6,63,206, DD ₹46.2 k. The Best Params popup (`MscCombined`) opens from **🧩 NIFTY + SENSEX** beside Recalculate on the board.
+* **Replayed on saved prices** (`tests/one_min_scalp_replay.py`, 44 days): 62 of 63 trades had the backtest's entry, option and reason. Points were lower: stops fill past their level. The other trade was an option without a price yet.
+* 1 lot each, 27 May 2024 → Dec 2026, out at 15:24, after brokerage: NIFTY 731 trades ₹2.99 L, DD ₹28.9 k; SENSEX 901, ₹3.64 L, DD ₹40.7 k. **No slippage in it**: with 0.5 % lost on each side the pair made ≈ ₹4.5 L instead of ₹7.1 L (at
+  15:28). Chosen on those same days.
+
+Tests: `tests/test_one_min_scalp_algo.py`.
 
 ## 🌙 Overnight Momentum live algo (/algo → Option, 2026-12-24)
 
