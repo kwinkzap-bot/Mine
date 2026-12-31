@@ -70,11 +70,15 @@ def boards(strategy: str, symbol: str, data: Dict[str, Any], minutes, calendar, 
         return sto.attach_option_legs(symbol, trades, premium, mpb, calendar=calendar, index_minutes=minutes, each_stop=stops)
 
     def here(tf):
-        one = sto.optimise_timeframes(strategy, bars_for, data, from_date=start, top=80, only=(tf,),
+        def early(t):
+            return sto.early_bars(bars_for(t), data)
+        one = sto.optimise_timeframes(strategy, early, data, from_date=start, top=80, only=(tf,),
                                       progress=lambda d, t, **_k: said(tf, 'search', d, t))
         if price:
-            sto.verify_timeframes(strategy, one, bars_for, data, symbol, calendar, start, minutes=minutes, on_future=on_future,
+            sto.verify_timeframes(strategy, one, early, data, symbol, calendar, start, minutes=minutes, on_future=on_future,
                                   progress=lambda d, t, **_k: said(tf, 'pricing', d, t))
+            if data.get('later_from'):
+                sto.add_later(strategy, one[tf], bars_for(tf), data, symbol, tf, calendar, minutes)
         return one[tf]
 
     with tempfile.TemporaryDirectory() as folder:

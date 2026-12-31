@@ -47,7 +47,51 @@
     }
     const presetOf = (x) => x.r.book.map(e => ({ entry_time: e[0], exit_time: e[1], option_type: SIDE[e[2]] || e[2], strike: e[3], entry_premium: e[4],
         exit_premium: e[5], lots: e[6], exit_reason: e[7], gross_pnl_rupees: e[8], pnl_rupees: e[9], pnl: e[9] }));
-    window.SimpleCombinedRows = { rowsOf, presetOf };       // the test reads them
+
+    // ── 🔭 Check on unseen years (2026-12-31, the user: "Add the check") ──
+    // Find Best Params again with the last years kept from it (`later_from`), then ⚡ Optimize's own picks among those rows, then what
+    // those very sets made in the years kept aside. Its rows are other rows than the list's: the list was chosen on every year.
+    /** One account of trades [entry, ₹, exit, premium ₹], at most `limit` open at once (0 = any). */
+    function walk(trades, limit) {
+        let open = [], net = 0, hi = 0, dd = 0, peak = 0, n = 0, wins = 0, worst = 0;
+        [...trades].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).forEach(t => {
+            open = open.filter(o => o[2] > t[0]);
+            if (limit && open.length >= limit) return;
+            open.push(t);
+            peak = Math.max(peak, open.reduce((s, o) => s + o[3], 0));
+            net += t[1]; n++; if (t[1] > 0) wins++;
+            hi = Math.max(hi, net); dd = Math.max(dd, hi - net); worst = Math.min(worst, t[1]);
+        });
+        return { n, net, win: n ? 100 * wins / n : 0, dd, worst, cap: peak + dd };
+    }
+    /** answers = {index: its Find Best Params answer with `later` books}. want = the 🎯 boxes; its net is for `yrsAll` years. */
+    async function unseen(answers, { from, cut, to, slip, want, onProgress }) {
+        const before = new Date(Date.parse(cut) - 864e5).toISOString().slice(0, 10), day = 864e5 * 365.25, years = (a, b) => (Date.parse(b) - Date.parse(a) + 864e5) / day;
+        const yE = years(from, before), yL = years(cut, to), from3 = new Date(Date.parse(cut) - 3 * day).toISOString().slice(0, 10), last = [from3 > from ? from3 : from, before];
+        const rows = Object.keys(answers).flatMap(s => rowsOf(s, answers[s], slip)).sort((a, b) => a.id.localeCompare(b.id));
+        rows.forEach(x => { const t = (b) => b.map(e => [e[0], e[9] - slip, e[1], e[4] * e[6] * x.lot]); x.early = t(x.r.book); x.late = t(x.r.later || []); x.lateNet = x.late.reduce((s, t) => s + t[1], 0); });
+        const cand = rows.filter(x => x.net > 0), out = { rows: rows.length, yE, yL, cut, picks: [], boards: [], left: rows.reduce((s, x) => s + (x.r.later_unpriced || 0), 0) };
+        Object.keys(answers).filter(k => rows.some(x => x.symbol === k)).forEach(symbol => {
+            const r = rows.filter(x => x.symbol === symbol), mid = r.map(x => x.lateNet).sort((a, b) => a - b)[r.length >> 1];
+            out.boards.push({ symbol, n: r.length, good: r.filter(x => x.lateNet > 0).length, mid: mid / yL });
+        });
+        if (!cand.length) return out;
+        const need = window.BtCapitalNeeder(cand.map(x => x.r.book.map(e => ({ entry: e[0], exit: e[1], prem: e[4], lots: e[6], lotSize: x.lot, nb: e[9] - slip }))));
+        const res = await window.BtCombSearch(cand.map(x => ({ group: x.board, trades: x.early.map(t => [t[0], t[1]]) })), { minWin: 0, onProgress: (k, of) => onProgress(k / of / 2) });
+        const front = res.front.map(c => ({ ...c, worst: Math.min(...c.idx.flatMap(i => cand[i].early.map(t => t[1]))) })), caps = new Map(), capOf = (c) => { if (!caps.has(c)) caps.set(c, need(c.idx)); return caps.get(c); };
+        const score = (c) => c.net / Math.max(c.dd, 1) * c.wins / c.n;
+        const aim = await window.BtTargets(cand.map(x => ({ trades: x.early })), { cap: want.cap, net: want.net * yE / (yE + yL), ret: want.ret, last, onProgress: (x) => onProgress(0.5 + x / 2) });
+        const add = (name, how, sets) => {
+            const all = sets.map(c => ({ ids: c.idx.map(i => cand[i].id), maxOpen: c.maxOpen || 0, early: walk(c.idx.flatMap(i => cand[i].early), c.maxOpen), late: walk(c.idx.flatMap(i => cand[i].late), c.maxOpen) }));
+            if (all.length) out.picks.push({ name, how, ...all[0], sets: all.length, good: all.filter(a => a.late.net > 0).length });
+        };
+        add('🎯 Your targets', aim.met ? 'reached on the early years' : 'closest on the early years', aim.rows);
+        add('🏅 Best on all six', '', window.BtSixPoints(front, capOf).rows);
+        add('⭐ Best score', '', [...front].sort((a, b) => score(b) - score(a)).slice(0, 5));
+        add('🟰 Best row of each board', 'no search over sets', [{ idx: cand.map((x, i) => i).filter(i => cand[i].n === 1) }].filter(c => c.idx.length));
+        return out;
+    }
+    window.SimpleCombinedRows = { rowsOf, presetOf, walk, unseen };       // the test reads them
 
     const settings = (x) => x.swept.filter(k => k !== 'timeframe' && k !== 'gates' && x.r[k] !== undefined && !(k.startsWith('prem_') && !+x.r.prem_be_pct)).map(k => `${NAME[k] || k} ${x.r[k]}`).join(' · ');
     const NAME = { st_period: 'SuperTrend', st_mult: '×', rsi_level: 'RSI', bb_period: 'BB', bb_mult: '×', wr_level: '%R', cci_level: 'CCI', cpr_narrow: 'CPR <',
@@ -66,15 +110,15 @@
         if (p.stage === 'pricing') return `${tf || ''} pricing row ${n}`;
         return p.total ? `${tf ? tf + ' ' : ''}${n} settings tried` : 'reading candles';
     }
-    async function sweep(s, my) {
-        let d = await (await fetch('/api/backtest/st-bb-rsi/optimise', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyOf(s)) })).json();
+    async function sweep(body, alive, said) {
+        let d = await (await fetch('/api/backtest/st-bb-rsi/optimise', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
         if (!d.success || !d.task_id) throw new Error(d.error || 'Find Best Params did not start');
         const id = d.task_id;
         do {
             await new Promise(r => setTimeout(r, 1500));
-            if (my !== run) return null;
+            if (!alive()) return null;
             d = await (await fetch('/api/backtest/st-bb-rsi/optimise/status/' + id)).json();
-            if (d.status === 'running') { busy.now[s] = progressText(d.progress || {}); paintBusy(); }
+            if (d.status === 'running') said(progressText(d.progress || {}));
         } while (d.status === 'running');
         if (d.success === false || !d.boards) throw new Error(d.error || 'Find Best Params failed');
         const slim = {};            // only what the popup reads: 15 rows a board, not the whole answer
@@ -85,7 +129,7 @@
     /** The three results for the dates on show: the kept ones, and a run for each that is missing (`force`: for all). */
     async function load(force) {
         const my = ++run, syms = F().symbols, before = force ? { ...boards } : {};
-        bad = []; busy = null;
+        bad = []; busy = null; chk = null;
         if (!force) { boards = {}; ats = {}; }
         const kept = await window.BtCache.getMany(syms.map(keyOf));
         if (my !== run) return;
@@ -96,7 +140,7 @@
         await Promise.all(todo.map(async (s) => {
             try {
                 if (bodyOf(s).start_date > dates.to) throw new Error(`option prices start on ${dmy(SINCE[s])}`);
-                const d = await sweep(s, my);
+                const d = await sweep(bodyOf(s), () => my === run, (t) => { busy.now[s] = t; paintBusy(); });
                 if (!d) return;
                 const err = Object.values(d.boards).map(b => b.option_error).find(Boolean);
                 if (err) throw new Error(`the options could not be priced (${err})`);
@@ -110,6 +154,57 @@
         }));
         if (my !== run) return;
         if (!bad.length) try { localStorage.setItem(DATES, JSON.stringify({ ...dates, slip })); } catch (e) { /* private window */ }
+    }
+
+    // The check: started by every ⚡ Optimize; its three searches are kept, so a second one takes only the search over sets.
+    let chk = null, aside = 2;
+    try { aside = +localStorage.getItem('bt_simple_combined_aside_v1') || 2; } catch (e) { /* private window */ }
+    async function check(force) {
+        if (busy || (chk && chk.now)) return;
+        const my = run, used = slip, cut = new Date(Date.parse(dates.to)); cut.setUTCFullYear(cut.getUTCFullYear() - aside); cut.setUTCDate(cut.getUTCDate() + 1);
+        const at = cut.toISOString().slice(0, 10), mine = chk = { now: {}, notes: [], aside };
+        const alive = () => my === run && chk === mine, answers = {}, body = (s) => ({ ...bodyOf(s), later_from: at }), key = (s) => 'simplecheck|v1|' + JSON.stringify(body(s));
+        paintCheck();
+        try {
+            const syms = F().symbols.filter(s => { const ok = bodyOf(s).start_date < at; if (!ok) mine.notes.push(`${s} is not in it: its option prices start on ${dmy(bodyOf(s).start_date)}, inside the years kept aside.`); return ok; });
+            syms.forEach(s => { const m = Math.round((Date.parse(at) - Date.parse(bodyOf(s).start_date)) / 2.63e9); if (m < 12) mine.notes.push(`${s}'s rows were chosen on ${m} months only: its option prices start on ${dmy(bodyOf(s).start_date)}.`); });
+            const kept = await window.BtCache.getMany(syms.map(key));
+            await Promise.all(syms.map(async (s, i) => {
+                if (kept[i] && !force) { answers[s] = kept[i].v; return; }
+                mine.now[s] = 'starting'; paintCheck();
+                const d = await sweep(body(s), alive, (t) => { mine.now[s] = t; paintCheck(); });
+                if (!d) return;
+                delete mine.now[s];
+                const err = Object.values(d.boards).map(b => b.option_error).find(Boolean);
+                if (err) throw new Error(`${s}: the options could not be priced (${err})`);
+                if (!Object.values(d.boards).some(b => b.results.some(r => r.later))) throw new Error('the app needs a restart before it can do this check');
+                answers[s] = d; await window.BtCache.put(key(s), d);
+            }));
+            if (!alive()) return;
+            mine.now = { Sets: 'searching' }; paintCheck();
+            mine.res = await unseen(Object.fromEntries(syms.map(s => [s, answers[s]])), { from: dates.from, cut: at, to: dates.to, slip: used, want: targets, onProgress: (x) => { if (alive()) { mine.now.Sets = `${Math.round(100 * x)} %`; paintCheck(); } } });
+        } catch (e) { mine.error = e.message || String(e); }
+        mine.now = null;
+        if (alive()) paintCheck();
+    }
+    function paintCheck() {
+        const box = popup && $('Check');
+        if (!box) return;
+        const yr = (n) => n.toFixed(1).replace(/\.0$/, '') + (n < 1.05 && n > 0.95 ? ' year' : ' years'), c = chk, r = c && c.res;
+        const cells = (f, y) => `<td class="r">${f.n}</td><td class="r">${f.win.toFixed(1)}</td><td class="r ${f.net >= 0 ? 'bc-pos' : 'bc-neg'}">${inr(f.net / y)}</td><td class="r bc-neg">${inr(f.dd)}</td><td class="r">${inr(f.cap)}</td><td class="r ${f.net >= 0 ? 'bc-pos' : 'bc-neg'}">${f.cap ? (f.net / y / f.cap).toFixed(2) : '–'}×</td>`;
+        const head = '<th class="r">Trades</th><th class="r">Win %</th><th class="r">Net ₹ a year</th><th class="r">Max DD ₹</th><th class="r">Capital ₹</th><th class="r">Return a year</th>';
+        box.innerHTML = `<div class="bc-picks" style="margin:6px 0"><b style="font-size:13px">🔭 Check on unseen years</b>
+            <label style="font-size:12px">Years kept aside <select data-aside>${[1, 2, 3].map(n => `<option${n === aside ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+            <button type="button" class="bc-pick" data-check${busy || !list.length || (c && c.now) ? ' disabled' : ''}>${r ? 'Check again' : 'Check'}</button></div>`
+            + (c && c.now ? `<div class="bc-load"><i class="bc-spin"></i><div class="bc-load-t"><b>Choosing settings without the last ${yr(c.aside)}</b><span>${esc(Object.entries(c.now).map(x => x.join(' ')).join(' · '))}</span></div></div>` : '')
+            + (c && c.error ? `<div class="acap-note bc-neg">The check stopped: ${esc(c.error)}</div>` : '')
+            + (r ? `<div class="bc-scroll"><table class="bc-tbl"><thead><tr><th>Set (#1 of each pick)</th><th>Years</th>${head}<th class="r" title="How many of the pick's best 5 sets made money in the unseen years">Best 5 up</th></tr></thead>
+            <tbody>${r.picks.map(p => `<tr><td rowspan="2" title="${esc(p.ids.join('\n'))}"><b>${p.name}</b><br><span class="acap-dim">${p.ids.length} rows${p.maxOpen ? ` · max ${p.maxOpen} open` : ''}${p.how ? ' · ' + p.how : ''}</span></td><td class="acap-dim">Chosen on · ${yr(r.yE)}</td>${cells(p.early, r.yE)}<td></td></tr>
+                <tr style="font-weight:600"><td>Unseen · ${yr(r.yL)}</td>${cells(p.late, r.yL)}<td class="r">${p.sets > 1 ? `${p.good} of ${p.sets}` : '–'}</td></tr>`).join('')
+                || '<tr><td colspan="9">No row made a profit on the early years.</td></tr>'}</tbody></table></div>
+            <div class="acap-note" style="margin:6px 0 10px">Single rows that made money in the unseen years: ${r.boards.map(b => `<b>${b.symbol}</b> ${b.good} of ${b.n} (middle row ${inr(b.mid)} a year)`).join(' · ')}.<br>
+            Rows and sets here were chosen without the years from ${dmy(r.cut)} on, so the Unseen lines are closer to what to expect than the tables above. It can still flatter a little: the strategy's rules were written with all years in view.${r.left ? ` ${r.left} trades in the unseen years have no option price and are left out.` : ''}</div>` : '')
+            + (c && c.notes.length ? `<div class="acap-note">${c.notes.map(esc).join('<br>')}</div>` : '');
     }
 
     // ── The popup ──
@@ -128,7 +223,7 @@
         popup = window.BtGroupCombined({
             prefix: P, defs, selected: list.filter(x => !off.has(x.id)).map(x => x.id), title: '🧩 Combined — Simple Trader', basis, from: dates.from, to: dates.to,
             subtitle: 'The best 15 Find Best Params rows of each index and timeframe, merged into one account.',
-            lazy: true, cache: true, deploy: false, hide: ['Run', 'Recalc', 'Rbi'], optGroupOf: (d) => onePer ? d.board : null, optScore: true, optSix: true, capSlip: true, targets, onTargets: (t) => { try { localStorage.setItem(TARGETS, JSON.stringify(t)); } catch (e) { /* private window */ } }, rulesKey: 'bt_simple_combined_rules_v1',
+            lazy: true, cache: true, deploy: false, hide: ['Run', 'Recalc', 'Rbi'], optGroupOf: (d) => onePer ? d.board : null, optScore: true, optSix: true, capSlip: true, onOptimize: () => check(false), targets, onTargets: (t) => { try { localStorage.setItem(TARGETS, JSON.stringify(t)); } catch (e) { /* private window */ } }, rulesKey: 'bt_simple_combined_rules_v1',
             empty: () => busy ? 'Results appear here as each index finishes.' : list.length ? 'No strategy is ticked. Tick one in the list above.' : 'No results yet. Press Run again.',
             csvName: 'combined_simple_trader.csv', top: draw,
         });
@@ -139,6 +234,11 @@
         again.onclick = () => { slip = window.BtSlip(); load(true); };
         $('CapBtn').after(again);
         if (capOpen) $('CapBtn').click();
+        const box = document.createElement('div');
+        box.id = P + 'Check';
+        box.onclick = (e) => { if (e.target.closest('[data-check]')) check(!!(chk && chk.res)); };
+        box.onchange = (e) => { if ('aside' in e.target.dataset) { aside = +e.target.value; try { localStorage.setItem('bt_simple_combined_aside_v1', aside); } catch (x) { /* private window */ } chk = null; check(false); } };
+        $('Opt').after(box);
         let timer = 0;
         ['From', 'To'].forEach(k => $(k).addEventListener('change', () => { clearTimeout(timer); timer = setTimeout(() => {
             const from = $('From').value, to = $('To').value;
@@ -152,6 +252,7 @@
     function paintBusy() {
         if (!popup || !$('Busy')) return;
         $('Again').disabled = $('Best').disabled = !!busy;
+        paintCheck();
         if (!busy && !list.length) $('Best').disabled = true;
         $('Busy').innerHTML = !busy ? '' : `<div class="bc-load"><i class="bc-spin"></i><div class="bc-load-t"><b>Finding the best settings · ${busy.done} of ${busy.of} finished</b><span>${esc(Object.entries(busy.now).map(x => x.join(' ')).join(' · '))}</span></div>
             <div class="bc-load-bar"><i style="width:${busy.done / busy.of * 100}%"></i></div></div>`;

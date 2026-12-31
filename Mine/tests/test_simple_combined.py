@@ -1,5 +1,6 @@
 """🧩 Combined — Simple Trader (static/js/backtest_simple_combined.js): the page's own code under node."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -85,3 +86,29 @@ const walk = (c) => {
     out = subprocess.run(['node', '-e', code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == dict(met=[True, False, False], none=0, n=5, same=True, fits=True, figures=True, order=True, limited=True, ret=[True, True, False, 5])
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='node is not installed')
+def test_the_unseen_years_never_reach_the_choice():
+    """🔭 The sets are the same whatever their later trades made; the right side is those trades, walked as one account."""
+    src = (JS / 'backtest_combined.js').read_text(encoding='utf-8')
+    parts = [re.search(r'^window\.' + n + r' = .*?^};$', src, re.S | re.M).group(0) for n in ('BtCombCore', 'BtCombPool', 'BtCombSearch', 'BtCapitalNeeder', 'BtTargets', 'BtYearReturn', 'BtSixPoints')]
+    code = 'global.window = { INDEX_LOTS: {} }; const performance = require("perf_hooks").performance;\n' + '\n'.join(parts) + (JS / 'backtest_simple_combined.js').read_text(encoding='utf-8') + r'''
+let sd = 9; const rnd = () => { sd = (Math.imul(sd, 1103515245) + 12345) >>> 0; return sd / 4294967296; };
+const book = (y0, days, lean) => Array.from({ length: 60 }, () => { const d = new Date(Date.UTC(y0, 0, 1) + Math.floor(rnd() * days) * 864e5).toISOString().slice(0, 10), v = Math.round((rnd() - lean) * 4000);
+    return [d + ' 10:' + (10 + Math.floor(rnd() * 40)), d + ' 11:30', 'long', 25000, 250, 251, 1, 'x', v + 103, v]; });
+const answers = (sign) => { sd = 9; return Object.fromEntries(['NIFTY', 'BANKNIFTY'].map(s => [s, { boards: Object.fromEntries(['3minute', '5minute'].map(tf => [tf, { swept: [], results: Array.from({ length: 4 }, () => {
+    const early = book(2020, 1800, 0.35), later = book(2025, 700, 0.35).map(e => [...e.slice(0, 9), sign * e[9]]); return { total_trades: 60, book: early, later, later_unpriced: 1 }; }) }])) }])); };
+(async () => {
+    const ask = { from: '2020-01-01', cut: '2025-01-01', to: '2026-12-31', slip: 300, want: { cap: 100000, net: 100000, ret: 0 }, onProgress: () => {} }, U = window.SimpleCombinedRows;
+    const a = await U.unseen(answers(1), ask), b = await U.unseen(answers(-1), ask), A = answers(1);
+    const late = (p) => U.walk(p.ids.flatMap(id => { const [s, tf, n] = id.split('_'), lot = { NIFTY: 65, BANKNIFTY: 30 }[s]; return A[s].boards[tf].results[n - 1].later.map(e => [e[0], e[9] - 300, e[1], 250 * lot]); }), p.maxOpen);
+    const strip = (r) => r.picks.map(p => [p.name, p.ids, p.maxOpen, p.early]);
+    console.log(JSON.stringify({ same: JSON.stringify(strip(a)) === JSON.stringify(strip(b)), differs: a.picks[0].late.net !== b.picks[0].late.net, names: a.picks.length,
+        late: a.picks.every(p => JSON.stringify(late(p)) === JSON.stringify(p.late)), left: a.left, years: [a.yE.toFixed(1), a.yL.toFixed(1)], boards: a.boards.map(x => [x.symbol, x.n]),
+        none: (await U.unseen({}, ask)).picks.length }));
+    process.exit(0);
+})();'''
+    out = subprocess.run(['node', '-e', code], capture_output=True, text=True, timeout=100)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == dict(same=True, differs=True, names=4, late=True, left=16, years=['5.0', '2.0'], boards=[['NIFTY', 8], ['BANKNIFTY', 8]], none=0)

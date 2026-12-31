@@ -8,6 +8,8 @@ import pytest
 from trading_app.Backtest import simple_trader_optimise as sto, st_bb_rsi_engine as sb
 from trading_app.Backtest.simple_trader_full_engine import SimpleTraderFullEngine
 from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
+from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
+from trading_app.Backtest.st_touch_break_optimise import book_entry
 from trading_app.Backtest.st_rsi_pp_bb_engine import StRsiPpBbEngine
 from trading_app.service import cpr_option_service as cos, simple_trader_search as sts
 
@@ -103,13 +105,13 @@ PAGE = dict(full=True, interval='3minute', symbol='NIFTY', lots=1, lot_value=65,
 
 def fake_prices(symbol, trades, premium, mpb, prog=None, each_stop=None, **kw):
     fake_prices.asked += len(trades)
-    out = [[None if hash(t['entry_time'][8:10]) % 9 == 0 else dict(t, index_pnl=t['pnl'], pnl=round(t['pnl'] / 2 - i, 2), entry_premium=250.0, exit_premium=250.0,
-                                                                  strike=25000, option_type='CE', expiry='2031-01-30') for t in trades] for i in range(len(each_stop))]
+    out = [[None if hash(t['entry_time'][8:10]) % 9 == 0 else dict(t, index_pnl=t['pnl'], pnl=round(t['pnl'] / 2 - stop[0] / 5 - stop[3], 2), entry_premium=250.0, exit_premium=250.0,
+                                                                  strike=25000, option_type='CE', expiry='2031-01-30') for t in trades] for stop in each_stop]
     return out, {'lot': 65, 'not_cached': []}
 
 
-@pytest.mark.parametrize('priced', (True, False))
-def test_a_search_in_its_own_process_is_the_one_done_here(monkeypatch, priced):
+@pytest.mark.parametrize('priced, later', ((True, None), (False, None), (True, '2031-03-03')))
+def test_a_search_in_its_own_process_is_the_one_done_here(monkeypatch, priced, later):
     monkeypatch.setattr(sto, 'FULL_GRID', [('st_period', (7,)), ('st_mult', (2.0,)), ('bb_period', (20,)), ('bb_mult', (1.0, 2.0)), ('rsi_level', (55,)), ('wr_level', (-40,)), ('cci_level', (0,))])
     monkeypatch.setattr(sto, 'attach_option_legs', fake_prices)
     monkeypatch.setattr(sts, 'logger', type('L', (), {'warning': staticmethod(lambda *a: pytest.fail(str(a)))}))
@@ -123,13 +125,29 @@ def test_a_search_in_its_own_process_is_the_one_done_here(monkeypatch, priced):
             f.write(small.replace('import sys; sys.argv = sys.argv[1:]\n', ''))
         monkeypatch.setattr(sts, 'SCRIPT', path)
         frames = {'3minute': BARS, '5minute': candles(60, 5)}
-        days, data, said = sorted(set(MINUTES.index.date)), dict(PAGE, price_options=priced), []
+        days, data, said = sorted(set(MINUTES.index.date)), dict(PAGE, price_options=priced, **({'later_from': later} if later else {})), []
         fake_prices.asked = 0
         apart = sts.boards('st_all_indicators', 'NIFTY', data, MINUTES, days, '2031-01-01', frames.get, False, lambda d, t, **k: said.append((d, t, k)))
         asked = fake_prices.asked
-    here = sto.optimise_timeframes('st_all_indicators', frames.get, data, from_date='2031-01-01')
+    seen = {tf: df[df['date'] < later].reset_index(drop=True) if later else df for tf, df in frames.items()}
+    here = sto.optimise_timeframes('st_all_indicators', seen.get, data, from_date='2031-01-01')
     if priced:
-        sto.verify_timeframes('st_all_indicators', here, frames.get, data, 'NIFTY', days, '2031-01-01', minutes=MINUTES)
+        sto.verify_timeframes('st_all_indicators', here, seen.get, data, 'NIFTY', days, '2031-01-01', minutes=MINUTES)
+    if later:
+        made = 0
+        for tf, board in here.items():
+            assert board['results'] and max(e[0] for r in board['results'] for e in r['book']) < later
+            for r in board['results']:          # its later trades are its BACKTEST on every candle, from that day on
+                row = {k: v for k, v in r.items() if k in board['swept'] or k.startswith('use_')}
+                eng = sto._all_ind(frames[tf], dict(data, interval=tf, positional=False, _minutes=MINUTES, **row))
+                stops = (tuple(r[k] for k in sto._STOP_KEYS),)
+                priced_, info = price_with_reentries(eng, [t for t in eng.simulate() if t['entry_time'][:10] >= later],
+                                                     lambda b, prog: (lambda got: ([dict(t) for t in got[0][0] if t], dict(got[1], unpriced=sum(t is None for t in got[0][0]))))(
+                                                         fake_prices('NIFTY', b, 250.0, int(tf[0]), each_stop=stops)))
+                sto.rupee_card(priced_, data, 65)
+                r['later'], r['later_unpriced'] = [book_entry(t) for t in priced_], info['unpriced']
+                made += len(priced_)
+        assert made
     assert list(apart) == list(here) == ['3minute', '5minute']
     assert apart == here and here['3minute']['results']
     assert bool(asked) == priced                    # none of these prices is saved, so the process had to ask for them

@@ -866,6 +866,38 @@ def verify_timeframes(strategy: str, boards: Dict[str, Dict[str, Any]],
             board.update(option_error=str(e), results=board['results'][:25])
 
 
+def early_bars(df: Optional[pd.DataFrame], data: Dict[str, Any]) -> Optional[pd.DataFrame]:
+    """`later_from` (a `full` search only): the search and the pricing that ranks its rows see no candle from that day on."""
+    cut = data.get('later_from')
+    return df if not cut or df is None else df[df['date'] < pd.Timestamp(cut)].reset_index(drop=True)
+
+
+def add_later(strategy: str, board: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any], symbol: str, tf: str,
+              calendar, minutes: Optional[pd.DataFrame] = None) -> None:
+    """Give each row of a board chosen on `early_bars` its trades from `later_from` on, years nothing in the search had
+    seen: `later` (BOOK_FIELDS, as `book`) and `later_unpriced`. On those days a row is what BACKTEST shows for its settings."""
+    from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries
+    from trading_app.Backtest.st_touch_break_optimise import book_entry
+    data = dict(data, interval=tf, positional=False, _minutes=minutes)
+    cut, rows = data['later_from'], board.get('results') or []
+    if board.get('option_error') or not rows:
+        return
+    eng = SPECS[strategy][0](df, data)
+    every = tuple(dict.fromkeys(tuple(r[k] for k in _STOP_KEYS) for r in rows))
+    seen: Dict[tuple, Any] = {}
+
+    def all_exits(batch, prog):
+        return attach_option_legs(symbol, batch, float(data.get('premium') or 250), int(tf[0]), prog, calendar=calendar,
+                                  index_minutes=minutes, each_stop=every)
+    for r in rows:
+        _apply_row(eng, board['swept'], r, data)
+        trades = [t for t in eng.simulate() if t['entry_time'][:10] >= cut]
+        priced, info = price_with_reentries(eng, trades, _shared_legs(all_exits, seen, tuple(r[k] for k in _STOP_KEYS), every))
+        rupee_card(priced, data, info.get('lot'))           # writes each trade's rupees
+        r['later'] = [book_entry(t) for t in priced if t.get('pnl_rupees') is not None]
+        r['later_unpriced'] = info.get('unpriced', 0)
+
+
 def stamp_full(board: Dict[str, Any], data: Dict[str, Any]) -> None:
     """Write a `full` run's fixed settings on every row of a board, so USE and a saved row bring them back."""
     fixed = full_settings(data)

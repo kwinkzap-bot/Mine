@@ -5602,6 +5602,15 @@ def _run_simple_trader_optimise(strategy, data):
             return jsonify({'success': False, 'error': 'Simple Trader runs on NIFTY, BANKNIFTY or SENSEX.'}), 400
         if bool(data.get('price_options', True)):       # SENSEX: search only the days its options can be priced on
             start_date_str = _cos.option_priced_from(symbol, start_date_str)
+        # later_from (🧩 Combined's check on unseen years): rows are chosen before that day and also carry their trades after it.
+        if data.get('later_from'):
+            try:
+                cut = datetime.strptime(str(data['later_from']), '%Y-%m-%d').strftime('%Y-%m-%d')
+            except ValueError:
+                return jsonify({'success': False, 'error': 'later_from must be a date (YYYY-MM-DD).'}), 400
+            if not (start_date_str < cut <= end_date_str) or not bool(data.get('price_options', True)):
+                return jsonify({'success': False, 'error': f'{symbol} has no option prices before {cut} to choose settings on.'}), 400
+            data = dict(data, later_from=cut)
     if strategy == 'st_all_indicators' and (interval in ('60minute', 'day') or data.get('positional')):
         return jsonify({'success': False, 'error': 'ALL Indicators is intraday only (1 Minute … 15 Minute): '
                                                    'the 1 Hour / 1 Day positional runs were removed.'}), 400

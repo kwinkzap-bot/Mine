@@ -82,10 +82,13 @@ def main(asked, tf, answer):
     def say(done, total, stage='search', **_kw):
         print(stage, done, total, file=TALK, flush=True)
     bars, minutes = ask['bars'][tf], ask['minutes']
-    boards = sto.optimise_timeframes(ask['strategy'], lambda _tf: bars, ask['data'], from_date=ask['start'], top=80, progress=say, only=(tf,))
+    early = sto.early_bars(bars, ask['data'])
+    boards = sto.optimise_timeframes(ask['strategy'], lambda _tf: early, ask['data'], from_date=ask['start'], top=80, progress=say, only=(tf,))
     if ask['price']:
-        sto.verify_timeframes(ask['strategy'], boards, lambda _tf: bars, ask['data'], ask['symbol'], ask['calendar'], ask['start'],
+        sto.verify_timeframes(ask['strategy'], boards, lambda _tf: early, ask['data'], ask['symbol'], ask['calendar'], ask['start'],
                               progress=say, minutes=minutes, on_future=ask['on_future'])
+        if ask['data'].get('later_from'):
+            sto.add_later(ask['strategy'], boards[tf], bars, ask['data'], ask['symbol'], tf, ask['calendar'], minutes)
     with open(answer, 'wb') as f:
         pickle.dump(boards[tf], f)
 

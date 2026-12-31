@@ -834,6 +834,7 @@ window.BtCache = window.BtCache || (function () {
         optSets = found; optTab = found.length - 1;
         optShow(optTab, true);
         if (cfg.optGroups) $(P + 'Opt').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (cfg.onOptimize) cfg.onOptimize();
     }
     async function searchSets(group, from, to, key) {
         const inG = new Set(group.ids), ran = DEFS.filter(d => inG.has(d.id) && state[d.id].status === 'done' && state[d.id].trades.length);

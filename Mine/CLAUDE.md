@@ -495,6 +495,11 @@ plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / 
   **In-sample**: NIFTY + BANKNIFTY sets chosen this way on 2020-23 (₹8.8 L, capital ₹73 k) made ₹2.8 L in 2024-26 with DD ₹97 k, needing ₹1.5 L. **/algo has no limit across strategies**, so a live set would need that built first.
 * **Last 3 yrs at least × (same night, the user: "Increase the Average return of the last 3 years to more than 2.0%", read as 2.0× = 200 % a year)**: third 🎯 box (`targets.ret`, default 2, 0 = none), on the grid's Return a year · last 3 yrs. #1 on the test boards: 7 rows, max 3 open, 1,456 trades, 44.6 %, ₹10.08 L, DD ₹38.8 k, worst −₹3.3 k,
   capital ₹91.8 k, 2.05×, months + 59 / 84. 2.5× was not found with the other two (closest 2.24×). **In-sample**: NIFTY + BANKNIFTY sets chosen this way on 2020-23 (2.8× there) made 0.4× a year in 2024-26 on ₹1.6 L capital; chosen on 2024-26 (1.83×), 1.77× in 2020-23.
+* **🔭 Check on unseen years (31 Dec night, the user: "Add the check")**: under ⚡ Optimize's grid, started by every Optimize (or its own button); Years kept aside 1 / 2 (default) / 3. Find Best Params runs again for each index with `later_from`
+  (`full` only): the search and its pricing get no candle from that day on (`sto.early_bars`), then `add_later` gives each chosen row its trades after it (`later`; equal to its BACKTEST there, checked on 9 real rows). The page (`SimpleCombinedRows.unseen`) makes
+  ⚡ Optimize's picks from those rows and walks the same sets over the kept-aside years. Kept in `BtCache` (`simplecheck|v1`); ~50 s the first time. The strategy's rules, grids and exits were still written with all years in view.
+  First run, chosen to 2024, read 2025-26 (SENSEX chosen on 7 months), ₹300 slippage: 🎯 1.89× a year → 0.47×, capital ₹85 k → ₹1.41 L, DD ₹20 k → ₹79 k; 🏅 1.43× → 0.51×; ⭐ 1.16× → 0. Rows that made money there: NIFTY 30 of 30, SENSEX 29, BANKNIFTY 20.
+  Without BANKNIFTY the 🎯 set read 0.63× (₹94 k a year against ₹66 k) and 🏅 0.75×; but NIFTY + BANKNIFTY chosen to 2023 and read 2024-26: 🎯 0.63×, 🏅 0.30×, ⭐ 0.56×; NIFTY alone 0.35 / 0.27 / 0.27×. **So leaving BANKNIFTY out is no steady help.**
 * Not in it: strategy 1's own RSI level for a PE (here always 100 − the CE's). 🔎 All Best Params does not run it.
 * Tests: `tests/test_simple_trader_full.py`.
 
