@@ -1,5 +1,5 @@
-"""Simple Trader 1-7 (and the Mine group, 8-15) — the Backtest page's Simple Trader group (the Quantman runs) as live
-index-options algos, one independent algo per strategy.
+"""Simple Trader (specs 168-175 since 2026-12-31; 1-7, which the notes below name, are retired) and the 🏆 / ⭐ / 📈 tabs:
+the Backtest page's strategies as live index-options algos, one thread per strategy.
 
 Each strategy is its own tab, thread, state and history files, Live/Paper toggle and flags:
 ``ST<n>_*`` settings and ``BROKER_N_ST<n>_ACTIVE`` / ``BROKER_N_ST<n>_LOTS`` per account (n = 1-7).
@@ -27,6 +27,7 @@ read at each entry), zerodha/fyers only, an account without ``BROKER_N_ST<n>_LOT
 the books are the broker's fills. Paper day 1 of every strategy is the proof of the path.
 """
 
+import json
 import os
 import threading
 import time as _time
@@ -94,6 +95,70 @@ def _minute_before(hhmm) -> Optional[str]:
         return (datetime.strptime(str(hhmm)[:5], '%H:%M') - timedelta(minutes=1)).strftime('%H:%M')
     except (TypeError, ValueError):
         return None
+
+
+# ── at most N trades open on a tab (sim.MAX_OPEN; ALGO_<KEY>_MAX_OPEN overrides) ───────────────────────────────────────
+# The eight Simple Trader rows were chosen as one book that never holds more than 3 trades. A signal that finds the places
+# taken buys nothing, but its strategy goes on as in the backtest: the trade is followed on paper (`skipped`), so the
+# strategy stays busy until it would have ended, counts it, and is done for the day if it would have won. It never reaches a
+# broker, a P&L figure, the trade history or an alert.
+_slot_lock = threading.Lock()
+
+
+def max_open(username, spec: sim.Spec) -> int:
+    dflt = sim.MAX_OPEN.get(sim.set_of(spec), 0)
+    return max(0, int(_num(username, f'ALGO_{sim.broker_key(spec)}_MAX_OPEN', dflt)))
+
+
+def _set_trades(username, spec: sim.Spec, day: str) -> List[Dict[str, Any]]:
+    """Today's trades of every strategy on the tab: the running threads' own, else what the state files say (just after a
+    restart a strategy may hold a trade before its thread has read it)."""
+    out: List[Dict[str, Any]] = []
+    for p in PROFILES.values():
+        if sim.set_of(p.spec) != sim.set_of(spec):
+            continue
+        inst = get_instance(username, p)
+        state = getattr(inst, 'state', None) if inst else None
+        if not state:
+            try:
+                with open(p.state_file()) as f:
+                    state = json.load(f)
+            except FileNotFoundError:
+                continue
+        d = (state or {}).get('day') or {}
+        if d.get('date') == day:
+            out += list(d.get('trades') or [])
+    return out
+
+
+def take_slot(username, spec: sim.Spec, t: Dict[str, Any], day: str) -> bool:
+    """Reserve one of the tab's places for `t` (kept through its retries; free again when the trade is no longer open)."""
+    n = max_open(username, spec)
+    if t.get('slot') or not n:
+        return True
+    with _slot_lock:
+        try:
+            # a sale the broker refused leaves its trade 'closed' with the leg still held: that is still money in the market
+            held = sum(1 for x in _set_trades(username, spec, day) if x is not t and x.get('slot') and (
+                x.get('status') == 'open' or any(l.get('open') for l in (x.get('legs') or {}).values())))
+        except (OSError, ValueError) as e:             # cannot be counted: a limit that is not known to hold is not passed
+            logger.error(f'[ST{spec.n}] open trades of the tab unreadable: {e}')
+            held = n
+        if held >= n:
+            return False
+        t['slot'] = True
+        return True
+
+
+def view(state: Dict[str, Any]) -> Dict[str, Any]:
+    """The day state as the pages may read it: a trade not taken because of the limit is a missed one, without its paper leg."""
+    day = (state or {}).get('day') or {}
+    if not any(t.get('skipped') for t in day.get('trades') or []):
+        return state
+    trades = [t if not t.get('skipped') else
+              dict({k: v for k, v in t.items() if k not in ('result', 'exit_time', 'index_exit', 'stop', 'stop_line')},
+                   status='missed', legs={}, option=None, error=t['skipped']) for t in day['trades']]
+    return dict(state, day=dict(day, trades=trades))
 
 
 def _label(spec: sim.Spec) -> str:
@@ -184,7 +249,9 @@ def settings(username, p: SimpleProfile) -> Dict[str, Any]:
                  # the touch candle on the trade's side of the session VWAP (ST<n>_VWAP_SIDE true/false)
                  vwap_side=_uvar(username, f'{p.pfx}_VWAP_SIDE', str(sp.fixed.get('vwap_side', False))).lower()
                  in ('1', 'true', 'yes'))
-    if sp.group == 'sai':                      # ALL Indicators: the row's candles, window and SuperTrend exit
+    if sim.MAX_OPEN.get(sim.set_of(sp)):
+        s['max_open'] = max_open(username, sp)
+    if sp.group in ('sai', 'stf'):             # ALL Indicators, Simple Trader: the row's candles, window and SuperTrend exit
         s.update(bar=sp.bar, entry_start=sp.entry_start, entry_end=sp.fixed.get('entry_end', '15:14'),
                  exit_cutoff=sp.fixed.get('exit_cutoff', '15:14'), stop_mode=sp.fixed.get('stop_mode', 'close'),
                  stop_touch=1 if sim.touch_stop(sp) else 0, tab=sp.tab)
@@ -250,14 +317,16 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         return False
 
     def _candles(self, raw, now):
-        if not self.spec.portfolio or self.spec.kind == 'hs':     # Hull Suite joins its own run-in: a new list each read
+        if not self.spec.portfolio or self.spec.kind == 'hs' or self.spec.group == 'stf':     # they join their own run-in: a new list each read
             return super()._candles(raw, now)
         return _SharedCandles.get(raw, self.spec.bar, now, lambda: super(SimpleTraderAlgo, self)._candles(raw, now))
 
     def _history_rows(self, adapter, today: date) -> List[Dict[str, Any]]:
         adapter = self._feed(adapter)
         if self.spec.kind == 'hs':
-            return self._hull_rows(adapter, today)
+            return self._long_rows(adapter, today, hsl.warmup_days(self._settings(), self.spec.bar))
+        if self.spec.group == 'stf':
+            return self._long_rows(adapter, today, sim.STF_WARMUP_DAYS)
         if self.spec.data != 'fut':
             return super()._history_rows(adapter, today)
         from datetime import timedelta
@@ -269,19 +338,18 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         return adapter.historical_data(sym, (today - timedelta(days=base._PRIOR_DAYS)).isoformat(),
                                        today.isoformat(), 'minute', use_cache=False) or []
 
-    def _hull_rows(self, adapter, today: date) -> List[Dict[str, Any]]:
-        """Hull Suite's slow HMA (300 on 15 minutes = ~13 sessions) needs more run-in than the 14 days the
-        others read: `hsl.warmup_days` of 1-minute bars. The days before today are fetched once a day and
-        kept; each candle read fetches today alone."""
+    def _long_rows(self, adapter, today: date, days: int) -> List[Dict[str, Any]]:
+        """Hull Suite's slow HMA (300 on 15 minutes = ~13 sessions) and Simple Trader's 10-session range need more
+        run-in than the 14 days the others read: `days` of 1-minute bars. The days before today are fetched once a
+        day and kept; each candle read fetches today alone."""
         from trading_app.service import multichart_service as mc
         sym = mc.resolve_symbol(self.p.symbol)
-        days = hsl.warmup_days(self._settings(), self.spec.bar)
         cached = getattr(self, '_hs_prior', None)
         if not cached or cached[0] != (today, days):
             prior = adapter.historical_data(sym, (today - timedelta(days=days)).isoformat(),
                                             (today - timedelta(days=1)).isoformat(), 'minute', use_cache=False) or []
             if not prior:
-                logger.warning(f'[{self.p.tag}] no prior 1-minute history — the Hull lines cannot be drawn yet')
+                logger.warning(f'[{self.p.tag}] no prior 1-minute history — the indicators cannot be drawn yet')
                 return []
             self._hs_prior = cached = ((today, days), prior)
         todays = adapter.historical_data(sym, today.isoformat(), today.isoformat(), 'minute', use_cache=False) or []
@@ -824,7 +892,17 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             logger.info(f'[{self.p.tag}] entry prices not read in one go ({e}) — one by one')
             return None
 
+    def _mode_for(self, t) -> str:
+        return 'paper' if t.get('skipped') else super()._mode_for(t)
+
+    def _alert(self, category, title, summary, t=None) -> None:
+        if not (t or {}).get('skipped'):
+            super()._alert(category, title, summary, t)
+
     def _enter(self, t, now, s) -> None:
+        if not t.get('skipped') and not take_slot(self.username, self.spec, t, self.state['day']['date']):
+            t['skipped'] = f"not taken: {max_open(self.username, self.spec)} trades of this tab are already open"
+            self._note(f"#{t['n']} {t['type']}: {t['skipped']}; followed on paper only, no order")
         self._picked_at = None
         self._entry_kite = self._entry_prices(t)
         try:
@@ -863,6 +941,9 @@ class SimpleTraderAlgo(StBbRsiAlgo):
             return None
 
     def _book_if_settled(self, t) -> bool:
+        if t.get('skipped'):                    # never bought: no history row, no P&L
+            t['booked'] = True
+            return False
         # A live leg whose broker SL-M filled leaves the trade 'open' with every leg flat: that is
         # the stop-loss, and the trade is over so the next candle's signal can re-enter.
         if t['status'] == 'open' and self._all_flat(t) and 'paper' not in (t.get('legs') or {}):

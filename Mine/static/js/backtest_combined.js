@@ -57,7 +57,8 @@ window.BtCombinedReport = function (o) {
     // Both use only what was known at each entry. 0 = off. On the Hull Suite boards (2020-26) a 4-loss pause cut a
     // 5-6 row book's max DD ~20 % for ~5 % of net; on 1-3 rows it did nothing. Max open trims DD and net alike.
     const RULES_KEY = o.rulesKey || 'bt_combined_rules_v1';
-    const rules = (() => { let r = {}; try { r = JSON.parse(localStorage.getItem(RULES_KEY) || '{}') || {}; } catch (e) { r = {}; }
+    const start = { maxOpen: o.maxOpen || 0 };        // a set that trades under a limit opens with it (until the box is changed)
+    const rules = (() => { let r = start; try { r = JSON.parse(localStorage.getItem(RULES_KEY) || 'null') || start; } catch (e) { r = start; }
                            return { pause: Math.max(0, parseInt(r.pause, 10) || 0), maxOpen: Math.max(0, parseInt(r.maxOpen, 10) || 0) }; })();
     function applyRules(all) {
         if (!rules.pause && !rules.maxOpen) return all;
@@ -550,7 +551,7 @@ window.BtCache = window.BtCache || (function () {
               cpr_narrow: num('swxCprNarrow', 0.2),
           }) },
     ];
-    // Simple Trader 1-7 run live as specs 1-7 (🚀 Deploy maps a ⚡ Optimize set's rows to /algo through `live`).
+    // Simple Trader 1-7 were live specs 1-7 until 2026-12-31; their copies on 🏆 / ⭐ are (🚀 Deploy maps a ⚡ Optimize set's rows to /algo through `live`).
     SIMPLE_DEFS.forEach((d, i) => { d.live = { spec: i + 1 }; });
     window.BtSimpleDefs = SIMPLE_DEFS;      // 🔎 All Best Params builds its Simple Trader sweeps on these payloads
     // One entry per 🧲 ST Touch Break row — the same list (and serial) as the strategy dropdown and /algo's sub-tabs.
@@ -1061,7 +1062,7 @@ window.BtCache = window.BtCache || (function () {
             $(P + 'MinRet').addEventListener('change', () => { try { localStorage.setItem(MINRET_KEY, String(minRetNow())); } catch (e) { /* private mode */ } });
         }
         report = window.BtCombinedReport({
-            box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName, rulesKey: cfg.rulesKey, onRules: cfg.targets && (() => { paintCap(); paintOpt(); }),
+            box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName, rulesKey: cfg.rulesKey, maxOpen: cfg.maxOpen, onRules: cfg.targets ? (() => { paintCap(); paintOpt(); }) : cfg.maxOpen ? paintCap : undefined,
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
             meta: () => `${selected.size} of ${DEFS.length} strategies`,
             empty: () => cfg.empty ? cfg.empty() : running ? 'Running the strategies — results appear as each one finishes…'
@@ -1133,7 +1134,7 @@ window.BtCache = window.BtCache || (function () {
     let opened = false, capOpen = !!cfg.capital, capMore = false, chipsOpen = false;      // cfg.capital: the 💰 panel is always there, with no button; cfg.picks: the chips are folded until asked for, so the figures come first
     function paintCap() {
         if (!capOpen || !modal) return;
-        const list = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length), taken = cfg.targets ? new Set(report.rows()) : null;
+        const list = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length), taken = cfg.targets || cfg.maxOpen ? new Set(report.rows()) : null;
         if (taken) list.sort((a, b) => a.id.localeCompare(b.id));       // book()'s order within one minute, so the drawdown is the report's
         if (cfg.capital) $(P + 'Cap').style.display = list.length ? '' : 'none';        // nothing to say until a row has run
         window.BtCombinedCapital($(P + 'Cap'), list
@@ -1445,6 +1446,11 @@ window.BtCache = window.BtCache || (function () {
         const live = { kind: r.spec_kind, symbol: t.symbol, tab: t.tab, own: false };      // 🚀 Deploy finds it on its own tab
         if (r.kind === 'stb') return { ...stbDef(t, 0), live };
         if (r.kind === 'sai') return { ...saiDef(t, 0), live };
+        if (r.kind === 'stf') {         // 🎓 Simple Trader: ALL Indicators' request plus its own boxes, both sides
+            const d = saiDef(t, 0), more = Object.fromEntries(['full', 'direction', 'exit_on', 'avg5', 'stop_after_win', 'max_prev_range', 'min_ema_atr',
+                'prem_be_pct', 'prem_lock_pct'].map(k => [k, t[k]]));
+            return { ...d, live, side: null, ...(t.symbol === 'SENSEX' ? { minStart: '2024-05-27' } : {}), build: () => ({ ...d.build(), ...more }) };
+        }
         if (r.kind === 'hs') return { ...hsDef(t, 0), live };
         const base = SIMPLE_DEFS[r.st - 1], own = { ...t };
         ['n', 'tab', 'symbol', 'timeframe', 'lot', 'start'].forEach(k => delete own[k]);
@@ -1464,7 +1470,7 @@ window.BtCache = window.BtCache || (function () {
         csvName: 'combined_3_supertrend.csv',
     }))(tstDefs()));
 
-    // 🧩 All groups: every row of every group that has its own Combined popup — 🎓 Simple Trader 1-7, 🧲 ST Touch
+    // 🧩 All groups: every row of every group that has its own Combined popup — 🎓 Simple Trader, 🧲 ST Touch
     // Break, 🌀 Hull Suite ★, 🟢 3 SuperTrend ★, 🎓 ALL Indicators ★ — in one popup, one section (with its own tick box) per group. The defs
     // are copies (groupCombined colours them), so the group popups keep their own colours and runs. The first
     // opening runs every row; Run again backtests the ticked rows not yet run for the dates, then all of them again once every one has.
@@ -1480,7 +1486,8 @@ window.BtCache = window.BtCache || (function () {
 
     let all = null;
     const allGroup = () => all || (all = (() => {
-        const sets = [['🎓 Simple Trader', SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()],
+        const eight = (((window.PF_OWN || {}).simple || {}).rows || []).map((r, i) => ({ ...ownDef(r), id: `simple_${i + 1}`, name: `${i + 1}. ${r.t.symbol} ${r.t.tab}` }));
+        const sets = [['🎓 Simple Trader', eight.length ? eight : SIMPLE_DEFS], ['🧲 ST Touch Break', STB_DEFS], ['🌀 Hull Suite ★', hsDefs()], ['🟢 3 SuperTrend ★', tstDefs()],
                       ['🎓 ALL Indicators ★', saiDefs()]];
         const defs = [];
         sets.forEach(([g, ds]) => ds.forEach(d => defs.push({ ...d, group: g, name: (g === '🎓 Simple Trader' ? 'ST ' : '') + d.name })));
@@ -1505,7 +1512,7 @@ window.BtCache = window.BtCache || (function () {
         (set ? set.rows : []).forEach((r, i) => {
             if (r.own) {
                 const k = r.own.kind;
-                defs.push({ ...ownDef(r.own), id: `${id}_${i + 1}`, group: fam[k], name: `${i + 1}. ${r.own.t.tab}` });
+                defs.push({ ...ownDef(r.own), id: `${id}_${i + 1}`, group: fam[k] || r.own.family, name: `${i + 1}. ${r.own.t.tab}` });
                 return;
             }
             const k = Object.keys(fam).find(x => r[x] != null);
@@ -1516,7 +1523,7 @@ window.BtCache = window.BtCache || (function () {
         defs.forEach((d, i) => { d.color = `hsl(${Math.round(i * 137.508) % 360} 68% 44%)`; });
         const title = set ? set.title : id;
         return groupCombined({
-            ...likeAlgo(defs, title), prefix: 'bcp' + id, defs, title: 'Combined — ' + title, basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
+            ...likeAlgo(defs, title), ...(set && set.maxOpen ? { maxOpen: set.maxOpen, capSlip: true, rulesKey: `bt_rules_${id}_${set.maxOpen}` } : {}), prefix: 'bcp' + id, defs, title: 'Combined — ' + title, basis: 'net', from: '2020-01-01', lazy: true, grouped: true,
             subtitle: `The ${defs.length} rows of ${title} (the /algo tab of that name), in its order — tick rows or whole families, press Run combined; each row is BACKTESTed with its own index, timeframe and numbers and merged into one book. ₹ = premium points × lots × lot size.`,
             csvName: `combined_${id}.csv`,
         });
@@ -1546,7 +1553,8 @@ window.BtCache = window.BtCache || (function () {
     const isStb = () => !!stb && !!group && group.value === 'success' && !!strat && strat.value === 'st_touch_break';   // listed in ✅ Success since 2026-12-17
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
-    const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
+    // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1 · 🎓 Simple Trader ('simpler')
+    const pfId = () => !group ? null : /^pf_/.test(group.value) ? group.value.slice(3) : group.value === 'simpler' && (window.BT_PF_SETS || {}).simple ? 'simple' : null;
     function syncVisibility() {
         btn.style.display = !group || isOne() || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() || isMsc() ? '' : 'none';
         btn.title = isOne() ? 'The best 15 Find Best Params rows of NIFTY, BANKNIFTY and SENSEX on 3 and 5 minutes, together as one account'

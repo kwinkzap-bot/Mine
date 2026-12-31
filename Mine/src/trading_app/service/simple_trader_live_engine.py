@@ -1,4 +1,4 @@
-"""Simple Trader 1-7 — the decisions of the live algos, with no I/O.
+"""Simple Trader and the portfolio tabs — the decisions of the live algos, with no I/O.
 
 Each Simple Trader strategy is a Backtest-page engine (the Quantman runs: ``StBbRsiEngine``,
 ``StEmaRsiCciEngine`` and the ``StRsiPpBb*`` family). The live algo calls the engine's own
@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from trading_app.Backtest.simple_trader_full_engine import SimpleTraderFullEngine
 from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
 from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine, brokerage_for
 from trading_app.Backtest.st_ema_rsi_cci_engine import StEmaRsiCciEngine
@@ -463,7 +464,7 @@ SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 
 # its own threads, books (simple_trader_<n>_*.json) and flags (ST<n>_*, BROKER_<i>_ST<n>_ACTIVE|LOTS): assigning a broker
 # here trades the set without touching the original tabs, and the original tabs' ST<n>_* overrides are NOT carried over
 # (a copy reads the backtest row's numbers). `portfolio` keeps them off MINE_TABS / HULL_TABS / TST_TABS / SAI_TABS.
-PORTFOLIOS = {'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1', 'hr1': '📈 Highest return #1'}
+PORTFOLIOS = {'simple': 'Simple Trader', 'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1', 'hr1': '📈 Highest return #1'}
 AR1_FIRST = 74
 AR1_SOURCES = (2, 3, 5, 7,                      # Simple Trader
                10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
@@ -476,6 +477,8 @@ def family(sp: 'Spec') -> str:
     """The strategy family a spec belongs to, as /algo names its top tabs."""
     if sp.group == 'sai':
         return 'ALL Indicators'
+    if sp.group == 'stf':                       # one rule on three indexes: its tab lists them by index
+        return sp.symbol
     return _KIND_NAME.get(sp.kind, 'Simple Trader')
 
 
@@ -633,9 +636,61 @@ _HR1_ROWS = (
 for _i, _sp in enumerate(_HR1_ROWS):
     SPECS[HR1_FIRST + _i] = _hr1_new(HR1_FIRST + _i, _sp)
 HR1_TABS = [(n, f'hr1-{n}', f'hr{n}') for n, sp in SPECS.items() if sp.portfolio == 'hr1']
+
+
+# ── Simple Trader: the eight ticked rows (2026-12-31) ────────────────────────────────────────────────────────────────
+# The user: "Ticked strategy should be updated or replaced in Simple Trader group and also with live algo Simple Trader".
+# The rows ticked on /backtest → ⛏️ Mine → 🎓 Simple Trader → 🧩 Combined → ⚡ Optimize, 🎯 Your targets #1, in place of
+# Simple Trader 1-7 (now in RETIRED, still the templates of the 🏆 / ⭐ / 📈 rows). "#n" = the row's place on that day's
+# board of its index and candles; each spec's numbers are the board's, and together, at most 3 trades open at once, they
+# re-ran to the popup's figures: 1,936 trades, 42.8 % win, ₹11,11,553 after brokerage and ₹300 slippage, drawdown ₹39,243
+# (2020-01-01 → 2026-12-31, 1 lot). They follow the popup's order (row id), which decides who trades when two signals share
+# the last free place; keep it. All eight: CE and PE (exact mirror), a PE only under NIFTY's / the index's 5-day average
+# close, no trade after a day over 1.3 × the usual range, at least 1.75 ATR from the 20-candle EMA, done for the day after a
+# win. Same broker set (SIMPLE) and ALGO_SIMPLE_SWITCH as the seven had. Numbers 1-7 are not reused.
+SIMPLE_FIRST = 168
+SIMPLE_MAX_OPEN = 3          # ALGO_SIMPLE_MAX_OPEN overrides; 0 = no limit
+STF_WARMUP_DAYS = 45         # as the backtest: 10 sessions of ranges and a settled EMA 200
+_STF_COMMON = dict(avg5='pe', stop_after_win=True, max_prev_range=1.3, min_ema_atr=1.75)
+
+
+def _full_row(n, symbol, bar, place, gates, st, bb, rsi=60, wr=-30, cci=100, stop_mode='close', entry_end='15:14',
+              exit_cutoff='15:14', sl=(12, 10, 5)):
+    """One Find Best Params row of 🎓 Simple Trader run live (kind 'st', group 'stf', SimpleTraderFullEngine): its gates and
+    numbers, the page's for what the row does not ask (as `_all_ind`)."""
+    base = _all_ind(n, '', bar, gates, st[0], st[1], bb[0], bb[1], rsi, wr, cci, 0.2 if 'CPR' in gates.split('+') else 0,
+                    stop_mode, '09:15', entry_end, 5, exit_cutoff, symbol=symbol, premium=250 if symbol == 'NIFTY' else 500,
+                    sl_pct=sl[0], tsl_x=sl[1], tsl_y=sl[2])
+    asks = base.rule.split(': ', 1)[1].split(' on a closed candle')[0]
+    out = "the index trading through the previous candle's SuperTrend line" if stop_mode == 'touch' else 'a candle closing beyond SuperTrend'
+    c = _STF_COMMON
+    return Spec(n, 'Simple Trader', SimpleTraderFullEngine, 'st', symbol, 'spot', bar, 'both', base.premium, '09:15', *sl, 5,
+                base.params, fixed=dict(base.fixed, **c),
+                rule=f'{symbol} {bar}-min, signals 09:15-{entry_end}: {asks} on a closed candle → buy the ≈{base.premium} CE at once,'
+                     f' or the PE on the exact opposite; exit on {out} · a PE only while the index is under its 5-day average close'
+                     f' · at least {c["min_ema_atr"]:g} ATR from the 20-candle EMA; nothing after a day over {c["max_prev_range"]:g} × the usual'
+                     f' range; done for the day after a win',
+                tab=f'Both - {bar}m - #{place}', group='stf', portfolio='simple')
+
+
+for _sp in (
+    _full_row(168, 'BANKNIFTY', 3, 7, 'ST+RSI+BB+PP+CPR', (7, 3), (20, 3.3), rsi=78),
+    _full_row(169, 'BANKNIFTY', 5, 7, 'ST+BB+EMA+PP+CPR', (7, 1.5), (20, 3), stop_mode='touch', sl=(15, 25, 15)),
+    _full_row(170, 'BANKNIFTY', 5, 9, 'ST+BB+CCI+EMA+PP', (10, 1.5), (15, 2.5), cci=250, sl=(15, 25, 15)),
+    _full_row(171, 'NIFTY', 3, 1, 'ST+RSI+BB+%R+CCI+PP+CPR', (14, 3), (15, 2.5), rsi=72, wr=-12, cci=120),
+    _full_row(172, 'NIFTY', 3, 11, 'ST+RSI+BB+%R+CCI+PP+CPR', (10, 1.5), (15, 2.5), rsi=78, wr=-25, cci=120),
+    _full_row(173, 'NIFTY', 3, 5, 'ST+RSI+BB+%R+PP+CPR', (10, 1.5), (15, 2.5), rsi=78, wr=-40, sl=(15, 25, 15)),
+    _full_row(174, 'NIFTY', 3, 7, 'ST+RSI+BB+%R+CCI+PP+CPR', (10, 1.5), (15, 2.5), rsi=66, wr=-25, cci=250),
+    _full_row(175, 'SENSEX', 3, 5, 'ST+RSI+BB+CCI+EMA+PP+CPR', (7, 1.5), (15, 2), rsi=60, cci=250, entry_end='14:30',
+              exit_cutoff='15:00', sl=(15, 25, 15)),
+):
+    SPECS[_sp.n] = _sp
+SIMPLE_TABS = [(n, f'simple-{n}', f'sim{n}') for n, sp in SPECS.items() if sp.portfolio == 'simple']
 # Every portfolio tab's sub-tabs, by id.
-PF_TABS = {'ar1': AR1_TABS, 'bs1': BS1_TABS, 'hr1': HR1_TABS}
-OWN_PF = ('hr1',)            # tabs whose rows are numbers of their own: /backtest builds its group from the specs
+PF_TABS = {'simple': SIMPLE_TABS, 'ar1': AR1_TABS, 'bs1': BS1_TABS, 'hr1': HR1_TABS}
+OWN_PF = ('simple', 'hr1')   # tabs whose rows are numbers of their own: /backtest builds its group from the specs
+# tab → the most trades its strategies may hold open together (the rest are followed on paper, see simple_trader_algo)
+MAX_OPEN = {'simple': SIMPLE_MAX_OPEN}
 
 # ── Retired from /algo (2026-12-08) ──────────────────────────────────────────────────────────────────────────────────
 # The user: "remove the Hull Suite, 3 SuperTrend, All Indicator and its all data … only in the Algo route not in the
@@ -646,8 +701,8 @@ OWN_PF = ('hr1',)            # tabs whose rows are numbers of their own: /backte
 # scratch/Mine.env.bak-20261208-retire). /backtest is untouched: its 🌀 / 🟢 / 🎓 ★ rows are its own (backtest.js).
 # ST Touch Break's own specs (8-15, 19-40, 69) followed the same evening ("Remove ST Touch Break also"): archived
 # *.removed-20261208b.json, env backup scratch/Mine.env.bak-20261208-group. MINE_TABS keeps listing them for /backtest.
-RETIRED: Dict[int, 'Spec'] = {n: SPECS.pop(n) for n in [n for n, sp in SPECS.items()
-                                                         if not sp.portfolio and (sp.kind in ('hs', 'tst', 'tb') or sp.group == 'sai')]}
+# Simple Trader 1-7 followed on 2026-12-31 (replaced by specs 168-175 above); their books stay on disk, unread.
+RETIRED: Dict[int, 'Spec'] = {n: SPECS.pop(n) for n in [n for n, sp in SPECS.items() if not sp.portfolio]}
 HULL_TABS, TST_TABS, SAI_TABS = [], [], []
 
 # ── One broker set per /algo tab (2026-12-08) ────────────────────────────────────────────────────────────────────────
@@ -656,7 +711,7 @@ HULL_TABS, TST_TABS, SAI_TABS = [], [], []
 # (Profile.bpfx → st_bb_rsi_algo.accounts), the order dispatcher (api._STBB_FLAGS) and strategy_brokers:
 #     BROKER_<i>_<KEY>_ACTIVE=true   BROKER_<i>_<KEY>_LOTS=<lots>      KEY = SIMPLE | AR1 | BS1 | HR1
 # The per-strategy BROKER_<i>_ST<n>_* flags are not read any more.
-SETS = {'simple': 'Simple Trader', **PORTFOLIOS}
+SETS = dict(PORTFOLIOS)
 
 
 def set_of(spec) -> str:
@@ -796,6 +851,7 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
                     and ((rd.low <= line) if long else (rd.high >= line)):
                 # the touch stop a poll / minute read missed: this candle traded through the previous candle's
                 # line, as the backtest's `k_touch` (which wins over a flip on the same candle)
+                open_t['stop_min'] = rd.tmin
                 events.append({'event': 'exit', 'trade': open_t, 'reason': 'SuperTrend stop',
                                'bar': rd.ts, 'index_close': float(line)})
                 return events
@@ -810,13 +866,16 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
                 open_t['stop_line'] = round(float(st_line), 2) if ok else None
         return events
 
+    if spec.fixed.get('stop_after_win') and any(won(t) for t in day['trades']):
+        return events                       # done for the day, as price_with_reentries ends it
     entered = len(day['trades'])
     if touch and day['trades']:
         # after a touch stop the backtest takes the next signal from the candle AFTER the one that traded through the line
         last = day['trades'][-1]
         if last.get('result') == 'SuperTrend stop' and last.get('exit_time'):
             hh, mm = (int(x) for x in str(last['exit_time'])[:5].split(':'))
-            em = hh * 60 + mm
+            # a stop found in a closed minute or candle is sold just after it, in the NEXT candle: the minute it happened in counts
+            em = last['stop_min'] if last.get('stop_min') is not None else hh * 60 + mm
             if rd.tmin <= 555 + ((em - 555) // spec.bar) * spec.bar:
                 return events
     if (rd.side and entered < rd.max_trades
@@ -829,10 +888,19 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
     return events
 
 
+def won(t: Dict[str, Any]) -> bool:
+    """Did this finished trade make option points (before brokerage)? Read off the bought legs: two accounts, their sum."""
+    if t.get('status') != 'closed':
+        return False
+    got = [(float(l['exit']) - float(l['entry'])) * float(l.get('qty') or l.get('lots') or 1) for l in (t.get('legs') or {}).values()
+           if l.get('entry') is not None and l.get('exit') is not None and (l.get('qty') or not l.get('entry_record'))]
+    return sum(got) > 0
+
+
 def touch_stop(spec: Spec) -> bool:
     """A candle-signal row ('st' kind) whose SuperTrend exit is the touch, not the close (ALL Indicators' stop_mode)."""
     return spec.kind == 'st' and spec.fixed.get('stop_mode') == 'touch'
 
 
 __all__ = ['SPECS', 'RETIRED', 'SETS', 'set_of', 'broker_key', 'Spec', 'MINE_TABS', 'MINE_SYMBOLS', 'mine_serial', 'HULL_TABS', 'TST_TABS', 'SAI_TABS', 'PORTFOLIOS', 'AR1_TABS', 'ar1_serial', 'BS1_TABS', 'PF_TABS', 'pf_serial', 'family', 'new_day', 'on_bar', 'time_exits', 'option_type', 'stop_level', 'tick_up',
-           'engine_kwargs', 'brokerage_for', 'touch_stop']
+           'engine_kwargs', 'brokerage_for', 'touch_stop', 'won', 'MAX_OPEN', 'SIMPLE_TABS', 'STF_WARMUP_DAYS']

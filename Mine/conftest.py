@@ -98,3 +98,16 @@ def _block_outbound_side_effects(monkeypatch):
         monkeypatch.setattr(_so, "HISTORY_FILE", os.path.join(_d, "stock_option_trades_history.json"))
     except Exception:
         pass
+
+
+@pytest.fixture
+def retired_specs(monkeypatch):
+    """Simple Trader-chassis strategies taken off /algo (sim.RETIRED) back in the lists, for tests of the chassis itself
+    that run on one of them. They still template the 🏆 / ⭐ copies."""
+    from trading_app.algo.simple_trader import simple_trader_algo as algo
+    from trading_app.app.routes import api
+    from trading_app.service import simple_trader_live_engine as sim
+    for n, sp in sim.RETIRED.items():
+        monkeypatch.setitem(sim.SPECS, n, sp)
+        monkeypatch.setitem(algo.PROFILES, n, algo.SimpleProfile(sp))
+        monkeypatch.setitem(api._STBB_FLAGS, f'st{n}', sim.broker_key(sp))

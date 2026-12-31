@@ -89,8 +89,10 @@ def spec_def(sp, s: Dict[str, Any]) -> Dict[str, Any]:
         ep, status_ep = 'triple-supertrend', 'triple-supertrend/status'
         body = _triple_st(sp, s, window, notes)
     else:
-        ep = 'st-all-indicators' if sp.group == 'sai' else SIMPLE_EP[sp.strategy]
+        ep = 'st-all-indicators' if sp.group in ('sai', 'stf') else SIMPLE_EP[sp.strategy]
         body.update(params, **{k: v for k, v in sp.fixed.items() if k not in window})
+        if sp.group == 'stf':           # the Backtest page's 🎓 Simple Trader run (Backtest/simple_trader_full_engine.py)
+            body.update(full=True, exit_on='st', prem_be_pct=0, prem_lock_pct=0)
         # these routes read "CPR off" as a threshold of 0
         for gate, num in (('use_cpr_narrow', 'cpr_narrow'), ('use_cpr_wide', 'cpr_wide')):
             if gate in sp.fixed and not sp.fixed[gate]:
@@ -170,4 +172,5 @@ def defs(username: str, key: str) -> Dict[str, Any]:
     from trading_app.algo.simple_trader import simple_trader_algo as sb
     title = sim.SETS[key]
     specs = [sp for sp in sim.SPECS.values() if sim.set_of(sp) == key]
-    return {'title': title, 'rows': [spec_def(sp, sb.settings(username, sb.PROFILES[sp.n])) for sp in specs]}
+    return {'title': title, 'rows': [spec_def(sp, sb.settings(username, sb.PROFILES[sp.n])) for sp in specs],
+            'max_open': sb.max_open(username, specs[0])}

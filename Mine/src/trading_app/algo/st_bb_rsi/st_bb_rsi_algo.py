@@ -761,7 +761,7 @@ class StBbRsiAlgo:
             t.update(status='missed', legs={}, pending_entry=False, error=why)
             self._note(f"#{t['n']} {t['type']}: {why} — not entered")
             return
-        t['mode'] = mode(self.username, self.p)                  # the toggle as it stands at the entry
+        t['mode'] = self._mode_for(t)                            # the toggle as it stands at the entry
         opt_type = eng.option_type(t)
         spot = self._spot()
         t['index_entry'] = spot or t['signal']['close']
@@ -800,6 +800,10 @@ class StBbRsiAlgo:
         self._alert('stbb_fill' if filled else 'stbb_order_failed',
                     f"{self.p.label} {'entry' if filled else 'entry FAILED'} — {self.p.symbol} {pick['strike']} {opt_type}",
                     f"{t['type']} · {t['mode']} · {self.p.symbol} {t['index_entry']:,.0f}", t)
+
+    def _mode_for(self, t: Dict[str, Any]) -> str:
+        """'live' | 'paper' for a trade about to be entered."""
+        return mode(self.username, self.p)
 
     def _pick_strike(self, t: Dict[str, Any], opt_type: str, s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """{'strike', 'premium'}: the strike whose live premium is nearest the setting, or None."""

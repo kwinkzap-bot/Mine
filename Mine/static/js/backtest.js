@@ -250,7 +250,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ⛏️ Mine → 🎓 Simple Trader trades three indexes only (the user, 2026-12-31).
     const ST_ONE_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
-    const isSimpleTraderOne = () => !!document.getElementById('strategySelect')?.selectedOptions[0]?.dataset.stOne;
+    const isSimpleTraderOne = () => { const o = document.getElementById('strategySelect')?.selectedOptions[0]; return !!o && (!!o.dataset.stOne || !!pfOwnSelected('stf')); };
 
     // 2. Searchable Dropdown Logic
     function renderDropdown(filterText = '') {
@@ -762,7 +762,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const SAI_ROW_DEFAULTS = { st_period: 10, st_mult: 2, bb_period: 20, bb_mult: 2, rsi_level: 60, wr_level: -30, cci_level: 100,
         cpr_narrow: 0.2, stop_mode: 'close', entry_start: '09:15', entry_end: '15:14', exit_cutoff: '15:14', max_trades_per_day: 5 };
     function saiSelectedRow() {
-        const own = pfOwnSelected('sai');
+        const own = pfOwnSelected('sai') || pfOwnSelected('stf');
         if (own) return own.t;
         const n = strategySelect?.selectedOptions[0]?.dataset.saiRow;
         return n ? SAI_ROWS.find(t => String(t.n) === n) || null : null;
@@ -808,7 +808,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const start = { saiDirection: 'both', saiAvg5: 'pe', saiPremBe: 8, saiPremLock: 1, ...(stFull3() ? { saiStopWin: true, saiMaxPrev: 1.3, saiMinEma: 1.75 } : {}) };
         Object.entries(start).forEach(([id, v]) => { const el = document.getElementById(id); if (el) { if (v === true) el.checked = true; else el.value = v; } });
     }
-    const stFullOn = () => !!(window.ST_FULL && strategySelect?.selectedOptions[0]?.dataset.stOne);
+    // ⛏️ Mine → 🎓 Simple Trader itself, or one of the 🎓 group's rows (they are its Find Best Params rows).
+    const stFullOn = () => !!(window.ST_FULL && (strategySelect?.selectedOptions[0]?.dataset.stOne || pfOwnSelected('stf')));
     function stFullPayload() {
         if (!stFullOn()) return {};
         // Find Best Params counts this ₹ on every trade: the Slippage box of the Combined popups. BACKTEST does not read it.
@@ -1277,11 +1278,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const full = stFullOn(), fullBlock = document.getElementById('saiFullBlock');
             if (fullBlock) fullBlock.style.display = full ? '' : 'none';
             // Simple Trader in ⛏️ Mine: 3 and 5 minutes only (the user, 2026-12-31); put back on the next strategy switch.
-            if (intervalSelect && strategySelect.selectedOptions[0]?.dataset.stOne) [...intervalSelect.options].forEach(o => {
+            if (intervalSelect && full) [...intervalSelect.options].forEach(o => {
                 o.hidden = o.disabled = !['3minute', '5minute'].includes(o.value);
             });
             if (isSimpleTraderOne() && !ST_ONE_SYMBOLS.includes((symbolSearch.value || '').trim().toUpperCase())) selectedSymbol = symbolSearch.value = 'NIFTY';
             if (full) stFullOpen();
+            const ownFull = pfOwnSelected('stf');
+            if (ownFull) { stFullApply(ownFull.t); stFullOpened = false; }      // the row's own boxes; ⛏️ Mine's entry opens on its own again
             stFullNote();
             updatePcInvestment();
 
@@ -1551,7 +1554,8 @@ document.addEventListener('DOMContentLoaded', function() {
     };
     // …and the sets with numbers of their own (📈 Highest return #1), in their /algo tab's order
     Object.entries(window.PF_OWN || {}).forEach(([id, s]) => {
-        PF_SETS[id] = { group: 'pf_' + id, title: s.title, icon: s.title.split(' ')[0], rows: s.rows.map((r, i) => ({ own: r, i })) };
+        // 'simple' fills the 🎓 Simple Trader group itself (2026-12-31: the live tab's eight rows, in place of strategies 1-7)
+        PF_SETS[id] = { group: id === 'simple' ? 'simpler' : 'pf_' + id, title: s.title, icon: id === 'simple' ? '🎓' : s.title.split(' ')[0], maxOpen: s.max_open || 0, rows: s.rows.map((r, i) => ({ own: r, i })) };
     });
     window.BT_PF_SETS = PF_SETS; window.BT_PF_ST = PF_ST;     // 🧩 Combined (backtest_combined.js) builds 🏆 / ⭐ popups on these
     const PF_GROUP = Object.fromEntries(Object.entries(PF_SETS).map(([id, s]) => [s.group, id]));
@@ -1621,10 +1625,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const LIVE_ALGO_MARK = '  ⚡ LA';            // LA = Live Algo (the tooltip spells out the /algo tab)
     const ON_ALGO = {
         thirty_min_fakeout: '30-Min Fakeout', swing_momentum: 'Swing Momentum (Live Watch)', ema_pullback: 'EMA Confluence', atm_straddle: 'ATM Straddle',
-        simpler_trader: 'Simple Trader 1', st_ema_rsi_cci: 'Simple Trader 2', st_rsi_pp_bb: 'Simple Trader 3',
-        st_rsi_pp_bb_fut: 'Simple Trader 4', st_rsi_cci_wr_pp_bb_fut: 'Simple Trader 5',
-        st_rsi_cpr_bb_sx: 'Simple Trader 6', st_rsi_cpr_bb_wr_sx: 'Simple Trader 7',
-    };
+    };                  // Simple Trader 1-7 left /algo on 2026-12-31 (the tab trades the 🎓 group's rows now)
     if (strategySelect) {
         [...strategySelect.options].forEach(opt => {
             let tab = null;
@@ -1656,7 +1657,7 @@ document.addEventListener('DOMContentLoaded', function() {
             set.rows.forEach((r, i) => {
                 if (r.own) {
                     const o = new Option(`${set.icon} ${i + 1}. ${r.own.family} · ${r.own.t.tab}`,
-                        { stb: 'st_touch_break', sai: 'st_all_indicators', hs: 'hull_suite' }[r.own.kind] || PF_ST[r.own.st]);
+                        { stb: 'st_touch_break', sai: 'st_all_indicators', stf: 'st_all_indicators', hs: 'hull_suite' }[r.own.kind] || PF_ST[r.own.st]);
                     o.dataset.pf = id;
                     o.dataset.own = `${id}:${r.i}`;
                     o.title = `${set.title} row ${i + 1} — trades live on /algo → ${set.title} with these numbers`;
@@ -1805,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const openingValue = (el) => el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value
         : el.type === 'number' ? parseFloat(el.defaultValue) : el.defaultValue;
     window.SimpleTraderForm = {
-        on: isSimpleTraderOne, symbols: ST_ONE_SYMBOLS,
+        on: () => !!strategySelect?.selectedOptions[0]?.dataset.stOne, symbols: ST_ONE_SYMBOLS,
         payload(symbol) {
             const shown = ['loading', 'resultsArea', 'btTradesSection', 'btRightPlaceholder', 'periodBreakdownSection', 'stBbRsiOptimisePanel']
                 .map(id => document.getElementById(id)).filter(Boolean).map(el => [el, el.style.display]);
@@ -9714,6 +9715,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (group && strategyStatusSelect && ![...sel.options].some(o => o.value === x.strategy)) {
                     strategyStatusSelect.value = group;
                     strategyStatusSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (![...sel.options].some(o => o.value === x.strategy)) {      // Simple Trader 1-7: off the lists, but a saved row still opens
+                    const plain = _allStrategyOptions.find(o => o.value === x.strategy && !isRowOption(o));
+                    if (plain) sel.appendChild(plain);
                 }
                 if (![...sel.options].some(o => o.value === x.strategy)) {
                     if (window.showNotification) window.showNotification(`Strategy ${x.strategy} is not on this page any more`, 'error');

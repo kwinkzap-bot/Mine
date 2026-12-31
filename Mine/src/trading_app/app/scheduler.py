@@ -961,7 +961,7 @@ class MarketScheduler:
         except Exception as e:
             logger.error(f"[STBB {source}] _ensure_stbb_running failed: {e}", exc_info=True)
             return
-        # Simple Trader 1-7 ride the same two jobs, each under its own ST<n>_ENABLED.
+        # Simple Trader and the 🏆 / ⭐ / 📈 tabs ride the same two jobs, each under its own ST<n>_ENABLED.
         try:
             from trading_app.algo.simple_trader import simple_trader_algo
             for prof in simple_trader_algo.PROFILES.values():

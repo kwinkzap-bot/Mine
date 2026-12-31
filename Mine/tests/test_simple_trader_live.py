@@ -1,6 +1,7 @@
 """Simple Trader 1-7 live algos: the decisions (service/simple_trader_live_engine.py) replayed
 against the Backtest engines they wrap, and the paper-mode thread (algo/simple_trader/), with
 no broker and no network."""
+import os
 from datetime import timedelta, timezone
 
 import functools
@@ -12,7 +13,10 @@ import pytest
 from trading_app.algo.simple_trader import simple_trader_algo as algo
 from trading_app.service import simple_trader_live_engine as sim
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IST = timezone(timedelta(hours=5, minutes=30))
+
+pytestmark = pytest.mark.usefixtures('retired_specs')         # 1-7 left /algo on 2026-12-31; the chassis is tested on them
 
 
 @functools.lru_cache(maxsize=None)
@@ -279,16 +283,16 @@ def test_one_trade_a_day_for_strategy_1_and_five_for_the_rest():
 def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
     from trading_app.app.routes import api
     pr = algo.PROFILES
-    # 1-7 Simple Trader, 74-110 🏆 All-round #1 , 111-139 ⭐ Best score #1 (copies, 2026-12-08), 150-167 📈 Highest return #1 (2026-12-10). ST Touch Break 8-15 /
+    # 168-175 Simple Trader (1-7 until 2026-12-31), 74-110 🏆 All-round #1 , 111-139 ⭐ Best score #1 (copies, 2026-12-08), 150-167 📈 Highest return #1 (2026-12-10). ST Touch Break 8-15 /
     # 19-40 / 69, Hull Suite 16-18 + 67-68, 3 SuperTrend 54-66 and ALL Indicators 70-73 were retired from /algo on
     # 2026-12-08 (sim.RETIRED): no thread, no routes, no page.
-    nums = list(range(1, 8)) + list(range(74, 140)) + list(range(150, 168))
-    assert sorted(pr) == nums and all(pr[n].pfx == f'ST{n}' for n in nums)
-    assert len({p.state_file() for p in pr.values()}) == 91 and len({p.history_file() for p in pr.values()}) == 91
+    nums = list(range(74, 140)) + list(range(150, 176))
+    assert sorted(set(pr) - set(sim.RETIRED)) == nums and all(pr[n].pfx == f'ST{n}' for n in nums)
+    assert len({pr[n].state_file() for n in nums}) == 92 and len({pr[n].history_file() for n in nums}) == 92
     assert pr[6].symbol == 'SENSEX' and pr[6].instrument == 'BFO' and pr[4].instrument == 'NFO'
     # one broker set per tab: BROKER_<i>_SIMPLE|AR1|BS1_ACTIVE / _LOTS, read by the thread and the dispatcher alike
     for n in nums:
-        key = 'SIMPLE' if n < 74 else 'AR1' if n < 111 else 'BS1' if n < 140 else 'HR1'
+        key = 'AR1' if n < 111 else 'BS1' if n < 140 else 'HR1' if n < 168 else 'SIMPLE'
         assert pr[n].bpfx == key and api._STBB_FLAGS[f'st{n}'] == key
     assert 'stbb' not in api._STBB_FLAGS                  # the ST + BB + RSI tabs are gone
 
@@ -296,11 +300,15 @@ def test_each_algo_has_its_own_flags_files_and_dispatch_route(monkeypatch):
 def test_hull_3_supertrend_and_all_indicators_are_off_algo_but_their_copies_stay():
     """2026-12-08, the user: remove Hull Suite, 3 SuperTrend and ALL Indicators from /algo, not from the backtest — and
     ST Touch Break the same evening."""
-    from trading_app.app.routes import api
-    gone = (list(range(8, 19)) + list(range(19, 41)) + list(range(54, 70)) + [70, 71, 72, 73])
+    gone = (list(range(1, 8)) + list(range(8, 19)) + list(range(19, 41)) + list(range(54, 70)) + [70, 71, 72, 73])
     assert sim.MINE_TABS and all(n in sim.RETIRED for n, _k, _p in sim.MINE_TABS)   # still listed for /backtest's 🧲
     assert sorted(sim.RETIRED) == sorted(gone)
-    assert not any(n in sim.SPECS or n in algo.PROFILES or f'st{n}' in api._STBB_FLAGS for n in gone)
+    # as the app itself holds them (this file's fixture puts them back for the chassis tests)
+    import subprocess, sys
+    code = ('from trading_app.algo.simple_trader import simple_trader_algo as a\nfrom trading_app.app.routes import api\n'
+            f'print([n for n in {gone} if n in a.sim.SPECS or n in a.PROFILES or f"st{{n}}" in api._STBB_FLAGS])')
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True, env={**os.environ, 'PYTHONPATH': 'src'}, cwd=ROOT)
+    assert out.stdout.strip().endswith('[]')
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
     copies = [sp for sp in sim.SPECS.values() if sp.source in sim.RETIRED]
     assert copies and all(sp.portfolio for sp in copies)          # the 🏆 / ⭐ copies of them still run
@@ -589,4 +597,4 @@ def test_backtest_page_reads_the_touch_break_rows_after_they_left_algo():
     from trading_app.app.routes.pages import _mine_live_tabs
     rows = _mine_live_tabs()
     assert [r['n'] for r in rows] == [n for n, _k, _p in sim.MINE_TABS]
-    assert rows and all(r['n'] in sim.RETIRED and r['n'] not in sim.SPECS for r in rows)
+    assert rows and all(r['n'] in sim.RETIRED for r in rows)

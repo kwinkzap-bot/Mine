@@ -41,10 +41,10 @@ def test_eighteen_specs_on_their_own_tab_and_the_others_unchanged():
     assert all(sim.SPECS[n].source is None for n in HR1)
     assert [sim.family(sim.SPECS[n]) for n in HR1] == ['Simple Trader'] * 3 + ['ST Touch Break'] * 10 + ['Hull Suite'] + \
         ['ALL Indicators'] * 4
-    assert len(sim.AR1_TABS) == 37 and len(sim.BS1_TABS) == 29 and [n for n in sim.SPECS if n < 74] == list(range(1, 8))
+    assert len(sim.AR1_TABS) == 37 and len(sim.BS1_TABS) == 29 and all(n in sim.RETIRED for n in range(1, 8))
     # the originals keep their numbers (a portfolio row has its own params dict)
-    assert sim.SPECS[2].params['rsi_exit'] == 45 and sim.SPECS[7].params['rsi_level'] == 68 and sim.SPECS[5].params['cci_level'] == 280
-    assert (sim.SPECS[5].symbol, sim.SPECS[5].data, sim.SPECS[5].premium, sim.SPECS[5].params['rsi_level']) == ('NIFTY', 'fut', 250, 78)
+    assert sim.RETIRED[2].params['rsi_exit'] == 45 and sim.RETIRED[7].params['rsi_level'] == 68 and sim.RETIRED[5].params['cci_level'] == 280
+    assert (sim.RETIRED[5].symbol, sim.RETIRED[5].data, sim.RETIRED[5].premium, sim.RETIRED[5].params['rsi_level']) == ('NIFTY', 'fut', 250, 78)
 
 
 def test_no_name_is_shared_with_another_tab():
@@ -154,7 +154,7 @@ def test_routes_deploy_and_the_page_tab_list():
 def test_the_backtest_group_carries_the_live_numbers():
     from trading_app.app.routes.pages import _pf_own_rows
     own = _pf_own_rows()
-    assert list(own) == ['hr1'] and own['hr1']['title'] == '📈 Highest return #1'
+    assert list(own) == ['simple', 'hr1'] and own['hr1']['title'] == '📈 Highest return #1'
     rows = own['hr1']['rows']
     assert [r['t']['n'] for r in rows] == HR1 and [r['kind'] for r in rows] == \
         ['st'] * 3 + ['stb'] * 10 + ['hs'] + ['sai'] * 4

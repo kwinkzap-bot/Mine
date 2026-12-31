@@ -252,6 +252,8 @@ def _reference(spec, s, day: date, user: str):
     if spec.kind == 'hs':
         from trading_app.service import hull_suite_live_engine as hsl
         days = hsl.warmup_days(s, spec.bar)
+    elif spec.group == 'stf':
+        from trading_app.service.simple_trader_live_engine import STF_WARMUP_DAYS as days
     rows = adapter.historical_data(sym, (day - timedelta(days=days)).isoformat(), day.isoformat(), 'minute',
                                    priority=PRIORITY_CHART) if sym else None
     return _frame(rows, day) if rows else None
@@ -297,7 +299,7 @@ def report(day: date, user: str = 'Mine', reference=_reference) -> Optional[Dict
             if key in done:
                 done[key]['also'].append(n)
                 continue
-            rk = (name, spec.kind == 'hs')
+            rk = (name, spec.kind == 'hs', spec.group == 'stf')
             if rk not in refs:
                 refs[rk] = reference(spec, s, day, user)
             ref = refs[rk]

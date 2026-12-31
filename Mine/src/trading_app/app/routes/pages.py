@@ -172,8 +172,9 @@ def _touch_break_row(sp):
 def _pf_own_rows():
     """The portfolio tabs whose rows are numbers of their own (📈 Highest return #1, 2026-12-10) for /backtest's group of
     that name: {id: {title, rows}}, each row read off its live spec, so the backtest of a row IS what /algo trades.
-    `kind` = which form it fills: 'stb' ST Touch Break, 'sai' ALL Indicators, 'hs' Hull Suite, 'st' Simple Trader `st` (1-7)."""
-    from trading_app.service.simple_trader_live_engine import OWN_PF, PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
+    `kind` = which form it fills: 'stb' ST Touch Break, 'sai' ALL Indicators, 'hs' Hull Suite, 'stf' 🎓 Simple Trader,
+    'st' the old Simple Trader `st` (1-7)."""
+    from trading_app.service.simple_trader_live_engine import MAX_OPEN, OWN_PF, PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
     gates = (('st', 'ST'), ('rsi', 'RSI'), ('bb', 'BB'), ('wr', '%R'), ('cci', 'CCI'), ('ema', 'EMA'), ('pivot', 'PP'),
              ('cpr_narrow', 'CPR'))
     out = {}
@@ -193,15 +194,18 @@ def _pf_own_rows():
                 if sp.kind == 'hs':
                     kind = 'hs'
                     t.update(direction=fx['direction'], slow_slope=fx['slow_slope'], stop_mode=fx['stop_mode'])
-                elif sp.group == 'sai':
-                    kind = 'sai'
+                elif sp.group in ('sai', 'stf'):
+                    kind = sp.group
+                    if kind == 'stf':       # 🎓 Simple Trader's own boxes
+                        t.update({k: fx[k] for k in ('avg5', 'stop_after_win', 'max_prev_range', 'min_ema_atr')},
+                                 full=True, exit_on='st', prem_be_pct=0, prem_lock_pct=0)
                     t.update(gates='+'.join(lab for g, lab in gates if fx.get('use_' + g)), stop_mode=fx.get('stop_mode', 'close'))
                 else:
                     kind = 'st'
             rows.append({'kind': kind, 'st': sp.strategy if kind == 'st' else None, 'serial': pf_serial(n),
-                         'family': family(sp), 'spec_kind': 'sai' if sp.group == 'sai' else sp.kind,
+                         'family': family(sp), 'spec_kind': sp.group if sp.group in ('sai', 'stf') else sp.kind,
                          't': dict(t, start='2020-01-01')})
-        out[pf] = {'title': PORTFOLIOS[pf], 'rows': rows}
+        out[pf] = {'title': PORTFOLIOS[pf], 'rows': rows, 'max_open': MAX_OPEN.get(pf, 0)}
     return out
 
 @pages_bp.route('/contracts')
@@ -321,7 +325,7 @@ def algo():
     pf_sets = [{'id': pf, 'title': PORTFOLIOS[pf],
                 'tabs': [{'n': n, 'key': key, 'p': p, 'tab': SPECS[n].tab, 'bar': SPECS[n].bar, 'symbol': SPECS[n].symbol,
                           'serial': pf_serial(n), 'family': family(SPECS[n]), 'source': SPECS[n].source,
-                          'kind': 'sai' if SPECS[n].group == 'sai' else _grp.get(SPECS[n].kind, 'simple'),
+                          'kind': 'sai' if SPECS[n].group in ('sai', 'stf') else _grp.get(SPECS[n].kind, 'simple'),
                           'side': SPECS[n].fixed.get('direction') or SPECS[n].side}
                          for n, key, p in tabs]}
                for pf, tabs in PF_TABS.items() if tabs]

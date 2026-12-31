@@ -325,6 +325,7 @@ def on_minute(day: Dict[str, Any], minute: Dict[str, Any], s: Dict[str, Any],
             continue
         hit = _stop_hit(t, s, None if lo is None else float(lo), None if hi is None else float(hi))
         if hit:
+            t['stop_min'] = m           # the minute it happened in, not the one it is sold in
             events.append({'event': 'exit', 'trade': t, 'bar': None,
                            'index_close': float(cl if cl else (t.get('stop_line') or t.get('lock_stop'))),
                            'reason': hit})

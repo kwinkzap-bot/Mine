@@ -21,6 +21,7 @@ def _prof(n):
 @pytest.fixture(autouse=True)
 def _retired_specs_resolve(monkeypatch):
     """The live engine reads its spec back from SPECS by number; these tests run the retired specs as they were."""
+    from trading_app.app.routes import api  # noqa: F401  the routes are made from SPECS as it loads: before the old ones are back
     for n, sp in sim.RETIRED.items():
         monkeypatch.setitem(sim.SPECS, n, sp)
 

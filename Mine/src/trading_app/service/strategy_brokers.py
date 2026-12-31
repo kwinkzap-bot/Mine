@@ -158,6 +158,8 @@ def _today(n: int) -> Dict[str, Any]:
         return {}
     acc: Dict[str, Dict[str, Any]] = {}
     for t in day.get('trades') or []:
+        if t.get('skipped'):            # over the tab's limit on open trades: nothing was bought
+            continue
         for key, leg in (t.get('legs') or {}).items():
             a = acc.setdefault(str(key), {'pnl': 0.0, 'trades': 0, 'open': False})
             if leg.get('entry') is None or not (leg.get('qty') or leg.get('lots')):
@@ -323,7 +325,7 @@ def _log(username: str, text: str) -> None:
 
 def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """Map the rows of a ⚡ Optimize set (from /backtest's Combined popups) to live specs. A row is
-    ``{name, spec}`` (Simple Trader 1-7, ST Touch Break: the spec number itself) or
+    ``{name, spec}`` (ST Touch Break and the old Simple Trader 1-7: the spec number itself) or
     ``{name, kind, symbol, tab}`` (Hull Suite 'hs', 3 SuperTrend 'tst', ALL Indicators 'sai': the
     live tab of that name on that index). ``found`` / ``missing`` are the strategies' OWN tabs — a
     backtest-only row has none and comes back in ``missing``. ``portfolios`` (2026-12-08) lists each
@@ -333,7 +335,7 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     specs = _specs()
     by_tab, pf_tab, pf_src = {}, {}, {}
     for n, sp in specs.items():
-        key = ('sai' if sp.group == 'sai' else sp.kind, sp.symbol, _norm(sp.tab))
+        key = (sp.group if sp.group in ('sai', 'stf') else sp.kind, sp.symbol, _norm(sp.tab))
         pf = getattr(sp, 'portfolio', '')
         if not pf:
             by_tab[key] = n

@@ -104,6 +104,7 @@ def test_the_switch_and_other_sessions(net, monkeypatch):
     assert pk.PriceKite.of(kite) is kite
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_the_algos_read_direct_and_their_order_sessions_are_the_real_logins(net, monkeypatch):
     from trading_app.algo.simple_trader import simple_trader_algo as algo
     from trading_app.algo.stock_option import stock_option_algo as so
@@ -158,6 +159,7 @@ def test_with_the_network_down_or_no_login_that_reads_the_first_one_stands(net):
     assert pk.choose([three, one]) is three and pk.choose([]) is None
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_every_algo_reads_prices_from_a_login_that_may(net, monkeypatch):
     from trading_app.algo.simple_trader import simple_trader_algo as algo
     from trading_app.algo.stock_option import stock_option_algo as so

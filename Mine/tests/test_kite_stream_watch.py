@@ -205,6 +205,7 @@ def test_the_comparison_runs_once_in_the_evening(monkeypatch):
     assert ran == [DAY]
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_the_report_runs_the_strategies_own_engine_on_both(monkeypatch, tmp_path):
     from trading_app.algo.simple_trader import simple_trader_algo as sta
     from trading_app.service import live_vs_backtest as lvb

@@ -94,7 +94,7 @@
         (window.PF_SETS || []).forEach(s => s.tabs.forEach(m => { names[m.n] = m.key; }));
         return [..._ACTIVE_SOURCES.map(s => {
             const m = /simple-trader-(\d+)\//.exec(s.url), n = m ? +m[1] : 0;
-            return Object.assign({ n, go: n ? names[n] || 'simple-' + n : s.label === '30-Min Fakeout' ? 'tmf' : s.label === 'EMA Confluence' ? 'ema-confluence' : s.go || 'stock-option' }, s);
+            return Object.assign({ n, go: n ? names[n] : s.label === '30-Min Fakeout' ? 'tmf' : s.label === 'EMA Confluence' ? 'ema-confluence' : s.go || 'stock-option' }, s);
         }), STR];
     }
     const place = (s, r) => Object.assign({ tab: s.tab || s.label, go: s.go, grp: s.group || 'option' }, r);
@@ -134,10 +134,6 @@
             if (readDay !== today) { Object.keys(sig).forEach(k => delete sig[k]); readDay = today; }
             sources().forEach(src => {
                 const x = by[src.n], s = Object.assign({}, src, x ? { symbol: x.symbol } : {});
-                if (src.simple) {     // named as on its own tab's strategy list
-                    const nm = document.querySelector(`.agx-row[data-key="simple-${src.simple}"] b`);
-                    s.label = `Simple Trader · ${src.simple}${nm ? '. ' + nm.textContent.trim() : ''}`;
-                }
                 const accs = x ? Object.values(x.today || {}) : [];
                 const mark = src.n ? (x ? JSON.stringify(accs.map(a => [a.trades, a.open])) : sig[src.histUrl]) : '' + Date.now();
                 if (!hist[src.histUrl] || mark !== sig[src.histUrl])

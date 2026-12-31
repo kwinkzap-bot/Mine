@@ -1,5 +1,6 @@
 """The Active Trade tab's ⚖ Compare: live trades paired with the backtest's (service/live_vs_backtest.py)."""
 import pandas as pd
+import pytest
 
 from trading_app.service import live_vs_backtest as lvb
 
@@ -84,6 +85,7 @@ def test_live_rows_come_off_the_day_state_and_skip_armed_setups():
     assert lvb.live_simple(state, '2026-11-18') == []
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_backtest_replay_uses_the_live_spec_engine(monkeypatch):
     """A spec is replayed through its own engine class with engine_kwargs, today's trades only."""
     from trading_app.service import simple_trader_live_engine as sim

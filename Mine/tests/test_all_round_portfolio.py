@@ -64,8 +64,8 @@ def test_the_original_tabs_are_untouched():
     # ST Touch Break / Hull Suite / 3 SuperTrend / ALL Indicators' own tabs were retired on 2026-12-08; their copies here stay
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
     assert all(n in sim.RETIRED and not sim.RETIRED[n].portfolio for n, _k, _p in sim.MINE_TABS)   # /backtest's 🧲 list
-    assert [n for n in sim.SPECS if n < 74] == list(range(1, 8)) and not any(sim.SPECS[n].portfolio for n in range(1, 8))
-    assert all(sim.SPECS[n].portfolio == ('bs1' if n < 140 else 'hr1') for n in sim.SPECS if n > 110)
+    assert not [n for n in sim.SPECS if n < 74] and all(n in sim.RETIRED for n in range(1, 8))      # Simple Trader 1-7: 2026-12-31
+    assert all(sim.SPECS[n].portfolio == ('bs1' if n < 140 else 'hr1' if n < 168 else 'simple') for n in sim.SPECS if n > 110)
     assert algo._label(sim.RETIRED[70]) == 'ALL Indicators · NIFTY - Buy - 1m - #1'
 
 
@@ -162,7 +162,7 @@ def _set_rows():
 
 def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
     r = sbk.resolve(_set_rows())
-    assert [f['n'] for f in r['found']] == [2, 3, 5, 7] and len(r['missing']) == 33     # only Simple Trader keeps own tabs
+    assert r['found'] == [] and len(r['missing']) == 37                 # no strategy keeps an own tab
     pf = next(p for p in r['portfolios'] if p['id'] == 'ar1')
     assert pf['id'] == 'ar1' and pf['size'] == 37 and not pf['missing']
     assert [f['n'] for f in pf['found']] == AR1
@@ -198,13 +198,13 @@ def test_a_broker_on_the_tab_is_one_flag_for_all_37_and_leaves_simple_trader_alo
     text = env.read_text()
     assert 'BROKER_1_AR1_ACTIVE=true' in text and 'BROKER_1_AR1_LOTS=2' in text and 'BROKER_1_SIMPLE_ACTIVE' not in text
     assert all(algo.mode('u', algo.PROFILES[n]) == 'live' for n in AR1)
-    assert algo.mode('u', algo.PROFILES[1]) == 'paper' and algo.mode('u', algo.PROFILES[111]) == 'paper'
+    assert algo.mode('u', algo.PROFILES[168]) == 'paper' and algo.mode('u', algo.PROFILES[111]) == 'paper'
 
 
 def test_overview_marks_the_portfolio(env):
     d = sbk.overview('u')
     by = {s['n']: s for s in d['strategies']}
-    assert by[95]['portfolio'] == by[95]['set'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[1]['portfolio'] == ''
+    assert by[95]['portfolio'] == by[95]['set'] == 'ar1' and by[95]['group'] == '🏆 All-round #1' and by[168]['portfolio'] == 'simple'
     assert 8 not in by and 70 not in by
 
 
@@ -289,6 +289,7 @@ def test_portfolio_threads_share_the_candles_but_not_the_frame():
     assert b.spec.portfolio
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_only_the_portfolio_threads_use_the_shared_kite_session(monkeypatch):
     kite = type('Kite', (), {'access_token': 'tok'})()
     monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: kite)

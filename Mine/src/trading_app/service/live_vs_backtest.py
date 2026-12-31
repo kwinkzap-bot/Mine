@@ -5,7 +5,7 @@ algo's settings as they are now, which trades would the backtest have taken, and
 live differ?". Nothing here re-states a rule: each algo is replayed through the engine its
 Backtest-page run uses, built the way the live thread builds it —
 
-* **Simple Trader 1-7 / ST Touch Break (specs 8-15)**: ``spec.cls`` with the live
+* **Simple Trader / ALL Indicators / ST Touch Break**: ``spec.cls`` with the live
   ``engine_kwargs`` (ST Touch Break: ``st_touch_break_live_engine.engine_for``'s numbers, plus
   the 1-minute frame the backtest walks), ``engine.run()``, then the option leg priced by
   ``attach_option_legs`` (through ``price_with_reentries`` where the engine re-enters after a
@@ -99,6 +99,7 @@ def live_simple(state: Dict[str, Any], date_str: str) -> List[Dict[str, Any]]:
             'window': _break_window(t),
             'entry_lag': _entry_lag(t, legs),
             'charges': _chassis_charges(),
+            **({'skipped': True} if t.get('skipped') else {}),
         })
     return out
 
@@ -405,6 +406,14 @@ def before_start(rows: List[Dict[str, Any]], state: Dict[str, Any]) -> List[Dict
         if since is not None and r['status'] == 'backtest_only' and (_mins(r['backtest'].get('entry_time')) or 0) < since:
             r['status'] = 'not_running'
     return rows
+
+
+def over_limit(rows: List[Dict[str, Any]]) -> tuple:
+    """(rows, note): the trades live left out because its tab already held as many as it may (Simple Trader: 3) are no
+    difference in the rule, and the replay of one strategy knows no such limit. They leave the list and are counted."""
+    kept = [r for r in rows if not (r['live'] or {}).get('skipped')]
+    n = len(rows) - len(kept)
+    return kept, (f"{n} trade{'s' * (n != 1)} not taken: the tab already held its limit of open trades" if n else None)
 
 
 def ran_today(state: Dict[str, Any], date_str: str) -> bool:

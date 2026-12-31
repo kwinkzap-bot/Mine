@@ -48,7 +48,7 @@
             subtitle: 'The live strategies of this tab BACKTESTed on their live settings, 1 lot, each on its own index and candles. ₹ = premium points × lots × lot size.',
             csvName: `backtest_${set}_live.csv`,
             picks: () => one ? [] : [{ label: `All ${defs.length} of ${data.title}`, title: 'Tick every strategy of the tab', ids: defs.map(x => x.id) }],
-            capital: !margin, loading: true,
+            capital: !margin, loading: true, ...(data.max_open ? { maxOpen: data.max_open, capSlip: true, rulesKey: `bt_rules_${set}_${data.max_open}` } : {}),      // the tab's own limit on trades open together
             about: (on) => {
                 const note = (t) => `<br>ⓘ ${esc(t.charAt(0).toUpperCase() + t.slice(1))}.`;
                 // several ticked: only what differs from their own settings; one: its rule as well

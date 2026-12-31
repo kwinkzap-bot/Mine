@@ -36,7 +36,7 @@ def _option_tabs():
 
 def test_every_option_algo_has_rows_the_popup_can_count(env):
     tabs, ids = _option_tabs(), []
-    assert 'ovn' in tabs and 'set:simple' in tabs
+    assert 'ovn' in tabs and tabs.count('set:simple') == 1
     for tb in tabs:
         key = tb.removeprefix('set:')
         assert key in lbd.KEYS, f'{tb}: add it to live_backtest_defs'

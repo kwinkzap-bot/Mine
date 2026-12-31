@@ -492,7 +492,7 @@ plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / 
 * **🎯 Capital up to / Net at least (later that night, the user: "max capital below 1L and P&L above 10L")**: two boxes in this popup (₹1 L / ₹10 L, remembered), `cfg.targets` + `BtTargets`; ⚡ Optimize lists the sets that reach both first, best Score first, and ticks #1; when none does it says so, lists the highest net within
   the capital and ticks 🏅. No set of whole books reached both (best found ₹9.6 L at ₹99 k): what does it is a limit on trades open at once (tried none / 4 / 3 / 2), so such a set carries `maxOpen`, and ticking it sets the report's **Max open** box, which 💰 Capital now reads here too (`report.rows()`); this popup's rules are its own
   (`rulesKey`). These sets may hold several rows of one index and timeframe. Two trades in one minute with one place left: by row id, everywhere (`inBook`), else grid and cards differ. #1 on the test boards, 1 lot, after brokerage and ₹300: 6 rows, max 3 open, 1,756 trades, 42.9 %, ₹10.10 L, DD ₹35.5 k, worst −₹3.3 k, capital ₹88.5 k, months + 62 / 84.
-  **In-sample**: NIFTY + BANKNIFTY sets chosen this way on 2020-23 (₹8.8 L, capital ₹73 k) made ₹2.8 L in 2024-26 with DD ₹97 k, needing ₹1.5 L. **/algo has no limit across strategies**, so a live set would need that built first.
+  **In-sample**: NIFTY + BANKNIFTY sets chosen this way on 2020-23 (₹8.8 L, capital ₹73 k) made ₹2.8 L in 2024-26 with DD ₹97 k, needing ₹1.5 L. /algo has that limit for the Simple Trader tab since 2027-01-01 (below).
 * **Last 3 yrs at least × (same night, the user: "Increase the Average return of the last 3 years to more than 2.0%", read as 2.0× = 200 % a year)**: third 🎯 box (`targets.ret`, default 2, 0 = none), on the grid's Return a year · last 3 yrs. #1 on the test boards: 7 rows, max 3 open, 1,456 trades, 44.6 %, ₹10.08 L, DD ₹38.8 k, worst −₹3.3 k,
   capital ₹91.8 k, 2.05×, months + 59 / 84. 2.5× was not found with the other two (closest 2.24×). **In-sample**: NIFTY + BANKNIFTY sets chosen this way on 2020-23 (2.8× there) made 0.4× a year in 2024-26 on ₹1.6 L capital; chosen on 2024-26 (1.83×), 1.77× in 2020-23.
 * **🔭 Check on unseen years (31 Dec night, the user: "Add the check")**: under ⚡ Optimize's grid, started by every Optimize (or its own button); Years kept aside 1 / 2 (default) / 3. Find Best Params runs again for each index with `later_from`
@@ -503,11 +503,33 @@ plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / 
 * Not in it: strategy 1's own RSI level for a PE (here always 100 − the CE's). 🔎 All Best Params does not run it.
 * Tests: `tests/test_simple_trader_full.py`.
 
+## 🎓 Simple Trader = the eight ticked rows (2027-01-01)
+
+The user: "Ticked strategy should be updated or replaced in Simple Trader group and also with live algo Simple Trader". The 8 rows of the 🧩 Combined — Simple Trader popup's ⚡ Optimize
+(🎯 #1, "8 · max 3 open") replaced strategies 1-7 on /algo's Simple Trader tab and in /backtest's 🎓 group. **Specs 168-175** (`_full_row`, `SIMPLE_TABS`, portfolio id `simple`, kind `st`, group
+`stf`, engine `SimpleTraderFullEngine`; page keys `simple-<n>`, DOM `sim<n>`; routes +5 net, api 681, inventory 771). **Next free spec 176.** 1-7 are in `RETIRED` (never reuse; they still template 🏆 / ⭐ copies, which are
+unchanged) and their books `simple_trader_{1..7}_*.json`, real trades included, stay on disk but are on no page. Where this file says "Simple Trader 1-7" live, it is history.
+
+* **Rows**: 168 BANKNIFTY 3m #7 · 169 BANKNIFTY 5m #7 (touch stop) · 170 BANKNIFTY 5m #9 · 171-174 NIFTY 3m #1 #11 #5 #7 · 175 SENSEX 3m #5 (signals to 14:30, out 15:00). Each buys CE and PE, with the popup's own rules (PE only under the
+  5-day average, no trade after a wide day, distance from EMA 20, stop after a win). The specs are the only record. `/backtest`'s group is built from them (`OWN_PF`, `pages._pf_own_rows`).
+* **Same account settings as before** (`BROKER_<i>_SIMPLE_*`, `ALGO_SIMPLE_SWITCH`): it was on Paper at the change and stays there; Broker 1 is assigned at 1 lot, so **Live sends real orders there at once**.
+* **At most 3 trades open across the tab** (`sim.MAX_OPEN`, `ALGO_SIMPLE_MAX_OPEN`, 0 = none; read at each entry). `take_slot` holds a place until every leg is sold and buys nothing if a book cannot be read. A trade over the limit is
+  `t['skipped']`: followed on paper only so its strategy goes on as in the backtest, no order, alert, history or ₹, shown as missed; ⚖ Compare leaves it out and counts it (`lvb.over_limit`). Live is first come, first served; the backtest
+  settles trades of the same minute by row. Limits are for one tab only.
+* **45 days of history** a strategy (`STF_WARMUP_DAYS`): EMA 200, the 10-session range and the 5-day average need it; earlier days are read once a day (`_long_rows`).
+* **After a touch stop the next candle may trade again** (`stop_min`): live judged the stop by the time it was SOLD, a second or two into the next candle, and lost that candle's signal. This also applies to every other `st` spec with a touch stop.
+* 🧪 Backtest, 🧩 Combined and 💰 Capital apply the limit (Max open 3, a box in the first two). Checked on a stand-in with the board's own trades: 1,936 trades, 42.8 %, ₹11,11,553 after brokerage and ₹300 slippage, DD ₹39,243, capital ₹92,186,
+  63 of 84 months positive: the popup's figures. 💰 reads ₹85,687, before slippage, as for every tab.
+* Replayed on stored candles (8 specs × 19 days, 123 trades): every entry the backtest's. **The live order path was only tested with fakes.**
+* **In-sample**: sets chosen this way up to 2024 made 0.47× a year in 2025-26 against 1.89× when chosen, with capital ₹1.41 L and DD ₹79 k.
+
+Tests: `tests/test_simple_trader_eight.py`.
+
 ## 📈 Highest return #1 tab (2026-12-10)
 
 The 18 rows the user ticked on /backtest → 🔎 All Best Params → Combined (2020-01-01 → 2026-12-09, 1 lot, net of brokerage, 4,020
 trades) as a third portfolio tab. **Specs 150-167** (`HR1_TABS`, id `hr1`; page keys `hr1-<n>`, DOM `hr<n>`; flags `ST150-167_*`,
-`BROKER_<i>_HR1_ACTIVE|LOTS`, `ALGO_HR1_SWITCH`; routes +90, api 641, inventory 731). **Paper; no broker flags.** Next free spec 168.
+`BROKER_<i>_HR1_ACTIVE|LOTS`, `ALGO_HR1_SWITCH`; routes +90, api 641, inventory 731). **Paper; no broker flags.**
 The first set (10 rows, specs 140-149) ran on paper for one afternoon and was replaced the same day: **do not reuse 140-149**, their
 paper books (`simple_trader_14x_*.json`) stay on disk unread.
 
@@ -812,7 +834,7 @@ backtest trades is armed live, and the same per row for 9-16).
 ## One broker set per /algo tab (2026-12-08 evening)
 
 The user: "Keep single active and lot flag for the Algo group … Start all and Stop all … Add broker also its common for
-the group". Every chassis tab left on /algo — **Simple Trader (1-7), 🏆 All-round #1 (74-110), ⭐ Best score #1 (111-139)** —
+the group". Every chassis tab left on /algo — **Simple Trader (168-175 since 2027-01-01, then 1-7), 🏆 All-round #1 (74-110), ⭐ Best score #1 (111-139)** —
 is ONE broker set with one pair of flags, `sim.broker_key(spec)` = `SIMPLE` | `AR1` | `BS1` | `HR1`:
 
 ```
@@ -840,7 +862,7 @@ sold at its broker. Read at each entry, no restart. Tests: `test_strategy_broker
 rules; api 561, inventory 651), books `*.removed-20261208b.json`. `MINE_TABS` / `mine_serial` still list them, because
 /backtest's 🧲 group reads them (`pages._mine_live_tabs`); /algo passes `mine_tabs=[]`. 🚀 Deploy of a `{spec: n}` row whose
 own tab was retired still finds its 🏆 / ⭐ copy (`resolve`'s `source`). /backtest no longer marks the 🧲 / 🌀 / 🟢 / 🎓 rows
-⚡ LA. Only Simple Trader 1-7 keep an own tab.
+⚡ LA. Only Simple Trader kept an own tab.
 
 
 At the user's ask ("remove the Hull Suite, 3 SuperTrend, All Indicator and its all data. Remove only in the Algo route

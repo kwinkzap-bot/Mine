@@ -33,7 +33,7 @@
                 const d = await (await fetch('/api/algo/backtest-defs/' + encodeURIComponent(key))).json();
                 if (!d.success) throw new Error(d.error || 'could not be read');
                 if (!set && !d.book) throw new Error('restart the app to load it');
-                tabs.push({ at, key, title: d.title, list: d.rows.map(r => {
+                tabs.push({ at, key, title: d.title, maxOpen: d.max_open || 0, list: d.rows.map(r => {
                     // only a Simple Trader set's rows are looked up by number: another algo's 1, 2 … are its own
                     if (!set) return { r, accounts: d.book.accounts, live: d.book.live && d.book.accounts.length > 0, stopped: !d.book.enabled };
                     const s = by.get(r.n) || { brokers: [], mode: 'paper', enabled: true };
@@ -71,14 +71,29 @@
                 nb: r.gross / r.lots * lots - window.BtBrokerage(lots) })));
             return m.get(lots);
         }
+        /* A tab with a limit on open trades (Simple Trader: 3) skips the rest: the trades it takes of `ids`, as the report does it. */
+        function limited(ids, ctx) {
+            const out = new Map();
+            tabs.filter(t => t.maxOpen).forEach(t => {
+                const all = [].concat(...ids.filter(id => of.get(id).tab === t).map(id => ctx.rows(id).map(r => ({ id, r }))));
+                all.sort((a, b) => a.r.entry.localeCompare(b.r.entry) || a.id.localeCompare(b.id));
+                let open = [];
+                all.forEach(x => {
+                    open = open.filter(e => e > x.r.entry);
+                    if (!out.has(x.id)) out.set(x.id, []);
+                    if (open.length < t.maxOpen) { open.push(x.r.exit); out.get(x.id).push(x.r); }
+                });
+            });
+            return out;
+        }
         let memo = new Map();
         /* ids → {accounts: [{name, n, peak, at, dd, cap, net}], peak, dd, cap, net, n}: one book per account, added up. */
         function need(ids, ctx) {
             const slip = window.BtSlip(), key = [slip, ctx.from, ctx.to].join('|') + ids.map(id => id + ':' + ctx.rows(id).length).join(',');
             if (memo.has(key)) return memo.get(key);
-            const books = new Map();
+            const books = new Map(), few = limited(ids, ctx);
             ids.forEach(id => {
-                const x = of.get(id), rows = ctx.rows(id);
+                const x = of.get(id), rows = few.get(id) || ctx.rows(id);
                 (x.accounts.length ? x.accounts : [{ i: 0, name: 'No account yet', lots: 1 }]).forEach(a => {
                     const b = books.get(a.i) || { i: a.i, name: a.name, n: 0, trades: 0, lists: [] };
                     b.n++; b.trades += rows.length; b.lists.push(atLots(rows, a.lots)); books.set(a.i, b);
@@ -161,7 +176,7 @@
                     return `<td class="r">${inr(f.peak)}</td><td class="r">${inr(f.dd)}</td><td class="r"><b>${inr(f.cap)}</b></td>${yearCells(f, ctx.from, ctx.to)}`; })()
                     : `<td colspan="5" class="r">${going ? `<span class="acap-dim">${over} of ${t.ids.length} done</span>` : `<button type="button" class="acap-go" data-go="${t.key}">Calculate</button>`}</td>`;
                 return `<tr class="${on ? 'on' : ''}"><td><label><input type="checkbox" data-tab="${t.key}"${on === t.ids.length ? ' checked' : ''}${on && on < t.ids.length ? ' data-mixed="1"' : ''}> <b>${esc(t.title)}</b></label> ${pill(t)}</td>
-                    <td>${tabWhere(t)}</td><td class="r">${on && on < t.ids.length ? `${on} of ` : ''}${t.ids.length}${failed ? ` <span class="bc-neg" title="Not in this row's figures">(${failed} failed)</span>` : ''}</td>${cells}</tr>`;
+                    <td>${tabWhere(t)}</td><td class="r">${on && on < t.ids.length ? `${on} of ` : ''}${t.ids.length}${t.maxOpen ? ` <span class="acap-dim" title="This tab never holds more trades than this together; the rest are left out of its figures">max ${t.maxOpen} open</span>` : ''}${failed ? ` <span class="bc-neg" title="Not in this row's figures">(${failed} failed)</span>` : ''}</td>${cells}</tr>`;
             };
             const on = all.filter(x => ctx.on(x.id)).map(x => x.id);
             const btn = (k, label, ids, title) => `<button type="button" class="bc-pick${same(on, ids) ? ' on' : ''}" data-pick="${k}" title="${title}">${label}</button>`;

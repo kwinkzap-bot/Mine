@@ -16786,7 +16786,7 @@ def _register_stbb_routes(path: str, symbol: str, endpoint_suffix: str, simple: 
                 'settings': st,
                 'accounts': accts,
                 'live_armed': st['mode'] == 'live' and any(a['stoppable'] and a['lots'] for a in accts),
-                'state': inst.state if inst and inst.state else state,
+                'state': sb.view(inst.state if inst and inst.state else state),
                 'paper_lots': sb.paper_lots(username, pr),
                 'history_count': len(sb.load_history(pr)),
             })
@@ -16984,7 +16984,7 @@ def algo_backtest_defs(key: str) -> EndpointResponse:
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-for _n in _ST_SPECS:        # Simple Trader 1-7 and 8-15 = ST Touch Break (Mine): /algo/simple-trader-<n>/{status,settings,history,start,stop}
+for _n in _ST_SPECS:        # Simple Trader (168-175) and the portfolio tabs: /algo/simple-trader-<n>/{status,settings,history,start,stop}
     _register_stbb_routes(f'simple-trader-{_n}', 'NIFTY', f'st{_n}', simple=_n)
 
 
@@ -17197,7 +17197,7 @@ def _compare_today(key, username, price=True):
         minutes, candles_df, source = _compare_simple_minutes(spec, date_str, context=f"algo_{pr.key}", username=username)
         got = lvb.backtest_simple(spec, s, minutes, candles_df, date_str, price=price)
         lvb.attach_minute_ranges(live, minutes, date_str)
-        rows = lvb.before_start(lvb.match(live, lvb.bt_rows_simple(got['trades'])), state)
+        rows, over = lvb.over_limit(lvb.before_start(lvb.match(live, lvb.bt_rows_simple(got['trades'])), state))
         ran = lvb.ran_today(state, date_str)
         if not ran:
             rows = lvb.not_running(rows)
@@ -17206,7 +17206,7 @@ def _compare_today(key, username, price=True):
                 'summary': lvb.summary(rows), 'basis': 'option' if got['priced'] else 'index',
                 'symbol': spec.symbol, 'lot': _lot_size(spec.symbol), 'ran': ran, 'enabled': bool(s.get('enabled', True)),
                 'mode': s.get('mode'),
-                'warning': got['warning'], 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"}
+                'warning': ' · '.join(x for x in (got['warning'], over) if x) or None, 'source': f"{getattr(spec.cls, '__name__', None) or 'run_intraday'} on {source} {spec.bar}-min candles"}
     if key == 'tmf':
         return _compare_tmf(lvb, username, date_str)
     if key.startswith('so') and key[2:].isdigit():
@@ -17221,7 +17221,7 @@ def _compare_today(key, username, price=True):
 def algo_compare_today(key) -> EndpointResponse:
     """The Active Trade tab's ⚖ Compare: one live algo's trades today beside the Backtest page's
     logic run on today's candles with that algo's settings (service/live_vs_backtest.py).
-    `key` is st1-st18 (Simple Trader 1-7, ST Touch Break 8-15, Hull Suite 16-18), tmf (30-Min Fakeout) or so<set> (Stock Option).
+    `key` is st<spec> (Simple Trader 168-175, the 🏆 / ⭐ / 📈 tabs), tmf (30-Min Fakeout) or so<set> (Stock Option).
     `?price=0` skips the option legs (index only, no Breeze request)."""
     username = session.get('username') or os.getenv('MONITORING_USERNAME', 'Mine')
     try:

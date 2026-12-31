@@ -3,7 +3,6 @@
 
 let _activeTimer       = null;
 const _ALGO_TABS = ['dashboard', 'active', 'tmf', 'straddle', 'stock-option', 'overnight', 'scalp',
-    'simple-1', 'simple-2', 'simple-3', 'simple-4', 'simple-5', 'simple-6', 'simple-7',
     ...(window.MINE_TABS || []).map(m => m.key), ...(window.HULL_TABS || []).map(m => m.key),
     ...(window.TST_TABS || []).map(m => m.key), ...(window.SAI_TABS || []).map(m => m.key),
     ...(window.PF_SETS || []).flatMap(s => s.tabs.map(m => Object.assign({ pf: s.id, pfTitle: s.title }, m))).map(m => m.key),
@@ -284,9 +283,6 @@ const _ACTIVE_SOURCES = [
       histUrl: '/api/algo/overnight-momentum/history', open: (s, d) => _ovnOpen(s, d), done: (s, t) => _ovnDone(s, t) },
     { label: '⚡ 1-Min Scalping', group: 'selling', go: 'scalp', url: '/api/algo/one-min-scalp/status',
       histUrl: '/api/algo/one-min-scalp/history', open: (s, d) => _scpOpen(s, d), done: (s, t) => _scpDone(s, t) },
-    ...[1, 2, 3, 4, 5, 6, 7].map(n => ({
-        label: `Simple Trader ${n}`, tab: 'Simple Trader', url: `/api/algo/simple-trader-${n}/status`,
-        histUrl: `/api/algo/simple-trader-${n}/history`, open: _legsOpen, done: _legsDone, simple: n })),
     // ST Touch Break shows the same serial (each index's own, 1-8 / 1-13) and tab name as its /algo sub-tab and its alerts.
     ...(window.MINE_TABS || []).map((m, i) => ({
         label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim(), url: `/api/algo/simple-trader-${m.n}/status`,
@@ -374,9 +370,7 @@ function _activeFetchAll(btn) {
         const today = _activeTodayStr();
         const rows = [], todayTrades = [];
         results.forEach(({ src, data, hist }) => {
-            // A Simple Trader tab is named for its strategy (status `strategy`).
-            const s = Object.assign({}, src, { symbol: data && data.symbol },
-                src.simple && data && data.strategy ? { label: `Simple Trader ${src.simple} · ${data.strategy}` } : {});
+            const s = Object.assign({}, src, { symbol: data && data.symbol });
             const inTab = r => Object.assign({ tab: s.tab || s.label }, r);
             try { rows.push(...s.open(s, data).map(inTab)); } catch (e) { console.warn('[active]', s.label, e); }
             ((hist && hist.trades) || []).forEach(t => {
@@ -579,7 +573,6 @@ const _CMP_KEYS = () => _CMP_ALL_KEYS().filter(k => (k.key === 'tmf' ? 'stock' :
 const _CMP_ALL_KEYS = () => [
     { key: 'tmf', label: '30-Min Fakeout' },
     ...(window.SO_SETS || []).map(x => ({ key: 'so' + x.id, label: x.name, so: 1 })),
-    ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ key: 'st' + n, label: `Simple Trader ${n}` })),
     ...(window.MINE_TABS || []).map((m, i) =>
         ({ key: 'st' + m.n, label: `ST Touch Break · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
     ...(window.HULL_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `Hull Suite · ${i + 1}. ${m.tab || ''}`.trim() })),    ...(window.TST_TABS || []).map((m, i) => ({ key: 'st' + m.n, label: `3 SuperTrend · ${m.serial || i + 1}. ${m.tab || ''}`.trim() })),
@@ -903,7 +896,7 @@ function algoSwitch(tab) {
         document.getElementById('algo-' + t + '-panel').classList.toggle('active', t === tab);
         // the seven Simple Trader strategies share one top tab ('simple'), with sub-tabs inside
         // the Mine group's algos (ST Touch Break on NIFTY) are one top tab ('mine') the same way
-        const grp = t.startsWith('simple-') ? 'simple-' : (t.startsWith('mine-') ? 'mine-' : (t.startsWith('hull-') ? 'hull-' : (t.startsWith('tst-') ? 'tst-' : (t.startsWith('sai-') ? 'sai-' : _pfPrefix(t)))));
+        const grp = t.startsWith('mine-') ? 'mine-' : (t.startsWith('hull-') ? 'hull-' : (t.startsWith('tst-') ? 'tst-' : (t.startsWith('sai-') ? 'sai-' : _pfPrefix(t))));
         const top = grp ? grp.slice(0, -1) : t;
         const btn = document.getElementById('algo-tab-' + top);
         const on = grp ? tab.startsWith(grp) : t === tab;
@@ -938,7 +931,7 @@ function algoSwitch(tab) {
         _ovnActivate();
     } else if (tab === 'scalp') {
         _scpActivate();
-    } else if (tab.startsWith('simple-') || tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
+    } else if (tab.startsWith('mine-') || tab.startsWith('hull-') || tab.startsWith('tst-') || tab.startsWith('sai-') || _pfPrefix(tab)) {
         _stbbActivate(tab);
     } else if (tab === 'ema-confluence') {
         _emacFetchStatus();

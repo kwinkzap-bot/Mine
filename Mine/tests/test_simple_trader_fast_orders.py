@@ -13,6 +13,8 @@ from trading_app.app.utils.mine_order_store import MineOrderStore
 from trading_app.service import kite_order_services as kos
 from trading_app.service.shared_market_reads import SharedKite
 
+pytestmark = pytest.mark.usefixtures('retired_specs')         # 1-7 left /algo on 2026-12-31; the chassis is tested on them
+
 NOW = datetime(2026, 12, 17, 10, 0, 2, tzinfo=algo.base.IST if hasattr(algo.base, 'IST') else None)
 
 

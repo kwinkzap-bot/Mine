@@ -100,6 +100,7 @@ def test_sensex_goes_from_20_to_25_with_its_january_contract(save):
     assert index_lots(date(2027, 1, 1)) == {'NIFTY': 65, 'BANKNIFTY': 30, 'FINNIFTY': 60, 'MIDCPNIFTY': 120, 'SENSEX': 25}
 
 
+@pytest.mark.usefixtures('retired_specs')
 def test_every_backtest_lot_reads_it(monkeypatch):
     from trading_app.app.routes import api
     from trading_app.service import cpr_option_service as cos, live_backtest_defs as lbd, simple_trader_live_engine as sim

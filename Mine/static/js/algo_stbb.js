@@ -1,13 +1,9 @@
-/* algo_stbb.js — Algo page: the seven
-   Simple Trader tabs ('simple-1'..'simple-7'): the Backtest page's strategies run live on index
-   options. One set of functions; every function takes the tab key. */
+/* algo_stbb.js — Algo page: Simple Trader and the 🏆 / ⭐ / 📈 tabs (window.PF_SETS): the Backtest page's strategies
+   run live on index options. One set of functions; every function takes the tab key. */
 'use strict';
 
 // key → DOM id prefix (p), API base, index and env-flag prefix. The state is per tab.
 const _STBB = {};
-for (let n = 1; n <= 7; n++) {
-    _STBB['simple-' + n] = { p: 'sim' + n, api: '/api/algo/simple-trader-' + n, sym: n > 5 ? 'SENSEX' : 'NIFTY', pfx: 'ST' + n, simple: true, group: 'simple', fut: n === 4 || n === 5 };
-}
 // The ST Touch Break group (strategies 8-15 on NIFTY, 19-31 on SENSEX, of the same engine), one sub-tab each
 // under its index's row. The list is the page's (window.MINE_TABS, from simple_trader_live_engine.MINE_TABS);
 // 8 is 'mine-nifty'. Each index is its own group, so only the open index's tabs poll.
@@ -44,7 +40,7 @@ for (let n = 1; n <= 7; n++) {
 Object.values(_STBB).forEach(c => Object.assign(c, { timer: null, mode: null, book: 'all', history: [] }));
 
 const _stbbEl = (c, id) => document.getElementById(c.p + id);
-const _stbbLabel = (c, key) => c.label || (c.simple ? 'Simple Trader ' + key.split('-')[1] : 'ST + BB + RSI ' + c.sym);
+const _stbbLabel = (c, key) => c.label || key;
 
 function _stbbClearTimers() {
     clearTimeout(_stbbAllTimer); _stbbAllRun++;      // a read still under way for the view just left draws nothing
@@ -233,6 +229,8 @@ function _stbbRender(c, key, d) {
             + (s.sl_pct ? ` · live: premium stop-loss ${s.sl_pct}% under the fill` : ' · no premium stop')
             + (s.tsl_x && s.tsl_y ? `, trailing +${s.tsl_y}% of entry per +${s.tsl_x}% risen` : ', no trail')
             + ` · up to ${s.max_trades} trade(s) a day, re-entering on the next signal after a stop`
+            + (s.max_open ? ` · bought only while fewer than ${s.max_open} trades of this tab are open` : '')
+            + (s.exit_cutoff ? ` · square-off ${s.exit_cutoff}` : '')
             + (d.live_armed && s.backstop_pct ? ` · broker SL-M rests at the initial stop` : '');
     } else if (c.simple) {
         _stbbEl(c, 'Rule').textContent = `${d.rule || ''} · stop-loss ${s.sl_pct}% under the fill`

@@ -119,7 +119,7 @@ def test_deploy_offers_this_tab_whole():
     pf = {p['id']: p for p in r['portfolios']}
     assert pf['bs1']['size'] == 29 and not pf['bs1']['missing'] and [f['n'] for f in pf['bs1']['found']] == BS1
     assert len(pf['ar1']['missing']) == 3                     # c3, b1, s3 are not on 🏆
-    assert [f['n'] for f in r['found']] == [2, 3, 5, 7]      # own tabs: only Simple Trader's are left (2026-12-08)
+    assert r['found'] == []                                  # no own tabs are left (Simple Trader 1-7: 2026-12-31)
 
 
 def test_overview_groups_it_under_its_title(tmp_path, monkeypatch):

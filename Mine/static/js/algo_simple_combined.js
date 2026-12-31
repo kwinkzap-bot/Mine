@@ -1,5 +1,4 @@
-/* Algo page — "Combined" popups for the Simple Trader tabs (1-7) and the Mine tabs (ST Touch
- * Break, 8-15).
+/* Algo page — "Combined" popups for Simple Trader and the other portfolio tabs, and all algos together.
  *
  * The same board as the Backtest page's Combined popup (cards, equity curve, P&L breakdowns,
  * month heat-map, trade history), but over what the LIVE algos actually booked: every row
@@ -538,19 +537,6 @@
     return open;
     }
 
-    const NAMES = {
-        1: 'BB PP ST RSI WR', 2: 'ST EMA RSI CCI WR CPR BB', 3: 'ST RSI PP BB', 4: 'ST RSI PP BB Fut',
-        5: 'ST RSI CCI WR PP BB Fut', 6: 'ST RSI CPR BB Sensex', 7: 'ST RSI CPR BB WR SX2',
-    };
-    window.simpleCombinedOpen = makeCombined({
-        title: 'Combined — Simple Trader (Live Algos)',
-        subtitle: 'Every booked trade of the seven live algos merged into one book.',
-        csvName: 'combined_simple_trader_live.csv',
-        defs: [1, 2, 3, 4, 5, 6, 7].map(n => ({
-            n, name: n + '. ' + NAMES[n], symbol: n > 5 ? 'SENSEX' : 'NIFTY', side: n === 2 ? 'PE' : 'CE',
-        })),
-    });
-
     // Mine: tabs = the page's mine_tabs ({n, tab}), passed by the button so the list is the server's.
     const mineOpen = {};
     // `tabs` are the sub-tabs to merge: one index's, or (the strategy list's 🧩 Combined, 2026-12-08) every index's,
@@ -604,7 +590,7 @@
     // every family in one book; a Both row's trades carry their own option_type. One popup per tab.
     const pfOpen = {};
     const pfDefs = tabs => tabs.map(t => ({ n: t.n, name: t.serial + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
-                                            side: t.side === 'short' ? 'PE' : 'CE', group: t.family }));
+                                            side: t.side === 'short' ? 'PE' : 'CE', group: t.family }));       // 'both' rows: each booked trade carries its own side
     window.pfCombinedOpen = function (pf, title, tabs) {
         if (!pfOpen[pf]) {
             pfOpen[pf] = makeCombined({
@@ -723,8 +709,6 @@
                 { id: 'ovn', name: 'Overnight Momentum', symbol: 'NIFTY + SENSEX', side: 'CE', group: '🌙 Overnight Momentum', api: '/api/algo/overnight-momentum/history' },
                 { id: 'ema', name: 'EMA Confluence', symbol: 'Futures', side: 'Future Long', group: 'Positional',
                   api: '/api/algo/ema-confluence/history', adapt: ADAPT.ema },
-                ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ n, name: 'ST ' + n + '. ' + NAMES[n], symbol: n > 5 ? 'SENSEX' : 'NIFTY',
-                    side: n === 2 ? 'PE' : 'CE', group: 'Simple Trader' })),
                 ...mine.map((t, i) => ({ n: t.n, name: (t.serial || i + 1) + '. ' + t.tab, symbol: t.symbol || 'NIFTY',
                     side: / - Sell - /.test(t.tab) ? 'PE' : 'CE', group: 'ST Touch Break · ' + (t.symbol || 'NIFTY') })),
                 ...hull.map((t, i) => ({ n: t.n, name: (i + 1) + '. ' + t.tab, symbol: 'NIFTY', side: 'CE', group: 'Hull Suite' })),
