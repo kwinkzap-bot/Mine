@@ -4618,5 +4618,203 @@
   "pnl": -1601.25,
   "charges": 103.0,
   "net": -1704.25
+ },
+ {
+  "id": "1-3ad251e477-20261231113507",
+  "sid": "1-3ad251e477",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 12,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "BANKINDIA",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.3 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 10/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 157.5,
+  "expiry": "2027-01-25",
+  "tsym": "BANKINDIA27JAN157.5PE",
+  "contracts": [
+   "BANKINDIA27JAN157.5PE"
+  ],
+  "rolls": 0,
+  "lot_size": 5200,
+  "signal_candle": "2026-12-31 11:30",
+  "entry_time": "2026-12-31 11:35:07",
+  "exit_time": "2026-12-31 12:45:06",
+  "result": "ST stop",
+  "index_entry": 157.22,
+  "index_exit": 158.45,
+  "sl": 158.53,
+  "target": 154.6,
+  "entry_premium": 5.85,
+  "exit_premium": 5.25,
+  "gap_pct": 1.2,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 5200,
+    "entry": 5.85,
+    "exit": 5.25,
+    "entry_time": "2026-12-31 11:35:07",
+    "exit_time": "2026-12-31 12:45:08",
+    "pnl": -3120.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 11:35:07",
+      "tsym": "BANKINDIA27JAN157.5PE",
+      "action": "BUY",
+      "qty": 5200,
+      "price": 5.85
+     },
+     {
+      "t": "2026-12-31 12:45:08",
+      "tsym": "BANKINDIA27JAN157.5PE",
+      "action": "SELL",
+      "qty": 5200,
+      "price": 5.25
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3120.0,
+  "charges": 103.0,
+  "net": -3223.0
+ },
+ {
+  "id": "2-3ad251e477-20261231113507",
+  "sid": "2-3ad251e477",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 49,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "BANKINDIA",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.3 \u00b7 excl >3 \u00b7 sell \u00b7 ST side \u00b7 ST 10/3 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 157.5,
+  "expiry": "2027-01-25",
+  "tsym": "BANKINDIA27JAN157.5PE",
+  "contracts": [
+   "BANKINDIA27JAN157.5PE"
+  ],
+  "rolls": 0,
+  "lot_size": 5200,
+  "signal_candle": "2026-12-31 11:30",
+  "entry_time": "2026-12-31 11:35:07",
+  "exit_time": "2026-12-31 12:45:06",
+  "result": "ST stop",
+  "index_entry": 157.22,
+  "index_exit": 158.45,
+  "sl": 158.53,
+  "target": 154.6,
+  "entry_premium": 5.85,
+  "exit_premium": 5.25,
+  "gap_pct": 1.2,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 5200,
+    "entry": 5.85,
+    "exit": 5.25,
+    "entry_time": "2026-12-31 11:35:07",
+    "exit_time": "2026-12-31 12:45:08",
+    "pnl": -3120.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 11:35:07",
+      "tsym": "BANKINDIA27JAN157.5PE",
+      "action": "BUY",
+      "qty": 5200,
+      "price": 5.85
+     },
+     {
+      "t": "2026-12-31 12:45:08",
+      "tsym": "BANKINDIA27JAN157.5PE",
+      "action": "SELL",
+      "qty": 5200,
+      "price": 5.25
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3120.0,
+  "charges": 103.0,
+  "net": -3223.0
+ },
+ {
+  "id": "2-b9cb4db007-20261231094005",
+  "sid": "2-b9cb4db007",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 295,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "PIDILITIND",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.5 \u00b7 sell \u00b7 ST side \u00b7 ST 10/3 \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1580.0,
+  "expiry": "2027-01-25",
+  "tsym": "PIDILITIND27JAN1580PE",
+  "contracts": [
+   "PIDILITIND27JAN1580PE"
+  ],
+  "rolls": 0,
+  "lot_size": 500,
+  "signal_candle": "2026-12-31 09:35",
+  "entry_time": "2026-12-31 09:40:05",
+  "exit_time": "2026-12-31 13:00:07",
+  "result": "ST stop",
+  "index_entry": 1574.1,
+  "index_exit": 1581.0,
+  "sl": 1585.54,
+  "target": null,
+  "entry_premium": 35.65,
+  "exit_premium": 31.95,
+  "gap_pct": 1.27,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 500,
+    "entry": 35.65,
+    "exit": 31.95,
+    "entry_time": "2026-12-31 09:40:05",
+    "exit_time": "2026-12-31 13:00:08",
+    "pnl": -1850.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 09:40:05",
+      "tsym": "PIDILITIND27JAN1580PE",
+      "action": "BUY",
+      "qty": 500,
+      "price": 35.65
+     },
+     {
+      "t": "2026-12-31 13:00:08",
+      "tsym": "PIDILITIND27JAN1580PE",
+      "action": "SELL",
+      "qty": 500,
+      "price": 31.95
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -1850.0,
+  "charges": 103.0,
+  "net": -1953.0
  }
 ]

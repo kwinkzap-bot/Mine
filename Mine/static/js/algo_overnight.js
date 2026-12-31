@@ -141,17 +141,23 @@ function _ovnRule(r) {
         + row('Backtest', `${r.bt.trades} trades`, `${r.bt.win} % won`, `net ${DataGrid.inr(r.bt.net)}`, `max drawdown ₹${r.bt.dd.toLocaleString('en-IN')}`, '1 lot, 27 May 2024 to 24 Dec 2026, after ₹300 slippage a trade');
 }
 
+// The same card as the other tabs' Brokers popup (strategy_brokers.js). Here an added broker is used only while the tab is on Live.
 function _ovnRenderAccounts(d) {
-    const box = _ovnEl('ovnAccounts');
-    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;       // a lots box being typed in
-    box.innerHTML = d.accounts.map(a => {
-        const state = a.active ? a.why ? ['off', 'Cannot trade'] : d.settings.mode === 'live' ? ['live', 'Live · both'] : ['part', 'Added, on Paper'] : ['none', 'Not used'];
-        return `<div class="sbk-set-row${a.active ? ' sbk-set-on' : ''}">
-            <div class="sbk-set-name"><b>${_soEsc(a.name)}</b><div class="sbk-sub">${_soEsc(a.why || `${a.type || 'zerodha'} · Broker ${a.instance}`)}</div></div>
-            <div><span class="sbk-pill sbk-pill-${state[0]}">${state[1]}</span></div>
-            <label class="sbk-set-lots" title="Lots for EACH of the two strategies">Lots each <input type="number" id="ovnAcct${a.instance}" min="1" max="10" step="1" value="${a.lots || 1}" onchange="_ovnPost('settings', { broker: ${a.instance}, lots: +this.value })"></label>
-            <div class="sbk-set-act"><button type="button" class="sbk-btn ${a.active ? 'sbk-btn-danger' : 'sbk-btn-primary'}" ${!a.active && a.why ? 'disabled' : ''} onclick="_ovnAccount(${a.instance}, ${!a.active})">${a.active ? 'Remove' : '▶ Trade both here'}</button></div></div>`;
-    }).join('') || '<div class="ag-empty">No Zerodha account is set up</div>';
+    const on = d.accounts.filter(a => a.active), live = d.mode === 'live' ? on.filter(a => a.tradable).length : 0;
+    const today = _ovnTodayRows(d, _ovnTrades, _stbbIstToday()).filter(r => r.mode === 'live' && (r.status === 'open' || r.status === 'closed'));
+    StratBrokers.card(_ovnEl('ovnAccounts'), {
+        live, what: 'both strategies of Overnight Momentum', maxLots: 10,
+        head: live ? `LIVE at ${live} broker${live === 1 ? '' : 's'}` : !on.length ? 'PAPER — no broker' : d.settings.mode === 'live' ? 'PAPER — no added broker can trade' : 'PAPER — switch the tab to Live to use the broker',
+        sub: 'Common to both strategies of Overnight Momentum: a broker added or removed here applies to both. An open position is still sold where it was bought.',
+        rows: on.map(a => {
+            const t = today.filter(r => r.acct === a.name);
+            return { ...a, bad: !!a.why, note: a.why, title: a.why, trades: t.length, open: t.filter(r => r.status === 'open').length, pnl: t.reduce((n, r) => n + (r.net || 0), 0) };
+        }),
+        free: d.accounts.filter(a => !a.active).map(a => ({ ...a, note: a.why, disabled: !!a.why })),
+        addNote: (d.settings.mode === 'live' ? 'Live from the next buy, no restart.' : 'Used once the tab is switched to Live, no restart.') + '',
+        fullNote: d.accounts.length ? 'Every Zerodha account is already on this tab.' : 'No Zerodha account is set up.',
+        onAdd: (i, lots) => _ovnAccount(i, true, lots), onRemove: i => _ovnAccount(i, false), onLots: (i, lots) => _ovnPost('settings', { broker: i, lots }),
+    });
 }
 
 function _ovnSetBook(b) {
@@ -199,11 +205,11 @@ function _ovnSetMode(m) {
     if (m === 'paper' && !confirm('Switch to PAPER? New buys are only recorded. A live position already open is still sold at its broker.')) return;
     _ovnPost('settings', { mode: m });
 }
-function _ovnAccount(i, on) {
-    const a = _ovnData.accounts.find(x => x.instance === i), lots = Number(_ovnEl('ovnAcct' + i).value) || 1;
+function _ovnAccount(i, on, lots) {
+    const a = _ovnData.accounts.find(x => x.instance === i);
     if (!confirm(!on ? `Remove ${a.name}? No new buys there. An open position is still sold there.` : _ovnData.settings.mode === 'live'
         ? `Send REAL orders to ${a.name}, ${lots} lot(s) for each strategy, from the next buy?` : `Add ${a.name}, ${lots} lot(s) for each strategy? It stays on paper until you switch to Live.`)) return;
-    _ovnPost('settings', { broker: i, active: on, lots });
+    _ovnPost('settings', on ? { broker: i, active: true, lots } : { broker: i, active: false });
 }
 function _ovnRun(what) {
     if (what === 'stop' && !confirm('Stop new buys? Open positions are still managed until they are sold.')) return;

@@ -1969,7 +1969,7 @@ NIFTY: up 50 %, sold 09:20, no trade on expiry day; SENSEX: up 20 %, sold 11:15,
   recovery. State `overnight_momentum_state.json` (ignored), trades `overnight_momentum_trades_history.json` (**to be tracked**).
 * Env: `OVN_MODE` `OVN_ENABLED` `OVN_LOTS` (paper); `BROKER_<i>_OVN_ACTIVE|LOTS`, zerodha only. Live = `OVN_MODE=live` AND such an account. Read at each entry. NRML, LIMIT.
 * The tab has the Simple Trader tabs' layout (same evening, the user): list, header, 📜 Rule / 🧾 Brokers popups, Today, Trade History. `templates/algo_overnight.html` + `algo_overnight.js` draw it
-  themselves; its list rows carry `data-ovn` (algo_rail.js → `_ovnShow`). Today also lists watched and filtered sides, and an open trade's Sell now.
+  themselves; its list rows carry `data-ovn` (algo_rail.js → `_ovnShow`). Its 🧾 Brokers popup (and ⚡ 1-Min Scalping's) is the chassis tabs' card, `StratBrokers.card` (31 Dec). Today also lists watched and filtered sides, and an open trade's Sell now.
 * 09:20:02 picks the options on the 09:19 minute's close (as the backtest), from Zerodha's candles. Prices each second; each closed minute's high / low is read too, so a touch between
   polls counts. A rise found > 120 s late, or a price > 30 % past the buy price, is missed. **A filter that cannot be read blocks the buy** (the backtest lets it pass).
 * The stop is `sl_pct` under the BUY PRICE (as the backtest), not under the fill. Nothing rests at the broker.

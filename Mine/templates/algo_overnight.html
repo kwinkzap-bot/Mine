@@ -57,13 +57,12 @@
         </div>
     </div></div></div>
 
-    <div class="agx-pop" data-pop="brokers" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box ovn-bk" role="dialog" aria-label="Brokers">
+    <div class="agx-pop" data-pop="brokers" hidden onclick="AgxPop.backdrop(event)"><div class="agx-pop-box" role="dialog" aria-label="Brokers">
     <button type="button" class="agx-pop-x" onclick="AgxPop.close(this)" title="Close">✕</button>
     <div class="ag-card">
         <div class="ag-card-hdr"><span class="ag-card-title">Brokers</span></div>
         <div class="ag-card-body">
-            <div class="sbk-set-list" id="ovnAccounts"></div>
-            <div class="agx-note" style="margin-top:8px">One setting for both strategies, used from the next buy. An open position is still sold where it was bought. Remove every broker, or pick Paper, to go back to paper.</div>
+            <div id="ovnAccounts"><div class="ag-empty">…</div></div>
         </div>
     </div></div></div>
     </div><!-- .agx-pops -->

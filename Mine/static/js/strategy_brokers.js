@@ -7,7 +7,8 @@
                                            (/algo header). `pf` = one tab's id
                                            ('ar1'): one row per account, each change applies to ALL its strategies
    window.StratBrokers.deploy(rows, title) 🚀 Deploy: a ⚡ Optimize set → one broker (backtest_combined.js)
-   window.StratBrokers.chips(el, n, done)  the broker chips on a strategy's own /algo tab (algo_stbb.js)       */
+   window.StratBrokers.chips(el, n, done)  the broker chips on a strategy's own /algo tab (algo_stbb.js)
+   window.StratBrokers.card(el, c)         the same card for a tab with its own accounts (algo_overnight.js, algo_scalp.js) */
 'use strict';
 (function () {
     const API = '/api/algo/strategy-brokers';
@@ -20,7 +21,8 @@
     // that hangs is abandoned after 8 s (so no poller stalls on it), and every fresh copy is pushed to `listen`ers.
     // The open sub-tab's 5 s status poll also patches its own strategy's `today` in (patchToday), so the open
     // trade's ₹ moves everywhere at the Today card's pace, not at the slowest poller's.
-    let cache = null, cacheAt = 0, inflight = null;
+    // A read that began before a change was saved holds the old state: `gen` counts the changes, and such a read is made again.
+    let cache = null, cacheAt = 0, inflight = null, gen = 0;
     const listeners = [];
     const notify = () => listeners.forEach(fn => { try { fn(cache); } catch (e) { /* display only */ } });
     async function load(fresh, maxAge) {
@@ -28,13 +30,15 @@
         if (inflight) return inflight;
         const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const kill = ctl && setTimeout(() => ctl.abort(), 8000);
-        inflight = fetch(API, { cache: 'no-store', signal: ctl && ctl.signal }).then(r => r.json()).then(d => {
+        const mine = gen, read = fetch(API, { cache: 'no-store', signal: ctl && ctl.signal }).then(r => r.json()).then(d => {
             if (!d.success) throw new Error(d.error || 'could not load the brokers');
+            if (mine !== gen) return load(true);
             cache = d; cacheAt = Date.now();
             notify();
             return d;
-        }).finally(() => { clearTimeout(kill); inflight = null; });
-        return inflight;
+        }).finally(() => { clearTimeout(kill); if (inflight === read) inflight = null; });
+        inflight = read;
+        return read;
     }
     // service/strategy_brokers._today, read off a status payload's state.day: per account ₹ (booked, else open MTM).
     function todayOf(day) {
@@ -65,9 +69,11 @@
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         }).then(r => r.json());
         if (!d.success) throw new Error(d.error || 'not saved');
-        cache = null;
+        cache = null; inflight = null; gen++;
         return d;
     }
+    // A clicked button keeps the focus, and a redraw skips a part that has it (so a box being typed in is left alone): let it go.
+    const letGo = e => { const b = e.target.closest('button'); if (b) b.blur(); };
     const usable = d => d.brokers.filter(b => b.eligible);
     const brokerName = (d, i) => (d.brokers.find(b => b.instance === i) || {}).name || 'Broker ' + i;
     const openNote = (d, ns, i) => {
@@ -348,6 +354,52 @@
         });
     }
 
+    // ── the Brokers popup's card ────────────────────────────────────────────────────────────────────
+    // One look for every /algo tab: the chassis tabs draw it through chips(), Overnight Momentum and 1-Min Scalping, which keep
+    // their own accounts, through card(). c = { live, head, sub, what, rows, free, each, maxLots, addNote, fullNote, editLots }.
+    function cardHtml(c) {
+        const each = c.each ? ' each' : '';
+        const row = a => `<div class="sbk-bk-acct${a.bad ? ' bad' : ''}" title="${esc(a.title || '')}">
+                <span class="sbk-bk-av">${esc((a.type || a.name || '?').slice(0, 2))}</span>
+                <span class="sbk-bk-name"><b>${esc(a.name)}</b><span>${esc(a.type || '')} · slot ${a.instance}${a.note ? ' · ' + esc(a.note) : ''}</span></span>
+                ${c.editLots ? `<label class="sbk-bk-lots" title="Lots for EACH strategy. Type a number to change it"><input type="number" min="1" max="${c.maxLots}" value="${a.lots || ''}" data-cardlots="${a.instance}" aria-label="Lots each at ${esc(a.name)}"> ${a.lots === 1 ? 'lot' : 'lots'}${each}</label>`
+                    : `<span class="sbk-bk-lots">${a.lots ? a.lots + ' lot' + (a.lots === 1 ? '' : 's') + each : 'no lots'}</span>`}
+                <span class="sbk-bk-pnl ${pnlCls(a.pnl)}" title="Today at this broker${a.open ? ` · ${a.open} open` : ''}">${a.trades || a.open ? inr(a.pnl) : '—'}</span>
+                <button type="button" class="sbk-bk-rm" data-chiprm="${a.instance}" title="Remove from ${esc(c.what)}">✕</button></div>`;
+        return `<div class="sbk-bk">
+            <div class="sbk-bk-mode${c.live ? ' live' : ''}"><span class="sbk-bk-dot"></span>
+              <div><b>${esc(c.head)}</b>
+              <span class="sbk-sub">${esc(c.sub)}</span></div></div>
+            ${c.rows.length ? `<div class="sbk-bk-list">${c.rows.map(row).join('')}</div>` : ''}
+            ${c.free.length ? `<div class="sbk-bk-add"><div class="sbk-bk-add-h">Add a broker</div>
+              <div class="sbk-bk-add-row"><select data-chipadd aria-label="Account"><option value="">Choose an account…</option>${c.free.map(b =>
+                `<option value="${b.instance}"${b.disabled ? ' disabled' : ''}>${esc(b.name)} (${esc(b.type)} · slot ${b.instance})${b.note ? ' — ' + esc(b.note) : ''}</option>`).join('')}</select>
+                <label>Lots${each} <input type="number" min="1" max="${c.maxLots}" value="1" data-chiplots></label>
+                <button type="button" class="sbk-bk-go" data-chipgo>Add</button></div>
+              <span class="sbk-sub">${esc(c.addNote)}</span></div>`
+              : `<span class="sbk-sub">${esc(c.fullNote)}</span>`}
+</div>`;
+    }
+    // The same card for a tab with its own accounts. Redrawn on each status poll, but never under a box in use, and an account
+    // picked but not yet added stays picked. c.onAdd(instance, lots) · c.onRemove(instance) · c.onLots(instance, lots).
+    function card(el, c) {
+        const at = document.activeElement;
+        if (el.contains(at) && /^(INPUT|SELECT)$/.test(at.tagName)) return;
+        const pick = el.querySelector('[data-chipadd]'), was = pick && pick.value ? [pick.value, el.querySelector('[data-chiplots]').value] : null;
+        el.innerHTML = cardHtml({ ...c, editLots: true, each: true });
+        const sel = el.querySelector('[data-chipadd]');
+        if (was && sel && c.free.some(b => String(b.instance) === was[0])) { sel.value = was[0]; el.querySelector('[data-chiplots]').value = was[1]; }
+        el.onclick = e => {
+            const rm = e.target.closest('[data-chiprm]');
+            if (rm) return c.onRemove(+rm.dataset.chiprm);
+            if (e.target.closest('[data-chipgo]') && +sel.value) c.onAdd(+sel.value, +el.querySelector('[data-chiplots]').value);
+        };
+        el.onchange = e => {
+            const box = e.target.closest('[data-cardlots]');
+            if (box) { box.blur(); c.onLots(+box.dataset.cardlots, +box.value); }
+        };
+    }
+
     // ── chips on a strategy's own tab ───────────────────────────────────────────────────────────────
     // `accounts` = the tab's /status accounts (active flagged slots). Rendered on each 5 s status poll, so it
     // leaves the control alone while it has focus.
@@ -363,46 +415,35 @@
         const what = st ? `all ${ns.length} strategies of ${st.title}` : 'this strategy';
         const on = new Set((accounts || []).map(a => a.instance));
         const free = usable(d).filter(b => !on.has(b.instance));
-        const acc = accounts || [], live = acc.filter(a => a.stoppable && a.lots);
+        // The tab's Live / Paper switch comes first: on Paper no order goes out, whatever is added (31 Dec: this read LIVE).
+        const paper = !!(me && me.switch === 'paper'), acc = accounts || [], live = paper ? [] : acc.filter(a => a.stoppable && a.lots);
         const bk = el.closest('.agx-main') && el.closest('.agx-main').querySelector('[data-agx-bk]');
         if (bk) { bk.textContent = live.length ? `🧾 Brokers · ${live.length} LIVE` : '🧾 Brokers · Paper'; bk.classList.toggle('agx-bk-live', !!live.length); }
         const row = a => {
             const at = st ? setAt(st, a.instance) : [], t = todayAt(st ? at : (d.strategies || []).filter(s => s.n === n), a.instance);
-            const part = st && at.length < ns.length ? ` · on ${at.length} of ${ns.length}` : '';
-            return `<div class="sbk-bk-acct${a.stoppable && a.lots ? '' : ' bad'}" title="${a.stoppable ? '' : esc(a.type) + ' cannot trade this — remove it'}">
-                <span class="sbk-bk-av">${esc((a.type || a.name || '?').slice(0, 2))}</span>
-                <span class="sbk-bk-name"><b>${esc(a.name)}</b><span>${esc(a.type || '')} · slot ${a.instance}${part}</span></span>
-                <span class="sbk-bk-lots">${a.lots ? a.lots + ' lot' + (a.lots === 1 ? '' : 's') + (st ? ' each' : '') : 'no lots'}</span>
-                <span class="sbk-bk-pnl ${pnlCls(t.pnl)}" title="Today at this broker${t.open ? ` · ${t.open} open` : ''}">${t.trades || t.open ? inr(t.pnl) : '—'}</span>
-                <button type="button" class="sbk-bk-rm" data-chiprm="${a.instance}" title="Remove from ${esc(what)}">✕</button></div>`;
+            return { ...a, bad: !(a.stoppable && a.lots), title: a.stoppable ? '' : a.type + ' cannot trade this — remove it',
+                     note: st && at.length < ns.length ? `on ${at.length} of ${ns.length}` : '', trades: t.trades, open: t.open, pnl: t.pnl };
         };
-        el.innerHTML = `<div class="sbk-bk">
-            <div class="sbk-bk-mode${live.length ? ' live' : ''}"><span class="sbk-bk-dot"></span>
-              <div><b>${live.length ? `LIVE at ${live.length} broker${live.length === 1 ? '' : 's'}` : 'PAPER — no broker'}</b>
-              <span class="sbk-sub">${st ? `Common to ${esc(what)}: a broker added or removed here applies to every one of them.` : 'Add a broker to trade live there.'}</span></div></div>
-            ${acc.length ? `<div class="sbk-bk-list">${acc.map(row).join('')}</div>` : ''}
-            ${free.length ? `<div class="sbk-bk-add"><div class="sbk-bk-add-h">Add a broker</div>
-              <div class="sbk-bk-add-row"><select data-chipadd><option value="">Choose an account…</option>${free.map(b =>
-                `<option value="${b.instance}">${esc(b.name)} (${esc(b.type)} · slot ${b.instance})${b.active ? '' : ' — off'}</option>`).join('')}</select>
-                <label>Lots${st ? ' each' : ''} <input type="number" min="1" max="${d.max_lots}" value="1" data-chiplots></label>
-                <button type="button" class="sbk-bk-go" data-chipgo>Add</button></div>
-              <span class="sbk-sub">Live from each strategy's next entry, no restart.</span></div>`
-              : `<span class="sbk-sub">Every zerodha / fyers account is already on this tab.</span>`}
-</div>`;
+        el.innerHTML = cardHtml({ live: live.length, what, rows: acc.map(row), free: free.map(b => ({ ...b, note: b.active ? '' : 'off' })), each: !!st, maxLots: d.max_lots,
+            head: live.length ? `LIVE at ${live.length} broker${live.length === 1 ? '' : 's'}` : !acc.length ? 'PAPER — no broker' : paper ? 'PAPER — switch the tab to Live to use the broker' : 'PAPER — no added broker can trade',
+            sub: st ? `Common to ${what}: a broker added or removed here applies to every one of them.` : 'Add a broker to trade live there.',
+            addNote: paper ? 'Used once the tab is switched to Live, no restart.' : "Live from each strategy's next entry, no restart.", fullNote: 'Every zerodha / fyers account is already on this tab.' });
         el.onclick = async e => {
+            letGo(e);
             if (e.target.closest('[data-chipset]')) return openSet(st.id);
             const rm = e.target.closest('[data-chiprm]');
             if (rm) {
                 const i = +rm.dataset.chiprm, left = (accounts || []).filter(a => a.instance !== i);
                 const rmNs = st ? setAt(st, i).map(s => s.n) : [n];
-                if (!confirm(`Remove ${brokerName(d, i)} from ${what}?\n\nFrom ${st ? 'their' : 'its'} next entry ${st ? 'they trade' : 'it trades'} ${left.length ? 'at ' + left.map(a => a.name).join(', ') + ' only' : 'PAPER'}. An open position there is still sold there.`)) return;
+                if (!confirm(`Remove ${brokerName(d, i)} from ${what}?\n\nFrom ${st ? 'their' : 'its'} next entry ${st ? 'they trade' : 'it trades'} ${left.length && !paper ? 'at ' + left.map(a => a.name).join(', ') + ' only' : 'on PAPER'}. An open position there is still sold there.`)) return;
                 try { await post('remove', { specs: rmNs, instance: i }); } catch (err) { alert(err.message); }
                 return done && done();
             }
             if (e.target.closest('[data-chipgo]')) {
                 const i = +el.querySelector('[data-chipadd]').value, lots = +el.querySelector('[data-chiplots]').value;
                 if (!i) return;
-                if (!confirm(`Trade ${what} LIVE at ${brokerName(d, i)}, ${lots} lot(s)${st ? ' each' : ''}?\n\nFrom ${st ? 'each one\'s' : 'its'} next entry, real orders go out there.`)) return;
+                if (!confirm(paper ? `Add ${brokerName(d, i)} to ${what}, ${lots} lot(s)${st ? ' each' : ''}?\n\nThe tab is switched to Paper, so no order goes out until you switch it to Live.`
+                    : `Trade ${what} LIVE at ${brokerName(d, i)}, ${lots} lot(s)${st ? ' each' : ''}?\n\nFrom ${st ? 'each one\'s' : 'its'} next entry, real orders go out there.`)) return;
                 try { await post('assign', { specs: ns, instance: i, lots }); } catch (err) { alert(err.message); }
                 document.activeElement && document.activeElement.blur();
                 return done && done();
@@ -464,6 +505,7 @@
                 <button type="button" data-sw="paper" class="${sw === 'paper' ? 'on' : ''}" title="Paper: no order reaches a broker; the brokers stay assigned">Paper</button></span>
                 <span class="agx-sw-where">${on.length ? `Broker${sw === 'live' ? '' : ' (when Live)'}: <b>${esc(at)}</b>` : 'No broker — add one in 🧾 Brokers to go live'}</span>`;
             swEl.onclick = async e => {
+                letGo(e);
                 const b = e.target.closest('[data-sw]');
                 if (!b || b.dataset.sw === sw) return;
                 const to = b.dataset.sw;
@@ -473,12 +515,17 @@
                                  : `Switch ${st.title} to Live?\n\nNo broker is assigned, so it still trades on paper until you add one in 🧾 Brokers.`)
                     : `Switch all ${N} strategies of ${st.title} to PAPER?\n\nNo new order reaches a broker; the brokers stay assigned for when you switch back.${open ? `\n\n${open} have an OPEN live position: it is still managed and sold at its broker.` : ''}`;
                 if (!confirm(msg)) return;
-                try { await post('mode', { specs: ns, mode: to }); } catch (err) { alert(err.message); }
-                cache = null;
-                return done ? done() : setBar(el, pf, null, actEl);
+                try { await post('mode', { specs: ns, mode: to }); } catch (err) { alert(err.message); return done && done(); }
+                // saved: show it at once from the overview in hand; the next read confirms it
+                st.list.forEach(s => { s.switch = to; s.mode = to === 'live' && (s.brokers || []).some(b => b.usable) ? 'live' : 'paper'; });
+                cache = d; cacheAt = Date.now();
+                notify();
+                await setBar(el, pf, done, actEl);
+                return done && done();
             };
         }
         const onAct = async e => {
+            letGo(e);
             if (e.target.closest('[data-sb-brokers]')) return openSet(pf);
             const go = e.target.closest('[data-sb-start]'), stop = e.target.closest('[data-sb-stop]');
             if (!go && !stop) return;
@@ -494,5 +541,5 @@
         if (actEl) actEl.onclick = onAct;
     }
 
-    window.StratBrokers = { open, deploy, chips, setBar, load, listen, patchToday };
+    window.StratBrokers = { open, deploy, chips, card, setBar, load, listen, patchToday };
 })();

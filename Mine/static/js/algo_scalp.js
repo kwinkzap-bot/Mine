@@ -142,17 +142,23 @@ function _scpRule(r) {
         + row('Backtest', `${r.bt.trades} trades`, `net ${DataGrid.inr(r.bt.net)}`, `profit factor ${r.bt.pf}`, `max drawdown ₹${r.bt.dd.toLocaleString('en-IN')}`, '1 lot, 27 May 2024 to Dec 2026, after brokerage, no slippage');
 }
 
+// The same card as the other tabs' Brokers popup (strategy_brokers.js). Here an added broker is used only while the tab is on Live.
 function _scpRenderAccounts(d) {
-    const box = _scpEl('scpAccounts');
-    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;       // a lots box being typed in
-    box.innerHTML = d.accounts.map(a => {
-        const state = a.active ? a.why ? ['off', 'Cannot trade'] : d.settings.mode === 'live' ? ['live', 'Live · both'] : ['part', 'Added, on Paper'] : ['none', 'Not used'];
-        return `<div class="sbk-set-row${a.active ? ' sbk-set-on' : ''}">
-            <div class="sbk-set-name"><b>${_soEsc(a.name)}</b><div class="sbk-sub">${_soEsc(a.why || `${a.type || 'zerodha'} · Broker ${a.instance}`)}</div></div>
-            <div><span class="sbk-pill sbk-pill-${state[0]}">${state[1]}</span></div>
-            <label class="sbk-set-lots" title="Lots for EACH of the two strategies">Lots each <input type="number" id="scpAcct${a.instance}" min="1" max="10" step="1" value="${a.lots || 1}" onchange="_scpPost('settings', { broker: ${a.instance}, lots: +this.value })"></label>
-            <div class="sbk-set-act"><button type="button" class="sbk-btn ${a.active ? 'sbk-btn-danger' : 'sbk-btn-primary'}" ${!a.active && a.why ? 'disabled' : ''} onclick="_scpAccount(${a.instance}, ${!a.active})">${a.active ? 'Remove' : '▶ Trade both here'}</button></div></div>`;
-    }).join('') || '<div class="ag-empty">No Zerodha account is set up</div>';
+    const on = d.accounts.filter(a => a.active), live = d.mode === 'live' ? on.filter(a => a.tradable).length : 0;
+    const today = _scpTodayRows(d, _scpTrades, _stbbIstToday()).filter(r => r.mode === 'live' && (r.status === 'open' || r.status === 'closed'));
+    StratBrokers.card(_scpEl('scpAccounts'), {
+        live, what: 'both strategies of 1-Min Scalping', maxLots: 10,
+        head: live ? `LIVE at ${live} broker${live === 1 ? '' : 's'}` : !on.length ? 'PAPER — no broker' : d.settings.mode === 'live' ? 'PAPER — no added broker can trade' : 'PAPER — switch the tab to Live to use the broker',
+        sub: 'Common to both strategies of 1-Min Scalping: a broker added or removed here applies to both. An open position is still bought back where it was sold.',
+        rows: on.map(a => {
+            const t = today.filter(r => r.acct === a.name);
+            return { ...a, bad: !!a.why, note: a.why, title: a.why, trades: t.length, open: t.filter(r => r.status === 'open').length, pnl: t.reduce((n, r) => n + (r.net || 0), 0) };
+        }),
+        free: d.accounts.filter(a => !a.active).map(a => ({ ...a, note: a.why, disabled: !!a.why })),
+        addNote: (d.settings.mode === 'live' ? 'Live from the next sale, no restart.' : 'Used once the tab is switched to Live, no restart.') + ' A sale needs about ₹2 lakh of margin a lot.',
+        fullNote: d.accounts.length ? 'Every Zerodha account is already on this tab.' : 'No Zerodha account is set up.',
+        onAdd: (i, lots) => _scpAccount(i, true, lots), onRemove: i => _scpAccount(i, false), onLots: (i, lots) => _scpPost('settings', { broker: i, lots }),
+    });
 }
 
 function _scpSetBook(b) {
@@ -200,11 +206,11 @@ function _scpSetMode(m) {
     if (m === 'paper' && !confirm('Switch to PAPER? New sales are only recorded. A live position already open is still bought back at its broker.')) return;
     _scpPost('settings', { mode: m });
 }
-function _scpAccount(i, on) {
-    const a = _scpData.accounts.find(x => x.instance === i), lots = Number(_scpEl('scpAcct' + i).value) || 1;
+function _scpAccount(i, on, lots) {
+    const a = _scpData.accounts.find(x => x.instance === i);
     if (!confirm(!on ? `Remove ${a.name}? No new sales there. An open position is still bought back there.` : _scpData.settings.mode === 'live'
         ? `Send REAL orders to ${a.name}, ${lots} lot(s) for each strategy, from the next signal?` : `Add ${a.name}, ${lots} lot(s) for each strategy? It stays on paper until you switch to Live.`)) return;
-    _scpPost('settings', { broker: i, active: on, lots });
+    _scpPost('settings', on ? { broker: i, active: true, lots } : { broker: i, active: false });
 }
 function _scpRun(what) {
     if (what === 'stop' && !confirm('Stop new sales? Open positions are still managed until they are bought back.')) return;

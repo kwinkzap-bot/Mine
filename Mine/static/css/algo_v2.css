@@ -229,6 +229,9 @@ button.agx-total:hover { background: var(--ag-row-hover); }
 .sbk-bk-name b { display: block; font-size: 13px; }
 .sbk-bk-name span { color: var(--ag-text-3); font-size: 11.5px; }
 .sbk-bk-lots { padding: 3px 9px; border-radius: 999px; background: var(--ag-badge-inactive-bg); font-weight: 600; font-size: 11.5px; white-space: nowrap; }
+label.sbk-bk-lots { cursor: text; }
+.sbk-bk-lots input { width: 26px; padding: 0; border: 0; border-bottom: 1px dashed var(--ag-text-3); background: none; color: inherit; font: inherit; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.sbk-bk-lots input::-webkit-inner-spin-button { display: none; }
 .sbk-bk-pnl { font-weight: 600; white-space: nowrap; min-width: 64px; text-align: right; }
 .sbk-bk-rm { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--ag-border); background: none;
     color: var(--ag-text-3); cursor: pointer; }
@@ -330,8 +333,3 @@ button.agx-total:hover { background: var(--ag-row-hover); }
 .so-box.bad small { color: var(--ag-neg); }
 .so-none { font-size: 12px; color: var(--ag-text-3); }
 @media (max-width: 600px) { .so-set { grid-template-columns: minmax(0, 1fr); gap: 4px; } .so-set-v { margin-bottom: 6px; } .so-cap > .ag-btn { margin-left: 0; } }
-
-/* 🌙 Overnight Momentum: four columns in its Brokers popup */
-.agx-pop-box.ovn-bk { width: min(720px, 100%); }
-.ovn-bk .sbk-set-row { grid-template-columns: minmax(140px, 1fr) 120px 120px 130px; }
-@media (max-width: 768px) { .ovn-bk .sbk-set-row { grid-template-columns: 1fr 1fr; } }
