@@ -1,0 +1,206 @@
+"""🎓 Simple Trader in the ⛏️ Mine group: every option of strategies 1-7 in one engine
+(Backtest/simple_trader_full_engine.py), ALL Indicators' request with `full` set."""
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from flask import Flask
+
+from trading_app.Backtest import simple_trader_optimise as sto
+from trading_app.Backtest.simple_trader_full_engine import SimpleTraderFullEngine
+from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
+from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
+
+
+def _bars(days=60, seed=3, step=3, n=125, start='2025-01-01'):
+    """A random walk whose drift changes every few bars, so both sides signal."""
+    rng = np.random.default_rng(seed)
+    rows, px = [], 20000.0
+    for d in pd.bdate_range(start, periods=days):
+        t = pd.Timestamp(f'{d.date()} 09:15')
+        for k in range(n):
+            drift = 0.0006 * np.sin((k + d.dayofyear * 11) / 9.0)
+            o, px = px, px * (1 + drift + rng.normal(0, 0.0007))
+            hi, lo = max(o, px) * (1 + abs(rng.normal(0, 2e-4))), min(o, px) * (1 - abs(rng.normal(0, 2e-4)))
+            rows.append({'date': t + pd.Timedelta(minutes=step * k), 'open': o, 'high': hi, 'low': lo, 'close': px, 'volume': 0})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture(scope='module')
+def bars():
+    return _bars()
+
+
+OFF = lambda *k: {f'use_{x}': False for x in k}
+FULL = lambda **k: dict(full=True, **k)
+KEY = lambda t: (t['entry_time'], t['exit_time'], t['type'], t['entry_price'], t['exit_price'], t['exit_reason'])
+
+
+def _same(old, new, least=5):
+    a, b = [KEY(t) for t in old.simulate()], [KEY(t) for t in new.simulate()]
+    assert len(a) >= least, len(a)
+    assert a == b
+
+
+def test_a_request_without_full_builds_the_engine_the_live_algos_run(bars):
+    assert type(sto._all_ind(bars, {})) is StAllIndicatorsEngine
+    # the new names mean nothing without `full`
+    e = sto._all_ind(bars, {'exit_on': 'rsi', 'pivots': 'demark', 'direction': 'short', 'htf': 'daily'})
+    assert type(e) is StAllIndicatorsEngine and e.direction == 'long' and e.htf == 'off'
+    assert not sto.uses_future('st_all_indicators', 'NIFTY', {'use_future': True})
+    assert sto.warmup_days({'htf': 'monthly'}) == 45
+
+
+LOOSE = dict(rsi_level=55, rsi_cap=95, cci_level=20, wr_level=-45, cpr_narrow=5, bb_mult=1)
+
+
+@pytest.mark.parametrize('kw', [{}, {'stop_mode': 'touch'}, {'use_st': False}, {'use_rsi': False, 'use_wr': False}])
+def test_full_with_nothing_set_is_all_indicators(bars, kw):
+    _same(sto._all_ind(bars, dict(LOOSE, **kw)), sto._all_ind(bars, FULL(**LOOSE, **kw)))
+
+
+@pytest.mark.parametrize('name,old,new', [
+    ('1', lambda b: StBbRsiEngine(b, rsi_level=60, bb_mult=1.5, direction='both', use_wr=True, max_trades_per_day=5, htf='daily', require_green=True, bb_offset=1),
+     dict(rsi_level=60, rsi_cap=100, bb_mult=1.5, direction='both', cpr_narrow=0, htf='daily', require_green=True, bb_offset=1, **OFF('cci', 'ema'))),
+    ('1 on 1 hour, carried', lambda b: StBbRsiEngine(b, rsi_level=55, bb_mult=1, direction='both', max_trades_per_day=5, positional=True),
+     dict(rsi_level=55, rsi_cap=100, bb_mult=1, direction='both', cpr_narrow=0, positional=True, **OFF('cci', 'ema', 'wr'))),
+    ('2', lambda b: sto._ema_cci(b, dict(rsi_entry=42, cci_level=-50, wr_level=-60, cpr_narrow=5, bb_mult=1.5)),
+     dict(direction='short', exit_on='rsi', rsi_exit=55, rsi_period=20, rsi_level=58, rsi_cap=100, cci_level=50, wr_level=-40, cpr_narrow=5, bb_mult=1.5)),
+    ('3', lambda b: sto._pp_bb(b, dict(rsi_level=60, bb_mult=1.5)),
+     dict(st_mult=2.3, rsi_level=60, rsi_cap=100, bb_period=15, bb_mult=1.5, cpr_narrow=0, entry_start='09:31', **OFF('wr', 'cci', 'ema'))),
+    ('4', lambda b: sto._pp_bb_fut(b, dict(rsi_level=58, bb_mult=1.5)),
+     dict(st_mult=1.8, rsi_period=20, rsi_level=58, rsi_cap=100, bb_mult=1.5, cpr_narrow=0, require_green=True, **OFF('wr', 'cci', 'ema'))),
+    ('5', lambda b: sto._cci_wr_fut(b, dict(rsi_level=60, cci_level=80, wr_level=-30, bb_mult=1.5)),
+     dict(rsi_level=60, rsi_cap=100, cci_level=80, wr_level=-30, bb_mult=1.5, cpr_narrow=0, **OFF('ema'))),
+    ('6', lambda b: sto._cpr_sx(b, dict(rsi_level=60, bb_mult=1.5, cpr_wide=0.35)),
+     dict(st_mult=1.5, rsi_level=60, rsi_cap=100, bb_mult=1.5, cpr_narrow=0.35, pivots='demark', **OFF('wr', 'cci', 'ema'))),
+    ('7', lambda b: sto._cpr_wr_sx(b, dict(rsi_level=60, rsi_cap=80, wr_level=-30, bb_mult=1.5, cpr_narrow=0.5)),
+     dict(st_mult=1.5, rsi_level=60, rsi_cap=80, wr_level=-30, bb_mult=1.5, cpr_narrow=0.5, **OFF('cci', 'ema'))),
+])
+def test_each_simple_trader_strategy_is_a_setting_of_it(bars, name, old, new):
+    _same(old(bars), sto._all_ind(bars, FULL(**new)))
+
+
+def test_the_short_side_is_the_mirror_of_the_long_one(bars):
+    """Candles turned upside down: every long becomes the short of the same minutes."""
+    top = 2 * float(bars['close'].mean())
+    flip = bars.assign(open=top - bars['open'], high=top - bars['low'], low=top - bars['high'], close=top - bars['close'])
+    kw = dict(LOOSE, cpr_narrow=0, exit_on='both', rsi_exit=50)
+    a = sto._all_ind(bars, FULL(**kw, direction='long')).simulate()
+    b = sto._all_ind(flip, FULL(**kw, direction='short')).simulate()
+    assert len(a) > 5 and [(t['entry_time'], t['exit_time']) for t in a] == [(t['entry_time'], t['exit_time']) for t in b]
+    assert {t['type'] for t in b} == {'Short'}
+
+
+def test_exit_on_both_is_whichever_comes_first(bars):
+    kw = dict(LOOSE, rsi_level=65, direction='both', max_trades_per_day=1, rsi_exit=60)
+    run = lambda how: {t['entry_time']: t for t in sto._all_ind(bars, FULL(**kw, exit_on=how)).simulate()}
+    st, rsi, both = run('st'), run('rsi'), run('both')
+    assert st.keys() == rsi.keys() == both.keys() and len(st) > 5       # one a day: the exit moves no entry
+    for k in both:
+        assert both[k]['exit_time'] == min(st[k]['exit_time'], rsi[k]['exit_time'])
+    assert 'RSI Exit' in {t['exit_reason'] for t in both.values()}
+    assert not any('SuperTrend' in t['exit_reason'] for t in rsi.values())
+
+
+def test_the_rsi_exit_works_with_supertrend_unticked(bars):
+    out = sto._all_ind(bars, FULL(**LOOSE, use_st=False, exit_on='rsi', rsi_exit=52)).simulate()
+    assert 'RSI Exit' in {t['exit_reason'] for t in out}
+
+
+def test_the_rsi_level_set_on_a_built_engine_moves_the_short_side_too(bars):
+    """Find Best Params writes a row's numbers on the engine; the PE line has to follow."""
+    e = sto._all_ind(bars, FULL(**LOOSE, direction='short'))
+    sto._apply_row(e, ['rsi_level'], {'rsi_level': 70}, {})
+    _same(sto._all_ind(bars, FULL(**dict(LOOSE, rsi_level=70), direction='short')), e, least=1)
+
+
+def test_a_day_after_a_muhurat_session_reads_the_last_regular_day():
+    """Why strategy 2 alone can differ by a trade a year: its engine keeps the Diwali evening hour, the others drop it."""
+    b = _bars(days=30)
+    eve = _bars(days=1, n=20, start='2025-02-15').assign(date=lambda d: d['date'] + pd.Timedelta(hours=9))
+    kw = dict(LOOSE, direction='both')
+    with_eve = pd.concat([b, eve]).sort_values('date').reset_index(drop=True)
+    _same(sto._all_ind(b, FULL(**kw)), sto._all_ind(with_eve, FULL(**kw)))
+
+
+def test_each_board_row_is_the_backtest_of_its_settings(bars, monkeypatch):
+    monkeypatch.setattr(sto, 'MIN_TRADES', 3)
+    monkeypatch.setattr(sto, 'TF_SHORTLIST', 1)
+    monkeypatch.setitem(sto.SPECS, 'st_all_indicators', (sto._all_ind, lambda d: [
+        ('rsi_level', (55, 60)), ('st_period', (10,)), ('st_mult', (1.5, 2.0)), ('bb_period', (20,)), ('bb_mult', (1.0,)),
+        ('wr_level', (-45,)), ('cci_level', (20,))], False))
+    page = FULL(**LOOSE, interval='3minute', direction='both', exit_on='both', rsi_exit=50, pivots='demark')
+    frames = {'3minute': bars, '5minute': _bars(step=5, n=75, seed=4)}
+    boards = sto.optimise_timeframes('st_all_indicators', frames.get, page, from_date='2025-01-01')
+    assert list(boards) == ['3minute', '5minute']
+    checked = 0
+    for tf in frames:
+        board = boards[tf]
+        assert 'rsi_exit' in board['swept'] and board['results']
+        sto.stamp_full(board, page)
+        for r in board['results'][:12]:
+            assert r['full'] and r['direction'] == 'both' and r['pivots'] == 'demark'
+            # what USE puts on the page: the swept numbers, the gates, and the fixed boxes
+            sent = {**page, **{k: r[k] for k in board['swept'] if k in r}, **{k: r[k] for k in r if k.startswith('use_')}}
+            t = [x for x in sto._all_ind(frames[tf], sent).simulate() if x['entry_time'][:10] >= '2025-01-01']
+            assert (len(t), round(sum(x['pnl'] for x in t), 1)) == (r['total_trades'], round(r['total_pnl'], 1))
+            checked += 1
+    assert checked > 5
+
+
+def test_without_full_the_search_has_the_boards_it_had(bars, monkeypatch):
+    monkeypatch.setitem(sto.SPECS, 'st_all_indicators', (sto._all_ind, lambda d: [('rsi_level', (55,))], False))
+    boards = sto.optimise_timeframes('st_all_indicators', lambda tf: None, {'exit_on': 'rsi'})
+    assert list(boards) == ['minute', '2minute', '3minute', '5minute', '15minute']
+
+
+# ── The route ─────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def post(monkeypatch):
+    """The route's function on a bare Flask app, with stored candles stood in for. No broker, no scheduler."""
+    from trading_app.app.routes import api
+    from trading_app.service import cpr_option_service as cos
+    seen = {}
+
+    def read(f, on_future=False, warmup_days=45):
+        seen.update(on_future=on_future, warmup=warmup_days)
+        df = _bars(days=40)
+        return SimpleNamespace(minutes=df.set_index('date'), df=df, n_junk=0, n_bars=len(df), source='test')
+    monkeypatch.setattr(api, 'check_auth', lambda: None)
+    monkeypatch.setattr(api, '_sbr_read', read)
+    monkeypatch.setattr(cos, 'is_index', lambda s: s in ('NIFTY', 'SENSEX'))
+    fn = api.run_st_all_indicators_backtest_api
+    while hasattr(fn, '__wrapped__'):
+        fn = fn.__wrapped__
+    fn = api._sbr_route('t')(fn)
+    app = Flask(__name__)
+
+    def go(**body):
+        body = dict(dict(symbol='NIFTY', start_date='2025-01-01', end_date='2025-02-20', interval='3minute',
+                         price_options=False, **LOOSE), **body)
+        with app.test_request_context(json=body):
+            r = fn()
+        status = r[1] if isinstance(r, tuple) else 200
+        return status, json.loads((r[0] if isinstance(r, tuple) else r).get_data()), seen
+    return go
+
+
+def test_the_route_runs_the_full_engine_only_when_asked(post):
+    st, plain, seen = post(direction='short', exit_on='rsi')
+    assert st == 200 and {t['type'] for t in plain['trades']} == {'Long'} and seen['warmup'] == 45
+    st, out, seen = post(full=True, direction='short', exit_on='rsi', rsi_exit=55, use_future=True, htf='weekly')
+    assert st == 200 and seen == dict(on_future=True, warmup=150)
+    p = out['ran']['params']
+    assert p['full'] and p['direction'] == 'short' and p['exit_on'] == 'rsi' and p['use_future']
+    assert {t['type'] for t in out['trades']} <= {'Short'}
+    assert not post(full=True, symbol='SENSEX', use_future=True)[2]['on_future']         # NIFTY only
+
+
+def test_only_3_and_5_minutes(post):
+    assert [post(full=True, interval=tf)[0] for tf in ('3minute', '5minute')] == [200, 200]
+    assert [post(full=True, interval=tf)[0] for tf in ('minute', '2minute', '15minute', '60minute', 'day')] == [400] * 5
+    assert post(interval='15minute')[0] == 200 and post(interval='60minute')[0] == 400        # ALL Indicators, as before

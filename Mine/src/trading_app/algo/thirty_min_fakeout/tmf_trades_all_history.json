@@ -1,5 +1,24 @@
 [
   {
+    "symbol": "BHARATFORG",
+    "direction": "SELL",
+    "qty": 278,
+    "entry_price": 1797.7,
+    "exit_price": 1817.1,
+    "sl_price": 1817.1,
+    "target_price": 1775.0,
+    "pnl": -5393.2,
+    "reason": "SL Hit",
+    "entry_time": "2026-12-31T11:53:05.813494",
+    "exit_time": "2026-12-31T13:07:26.220293",
+    "broker_idx": 0,
+    "entry_order_id": "PAPER",
+    "sl_order_id": null,
+    "target_order_id": null,
+    "mode": "paper",
+    "date": "2026-12-31"
+  },
+  {
     "symbol": "LT",
     "direction": "BUY",
     "qty": 120,

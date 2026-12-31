@@ -4816,5 +4816,71 @@
   "pnl": -1850.0,
   "charges": 103.0,
   "net": -1953.0
+ },
+ {
+  "id": "2-4ddce4925a-20261231131508",
+  "sid": "2-4ddce4925a",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 156,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "HINDALCO",
+  "timeframe": "60minute",
+  "label": "near 1.5 \u00b7 narrow <1.5 \u00b7 sell \u00b7 ST 7/3 \u00b7 3 R \u00b7 2/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 910.0,
+  "expiry": "2027-01-25",
+  "tsym": "HINDALCO27JAN910PE",
+  "contracts": [
+   "HINDALCO27JAN910PE"
+  ],
+  "rolls": 0,
+  "lot_size": 700,
+  "signal_candle": "2026-12-31 12:15",
+  "entry_time": "2026-12-31 13:15:08",
+  "exit_time": "2026-12-31 14:15:04",
+  "result": "ST stop",
+  "index_entry": 908.35,
+  "index_exit": 904.25,
+  "sl": 884.89,
+  "target": 837.97,
+  "entry_premium": 20.45,
+  "exit_premium": 21.75,
+  "gap_pct": 0.74,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 700,
+    "entry": 20.45,
+    "exit": 21.75,
+    "entry_time": "2026-12-31 13:15:08",
+    "exit_time": "2026-12-31 14:15:09",
+    "pnl": 910.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 13:15:08",
+      "tsym": "HINDALCO27JAN910PE",
+      "action": "BUY",
+      "qty": 700,
+      "price": 20.45
+     },
+     {
+      "t": "2026-12-31 14:15:09",
+      "tsym": "HINDALCO27JAN910PE",
+      "action": "SELL",
+      "qty": 700,
+      "price": 21.75
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 910.0,
+  "charges": 103.0,
+  "net": 807.0
  }
 ]

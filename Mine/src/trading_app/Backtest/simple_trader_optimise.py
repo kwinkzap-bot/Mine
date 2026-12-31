@@ -98,10 +98,40 @@ def _cpr_wr_sx(df, d):
         use_cpr_narrow=_f(d, 'cpr_narrow', 0.2) > 0, **_common(d))
 
 
+# 🎓 Simple Trader in the ⛏️ Mine group is ALL Indicators with `full` in its request: the options of strategies
+# 1-7 that ALL Indicators does not have (Backtest/simple_trader_full_engine.py). Without it nothing here changes.
+FULL_TIMEFRAMES = ('3minute', '5minute')          # its only timeframes, by the user's choice
+
+
+def is_full(d: Dict[str, Any]) -> bool:
+    return bool(d.get('full'))
+
+
+def full_settings(d: Dict[str, Any]) -> Dict[str, Any]:
+    """The extra boxes of a `full` request, as the engine takes them. The run and the sweep both read them here."""
+    return dict(direction=str(d.get('direction', 'long')), exit_on=str(d.get('exit_on', 'st')),
+                rsi_exit=_f(d, 'rsi_exit', 55), pivots=str(d.get('pivots', 'traditional')),
+                htf=str(d.get('htf', 'off') or 'off').lower(), require_green=bool(d.get('require_green', False)),
+                bb_offset=int(_f(d, 'bb_offset', 0)), use_future=bool(d.get('use_future', False)))
+
+
+def warmup_days(d: Dict[str, Any]) -> int:
+    """Days of run-in before the start: 45, or more for a `full` run's higher-timeframe SuperTrend."""
+    if not is_full(d):
+        return 45
+    from trading_app.Backtest.st_bb_rsi_engine import HTF_WARMUP_DAYS
+    return HTF_WARMUP_DAYS.get(full_settings(d)['htf'], 45)
+
+
 def _all_ind(df, d):
     from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
     on = lambda k: bool(d.get(k, True))
-    return StAllIndicatorsEngine(
+    build, more = StAllIndicatorsEngine, {}
+    if is_full(d):
+        from trading_app.Backtest.simple_trader_full_engine import SimpleTraderFullEngine
+        build, more = SimpleTraderFullEngine, full_settings(d)
+        more.pop('use_future')                          # the candles it is given, not the engine's
+    return build(
         df, st_period=int(_f(d, 'st_period', 10)), st_mult=_f(d, 'st_mult', 2),
         rsi_period=int(_f(d, 'rsi_period', 14)), rsi_level=_f(d, 'rsi_level', 60),
         rsi_cap=_f(d, 'rsi_cap', 85), bb_period=int(_f(d, 'bb_period', 20)),
@@ -112,7 +142,7 @@ def _all_ind(df, d):
         use_st=on('use_st'), use_rsi=on('use_rsi'), use_bb=on('use_bb'), use_wr=on('use_wr'),
         use_cci=on('use_cci'), use_ema=on('use_ema'), use_pivot=on('use_pivot'),
         stop_mode=str(d.get('stop_mode', 'close')), minutes=d.get('_minutes'),
-        positional=bool(d.get('positional', False)), **_common(d))
+        positional=bool(d.get('positional', False)), **{**_common(d), **more})
 
 
 def _ema_cci(df, d):
@@ -156,6 +186,8 @@ SPECS: Dict[str, Tuple[Callable, Callable[[Dict[str, Any]], List[Tuple[str, tupl
 
 
 def uses_future(strategy: str, symbol: str, data: Dict[str, Any]) -> bool:
+    if strategy == 'st_all_indicators':
+        return is_full(data) and symbol == 'NIFTY' and bool(data.get('use_future', False))
     return SPECS[strategy][2] and symbol == 'NIFTY' and bool(data.get('use_future', True))
 
 
@@ -190,6 +222,7 @@ SESSION_AXES: Dict[str, Tuple[Any, ...]] = {
 # moment the index trades through the previous candle's line — took the 15-minute best row from +5,643
 # points / 661 DD to +7,208 / 423 and the 5-minute one from +5,453 / 456 to +6,645 / 368.
 EXIT_AXES: Dict[str, Tuple[Any, ...]] = {'stop_mode': ('close', 'touch')}
+RSI_EXITS = (45.0, 50.0, 55.0, 60.0)              # walked too when a `full` run leaves on the RSI
 EXIT_SEEDS = 12                                   # best rows the other stop is tried on before the session walk
 SESSION_SEEDS = 4                                 # best rows the session is walked from
 SESSION_PASSES = 2                                # most walks over the session axes per seed
@@ -207,9 +240,14 @@ def _set_gates(eng, on, data: Dict[str, Any], cpr_narrow: float) -> None:
     eng.rsi_cap = _f(data, 'rsi_cap', 85) if 'rsi' in on else 1e9      # RSI off = no band either
 
 
+def _exit_of(eng) -> Dict[str, Any]:
+    return {'stop_mode': eng.stop_mode,
+            **({'rsi_exit': eng.rsi_exit} if getattr(eng, 'exit_on', 'st') != 'st' else {})}
+
+
 def _session(eng) -> Dict[str, Any]:
     """The engine's intraday session as a board row writes it (the Logic popup's own values)."""
-    return {'stop_mode': eng.stop_mode,
+    return {**_exit_of(eng),
             'entry_start': _hhmm(eng.entry_start), 'entry_end': _hhmm(eng.entry_end),
             'exit_cutoff': _hhmm(eng.exit_cutoff), 'max_trades_per_day': int(eng.max_trades_per_day)}
 
@@ -273,7 +311,7 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
     def stamp(sm, i, on, params, trades):
         sm.update(params)
         if held.get(i) is not None:                     # the exit (and intraday, the session) the row ran with
-            sm.update(_session(held[i]) if not held[i].positional else {'stop_mode': held[i].stop_mode})
+            sm.update(_session(held[i]) if not held[i].positional else _exit_of(held[i]))
         sm.update(gates=_subset_label(on), recent_pnl=round(sum(t['pnl'] for t in trades if t['entry_time'][:10] >= cuts[i]), 2),
                   cpr_narrow=cpr_val if 'cpr' in on else 0.0, **{'use_' + g: g in on for g in _GATES})
         if named:
@@ -361,7 +399,8 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
         eng = None
     # Stage 3: the exit, and the intraday session (none on a positional run), walked from the best rows of the sweep.
     by = RANK_BY.get(strategy, 'pf')
-    walk = dict(EXIT_AXES, **({} if positional else SESSION_AXES))
+    rsi_out = is_full(frames[0][1]) and full_settings(frames[0][1])['exit_on'] != 'st'
+    walk = dict(EXIT_AXES, **({'rsi_exit': RSI_EXITS} if rsi_out else {}), **({} if positional else SESSION_AXES))
 
     def score(sm):
         ok = (sm['win_rate'] >= MIN_WIN_RATE and sm.get('recent_pnl', 0) > 0
@@ -454,7 +493,8 @@ def optimise_timeframes(strategy: str, bars_for: Callable[[str], Optional[pd.Dat
     says which kind it is). The page's own settings are `current` on its Timeframe's board."""
     page_tf = str(data.get('interval') or '')
     boards = {}
-    for mode, tfs in TIMEFRAMES.items():
+    modes = {'intraday': FULL_TIMEFRAMES} if is_full(data) else TIMEFRAMES
+    for mode, tfs in modes.items():
         for tf in tfs:
             tick = (lambda done, total, tf=tf, **kw: progress(done, total, **dict(kw, board=tf))) if progress else None
             boards[tf] = _optimise_gates(strategy, [(tf, dict(data, interval=tf, positional=mode == 'positional'))],
@@ -657,7 +697,7 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
 def verify_timeframes(strategy: str, boards: Dict[str, Dict[str, Any]],
                       bars_for: Callable[[str], Optional[pd.DataFrame]], data: Dict[str, Any],
                       symbol: str, calendar, start_date: str, progress=None,
-                      minutes: Optional[pd.DataFrame] = None) -> None:
+                      minutes: Optional[pd.DataFrame] = None, on_future: bool = False) -> None:
     """`verify_on_option` for `optimise_timeframes`' boards: each board's best TF_SHORTLIST index
     rows, and the page's own settings on its board, are priced on that timeframe's candles and
     engine, and the board is re-ranked on those figures. A board whose pricing fails (no ICICI
@@ -670,8 +710,16 @@ def verify_timeframes(strategy: str, boards: Dict[str, Dict[str, Any]],
         try:
             verify_on_option(strategy, board, bars_for(tf),
                              dict(data, interval=tf, positional=bool(board.get('positional')), _minutes=minutes),
-                             symbol, tf, calendar, False, start_date, progress=tick, shortlist=TF_SHORTLIST)
+                             symbol, tf, calendar, on_future, start_date, progress=tick, shortlist=TF_SHORTLIST)
         except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
             logging.getLogger(__name__).warning('[SIMPLE-TRADER OPT] %s %s option verification failed: %s',
                                                 strategy, tf, e)
             board.update(option_error=str(e), results=board['results'][:25])
+
+
+def stamp_full(board: Dict[str, Any], data: Dict[str, Any]) -> None:
+    """Write a `full` run's fixed settings on every row of a board, so USE and a saved row bring them back."""
+    fixed = full_settings(data)
+    rows = [r for r in [*(board.get('results') or []), board.get('current'), board.get('best')] if r]
+    for r in rows:
+        r.update({k: v for k, v in fixed.items() if k != 'rsi_exit' or k not in r}, full=True)

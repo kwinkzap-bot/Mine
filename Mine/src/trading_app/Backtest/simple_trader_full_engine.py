@@ -1,0 +1,119 @@
+"""
+Simple Trader in the ⛏️ Mine group: every option of Simple Trader 1-7 in one rule.
+
+It is ALL Indicators (`st_all_indicators_engine`: ST, RSI band, BB, %R, CCI, EMA, R1, narrow CPR, each
+with its own switch) plus what the seven runs have and that one does not:
+
+  * `direction`      long (CE) | short (PE) | both. A short is the exact mirror: RSI under 100 - level and
+                     over 100 - cap, %R under -100 - level, CCI under -level, close under the EMA, the lower
+                     band, S1 and SuperTrend. The CPR width is asked the same way for both.
+  * `exit_on`        st = a close beyond SuperTrend (1, 3-7) | rsi = RSI back through `rsi_exit` (2; a CE
+                     leaves under it, a PE over 100 - it) | both = whichever comes first
+  * `pivots`         traditional | demark (6). "CPR not wide" of strategy 6 is the same test as "narrow"
+                     (width under a line), so its 0.35 goes in `cpr_narrow`.
+  * `htf`, `require_green`, `bb_offset`   strategy 1's (the base engine already reads them)
+
+A separate class, so that the engine the live algos build (StAllIndicatorsEngine) is not touched. With
+nothing of the above set it trades exactly as ALL Indicators does (tests/test_simple_trader_full.py).
+"""
+from __future__ import annotations
+
+import bisect
+from typing import Any, Dict
+
+import numpy as np
+
+from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
+from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
+from trading_app.Backtest.st_ema_rsi_cci_engine import cci, ema
+from trading_app.Backtest.st_rsi_cpr_bb_sx_engine import StRsiCprBbSxEngine
+
+EXITS = ('st', 'rsi', 'both')
+PIVOTS = ('traditional', 'demark')
+
+
+def _first_at_or_after(mask: np.ndarray) -> np.ndarray:
+    """Per bar, the first bar at/after it where `mask` holds (len = none)."""
+    n = len(mask)
+    return np.minimum.accumulate(np.where(mask, np.arange(n, dtype=np.int64), n)[::-1])[::-1]
+
+
+class SimpleTraderFullEngine(StAllIndicatorsEngine):
+    def __init__(self, df, direction: str = 'long', exit_on: str = 'st', rsi_exit: float = 55.0,
+                 pivots: str = 'traditional', **kw):
+        self.exit_on = exit_on if exit_on in EXITS else 'st'
+        self.rsi_exit = float(rsi_exit)
+        self.pivots = pivots if pivots in PIVOTS else 'traditional'
+        super().__init__(df, **kw)
+        self.direction = direction if direction in ('long', 'short', 'both') else 'long'
+
+    # Always the mirror of `rsi_level`: Find Best Params sets the level on a built engine.
+    rsi_lower = property(lambda self: 100.0 - self.rsi_level, lambda self, v: None)
+
+    def _base(self) -> Dict[str, Any]:
+        return StRsiCprBbSxEngine._base(self) if self.pivots == 'demark' else super()._base()
+
+    def signals(self, **over) -> Dict[str, Any]:
+        sg = StBbRsiEngine.signals(self, **over)            # both sides, mirrored; the parents keep the long one only
+        b = self._base()
+        k_cci, k_ema = ('cci', self.cci_period), ('ema', self.ema_period)
+        if k_cci not in self._ind_cache:
+            self._ind_cache[k_cci] = cci(b['h'], b['l'], b['c'], self.cci_period)
+        if k_ema not in self._ind_cache:
+            self._ind_cache[k_ema] = ema(b['c'], self.ema_period)
+        cci_v, ema_v, c = self._ind_cache[k_cci], self._ind_cache[k_ema], b['c']
+        cap = self.rsi_cap if self.use_rsi and self.rsi_cap < 100 else np.inf
+        with np.errstate(invalid='ignore'):
+            up, dn = sg['rsi'] < cap, sg['rsi'] > 100.0 - cap
+            if self.use_cpr_narrow:
+                tight = b['cpr_width'] < self.cpr_narrow
+                up, dn = up & tight, dn & tight
+            if self.use_cci:
+                up, dn = up & (cci_v > self.cci_level), dn & (cci_v < -self.cci_level)
+            if self.use_ema:
+                up, dn = up & (c > ema_v), dn & (c < ema_v)
+        sg['signal'] = np.where((sg['signal'] == 1) & up, 1, np.where((sg['signal'] == -1) & dn, -1, 0))
+        sg['cci'], sg['ema'] = cci_v, ema_v
+        return sg
+
+    # ── The RSI exit ──────────────────────────────────────────────────────────
+    # The base `_day` looks each exit up in two tables: the first bar whose close ends the trade
+    # (`_exit_tables`, sold at the next open) and the first that trades through the line (`_touch_tables`).
+
+    def _exit_tables(self, st_dir, cutoff):
+        flips, cuts = super()._exit_tables(st_dir, cutoff)
+        if self.exit_on == 'st':
+            return flips, cuts
+        key = (self.rsi_period, self.rsi_exit)
+        hit = self._exit_cache.get('rsi_exit')
+        if hit is None or hit[0] != key:
+            r = self._ind('rsi', self.rsi_period)
+            with np.errstate(invalid='ignore'):             # -1 ends a long, 1 a short, as a SuperTrend flip
+                hit = (key, {-1: _first_at_or_after(r < self.rsi_exit),
+                             1: _first_at_or_after(r > 100.0 - self.rsi_exit)})
+            self._exit_cache['rsi_exit'] = hit
+        if self._st_exit():
+            return {side: np.minimum(flips[side], hit[1][side]) for side in (-1, 1)}, cuts
+        return hit[1], cuts
+
+    def _touch_tables(self, st_dir, st_line):
+        if self._st_exit():
+            return super()._touch_tables(st_dir, st_line)
+        none = np.full(len(st_dir), len(st_dir), dtype=np.int64)
+        return {1: none, -1: none}
+
+    def _st_exit(self) -> bool:
+        return self.use_st and self.exit_on != 'rsi'
+
+    def _day(self, a, b, idxs, o, c, signal, st_dir, st_line, rsi_v, lv, tmin, ts, P):
+        if self.exit_on == 'st':
+            return super()._day(a, b, idxs, o, c, signal, st_dir, st_line, rsi_v, lv, tmin, ts, P)
+        # `use_st` is what makes the base look its exits up; the entry gates have been read by now.
+        out = super()._day(a, b, idxs, o, c, signal, st_dir, st_line, rsi_v, lv, tmin, ts, dict(P, use_st=True))
+        for t in out:
+            if t['exit_reason'] in ('SuperTrend Down', 'SuperTrend Up'):
+                k = bisect.bisect_left(ts, t['exit_time']) - 1         # the close that ended it
+                flipped = st_dir[k] == (-1 if t['type'] == 'Long' else 1)
+                if not (self._st_exit() and flipped):
+                    t['exit_reason'] = 'RSI Exit'
+        return out

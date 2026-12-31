@@ -137,7 +137,8 @@ def backtest():
     from trading_app.service import one_min_scalp_set as oss, overnight_momentum_set as oms
     from trading_app.service.fno_contracts import index_lots
     return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows(), bm_live={'name': oms.NAME, 'since': oms.SINCE, 'rows': oms.ROWS},
-                           msc_live={'name': oss.NAME, 'since': oss.SINCE, 'rows': oss.ROWS}, index_lots=index_lots())
+                           msc_live={'name': oss.NAME, 'since': oss.SINCE, 'rows': oss.ROWS}, index_lots=index_lots(),
+                           st_full=True)       # this server reads the extra boxes of ⛏️ Mine → 🎓 Simple Trader
 
 
 def _mine_live_tabs():

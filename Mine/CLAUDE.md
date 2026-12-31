@@ -446,6 +446,18 @@ clone them; a cloned row hides the Row box). Saved USE points the merged option 
 Suite (`STRATEGY_STATUS` in `backtest.js`; `STB_GROUP` is the group that lists the one ST Touch Break entry, and `isStb` in `backtest_combined.js` must
 name the same one). ⛏️ Mine keeps Candle Breakout, OI Momentum, Index Contribution, RSI VWAP. The page opened on CPR Stack (✅ Success) until 2026-12-20, when Renko SuperTrend (🧪 Testing) became the default.
 
+**🎓 Simple Trader in ⛏️ Mine (2026-12-31, the user: one strategy with all the options, "we dont need any strategy list")** = `st_all_indicators` under another name (option `data-st-one`)
+plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / Both (exact mirror), exit on RSI, Demark pivots, higher-timeframe trend, green candle, BB offset, NIFTY future candles.
+**3 and 5 minutes only** (the user, same day; `sto.FULL_TIMEFRAMES`: dropdown, route, Find Best Params). ✅ Success still lists ALL Indicators, unchanged.
+
+* The page sends `full: true`; only then do the route (`_simple_trader_full_run`) and `simple_trader_optimise._all_ind` build `Backtest/simple_trader_full_engine.py`. **`StAllIndicatorsEngine`, which the live algos build, is not
+  touched.** The boxes show only when the server says it reads them (`st_full` from `pages.py` → `window.ST_FULL`).
+* Each of strategies 1-7 is a setting of it, trade for trade on real candles Oct 2022 → Dec 2026 (strategy 6's "CPR not wide 0.35" = the narrow box at 0.35 with Demark). Strategy 2 alone differed on 2 days, each after a Diwali
+  evening session, which its own engine keeps and the others drop.
+* Find Best Params keeps those boxes as set; the RSI exit level is searched when the exit uses it. Every row carries the boxes (`stamp_full`), so USE and 🔖 Saved bring them back.
+* Not in it: strategy 1's own RSI level for a PE (here always 100 − the CE's). 🔎 All Best Params does not run it.
+* Tests: `tests/test_simple_trader_full.py`.
+
 ## 📈 Highest return #1 tab (2026-12-10)
 
 The 18 rows the user ticked on /backtest → 🔎 All Best Params → Combined (2020-01-01 → 2026-12-09, 1 lot, net of brokerage, 4,020

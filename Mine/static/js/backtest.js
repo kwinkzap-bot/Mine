@@ -783,6 +783,51 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     window.BT_SAI_ROWS = SAI_ROWS;
 
+    // ⛏️ Mine → 🎓 Simple Trader: the boxes ALL Indicators does not have (Backtest/simple_trader_full_engine.py).
+    // window.ST_FULL is the server saying it reads them; without it they stay hidden and are not sent.
+    const ST_FULL_IDS = { direction: 'saiDirection', exit_on: 'saiExitOn', rsi_exit: 'saiRsiExit', pivots: 'saiPivots',
+        htf: 'saiHtf', bb_offset: 'saiBbOffset', require_green: 'saiGreen', use_future: 'saiFuture' };
+    const stFullOn = () => !!(window.ST_FULL && strategySelect?.selectedOptions[0]?.dataset.stOne);
+    function stFullPayload() {
+        if (!stFullOn()) return {};
+        const out = { full: true };
+        Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            out[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (parseFloat(el.value) || 0) : el.value;
+        });
+        return out;
+    }
+    function stFullApply(r) {
+        Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
+            const el = document.getElementById(id);
+            if (!el || r[k] === undefined) return;
+            if (el.type === 'checkbox') el.checked = !!r[k]; else el.value = r[k];
+        });
+        stFullNote();
+    }
+    // What a row or a run has set beyond ALL Indicators, in words.
+    function stFullText(r) {
+        if (!r.full) return '';
+        return [{ short: 'Buy PE', both: 'CE + PE' }[r.direction] || 'Buy CE',
+            r.exit_on === 'rsi' ? `exit RSI ${r.rsi_exit}` : r.exit_on === 'both' ? `exit SuperTrend or RSI ${r.rsi_exit}` : '',
+            r.pivots === 'demark' ? 'Demark' : '', r.htf && r.htf !== 'off' ? `${r.htf} trend` : '',
+            r.bb_offset ? `BB offset ${r.bb_offset}` : '', r.require_green ? 'green candle' : '',
+            r.use_future ? 'NIFTY future' : ''].filter(Boolean).join(', ');
+    }
+    // The boxes are written for a CE; say what a PE is asked for.
+    function stFullNote() {
+        const el = document.getElementById('saiMirrorNote');
+        if (!el) return;
+        const n = (id) => parseFloat(document.getElementById(id)?.value) || 0;
+        const on = (k) => document.getElementById('saiUse' + k)?.checked;
+        const below = [on('St') && 'SuperTrend', on('Ema') && 'the EMA', on('Bb') && 'the lower band', on('Pivot') && 'S1'].filter(Boolean);
+        const asks = [on('Rsi') && `RSI ${100 - n('saiRsiCap')} to ${100 - n('saiRsiLevel')}`, on('Cci') && `CCI below ${-n('saiCciLevel')}`,
+            on('Wr') && `%R below ${-100 - n('saiWrLevel')}`, below.length && `a close below ${below.join(', ')}`].filter(Boolean);
+        el.textContent = document.getElementById('saiDirection')?.value === 'long' || !asks.length ? '' : `A PE needs the mirror: ${asks.join('; ')}.`;
+    }
+    document.getElementById('stSaiParamsRow')?.addEventListener('input', stFullNote);
+
     // The 🟢 3 SuperTrend ★ group: seven rows the user ticked on the 3 SuperTrend Touch Find Best Params 🧩 Combined popup
     // (2026-12-02, SENSEX 2020-01-01 → 2026-12-02, intraday, option P&L net of brokerage, 1 lot). All seven are the board's
     // 5-minute rows (each re-run equal to the board's trades and ₹). Each is the triple_st strategy, told apart by
@@ -1202,6 +1247,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (startDateInput) startDateInput.value = '2020-01-01';
             const saiRow = saiSelectedRow();
             if (saiRow) saiApplyRow(saiRow);
+            const full = stFullOn(), fullBlock = document.getElementById('saiFullBlock');
+            if (fullBlock) fullBlock.style.display = full ? '' : 'none';
+            // Simple Trader in ⛏️ Mine: 3 and 5 minutes only (the user, 2026-12-31); put back on the next strategy switch.
+            if (intervalSelect && strategySelect.selectedOptions[0]?.dataset.stOne) [...intervalSelect.options].forEach(o => {
+                o.hidden = o.disabled = !['3minute', '5minute'].includes(o.value);
+            });
+            stFullNote();
             updatePcInvestment();
 
         } else if (val === 'st_touch_break') {
@@ -1446,7 +1498,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const ROW_GROUP_KEY = {};
     const MINE_GROUP = 'mine';
     const STB_GROUP = 'success';          // the group that lists 🧲 ST Touch Break (its option is a row option, so it is let through by name)
-    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow || opt.dataset.pf));
+    const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow || opt.dataset.pf || opt.dataset.stOne));
     // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "create a backtest group for All-round #1 and Best Score #1
     // and list all the strategy"): the /algo portfolio tabs' sets, in their serial order. Each row is the backtest entry its
     // copy was made from (simple_trader_live_engine AR1_SOURCES / _AR1_NEW / BS1_ROWS): a Simple Trader strategy, a 🧲 Touch
@@ -1630,6 +1682,14 @@ document.addEventListener('DOMContentLoaded', function() {
         last.after(new Option(MSC_LIVE.name, 'scalping'));
         strategyStatusSelect.value = 'scalping';
     }
+    // 🎓 Simple Trader in ⛏️ Mine (2026-12-31, the user: one strategy with every option of the Simple Trader group, no strategy list): the
+    // ALL Indicators strategy, whose form has every indicator of strategies 1-7, each with its own switch. ✅ Success still lists it by its own name.
+    if (strategySelect) {
+        const one = new Option('🎓 Simple Trader', 'st_all_indicators');
+        one.dataset.stOne = '1';
+        one.title = 'Every Simple Trader indicator in one rule: untick the ones you do not want';
+        strategySelect.appendChild(one);
+    }
     const _allStrategyOptions = strategySelect
         ? Array.from(strategySelect.options)
         : [];
@@ -1645,6 +1705,7 @@ document.addEventListener('DOMContentLoaded', function() {
         strategySelect.innerHTML = '';
         _allStrategyOptions
             .filter(opt => pf ? opt.dataset.pf === pf
+                : opt.dataset.stOne ? strategyStatusSelect.value === MINE_GROUP
                 : rowKey ? !!opt.dataset[rowKey] && !opt.dataset.pf
                 : (!isRowOption(opt) || (strategyStatusSelect.value === STB_GROUP && opt.dataset.stbOne))
                   && allowed.includes(opt.value))
@@ -1866,6 +1927,13 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Stop-loss', '15% under the entry premium; trailing: for every 15% (X) the premium rises, the stop moves up 10% (Y) of the entry premium.'],
             ['Re-entry', 'If the option\'s own stop ends a trade, the next candle that still signals buys again (Next Minute).'],
             ['Limit', 'Trade window 09:15-15:14, up to 5 transactions a day, one open at a time.']] },
+        simple_trader_full: { sub: 'Every option of Simple Trader 1-7 in one rule', steps: [
+            ['Entry rule', 'On a closed candle ALL the ticked indicators must agree. For a CE: close above SuperTrend and the EMA, RSI between its two levels, CCI and Williams %R above theirs, close above the upper Bollinger Band and above R1, and a CPR narrower than its limit. A PE is the exact mirror.'],
+            ['Extra filters', 'Off unless set: the higher-timeframe SuperTrend must agree, and the candle must close the trade\'s way.'],
+            ['Entry', 'At the NEXT candle\'s open: buy the CE or PE whose premium is nearest the Option Premium box.'],
+            ['Exit', 'SuperTrend (its flip or its touch), RSI back through the exit level, or whichever comes first; else the option\'s stop-loss or trailing stop, or the square-off.'],
+            ['Re-entry', 'If the option\'s own stop ends a trade, the next candle that still signals buys again.'],
+            ['Limit', 'The Window boxes and Max Entries / Day; one trade open at a time.']] },
         st_rsi_cpr_bb_wr_sx: { sub: 'Quantman "ST RSI CPR BB WR with SL SX2 CE" — long SENSEX CE, 5-minute candles on the index', steps: [
             ['Entry rule', 'On a closed 5-min candle of the SENSEX index ALL must hold: close above SuperTrend(10, 1.5), RSI(14) above 68 and below 80, Williams %R(14) above -10, close above R1 of today\'s Traditional CPR, that CPR narrow (width under 0.2 %), and close above the upper Bollinger Band (20 candles, multiplier 2.5).'],
             ['Entry', 'At the NEXT candle\'s open: buy 1 lot of the current-week SENSEX CE whose premium is nearest 500.'],
@@ -2373,7 +2441,7 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         btLogicBtn.addEventListener('click', () => {
             const key  = strategySelect.value;
-            const info = BT_LOGIC[key];
+            const info = key === 'st_all_indicators' && stFullOn() ? BT_LOGIC.simple_trader_full : BT_LOGIC[key];
             const name = strategySelect.options[strategySelect.selectedIndex]?.textContent || key;
             document.getElementById('btLogicTitle').textContent = name + ' — Logic';
             document.getElementById('btLogicSub').textContent = info ? info.sub : '';
@@ -2853,6 +2921,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.compounding    = document.getElementById('saiCompound')?.checked ?? false;
                 payload.start_capital  = sen('saiCapital', 25000);
                 payload.per_lot        = sen('saiPerLot', 0);
+                Object.assign(payload, stFullPayload());
             }
 
             // ST + RSI + CCI + WR + PP + BB: long NIFTY-future signal, bought as the ≈250 CE with a premium SL / TSL
@@ -3188,6 +3257,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         + `${r.index_signals} signals · ST ${p.st.join('/')}, RSI ${p.rsi[0]}-${p.rsi[2]}, CCI >${p.cci[1]}, EMA ${p.ema}, %R >${p.wr[1]}, BB ${p.bb.join('/')}, `
                         + `CPR ${p.cpr_narrow ? 'narrow <' + p.cpr_narrow + '%' : 'any'}, SL ${p.sl_pct}% TSL ${p.tsl.join('/')}%`
                         + (off.length ? ` · OFF: ${off.join(', ')}` : '')
+                        + (p.full ? ` · ${stFullText(p)}` : '')
                         + (p.positional ? ' · POSITIONAL (carried across sessions until the SuperTrend turns or the premium SL / TSL is hit)' : ''), 'info');
                 } else if (data.ran && data.ran.strategy === 'st_rsi_cpr_bb_wr_sx') {
                     const r = data.ran, p = r.params;
@@ -8055,6 +8125,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 parts.unshift(`Indicators ${r.gates}`);
             }
+            if (r.full && strategy === 'st_all_indicators') {
+                stFullApply(r);
+                parts.push(stFullText(r));
+            }
             if (window.showNotification) window.showNotification(
                 `Applied: ${parts.join(' · ')} — press BACKTEST to see it on the option`, 'success');
         };
@@ -8401,7 +8475,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 const swept = b.data.swept || (b.data.strategy ? [] : SBR_SIMPLE_SWEPT);
                 const renko = b.data.strategy === 'renko_supertrend';
                 const label = (r) => renko ? rsChip(r) : swept.filter(k => r[k] !== undefined)
-                    .map(k => k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]).join(' / ');
+                    .map(k => k === 'timeframe' ? (SBR_TF_LABEL[r[k]] || r[k]) : r[k]).join(' / ')
+                    + (r.full ? ` / ${stFullText(r)}` : '');
                 // 3 SuperTrend rows name their own boxes (its keys are not SBR_PARAM's).
                 const P = b.data.strategy === 'triple_st' ? TST_COMB_LABEL : renko ? RS_COMB_LABEL : SBR_PARAM;
                 const title = (r) => swept.filter(k => r[k] !== undefined)
@@ -9536,7 +9611,18 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         function use(x) {
             const sel = document.getElementById('strategySelect');
-            if (sel && x.strategy && sel.value !== x.strategy) {
+            // A row of ⛏️ Mine → 🎓 Simple Trader goes back to that entry, not to ALL Indicators (the same value).
+            const one = x.params && x.params.full && !stFullOn();
+            if (one && strategyStatusSelect) {
+                if (!window.ST_FULL) {
+                    window.showNotification?.('This row needs the app restarted first: the running server does not read its settings', 'error');
+                    return;
+                }
+                strategyStatusSelect.value = MINE_GROUP;
+                strategyStatusSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                const o = [...sel.options].find(x => x.dataset.stOne);
+                if (o) { o.selected = true; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+            } else if (sel && x.strategy && sel.value !== x.strategy) {
                 // Filed under another group: go there first (the 🧲 group, for a Touch Break row).
                 const groups = Object.keys(STRATEGY_STATUS).filter(g => STRATEGY_STATUS[g].includes(x.strategy));
                 const group = groups[0];                       // st_touch_break and hull_suite → ✅ Success

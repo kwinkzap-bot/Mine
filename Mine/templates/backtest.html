@@ -1853,6 +1853,59 @@
                     </select>
                 </div>
                 </fieldset>
+                <!-- ⛏️ Mine → 🎓 Simple Trader only (shown by backtest.js) -->
+                <fieldset class="ind-block" id="saiFullBlock" style="display:none"><legend>Direction, exit and candles</legend>
+                <div class="form-group">
+                    <label for="saiDirection">Direction</label>
+                    <select id="saiDirection" title="Buy CE: every indicator as set above. Buy PE: the exact mirror of each one. Both: whichever side signals, one trade at a time.">
+                        <option value="long" selected>Buy CE</option>
+                        <option value="short">Buy PE</option>
+                        <option value="both">Both</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="saiExitOn">Exit on</label>
+                    <select id="saiExitOn" title="SuperTrend: the Stop box above. RSI: a candle closes with RSI back through the level, sold at the next open. The premium stop and the square-off always apply.">
+                        <option value="st" selected>SuperTrend</option>
+                        <option value="rsi">RSI</option>
+                        <option value="both">Whichever first</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="saiRsiExit">RSI exit level</label>
+                    <input type="number" id="saiRsiExit" value="55" min="1" max="99" step="1" title="A CE is sold when RSI closes under this, a PE when it closes over 100 minus this (55 = 45 for a PE). Used when Exit on includes RSI.">
+                </div>
+                <div class="form-group">
+                    <label for="saiPivots">Pivots and CPR</label>
+                    <select id="saiPivots" title="How yesterday's candle makes R1, S1 and the CPR width.">
+                        <option value="traditional" selected>Traditional</option>
+                        <option value="demark">Demark</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="saiHtf">Higher-timeframe trend</label>
+                    <select id="saiHtf" title="Trade only with the SuperTrend of the last finished candle of this timeframe (same length and factor).">
+                        <option value="off" selected>Off</option>
+                        <option value="1hour">1 Hour</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="saiBbOffset">BB offset</label>
+                    <input type="number" id="saiBbOffset" value="0" min="0" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="saiGreen">Green candle only</label>
+                    <input type="checkbox" id="saiGreen" title="The signal candle must close above its open (below it for a PE).">
+                </div>
+                <div class="form-group">
+                    <label for="saiFuture">NIFTY future candles</label>
+                    <input type="checkbox" id="saiFuture" title="Read every indicator on the NIFTY future instead of the index. NIFTY only; needs an ICICI login.">
+                </div>
+                <small id="saiMirrorNote" style="grid-column:1/-1;"></small>
+                </fieldset>
                 <fieldset class="ind-block"><legend>Window</legend>
                 <div class="form-group">
                     <label for="saiEntryStart">Entry From</label>
@@ -3479,7 +3532,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>window.INDEX_LOTS = {{ (index_lots or {}) | tojson }}; window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }}; window.BM_LIVE = {{ (bm_live or {}) | tojson }}; window.MSC_LIVE = {{ (msc_live or {}) | tojson }};</script>
+<script>window.INDEX_LOTS = {{ (index_lots or {}) | tojson }}; window.MINE_LIVE_TABS = {{ (mine_live or []) | tojson }}; window.PF_OWN = {{ (pf_own or {}) | tojson }}; window.BM_LIVE = {{ (bm_live or {}) | tojson }}; window.MSC_LIVE = {{ (msc_live or {}) | tojson }}; window.ST_FULL = {{ (st_full or false) | tojson }};</script>
 <script src="{{ url_for('static', filename='js/backtest_event_blackout.js') }}?v={{ sv('js/backtest_event_blackout.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest.js') }}?v={{ sv('js/backtest.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/strategy_brokers.css') }}?v={{ sv('css/strategy_brokers.css') }}">
