@@ -455,6 +455,21 @@ plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / 
 * Each of strategies 1-7 is a setting of it, trade for trade on real candles Oct 2022 → Dec 2026 (strategy 6's "CPR not wide 0.35" = the narrow box at 0.35 with Demark). Strategy 2 alone differed on 2 days, each after a Diwali
   evening session, which its own engine keeps and the others drop.
 * Find Best Params keeps those boxes as set; the RSI exit level is searched when the exit uses it. Every row carries the boxes (`stamp_full`), so USE and 🔖 Saved bring them back.
+* **5-day side, profit lock, Score (same day, the user: "increase net, win %, PF, decrease avg loss, max DD, worst trade")**, none of them the seven's. Boxes **5-day average side** (`avg5` off | pe | both: a PE only while the candle
+  closes under NIFTY's average close of the 5 sessions before) and **Lock when up % / at %** (`prem_be_pct` / `prem_lock_pct`); engine and route default off, the form opens on Both · PE only · 8 / 1. They show only with `window.ST_FULL` 2.
+  Find Best Params keeps direction and the 5-day side as set, prices each row with `FULL_STOPS` (never looser than 12 %; the star row keeps the page's exit) and ranks on Score; Worst trade column. NIFTY 2020-01-01 → 2026-12-30, 1 lot, after
+  brokerage, no slippage, #1 before → after: 3m 241 → 535 trades, ₹2.01 L → ₹3.47 L, win 54 → 52 %, PF 2.38 → 2.35, avg loss −₹1,307 → −₹1,176, DD ₹9.1 k → ₹11.4 k, worst −₹2.2 k both; 5m 710 → 812, ₹2.96 L → ₹3.46 L, 42.5 → 66.5 %, PF
+  1.52 → 1.93, avg loss −₹1,396 → −₹1,746 (the lock removes the small losses), DD ₹21.5 k → ₹22.9 k, worst −₹3.0 k both.
+  **On years the search had not seen** (middle of its 6 rows, old → new): chosen to 2023, read 2024-26: 3m ₹73 k → ₹1.38 L, net ÷ DD 4.0 → 6.3; 5m ₹79 k → ₹1.85 L, 2.5 → 7.0. Chosen to 2022, read 2023-26: 3m ₹87 k → ₹1.87 L, 4.8 → 8.4; 5m
+  ₹1.37 L → ₹2.57 L but DD ₹27.5 k → ₹47 k and PF 1.53 → 1.22. The two ideas themselves were chosen with all years in view. DD in ₹ rises because there are about twice the trades.
+  Tried on ten settings, no steady help: VIX level / rise / last 8 minutes, yesterday's and today's range, yesterday's high / low, 20-day average, day open, VWAP, gap, entry hours, a skipped weekday, and CE under the 5-day rule (`both`).
+* **15 rows a board (same evening, the user; `FULL_ROWS`)**: rows that pass the gate, then those that miss only the win rate, then the rest (`_fill_rows`); every priced row stays, best Score first. Rows share the prices of trades they
+  both have (`_shared_legs`, `full` only; same figures as before). The page works out Score / Worst trade / Capital needed itself when the server sends none.
+* **NIFTY, BANKNIFTY, SENSEX only, and 🧩 Combined (same evening, the user)**: `sto.FULL_SYMBOLS` (symbol box, run, search; others 400); SENSEX runs and searches from 27 May 2024 (`option_priced_from`). The header's 🧩 Combined →
+  `static/js/backtest_simple_combined.js` (`SimpleCombined`; no route): Find Best Params for the three indexes one after another, the 6 boards' best 15 rows (90) in the shared `BtGroupCombined` as `preset`s, its own list with ticks and USE, 💰, ⚡ Optimize, Run again.
+  Kept per index in `BtCache` (`simplecomb|v1|<body>`; raise v1 when the same body means something else); opening runs only what is missing. The body has the swept boxes at their opening values (`window.SimpleTraderForm.payload`), so USE does not make it stale.
+  Optimize takes at most one row per index and timeframe (new `cfg.optGroupOf`; tick box, on by default): a board's rows are near-copies. New `cfg.empty`. Saved prices, 2020-01-01 → 2026-12-30, 1 lot, after brokerage, no slippage, #1 rows: BANKNIFTY 3m ₹2.97 L, DD ₹15.2 k;
+  5m ₹4.18 L, ₹15.4 k; SENSEX (from May 2024) 3m ₹1.70 L, ₹9.8 k; 5m ₹1.77 L, ₹12.5 k. In-sample, not checked on unseen years. Tests: `tests/test_simple_combined.py`.
 * Not in it: strategy 1's own RSI level for a PE (here always 100 − the CE's). 🔎 All Best Params does not run it.
 * Tests: `tests/test_simple_trader_full.py`.
 

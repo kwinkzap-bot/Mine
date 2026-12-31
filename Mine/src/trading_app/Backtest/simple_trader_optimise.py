@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card, summarise
+from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card, score_of, summarise
 from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
 _ST_PERIOD = (7, 10, 14)
@@ -101,6 +101,25 @@ def _cpr_wr_sx(df, d):
 # 🎓 Simple Trader in the ⛏️ Mine group is ALL Indicators with `full` in its request: the options of strategies
 # 1-7 that ALL Indicators does not have (Backtest/simple_trader_full_engine.py). Without it nothing here changes.
 FULL_TIMEFRAMES = ('3minute', '5minute')          # its only timeframes, by the user's choice
+FULL_SYMBOLS = ('NIFTY', 'BANKNIFTY', 'SENSEX')     # and its only symbols (the same day)
+
+
+# A `full` run's premium profit lock (cpr_option_service._premium_stop's be / lock): once the option is
+# `prem_be_pct` % over its price the stop rests `prem_lock_pct` % over it. 0 = off.
+LOCK_KEYS = ('prem_be_pct', 'prem_lock_pct')
+# The premium exits (SL %, TSL X, TSL Y, lock when up %, lock at %) a `full` run's priced rows are tried with, and what
+# its board ranks on: Score = (net / max DD) x (win % / 50), so a lock that lifts win % at the same return / DD wins.
+# Chosen 2026-12-31 on the average of ten settings (NIFTY 2020-26), not on the best row.
+FULL_STOPS = ((12.0, 10.0, 5.0, 0.0, 0.0), (10.0, 10.0, 5.0, 0.0, 0.0), (8.0, 10.0, 5.0, 0.0, 0.0),
+              (12.0, 10.0, 5.0, 8.0, 1.0), (12.0, 10.0, 5.0, 10.0, 2.0), (8.0, 10.0, 5.0, 8.0, 1.0))
+FULL_RANK = 'score'
+FULL_ROWS = 15                                    # rows a `full` board shows (the user, 2026-12-31)
+
+
+def lock_of(d: Dict[str, Any]) -> Tuple[float, float]:
+    """(lock when up %, lock at %) of a `full` request; (0, 0) = off, and always without `full`."""
+    be, at = (max(0.0, _f(d, k, 0)) for k in LOCK_KEYS)
+    return (be, min(at, be)) if is_full(d) and be > 0 else (0.0, 0.0)
 
 
 def is_full(d: Dict[str, Any]) -> bool:
@@ -111,6 +130,7 @@ def full_settings(d: Dict[str, Any]) -> Dict[str, Any]:
     """The extra boxes of a `full` request, as the engine takes them. The run and the sweep both read them here."""
     return dict(direction=str(d.get('direction', 'long')), exit_on=str(d.get('exit_on', 'st')),
                 rsi_exit=_f(d, 'rsi_exit', 55), pivots=str(d.get('pivots', 'traditional')),
+                avg5=str(d.get('avg5', 'off')),
                 htf=str(d.get('htf', 'off') or 'off').lower(), require_green=bool(d.get('require_green', False)),
                 bb_offset=int(_f(d, 'bb_offset', 0)), use_future=bool(d.get('use_future', False)))
 
@@ -467,6 +487,8 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
     if progress:
         progress(total, total)
     ordered, passed = rank_quality(rows, current, min_board=min_board, by=by)
+    if is_full(frames[0][1]):
+        ordered = _fill_rows(rows, min_board)
     return {'total_combos_tested': total, 'qualified': len(rows), 'passed': passed,
             'min_win': MIN_WIN_RATE, 'results': ordered[:top],
             'best': ordered[0] if ordered else None,
@@ -576,7 +598,36 @@ SHORTLIST = 6        # index rows re-priced on the option, beside the current se
 # 10-5 (net ₹2.29 L → ₹2.18 L); neither setting was best on both. In-sample. ~6 s a variant per row, cache-warm.
 POLISH_STOPS = {'st_all_indicators': ((10.0, 10.0, 5.0), (12.0, 10.0, 5.0), (15.0, 10.0, 5.0))}
 POLISH_GAIN = 0.03
-_STOP_KEYS = ('sl_pct', 'tsl_x', 'tsl_y')
+_STOP_KEYS = ('sl_pct', 'tsl_x', 'tsl_y') + LOCK_KEYS
+
+
+def _fill_rows(rows: List[Dict[str, Any]], min_board: int) -> List[Dict[str, Any]]:
+    """A `full` search's index rows, best first, without dropping any: `rank_quality` cuts the list to the rows that pass
+    its gate, which on 5 minutes left 6. First the rows that pass, then those that miss only the win rate, then the rest."""
+    def tier(r):
+        sound = r.get('recent_pnl', 0) > 0 and r['total_pnl'] > 0 and r['total_trades'] >= min_board
+        return 0 if sound and r['win_rate'] >= MIN_WIN_RATE else 1 if sound else 2
+    return sorted(rows, key=lambda r: (tier(r), -return_dd(r), -r['total_pnl'], r['max_drawdown']))
+
+
+def _shared_legs(price_fn, seen: Dict[tuple, Any], exits: tuple):
+    """`price_fn` (attach_option_legs bound to `exits`) asked only for trades no earlier row had: a board's rows share
+    most of theirs, and a leg's price depends on nothing but what is in the key."""
+    def key(t):
+        return exits + tuple(t.get(k) for k in ('entry_time', 'type', 'entry_price', 'level', 'exit_time', 'exit_price',
+                                                'intrabar_entry', 'intrabar_exit', 'exit_reason'))
+
+    def price(batch, prog=None):
+        new = [t for t in batch if key(t) not in seen]
+        if new:
+            priced, info = price_fn(new, prog)
+            by_entry = {p['entry_time']: p for p in priced}
+            for t in new:
+                seen[key(t)] = by_entry.get(t['entry_time'])
+            seen['info'] = {k: v for k, v in info.items() if k not in ('index_trades', 'unpriced', 'truncated')}
+        got = [seen[key(t)] for t in batch]
+        return [dict(p) for p in got if p is not None], dict(seen.get('info') or {}, unpriced=sum(p is None for p in got))
+    return price
 
 
 def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any],
@@ -630,8 +681,13 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
         seen.add(sig)
         todo.append((row, trades))
 
-    polish = POLISH_STOPS.get(strategy, ()) if not positional else ()
+    full = is_full(data)
+    by = FULL_RANK if full else RANK_BY.get(strategy, 'pf')
+    polish = (FULL_STOPS if full else POLISH_STOPS.get(strategy, ())) if not positional else ()
+    stop_keys = _STOP_KEYS if full else _STOP_KEYS[:3]
+    page_stops = (sl_pct, tsl_x, tsl_y) + (lock_of(data) if full else ())
     rows, current = [], None
+    seen_legs: Dict[tuple, Any] = {}
     for n, (row, trades) in enumerate(todo, 1):
         if progress:
             progress(n - 1, len(todo))
@@ -648,36 +704,39 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
                 min_sessions=max(0, int(data.get('min_sessions', 5) or 0)),
                 sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y)
         else:
-            def price(sl, tx, ty):
-                return price_with_reentries(
-                    eng, list(trades),
-                    lambda batch, prog: attach_option_legs(
+            def price(sl, tx, ty, be=0.0, at=0.0):
+                def legs(batch, prog):
+                    return attach_option_legs(
                         symbol, with_spot_level(batch, symbol) if on_future else batch,
                         premium, mpb, prog, calendar=calendar, sl_pct=sl, tsl_x=tx, tsl_y=ty,
-                        index_minutes=index_minutes))
-            priced, info = price(sl_pct, tsl_x, tsl_y)
-            stops = (sl_pct, tsl_x, tsl_y)
+                        be_pct=be, lock_pct=at, index_minutes=index_minutes)
+                return price_with_reentries(
+                    eng, list(trades), _shared_legs(legs, seen_legs, (sl, tx, ty, be, at)) if full else legs)
+            # A `full` board's rows take a fitted exit only; its star row keeps the page's own.
+            stops = polish[0] if full and row is not cur else page_stops
+            priced, info = price(*stops)
             if polish and row is not cur:
                 def rd(p, i):
                     card = rupee_card(p, data, i.get('lot'))
-                    return return_dd(dict(summarise(p), **card))
+                    sm = dict(summarise(p), **card)
+                    return score_of(sm['net_rs'], sm['max_dd_rs'], sm['win_rate']) if full else return_dd(sm)
                 base = best = rd(priced, info)
-                for st in polish:
-                    if st == stops:
-                        continue
+                for st in [x for x in polish if x != stops]:
                     p2, i2 = price(*st)
                     v = rd(p2, i2)
                     if v > best and v > base * (1 + POLISH_GAIN):
                         best, priced, info, stops = v, p2, i2, st
         out = {k: row[k] for k in names if k in row and k not in _STOP_KEYS}
         if polish:
-            out.update(zip(_STOP_KEYS, stops if row is not cur else (sl_pct, tsl_x, tsl_y)))
+            out.update(zip(stop_keys, stops if row is not cur else page_stops))
         out.update({k: v for k, v in row.items() if k.startswith('use_')})
         out.update(summarise(priced))
         out.update(rupee_card(priced, data, info.get('lot')))
         out.update(index_pnl=row['total_pnl'], index_pf=row['profit_factor'],
                    unpriced=info.get('unpriced', 0), reentries=info.get('reentries', 0),
                    recent_pnl=round(sum(t['pnl'] for t in priced if t['entry_time'][:10] >= cut), 2))
+        if full:
+            out['worst_rs'] = round(min((t['pnl_rupees'] for t in priced if t.get('pnl_rupees') is not None), default=0.0))
         # The row's own trades, compact (BOOK_FIELDS): the 🧩 Combined popup merges ticked rows on them.
         out['book'] = [book_entry(t) for t in priced if t.get('pnl_rupees') is not None]
         if row is cur:
@@ -687,9 +746,14 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
     if progress:
         progress(len(todo), len(todo))
     ordered, passed = rank_quality(rows, current, min_board=res.get('min_board_trades', MIN_BOARD_TRADES),
-                                   by=RANK_BY.get(strategy, 'pf'))
+                                   by=by)
+    if full:                    # every priced row stays, best Score first
+        ordered = sorted(rows, key=lambda r: (-r['score'], -r['net_rs'], r['max_dd_rs']))
+        if current is not None and current.get('rank'):
+            current['rank'] = 1 + sum(r['score'] > current['score'] for r in ordered)
+        res['rank_by'] = by
     if polish:                  # each row carries its own stop: USE puts it in the page's SL / TSL boxes
-        res['swept'] = [k for k in names if k not in _STOP_KEYS] + list(_STOP_KEYS)
+        res['swept'] = [k for k in names if k not in _STOP_KEYS] + list(stop_keys)
     res.update(results=ordered, best=ordered[0] if ordered else None, current=current,
                passed=passed, basis='option', verified=len(todo))
 
@@ -710,7 +774,7 @@ def verify_timeframes(strategy: str, boards: Dict[str, Dict[str, Any]],
         try:
             verify_on_option(strategy, board, bars_for(tf),
                              dict(data, interval=tf, positional=bool(board.get('positional')), _minutes=minutes),
-                             symbol, tf, calendar, on_future, start_date, progress=tick, shortlist=TF_SHORTLIST)
+                             symbol, tf, calendar, on_future, start_date, progress=tick, shortlist=FULL_ROWS if is_full(data) else TF_SHORTLIST)
         except Exception as e:      # noqa: BLE001 — no ICICI login: keep the index board
             logging.getLogger(__name__).warning('[SIMPLE-TRADER OPT] %s %s option verification failed: %s',
                                                 strategy, tf, e)

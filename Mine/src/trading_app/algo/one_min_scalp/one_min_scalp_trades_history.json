@@ -1,0 +1,134 @@
+[
+ {
+  "id": "NIFTY-PE-20261231132901",
+  "sid": "NIFTY",
+  "set": "1",
+  "set_name": "\u26a1 1-Min Scalping",
+  "n": 1,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "NIFTY",
+  "timeframe": "minute",
+  "label": "NIFTY",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 25300,
+  "expiry": "2027-01-05",
+  "tsym": "NIFTY2710525300PE",
+  "contracts": [
+   "NIFTY2710525300PE"
+  ],
+  "rolls": 0,
+  "lot_size": 65,
+  "signal_candle": "2026-12-31 13:28",
+  "entry_time": "2026-12-31 13:29:01",
+  "exit_time": "2026-12-31 15:24:00",
+  "result": "Square-off",
+  "index_entry": 25178.85,
+  "index_exit": 25266.2,
+  "sl": 169.05,
+  "target": null,
+  "entry_premium": 169.05,
+  "exit_premium": 140.4,
+  "gap_pct": 0.09,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 65,
+    "entry": 169.05,
+    "exit": 140.4,
+    "entry_time": "2026-12-31 13:29:01",
+    "exit_time": "2026-12-31 15:24:01",
+    "pnl": 1862.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 13:29:01",
+      "tsym": "NIFTY2710525300PE",
+      "action": "SELL",
+      "qty": 65,
+      "price": 169.05
+     },
+     {
+      "t": "2026-12-31 15:24:01",
+      "tsym": "NIFTY2710525300PE",
+      "action": "BUY",
+      "qty": 65,
+      "price": 140.4
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 1862.25,
+  "charges": 103.0,
+  "net": 1759.25
+ },
+ {
+  "id": "SENSEX-PE-20261231133301",
+  "sid": "SENSEX",
+  "set": "1",
+  "set_name": "\u26a1 1-Min Scalping",
+  "n": 2,
+  "date": "2026-12-31",
+  "mode": "paper",
+  "symbol": "SENSEX",
+  "timeframe": "minute",
+  "label": "SENSEX",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 82200,
+  "expiry": "2027-01-07",
+  "tsym": "SENSEX2710782200PE",
+  "contracts": [
+   "SENSEX2710782200PE"
+  ],
+  "rolls": 0,
+  "lot_size": 25,
+  "signal_candle": "2026-12-31 13:32",
+  "entry_time": "2026-12-31 13:33:01",
+  "exit_time": "2026-12-31 15:24:00",
+  "result": "Square-off",
+  "index_entry": 81860.42,
+  "index_exit": 82201.14,
+  "sl": 774.48,
+  "target": 258.16,
+  "entry_premium": 645.4,
+  "exit_premium": 536.65,
+  "gap_pct": 0.67,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 25,
+    "entry": 645.4,
+    "exit": 536.65,
+    "entry_time": "2026-12-31 13:33:03",
+    "exit_time": "2026-12-31 15:24:10",
+    "pnl": 2718.75,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2026-12-31 13:33:03",
+      "tsym": "SENSEX2710782200PE",
+      "action": "SELL",
+      "qty": 25,
+      "price": 645.4
+     },
+     {
+      "t": "2026-12-31 15:24:10",
+      "tsym": "SENSEX2710782200PE",
+      "action": "BUY",
+      "qty": 25,
+      "price": 536.65
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 2718.75,
+  "charges": 103.0,
+  "net": 2615.75
+ }
+]

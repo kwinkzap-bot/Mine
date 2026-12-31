@@ -204,3 +204,109 @@ def test_only_3_and_5_minutes(post):
     assert [post(full=True, interval=tf)[0] for tf in ('3minute', '5minute')] == [200, 200]
     assert [post(full=True, interval=tf)[0] for tf in ('minute', '2minute', '15minute', '60minute', 'day')] == [400] * 5
     assert post(interval='15minute')[0] == 200 and post(interval='60minute')[0] == 400        # ALL Indicators, as before
+
+
+def test_a_pe_is_taken_only_under_the_5_day_average(bars):
+    closes = bars.groupby(bars['date'].dt.strftime('%Y-%m-%d'))['close'].last()
+    line = closes.rolling(5).mean().shift(1)
+    run = lambda **k: sto._all_ind(bars, FULL(direction='both', **LOOSE, **k))
+    at = {str(t): c for t, c in zip(bars['date'], bars['close'])}
+    sides = {}
+    for avg5 in ('off', 'pe', 'both'):
+        e = run(avg5=avg5)
+        sig, ts, c = e.signals()['signal'], [str(t) for t in e._base()['ts']], e._base()['c']
+        sides[avg5] = {(ts[i], sig[i]) for i in np.flatnonzero(sig)}
+        assert all(at[ts[i][:19]] == c[i] for i in np.flatnonzero(sig)[:5])
+    ok = lambda s, both: (at[s[0][:19]] < line[s[0][:10]]) if s[1] == -1 else (not both or at[s[0][:19]] > line[s[0][:10]])
+    assert sides['pe'] == {s for s in sides['off'] if ok(s, False)} and len(sides['pe']) < len(sides['off'])
+    assert sides['both'] == {s for s in sides['off'] if ok(s, True)} and len(sides['both']) < len(sides['pe'])
+
+
+def test_the_profit_lock_is_read_only_with_full():
+    d = {'prem_be_pct': 8, 'prem_lock_pct': 1}
+    assert sto.lock_of(d) == (0.0, 0.0) and sto.lock_of(dict(d, full=True)) == (8.0, 1.0)
+    assert sto.lock_of({'full': True, 'prem_lock_pct': 3}) == (0.0, 0.0)
+    assert sto.lock_of({'full': True, 'prem_be_pct': 5, 'prem_lock_pct': 9}) == (5.0, 5.0)     # never over its trigger
+
+
+def test_the_run_and_the_board_price_with_the_same_lock(bars, monkeypatch):
+    """A board row's premium exit is a fitted one, the star row's is the page's, and BACKTEST of either prices the same."""
+    from trading_app.app.routes import api
+    from trading_app.Backtest import st_bb_rsi_engine as sb
+    seen = []
+
+    def legs(symbol, trades, premium=250.0, bar=5, progress=None, **kw):
+        ex = tuple(float(kw.get(k) or 0) for k in ('sl_pct', 'tsl_x', 'tsl_y', 'be_pct', 'lock_pct'))
+        seen.append(ex)
+        up = 1.0 + ex[3] / 10
+        return [dict(t, pnl=(p := (5.0 * up if n % 2 else -ex[0] / 4)), result='WIN' if p > 0 else 'LOSS', option_entry=250.0)
+                for n, t in enumerate(trades)], {'lot': 65, 'unpriced': 0}
+    monkeypatch.setattr(sto, 'attach_option_legs', legs)
+    monkeypatch.setattr(sb, 'attach_option_legs', legs)
+    d = FULL(direction='both', avg5='pe', sl_pct=15, tsl_x=15, tsl_y=10, prem_be_pct=8, prem_lock_pct=1, lots=1, lot_value=65, **LOOSE)
+    e = sto._all_ind(bars, d)
+    row = dict(sb.summarise(e.simulate()), st_period=7)
+    res = {'results': [row], 'current': dict(row, st_period=10), 'swept': ['st_period'], 'recent_from': ''}
+    sto.verify_on_option('st_all_indicators', res, bars, d, 'NIFTY', '3minute', None, False, '2025-01-01')
+    top, star = res['results'][0], res['current']
+    assert res['rank_by'] == 'score' and res['swept'][-5:] == ['sl_pct', 'tsl_x', 'tsl_y', 'prem_be_pct', 'prem_lock_pct']
+    assert tuple(top[k] for k in res['swept'][-5:]) in sto.FULL_STOPS
+    assert tuple(star[k] for k in res['swept'][-5:]) == (15, 15, 10, 8, 1)
+    assert top['score'] == sb.score_of(top['net_rs'], top['max_dd_rs'], top['win_rate']) and top['worst_rs'] < 0
+    seen.clear()
+    f = SimpleNamespace(symbol='NIFTY', premium=250, sl_pct=15, tsl_x=15, tsl_y=10)
+    api._sbr_price_with_reentries(f, e, SimpleNamespace(minutes=None), 3, lock=sto.lock_of(d))(e.simulate(), None, None)
+    assert set(seen) == {(15.0, 15.0, 10.0, 8.0, 1.0)}
+    seen.clear()
+    api._sbr_price_with_reentries(f, e, SimpleNamespace(minutes=None), 3)(e.simulate(), None, None)
+    assert set(seen) == {(15.0, 15.0, 10.0, 0.0, 0.0)}          # every other strategy: no lock
+
+
+def test_a_full_board_keeps_rows_that_miss_the_win_rate_best_first():
+    row = lambda win, net, n=200, recent=10, dd=100: dict(win_rate=win, total_pnl=net, total_trades=n, recent_pnl=recent, max_drawdown=dd)
+    good, low, thin, stale = row(55, 300), row(45, 900), row(60, 999, n=40), row(60, 950, recent=-5)
+    assert sto._fill_rows([thin, low, stale, good], 150) == [good, low, thin, stale]
+    assert sto.FULL_ROWS == 15
+
+
+def test_rows_share_the_price_of_a_trade_they_both_have():
+    asked = []
+
+    def legs(batch, prog=None):
+        asked.append([t['entry_time'] for t in batch])
+        return [dict(t, pnl=1) for t in batch if t['entry_time'] != 'x'], {'lot': 65, 'unpriced': 1, 'index_trades': 9}
+    t = lambda e, **k: dict(entry_time=e, exit_time='z', exit_reason='r', type='Long', entry_price=1.0, exit_price=2.0, **k)
+    seen = {}
+    p, info = sto._shared_legs(legs, seen, (12, 0))([t('a'), t('x')])
+    assert [q['entry_time'] for q in p] == ['a'] and info == {'lot': 65, 'unpriced': 1}
+    p[0]['pnl'] = 99                                                    # a row booking its trades must not touch another's
+    p, info = sto._shared_legs(legs, seen, (12, 0))([t('a'), t('x'), t('b')])
+    assert asked[-1] == ['b'] and [q['pnl'] for q in p] == [1, 1] and info['unpriced'] == 1
+    sto._shared_legs(legs, seen, (10, 0))([t('a')])                     # another premium exit, or another way out
+    sto._shared_legs(legs, seen, (12, 0))([dict(t('a'), exit_time='y')])
+    assert asked[-2:] == [['a'], ['a']]
+
+
+def test_only_the_three_indexes(post):
+    assert [post(full=True, symbol=s)[0] for s in ('NIFTY', 'SENSEX', 'FINNIFTY', 'SBIN')] == [200, 200, 400, 400]
+
+
+def test_a_sensex_search_starts_where_its_options_can_be_priced(monkeypatch):
+    import threading
+    from trading_app.app.routes import api
+    from trading_app.service import cpr_option_service as cos
+    asked = []
+    monkeypatch.setattr(cos, 'is_index', lambda s: True)
+    monkeypatch.setattr(api, 'get_fyers_adapter', lambda: object())
+    monkeypatch.setattr(api, '_sp_instrument_token', lambda p, s: 1)
+    monkeypatch.setattr(api, '_sbr_load_minutes', lambda p, t, s, start, end, warmup_days=45: (asked.append((s, start)), (None, None))[1])
+    monkeypatch.setattr(threading, 'Thread', lambda target, **k: SimpleNamespace(start=target))
+    app = Flask(__name__)
+
+    def go(symbol, **body):
+        with app.test_request_context(json={}):
+            r = api._run_simple_trader_optimise('st_all_indicators', dict(symbol=symbol, start_date='2020-01-01', end_date='2026-12-30', **body))
+        return r[1] if isinstance(r, tuple) else 200
+    assert go('SENSEX', full=True) == go('NIFTY', full=True) == go('SENSEX', full=True, price_options=False) == go('SENSEX') == 200
+    assert asked == [('SENSEX', '2024-05-27'), ('NIFTY', '2020-01-01'), ('SENSEX', '2020-01-01'), ('SENSEX', '2020-01-01')]
+    assert go('FINNIFTY', full=True) == go('SBIN', full=True) == 400 and len(asked) == 4

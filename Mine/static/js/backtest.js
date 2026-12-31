@@ -248,13 +248,17 @@ document.addEventListener('DOMContentLoaded', function() {
     // runs applyLotValueForSymbol(), which reads it.
     fetchSymbols();
 
+    // ⛏️ Mine → 🎓 Simple Trader trades three indexes only (the user, 2026-12-31).
+    const ST_ONE_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+    const isSimpleTraderOne = () => !!document.getElementById('strategySelect')?.selectedOptions[0]?.dataset.stOne;
+
     // 2. Searchable Dropdown Logic
     function renderDropdown(filterText = '') {
         const filter = (filterText || '').toUpperCase();
         // Show every matching symbol (not just the first 15) — the list
         // itself scrolls (#symbolList has max-height + overflow-y in CSS),
         // same as the Open Interest page's symbol dropdown.
-        const pool = (isEmaStrategy() || isWcbStrategy()) ? [ALL_STOCKS, ...allSymbols] : allSymbols;
+        const pool = isSimpleTraderOne() ? ST_ONE_SYMBOLS : (isEmaStrategy() || isWcbStrategy()) ? [ALL_STOCKS, ...allSymbols] : allSymbols;
         const matches = pool.filter(s => {
             if (!filter) return true;
             return s.includes(filter);
@@ -281,7 +285,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Delay hiding to allow click event on list item to fire
         setTimeout(() => {
             symbolList.classList.remove('show');
-            if (!this.value.trim()) {
+            if (!this.value.trim() || (isSimpleTraderOne() && !ST_ONE_SYMBOLS.includes(this.value.trim().toUpperCase()))) {
                 this.value = selectedSymbol;
             }
         }, 200);
@@ -291,6 +295,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (e.key === 'Enter') {
             symbolList.classList.remove('show');
             let val = e.target.value.trim().toUpperCase();
+            if (isSimpleTraderOne()) val = ST_ONE_SYMBOLS.find(s => val && s.startsWith(val)) || '';
             if (val) {
                 selectedSymbol = val;
                 this.value = selectedSymbol;
@@ -786,19 +791,33 @@ document.addEventListener('DOMContentLoaded', function() {
     // ⛏️ Mine → 🎓 Simple Trader: the boxes ALL Indicators does not have (Backtest/simple_trader_full_engine.py).
     // window.ST_FULL is the server saying it reads them; without it they stay hidden and are not sent.
     const ST_FULL_IDS = { direction: 'saiDirection', exit_on: 'saiExitOn', rsi_exit: 'saiRsiExit', pivots: 'saiPivots',
-        htf: 'saiHtf', bb_offset: 'saiBbOffset', require_green: 'saiGreen', use_future: 'saiFuture' };
+        htf: 'saiHtf', bb_offset: 'saiBbOffset', require_green: 'saiGreen', use_future: 'saiFuture',
+        avg5: 'saiAvg5', prem_be_pct: 'saiPremBe', prem_lock_pct: 'saiPremLock' };
+    // The last three need window.ST_FULL 2 (2026-12-31): hidden and not sent until the server reads them.
+    const ST_FULL2 = { avg5: 'off', prem_be_pct: 0, prem_lock_pct: 0 };
+    const stFull2 = () => window.ST_FULL >= 2;
+    // What the form opens with (once a page load): both sides, a PE only under the 5-day average, the profit lock.
+    let stFullOpened = false;
+    function stFullOpen() {
+        document.querySelectorAll('[data-st-full2]').forEach(el => { el.style.display = stFull2() ? '' : 'none'; });
+        if (stFullOpened || !stFull2()) return;
+        stFullOpened = true;
+        const start = { saiDirection: 'both', saiAvg5: 'pe', saiPremBe: 8, saiPremLock: 1 };
+        Object.entries(start).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+    }
     const stFullOn = () => !!(window.ST_FULL && strategySelect?.selectedOptions[0]?.dataset.stOne);
     function stFullPayload() {
         if (!stFullOn()) return {};
         const out = { full: true };
         Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
-            if (!el) return;
+            if (!el || (k in ST_FULL2 && !stFull2())) return;
             out[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (parseFloat(el.value) || 0) : el.value;
         });
         return out;
     }
     function stFullApply(r) {
+        if (r.avg5 === undefined) r = { ...ST_FULL2, ...r };      // a row from before these boxes had them off
         Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
             if (!el || r[k] === undefined) return;
@@ -810,6 +829,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function stFullText(r) {
         if (!r.full) return '';
         return [{ short: 'Buy PE', both: 'CE + PE' }[r.direction] || 'Buy CE',
+            r.avg5 === 'pe' ? 'PE under 5-day average' : r.avg5 === 'both' ? '5-day average side' : '',
+            r.prem_be_pct ? `lock +${r.prem_lock_pct}% at +${r.prem_be_pct}%` : '',
             r.exit_on === 'rsi' ? `exit RSI ${r.rsi_exit}` : r.exit_on === 'both' ? `exit SuperTrend or RSI ${r.rsi_exit}` : '',
             r.pivots === 'demark' ? 'Demark' : '', r.htf && r.htf !== 'off' ? `${r.htf} trend` : '',
             r.bb_offset ? `BB offset ${r.bb_offset}` : '', r.require_green ? 'green candle' : '',
@@ -1253,6 +1274,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (intervalSelect && strategySelect.selectedOptions[0]?.dataset.stOne) [...intervalSelect.options].forEach(o => {
                 o.hidden = o.disabled = !['3minute', '5minute'].includes(o.value);
             });
+            if (isSimpleTraderOne() && !ST_ONE_SYMBOLS.includes((symbolSearch.value || '').trim().toUpperCase())) selectedSymbol = symbolSearch.value = 'NIFTY';
+            if (full) stFullOpen();
             stFullNote();
             updatePcInvestment();
 
@@ -1768,6 +1791,41 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     setInterval(syncSaiSymbol, 400);
 
+    // 🎓 Simple Trader's form for its 🧩 Combined popup (backtest_simple_combined.js). `payload`: what Find Best Params sends for
+    // that index. The boxes the search walks itself are sent at their opening values, so a USE does not make the popup's results stale.
+    const ST_ONE_SWEPT = { st_period: 'saiStLen', st_mult: 'saiStFactor', rsi_level: 'saiRsiLevel', bb_period: 'saiBbLen', bb_mult: 'saiBbMult',
+        wr_level: 'saiWrLevel', cci_level: 'saiCciLevel', cpr_narrow: 'saiCprNarrow', stop_mode: 'saiStopMode', sl_pct: 'saiSlPct', tsl_x: 'saiTslX',
+        tsl_y: 'saiTslY', entry_start: 'saiEntryStart', entry_end: 'saiEntryEnd', exit_cutoff: 'saiExitCutoff', max_trades_per_day: 'saiMaxTrades' };
+    const openingValue = (el) => el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value
+        : el.type === 'number' ? parseFloat(el.defaultValue) : el.defaultValue;
+    window.SimpleTraderForm = {
+        on: isSimpleTraderOne, symbols: ST_ONE_SYMBOLS,
+        payload(symbol) {
+            const shown = ['loading', 'resultsArea', 'btTradesSection', 'btRightPlaceholder', 'periodBreakdownSection', 'stBbRsiOptimisePanel']
+                .map(id => document.getElementById(id)).filter(Boolean).map(el => [el, el.style.display]);
+            let cap = null;
+            window._btCapture = (c) => { cap = c; };
+            try { runBtn.click(); } finally { window._btCapture = null; }
+            shown.forEach(([el, d]) => { el.style.display = d; });
+            try { _hideOptLoader(); } catch (e) { /* none showing */ }
+            if (!cap || !cap.payload.full) throw new Error('the Simple Trader settings could not be read');
+            const p = { ...cap.payload, strategy: 'st_all_indicators', symbol, interval: '3minute', premium: +SAI_PREMIUM[symbol], price_options: true,
+                        lot_value: lotValueForSymbol(symbol), compounding: false };
+            Object.entries(ST_ONE_SWEPT).forEach(([k, id]) => { p[k] = openingValue(document.getElementById(id)); });
+            Object.keys(p).filter(k => k.startsWith('use_') && k !== 'use_future').forEach(k => { p[k] = true; });
+            if ('prem_be_pct' in p) Object.assign(p, { prem_be_pct: 8, prem_lock_pct: 1 });
+            return p;
+        },
+        apply(symbol, row, swept, start, end) {
+            selectedSymbol = symbolSearch.value = symbol;
+            syncSaiSymbol();
+            const s = document.getElementById('startDate'), e = document.getElementById('endDate');
+            if (s) s.value = start;
+            if (e) e.value = end;
+            applySbrStrategyResult('st_all_indicators', swept)(row);
+        },
+    };
+
     // ST Touch Break: the symbol sets the lot and the premium — NIFTY 250, BANKNIFTY 500, SENSEX 500,
     // a stock is bought ATM (0) — and brings that symbol's saved defaults. All stay editable; re-set only when the symbol changes.
     const STB_PREMIUM = { NIFTY: '250', FINNIFTY: '250', MIDCPNIFTY: '250', BANKNIFTY: '500', SENSEX: '500' };
@@ -1929,9 +1987,10 @@ document.addEventListener('DOMContentLoaded', function() {
             ['Limit', 'Trade window 09:15-15:14, up to 5 transactions a day, one open at a time.']] },
         simple_trader_full: { sub: 'Every option of Simple Trader 1-7 in one rule', steps: [
             ['Entry rule', 'On a closed candle ALL the ticked indicators must agree. For a CE: close above SuperTrend and the EMA, RSI between its two levels, CCI and Williams %R above theirs, close above the upper Bollinger Band and above R1, and a CPR narrower than its limit. A PE is the exact mirror.'],
+            ['5-day average', 'PE only: a PE is bought only while NIFTY closes under its average close of the last 5 sessions. CE and PE: a CE also needs a close over it.'],
             ['Extra filters', 'Off unless set: the higher-timeframe SuperTrend must agree, and the candle must close the trade\'s way.'],
             ['Entry', 'At the NEXT candle\'s open: buy the CE or PE whose premium is nearest the Option Premium box.'],
-            ['Exit', 'SuperTrend (its flip or its touch), RSI back through the exit level, or whichever comes first; else the option\'s stop-loss or trailing stop, or the square-off.'],
+            ['Exit', 'SuperTrend (its flip or its touch), RSI back through the exit level, or whichever comes first; else the option\'s stop-loss, trailing stop or profit lock (once it is up the first %, the stop rests at the second), or the square-off.'],
             ['Re-entry', 'If the option\'s own stop ends a trade, the next candle that still signals buys again.'],
             ['Limit', 'The Window boxes and Max Entries / Day; one trade open at a time.']] },
         st_rsi_cpr_bb_wr_sx: { sub: 'Quantman "ST RSI CPR BB WR with SL SX2 CE" — long SENSEX CE, 5-minute candles on the index', steps: [
@@ -7855,7 +7914,8 @@ document.addEventListener('DOMContentLoaded', function() {
                       prev_range: ['Prev day <', 'PrevRange'], today_range: ['Today >', 'TodayRange'], vix_rise: ['VIX rise <', 'VixRise'],
                       sl_pct: ['Prem SL %', 'SlPct'], prem_be_pct: ['Prem lock up %', 'PremBe'], prem_lock_pct: ['Prem lock at %', 'PremLock'] },
         // ALL Indicators (prefix 'sai'): each priced row's premium stop, fitted on the option (2026-12-07)
-        st_all_indicators: { sl_pct: ['Prem SL %', 'SlPct'], tsl_x: ['TSL X %', 'TslX'], tsl_y: ['TSL Y %', 'TslY'] },
+        st_all_indicators: { sl_pct: ['Prem SL %', 'SlPct'], tsl_x: ['TSL X %', 'TslX'], tsl_y: ['TSL Y %', 'TslY'],
+                             prem_be_pct: ['Lock when up %', 'PremBe'], prem_lock_pct: ['Lock at %', 'PremLock'] },
         // ST Touch Break's 2026-12-05 boxes (prefix 'stb'): trend filter and exits in R
         st_touch_break: { sl_pct: ['Prem SL %', 'SlPct'], vwap_side: ['VWAP side', 'Vwap'], min_adx: ['Min ADX', 'MinAdx'], target_rr: ['Target R', 'TargetRr'],
                           breakeven_rr: ['BE at R', 'Be'], lock_to_rr: ['Lock at R', 'Lock'], trail_atr: ['ATR trail ×', 'Trail'] } };
@@ -7873,7 +7933,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function sbrStrategyCols(swept, rankBy, strategy) {
         const pnl = (v) => `<span class="${v >= 0 ? 'pnl-positive' : 'pnl-negative'}">${v >= 0 ? '+' : ''}${(v ?? 0).toFixed(0)}</span>`;
         // ALL Indicators ranks on net P&L ÷ max drawdown: shown beside the figures it is sorted on.
-        const retDd = rankBy === 'score'
+        const retDd = strategy === 'st_all_indicators'
+            ? [{ label: 'Return / DD', key: 'ret_dd', fmt: r => `<b title="Net P&L ÷ max drawdown">${(r.ret_dd ?? 0).toFixed(1)}</b>` },
+               { label: 'Score', key: 'score', thTitle: '(net ÷ max drawdown) × (win % ÷ 50), after brokerage. Higher is better.',
+                 fmt: r => `<b>${(r.score ?? 0).toFixed(1)}</b>` }]
+            : rankBy === 'score'
             ? [{ label: 'Score', key: 'score',
                  fmt: r => `<b title="(net ÷ max DD) × (win % ÷ 50), after brokerage — the board's ranking">${(r.score ?? 0).toFixed(2)}</b>` },
                { label: 'Worst trade', key: 'worst_rs',
@@ -8239,6 +8303,16 @@ document.addEventListener('DOMContentLoaded', function() {
             + (data.option_from ? ` · ${data.symbol} options are only priceable from ${data.option_from}, so the search ran from there, not ${data.asked_start}` : '');
         const simple = data.mode === 'simple';
         const strat  = data.mode === 'strategy';
+        // Simple Trader / ALL Indicators: Return / DD, Score, Worst trade and Capital needed on every board, worked out
+        // here from the row's own figures and trades when the server did not send them.
+        const allInd = strat && data.strategy === 'st_all_indicators';
+        const withFigures = (r) => {
+            const net = r.net_rs ?? r.total_pnl ?? 0, dd = Math.abs(r.max_dd_rs ?? r.max_drawdown ?? 0);
+            const ret = dd > 0 ? net / dd : net > 0 ? 999 : 0;
+            const worst = (r.book || []).reduce((m, e) => e[9] == null ? m : Math.min(m, e[9]), 0);
+            return { ...r, ret_dd: r.ret_dd ?? ret, score: r.score ?? (net > 0 ? ret * (r.win_rate || 0) / 50 : ret),
+                     worst_rs: r.worst_rs ?? ((r.book || []).length ? worst : null) };
+        };
         // Option-priced boards carry the results cards' own figures (same books as the run).
         const rsCols = data.basis !== 'option' ? [] : [
             { label: 'Win / Loss', key: 'wins', fmt: r => `${r.wins} / ${r.losses}` },
@@ -8246,9 +8320,11 @@ document.addEventListener('DOMContentLoaded', function() {
             { label: 'Net P&L (₹)', key: 'net_rs', fmt: r => _rs(r.net_rs || 0) },
             { label: 'Avg Win (₹)', key: 'avg_win_rs', fmt: r => _rs(r.avg_win_rs || 0) },
             { label: 'Avg Loss (₹)', key: 'avg_loss_rs', fmt: r => _rs(r.avg_loss_rs || 0) },
+            ...(allInd ? [{ label: 'Worst trade (₹)', key: 'worst_rs', thTitle: 'The biggest loss on one trade, after brokerage.',
+                            fmt: r => r.worst_rs == null ? '—' : _rs(r.worst_rs) }] : []),
             // As the card reads: rupees first, the same drawdown in premium points beside it.
             { label: 'Max DD', key: 'max_dd_rs', fmt: r => `<span class="pnl-negative">₹${Math.round(Math.abs(r.max_dd_rs || 0)).toLocaleString('en-IN')}</span> <small>(${Math.abs(r.max_drawdown || 0).toFixed(1)} pts)</small>` },
-            _CAP_COL(r => _capNeed(r, _pcOptMoney().lotValue, 1, 0)),
+            { ..._CAP_COL(r => _capNeed(r, _pcOptMoney().lotValue, 1, 0)), ...(allInd ? { label: 'Capital needed (₹)' } : {}) },
         ];
         const withRs = (cols) => cols.length && rsCols.length
             ? [...cols.filter(c => c.key !== 'max_drawdown').slice(0, -1), ...rsCols, cols[cols.length - 1]] : cols;
@@ -8271,6 +8347,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (hit >= 0) rows = rows.map((r, i) => i === hit ? { ...r, _current: true, rank: cur.rank, option: r.option } : r);
             else rows = [{ ...cur, _current: true }, ...rows];
         }
+        if (allInd) rows = rows.map(withFigures);
         if (metaEl && cur) metaEl.textContent += ` · ★ Default (current settings): ${cur.total_trades} trades, `
             + `${cur.win_rate.toFixed(1)}% win, PF ${(cur.profit_factor || 0).toFixed(2)}, `
             + `${cur.total_pnl >= 0 ? '+' : ''}${(cur.total_pnl ?? 0).toFixed(0)} pts `

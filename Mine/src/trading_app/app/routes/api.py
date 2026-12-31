@@ -5450,7 +5450,7 @@ def _sbr_price_legs(f, engine, bars, minutes_per_bar, **kwargs):
     return price
 
 
-def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False):
+def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False, lock=(0.0, 0.0)):
     """Price each trade on its option; one the premium stop ends early frees the day for a re-entry."""
     def price(trades, progress, sessions):
         from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
@@ -5460,7 +5460,8 @@ def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False)
             lambda batch, prog: attach_option_legs(
                 f.symbol, with_spot_level(batch, f.symbol) if on_future else batch,
                 f.premium or None, minutes_per_bar, prog or progress,
-                calendar=sessions, sl_pct=f.sl_pct, tsl_x=f.tsl_x, tsl_y=f.tsl_y, index_minutes=bars.minutes),
+                calendar=sessions, sl_pct=f.sl_pct, tsl_x=f.tsl_x, tsl_y=f.tsl_y, index_minutes=bars.minutes,
+                be_pct=lock[0], lock_pct=lock[1]),
             progress)
     return price
 
@@ -5595,6 +5596,12 @@ def _run_simple_trader_optimise(strategy, data):
                                  'FINNIFTY, MIDCPNIFTY or SENSEX.'}), 400
     # ALL Indicators is intraday only: its 1-hour / 1-day (positional) timeframes were removed on 2026-12-07.
     full = strategy == 'st_all_indicators' and sto.is_full(data)      # 🎓 Simple Trader in ⛏️ Mine
+    asked_start = start_date_str
+    if full:
+        if symbol not in sto.FULL_SYMBOLS:
+            return jsonify({'success': False, 'error': 'Simple Trader runs on NIFTY, BANKNIFTY or SENSEX.'}), 400
+        if bool(data.get('price_options', True)):       # SENSEX: search only the days its options can be priced on
+            start_date_str = _cos.option_priced_from(symbol, start_date_str)
     if strategy == 'st_all_indicators' and (interval in ('60minute', 'day') or data.get('positional')):
         return jsonify({'success': False, 'error': 'ALL Indicators is intraday only (1 Minute … 15 Minute): '
                                                    'the 1 Hour / 1 Day positional runs were removed.'}), 400
@@ -5642,6 +5649,8 @@ def _run_simple_trader_optimise(strategy, data):
         if full:
             for board in boards.values():
                 sto.stamp_full(board, data)
+                if start_date_str != asked_start:
+                    board.update(option_from=start_date_str, asked_start=asked_start)
         task['payload'] = {'success': True, 'symbol': symbol, 'interval': interval,
                            'start_date': start_date_str, 'end_date': end_date_str,
                            'strategy': strategy, 'mode': 'strategy', 'boards': boards,
@@ -7130,7 +7139,10 @@ def run_st_rsi_cpr_bb_wr_sx_backtest_api(data):
 def _simple_trader_full_run(f, sto):
     """The ALL Indicators run with `full` set (Backtest/simple_trader_full_engine.py). The engine is built where
     Find Best Params builds it, so a board row and its BACKTEST are the same run."""
-    data = f.data
+    data, asked = f.data, f.start
+    if f.price_options:                 # SENSEX: the first day its options can be priced, as Find Best Params
+        from trading_app.service import cpr_option_service as _cos
+        f.start = _cos.option_priced_from(f.symbol, f.start)
     on_future = sto.uses_future('st_all_indicators', f.symbol, data)      # the NIFTY future's candles, from ICICI
     bars = _sbr_read(f, on_future, warmup_days=sto.warmup_days(data))
     engine = sto._all_ind(bars.df, dict(data, _minutes=bars.minutes))
@@ -7145,9 +7157,11 @@ def _simple_trader_full_run(f, sto):
                     bb=[engine.bb_period, engine.bb_mult],
                     cpr_narrow=engine.cpr_narrow if engine.use_cpr_narrow else 0,
                     max_trades_per_day=engine.max_trades_per_day, stop_mode=engine.stop_mode, sl_pct=f.sl_pct,
-                    tsl=[f.tsl_x, f.tsl_y]),
+                    tsl=[f.tsl_x, f.tsl_y], **dict(zip(sto.LOCK_KEYS, sto.lock_of(data)))),
+        note=None if f.start == asked else (f"{f.symbol} options can only be priced from {f.start}, so the run starts "
+                                            f"there, not {asked}."),
         lot=_sbr_option_lot(65),
-        price=_sbr_price_with_reentries(f, engine, bars, _sbr_bar_minutes(f.interval, 3), on_future))
+        price=_sbr_price_with_reentries(f, engine, bars, _sbr_bar_minutes(f.interval, 3), on_future, lock=sto.lock_of(data)))
 
 
 @api_bp.route('/backtest/st-all-indicators', methods=['POST'], strict_slashes=False)
@@ -7167,6 +7181,8 @@ def run_st_all_indicators_backtest_api(data):
     full = sto.is_full(data)          # 🎓 Simple Trader in ⛏️ Mine: the other options of strategies 1-7 too
     if full and data.get('interval', '3minute') not in sto.FULL_TIMEFRAMES:
         raise _Reject('Simple Trader runs on 3 Minute or 5 Minute.', 400)
+    if full and str(data.get('symbol') or 'NIFTY').strip().upper() not in sto.FULL_SYMBOLS:
+        raise _Reject('Simple Trader runs on NIFTY, BANKNIFTY or SENSEX.', 400)
     # Intraday only: the 1-hour / 1-day (positional, carried) timeframes were removed on 2026-12-07.
     if data.get('interval') in ('60minute', 'day') or data.get('positional'):
         raise _Reject('ALL Indicators is intraday only (1 Minute … 15 Minute): '

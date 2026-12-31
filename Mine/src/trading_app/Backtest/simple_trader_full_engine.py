@@ -11,6 +11,8 @@ with its own switch) plus what the seven runs have and that one does not:
                      leaves under it, a PE over 100 - it) | both = whichever comes first
   * `pivots`         traditional | demark (6). "CPR not wide" of strategy 6 is the same test as "narrow"
                      (width under a line), so its 0.35 goes in `cpr_narrow`.
+  * `avg5`           off | pe | both: take a PE only while the candle closes under NIFTY's average close of the 5
+                     sessions before today (both: and a CE only over it). Not one of the seven's (2026-12-31).
   * `htf`, `require_green`, `bb_offset`   strategy 1's (the base engine already reads them)
 
 A separate class, so that the engine the live algos build (StAllIndicatorsEngine) is not touched. With
@@ -22,6 +24,7 @@ import bisect
 from typing import Any, Dict
 
 import numpy as np
+import pandas as pd
 
 from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
 from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
@@ -30,6 +33,7 @@ from trading_app.Backtest.st_rsi_cpr_bb_sx_engine import StRsiCprBbSxEngine
 
 EXITS = ('st', 'rsi', 'both')
 PIVOTS = ('traditional', 'demark')
+AVG5 = ('off', 'pe', 'both')
 
 
 def _first_at_or_after(mask: np.ndarray) -> np.ndarray:
@@ -40,10 +44,11 @@ def _first_at_or_after(mask: np.ndarray) -> np.ndarray:
 
 class SimpleTraderFullEngine(StAllIndicatorsEngine):
     def __init__(self, df, direction: str = 'long', exit_on: str = 'st', rsi_exit: float = 55.0,
-                 pivots: str = 'traditional', **kw):
+                 pivots: str = 'traditional', avg5: str = 'off', **kw):
         self.exit_on = exit_on if exit_on in EXITS else 'st'
         self.rsi_exit = float(rsi_exit)
         self.pivots = pivots if pivots in PIVOTS else 'traditional'
+        self.avg5 = avg5 if avg5 in AVG5 else 'off'
         super().__init__(df, **kw)
         self.direction = direction if direction in ('long', 'short', 'both') else 'long'
 
@@ -52,6 +57,15 @@ class SimpleTraderFullEngine(StAllIndicatorsEngine):
 
     def _base(self) -> Dict[str, Any]:
         return StRsiCprBbSxEngine._base(self) if self.pivots == 'demark' else super()._base()
+
+    def _avg5_line(self) -> np.ndarray:
+        """Per bar, the average of the last closes of the 5 sessions before its own (NaN = not known)."""
+        if 'avg5' not in self._ind_cache:
+            b = self._base()
+            day = pd.Series([str(t)[:10] for t in b['ts']])
+            line = pd.Series(b['c']).groupby(day).last().rolling(5).mean().shift(1)
+            self._ind_cache['avg5'] = day.map(line).to_numpy(dtype=float)
+        return self._ind_cache['avg5']
 
     def signals(self, **over) -> Dict[str, Any]:
         sg = StBbRsiEngine.signals(self, **over)            # both sides, mirrored; the parents keep the long one only
@@ -72,6 +86,11 @@ class SimpleTraderFullEngine(StAllIndicatorsEngine):
                 up, dn = up & (cci_v > self.cci_level), dn & (cci_v < -self.cci_level)
             if self.use_ema:
                 up, dn = up & (c > ema_v), dn & (c < ema_v)
+            if self.avg5 != 'off':
+                line = self._avg5_line()
+                dn = dn & (c < line)
+                if self.avg5 == 'both':
+                    up = up & (c > line)
         sg['signal'] = np.where((sg['signal'] == 1) & up, 1, np.where((sg['signal'] == -1) & dn, -1, 0))
         sg['cci'], sg['ema'] = cci_v, ema_v
         return sg

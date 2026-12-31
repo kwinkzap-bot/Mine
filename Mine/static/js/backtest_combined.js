@@ -584,6 +584,7 @@ window.BtCache = window.BtCache || (function () {
     // says so (a run that found no option candles for some trades) · optGroups = [{label, ids}]: ⚡ Optimize searches each on its
     // own, one tab each, the last shown first · optRows(trades, all) => the trades Optimize counts, null = leave the row out (optSkip
     // says why) · dropUnticked = a run skips rows unticked since it began.
+    // optGroupOf(def) => a key or null (backtest_simple_combined.js): a set ⚡ Optimize finds never holds two rows of one key.
     function groupCombined(cfg) {
     const P = cfg.prefix, DEFS = cfg.defs;
     DEFS.forEach((d, i) => { d.color = d.color || COLORS[i % COLORS.length]; });
@@ -834,7 +835,7 @@ window.BtCache = window.BtCache || (function () {
         const skipNote = skip ? ` ${skip} of ${ran.length} strategies not searched: ${cfg.optSkip}.` : '', tag = group.label ? `${group.label}: ` : '';
         const minRet = minRetNow(), yrs = minRet || cfg.bestReturn ? (window.BtYearReturn(1, 1, from, to) || { yrs: 0 }).yrs : 0;
         const withCost = (r) => [r.entry, Number(r.net) || 0, r.exit, (Number(r.prem) || 0) * Math.max(1, Number(r.lots) || 1) * (r.lotSize || 1)];
-        const cand = done.map(d => ({ d, trades: counted.get(d.id).map(r => minRet ? withCost(r) : [r.entry, Number(r.net) || 0]) }))
+        const cand = done.map(d => ({ d, group: cfg.optGroupOf ? cfg.optGroupOf(d) ?? undefined : undefined, trades: counted.get(d.id).map(r => minRet ? withCost(r) : [r.entry, Number(r.net) || 0]) }))
             .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
         const stamp = optStamp();
         optFront = []; optScale = null; optTop = []; optRet = minRet; capLists = cand.map(c => counted.get(c.d.id)); capNeed = null;
@@ -846,7 +847,7 @@ window.BtCache = window.BtCache || (function () {
         if (cfg.cache) {
             let h1 = 0x811c9dc5, h2 = 5381;
             const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } };
-            cand.forEach(c => { eat(c.d.id); c.trades.forEach(x => eat(x[0] + '|' + x[1] + (minRet ? '|' + x[2] + '|' + x[3] : '') + ';')); });
+            cand.forEach(c => { eat(c.d.id); if (c.group !== undefined) eat('g' + c.group); c.trades.forEach(x => eat(x[0] + '|' + x[1] + (minRet ? '|' + x[2] + '|' + x[3] : '') + ';')); });
             optKey = `opt|${minRet ? `v2|min${minRet}` : 'v1'}|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
             const hit = await window.BtCache.get(optKey);
             if (hit) { res = hit.v; optAt = hit.at; }
@@ -1035,7 +1036,7 @@ window.BtCache = window.BtCache || (function () {
             box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName,
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
             meta: () => `${selected.size} of ${DEFS.length} strategies`,
-            empty: () => running ? 'Running the strategies — results appear as each one finishes…'
+            empty: () => cfg.empty ? cfg.empty() : running ? 'Running the strategies — results appear as each one finishes…'
                 : DEFS.some(d => selected.has(d.id) && state[d.id].status === 'error') ? 'No trades to show — the message above says why.'
                 : (DEFS.some(d => state[d.id].status === 'done') ? 'No trades for the selected strategies — tick rows that have run, or press Run combined.' : 'Pick strategies above and press Run combined.'),
         });
@@ -1511,13 +1512,15 @@ window.BtCache = window.BtCache || (function () {
     const isCs = () => !!strat && strat.value === 'cpr_stack';          // its own copy of the 🔖 Saved rows (backtest_saved_combined.js)
     const isBm = () => !!strat && strat.value === 'btst_momentum';      // NIFTY + SENSEX (backtest_btst_combined.js)
     const isMsc = () => !!strat && strat.value === 'one_min_scalp';     // the live tab's pair (algo_backtest_popup.js); its Best Params popup opens from the board
+    const isOne = () => !!(window.SimpleTraderForm && window.SimpleTraderForm.on());       // ⛏️ Mine → 🎓 Simple Trader (backtest_simple_combined.js)
     const isStb = () => !!stb && !!group && group.value === 'success' && !!strat && strat.value === 'st_touch_break';   // listed in ✅ Success since 2026-12-17
     const isHs = () => !!group && group.value === 'hull_suite_rows';
     const isTst = () => !!group && group.value === 'triple_st_rows';
     const pfId = () => group && /^pf_/.test(group.value) ? group.value.slice(3) : null;      // 🏆 pf_ar1 · ⭐ pf_bs1 · 📈 pf_hr1
     function syncVisibility() {
-        btn.style.display = !group || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() || isMsc() ? '' : 'none';
-        btn.title = isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
+        btn.style.display = !group || isOne() || group.value === 'simpler' || isStb() || isHs() || isTst() || pfId() || isSc() || isCs() || isBm() || isMsc() ? '' : 'none';
+        btn.title = isOne() ? 'The best 15 Find Best Params rows of NIFTY, BANKNIFTY and SENSEX on 3 and 5 minutes, together as one account'
+                  : isSc() ? 'Merge Candle Breakout Best Params rows into one book — and find the set that combines best'
                   : isCs() ? 'List every saved CPR Stack strategy, backtest them all (5 min and 1 hour) and see the total capital they need'
                   : isBm() ? 'Backtest NIFTY and SENSEX, each on its own settings, and see them as one book'
                   : isMsc() ? 'Backtest the NIFTY and SENSEX strategies of the live tab and see them as one account'
@@ -1531,7 +1534,7 @@ window.BtCache = window.BtCache || (function () {
     if (group) group.addEventListener('change', () => setTimeout(syncVisibility, 0));
     if (strat) strat.addEventListener('change', () => setTimeout(syncVisibility, 0));
     syncVisibility();
-    btn.addEventListener('click', () => (isSc() && window.BtScCombined ? window.BtScCombined.open()
+    btn.addEventListener('click', () => (isOne() && window.SimpleCombined ? window.SimpleCombined.open() : isSc() && window.BtScCombined ? window.BtScCombined.open()
         : isCs() && window.BtSavedCombined ? window.BtSavedCombined.open()
         : isBm() && window.BtstCombined ? window.BtstCombined.open()
         : isMsc() && window.algoBacktestOpen ? window.algoBacktestOpen('scp')

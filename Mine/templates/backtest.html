@@ -1863,6 +1863,14 @@
                         <option value="both">Both</option>
                     </select>
                 </div>
+                <div class="form-group" data-st-full2>
+                    <label for="saiAvg5">5-day average side</label>
+                    <select id="saiAvg5" title="NIFTY's average close of the 5 sessions before today. PE only: a PE is bought only while the candle closes under it; a CE is bought as before. CE and PE: a CE also needs a close over it.">
+                        <option value="off" selected>Off</option>
+                        <option value="pe">PE only</option>
+                        <option value="both">CE and PE</option>
+                    </select>
+                </div>
                 <div class="form-group">
                     <label for="saiExitOn">Exit on</label>
                     <select id="saiExitOn" title="SuperTrend: the Stop box above. RSI: a candle closes with RSI back through the level, sold at the next open. The premium stop and the square-off always apply.">
@@ -1874,6 +1882,14 @@
                 <div class="form-group">
                     <label for="saiRsiExit">RSI exit level</label>
                     <input type="number" id="saiRsiExit" value="55" min="1" max="99" step="1" title="A CE is sold when RSI closes under this, a PE when it closes over 100 minus this (55 = 45 for a PE). Used when Exit on includes RSI.">
+                </div>
+                <div class="form-group" data-st-full2>
+                    <label for="saiPremBe">Lock when up %</label>
+                    <input type="number" id="saiPremBe" value="0" min="0" max="100" step="1" title="Once the option is this % over its buy price, its stop moves to the next box's level. 0 = off.">
+                </div>
+                <div class="form-group" data-st-full2>
+                    <label for="saiPremLock">Lock at %</label>
+                    <input type="number" id="saiPremLock" value="0" min="0" max="100" step="0.5" title="Where that stop rests: this % over the buy price.">
                 </div>
                 <div class="form-group">
                     <label for="saiPivots">Pivots and CPR</label>
@@ -3541,6 +3557,7 @@
 <script src="{{ url_for('static', filename='js/renko_all_symbols.js') }}?v={{ sv('js/renko_all_symbols.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_btst_combined.js') }}?v={{ sv('js/backtest_btst_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_msc_combined.js') }}?v={{ sv('js/backtest_msc_combined.js') }}"></script>
+<script src="{{ url_for('static', filename='js/backtest_simple_combined.js') }}?v={{ sv('js/backtest_simple_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/algo_backtest_popup.js') }}?v={{ sv('js/algo_backtest_popup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_saved_combined.js') }}?v={{ sv('js/backtest_saved_combined.js') }}"></script>
 <script src="{{ url_for('static', filename='js/backtest_all_bestparams.js') }}?v={{ sv('js/backtest_all_bestparams.js') }}"></script>
