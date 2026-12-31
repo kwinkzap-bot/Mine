@@ -31,7 +31,6 @@ import numpy as np
 import pandas as pd
 
 from trading_app.Backtest.st_all_indicators_engine import StAllIndicatorsEngine
-from trading_app.Backtest.st_bb_rsi_engine import StBbRsiEngine
 from trading_app.Backtest.st_ema_rsi_cci_engine import cci, ema
 from trading_app.Backtest.st_rsi_cpr_bb_sx_engine import StRsiCprBbSxEngine
 
@@ -47,6 +46,8 @@ def _first_at_or_after(mask: np.ndarray) -> np.ndarray:
 
 
 class SimpleTraderFullEngine(StAllIndicatorsEngine):
+    _kept = None                        # (settings, signals)
+
     def __init__(self, df, direction: str = 'long', exit_on: str = 'st', rsi_exit: float = 55.0,
                  pivots: str = 'traditional', avg5: str = 'off', min_ema_atr: float = 0.0,
                  max_prev_range: float = 0.0, stop_after_win: bool = False, on_option: bool = True, **kw):
@@ -107,38 +108,137 @@ class SimpleTraderFullEngine(StAllIndicatorsEngine):
         return out
 
     def signals(self, **over) -> Dict[str, Any]:
-        sg = StBbRsiEngine.signals(self, **over)            # both sides, mirrored; the parents keep the long one only
-        b = self._base()
-        k_cci, k_ema = ('cci', self.cci_period), ('ema', self.ema_period)
-        if k_cci not in self._ind_cache:
-            self._ind_cache[k_cci] = cci(b['h'], b['l'], b['c'], self.cci_period)
-        if k_ema not in self._ind_cache:
-            self._ind_cache[k_ema] = ema(b['c'], self.ema_period)
-        cci_v, ema_v, c = self._ind_cache[k_cci], self._ind_cache[k_ema], b['c']
-        cap = self.rsi_cap if self.use_rsi and self.rsi_cap < 100 else np.inf
-        with np.errstate(invalid='ignore'):
-            up, dn = sg['rsi'] < cap, sg['rsi'] > 100.0 - cap
-            if self.use_cpr_narrow:
-                tight = b['cpr_width'] < self.cpr_narrow
-                up, dn = up & tight, dn & tight
-            if self.use_cci:
-                up, dn = up & (cci_v > self.cci_level), dn & (cci_v < -self.cci_level)
-            if self.use_ema:
-                up, dn = up & (c > ema_v), dn & (c < ema_v)
+        """Kept until a setting changes: `trade_after` asks for them again after every trade the option's stop ended."""
+        if over:
+            return self._signals(**over)
+        key = tuple((k, v) for k, v in vars(self).items() if isinstance(v, (int, float, str, bool)))
+        if self._kept is None or self._kept[0] != key:
+            self._kept = (key, self._signals())
+        return self._kept[1]
+
+    def trade_after(self, day: str, after_ts: str, taken: int):
+        """The parents' own, looking at that day's candles only: they go through the whole history on every call, and a
+        Find Best Params asks tens of thousands of times."""
+        if taken >= self.max_trades_per_day:
+            return None
+        P, b, sg = self._params({}), self._base(), self.signals()
+        ts = b['ts']
+        if 'windowed' not in sg:            # kept with the signals: the window is one of the settings they are kept under
+            sg['windowed'] = sg['signal'] * ((b['tmin'] >= P['entry_start']) & (b['tmin'] < P['entry_end']))
+        if 'day_at' not in self._ind_cache:
+            self._ind_cache['day_at'] = {ts[a][:10]: d for d, a in enumerate(b['starts'])}
+        d = self._ind_cache['day_at'].get(day)
+        if d is None:
+            return None
+        a, end, signal = int(b['starts'][d]), int(b['ends'][d]), sg['windowed']
+        idxs = [i for i in (a + np.flatnonzero(signal[a:end])).tolist() if ts[i + 1] > after_ts]
+        out = self._day(a, end, idxs, b['o'], b['c'], signal, sg['st_dir'], sg['st_line'], sg['rsi'], sg['lv'], b['tmin'], ts,
+                        dict(P, max_trades_per_day=1))
+        return out[0] if out else None
+
+    def _mask(self, name: str, *key) -> tuple:
+        """(per bar: this gate lets a long through, a short through), kept: a sweep asks the same few hundred comparisons
+        tens of thousands of times. `key` = every number the gate reads."""
+        k = ('mask', name) + key
+        hit = self._ind_cache.get(k)
+        if hit is None:
+            b = self._base()
+            o, c, x = b['o'], b['c'], key[-1] if key else None
+            with np.errstate(invalid='ignore'):
+                if name == 'rsi':
+                    v = self._ind('rsi', key[0])
+                    hit = v > x[0], v < x[1]
+                elif name == 'rsi_cap':
+                    v = self._ind('rsi', key[0])
+                    hit = v < x, v > 100.0 - x
+                elif name == 'bb':
+                    up, lo = self._ind('bb', *key)
+                    hit = c > up, c < lo
+                elif name == 'st':
+                    line, way = self._ind('st', *key)
+                    hit = (way == 1) & np.isfinite(line), (way == -1) & np.isfinite(line)
+                elif name == 'pivot':
+                    hit = c > b['r1'], c < b['s1']
+                elif name == 'wr':
+                    v = self._ind('wr', key[0])
+                    hit = v > x, v < -100.0 - x
+                elif name == 'htf':
+                    v = self._ind('htf', *key)
+                    hit = v == 1, v == -1
+                elif name == 'green':
+                    hit = c > o, c < o
+                elif name == 'cpr':
+                    hit = (b['cpr_width'] < x,) * 2
+                elif name == 'cci':
+                    v = self._cci_line()
+                    hit = v > x, v < -x
+                elif name == 'ema':
+                    v = self._ema_line()
+                    hit = c > v, c < v
+                elif name == 'avg5':
+                    v = self._avg5_line()
+                    hit = c > v, c < v
+                elif name == 'far':
+                    v = self._from_ema()
+                    hit = v > x, v < -x
+                elif name == 'calm':
+                    hit = (~(self._prev_range() > x),) * 2              # not known = trades
+            self._ind_cache[k] = hit
+        return hit
+
+    def _cci_line(self) -> np.ndarray:
+        k, b = ('cci', self.cci_period), self._base()
+        if k not in self._ind_cache:
+            self._ind_cache[k] = cci(b['h'], b['l'], b['c'], self.cci_period)
+        return self._ind_cache[k]
+
+    def _ema_line(self) -> np.ndarray:
+        k = ('ema', self.ema_period)
+        if k not in self._ind_cache:
+            self._ind_cache[k] = ema(self._base()['c'], self.ema_period)
+        return self._ind_cache[k]
+
+    def _signals(self, **over) -> Dict[str, Any]:
+        """StBbRsiEngine.signals on both sides, mirrored, with ALL Indicators' gates and this engine's: the same rule, every
+        gate read off `_mask` (tests/test_simple_trader_full.py holds it equal to the parents' own)."""
+        P, b = self._params(over), self._base()
+        gates = [self._mask(*g) for on, g in (
+            (P['use_rsi'], ('rsi', P['rsi_period'], (P['rsi_level'], P['rsi_lower']))),
+            (P['use_bb'], ('bb', P['bb_period'], P['bb_mult'], P['bb_offset'])),
+            (P['use_st'], ('st', P['st_period'], P['st_mult'])),
+            (P['use_pivot'], ('pivot',)),
+            (P['use_wr'], ('wr', P['wr_period'], P['wr_level'])),
+            (P['htf'] != 'off', ('htf', P['htf'], P['st_period'], P['st_mult'])),
+            (P['require_green'], ('green',))) if on]
+        n = len(b['c'])
+        if not gates:                       # nothing left to decide a side
+            up, dn = np.zeros(n, dtype=bool), np.zeros(n, dtype=bool)
+        else:
+            gates += [self._mask(*g) for on, g in (
+                (self.use_rsi and self.rsi_cap < 100, ('rsi_cap', self.rsi_period, self.rsi_cap)),
+                (self.use_cpr_narrow, ('cpr', self.cpr_narrow)),
+                (self.use_cci, ('cci', self.cci_period, self.cci_level)),
+                (self.use_ema, ('ema', self.ema_period)),
+                (bool(self.min_ema_atr), ('far', self.min_ema_atr)),
+                (bool(self.max_prev_range), ('calm', self.max_prev_range))) if on]
+            up, dn = gates[0][0].copy(), gates[0][1].copy()
+            for u, d in gates[1:]:
+                up &= u
+                dn &= d
             if self.avg5 != 'off':
-                line = self._avg5_line()
-                dn = dn & (c < line)
+                over5, under5 = self._mask('avg5')
+                dn &= under5
                 if self.avg5 == 'both':
-                    up = up & (c > line)
-            if self.min_ema_atr:
-                far = self._from_ema()
-                up, dn = up & (far > self.min_ema_atr), dn & (far < -self.min_ema_atr)
-            if self.max_prev_range:
-                calm = ~(self._prev_range() > self.max_prev_range)          # not known = trades
-                up, dn = up & calm, dn & calm
-        sg['signal'] = np.where((sg['signal'] == 1) & up, 1, np.where((sg['signal'] == -1) & dn, -1, 0))
-        sg['cci'], sg['ema'] = cci_v, ema_v
-        return sg
+                    up &= over5
+        if P['direction'] == 'long':
+            dn[:] = False
+        elif P['direction'] == 'short':
+            up[:] = False
+        bb_up, bb_lo = self._ind('bb', P['bb_period'], P['bb_mult'], P['bb_offset'])
+        st_line, st_dir = self._ind('st', P['st_period'], P['st_mult'])
+        return {'signal': np.where(up, 1, np.where(dn, -1, 0)), 'rsi': self._ind('rsi', P['rsi_period']),
+                'st_line': st_line, 'st_dir': st_dir, 'lv': {'bb_up': bb_up, 'bb_lo': bb_lo, 'r1': b['r1'], 's1': b['s1']},
+                'cci': self._cci_line(), 'ema': self._ema_line()}
 
     # ── The RSI exit ──────────────────────────────────────────────────────────
     # The base `_day` looks each exit up in two tables: the first bar whose close ends the trade

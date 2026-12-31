@@ -20743,7 +20743,7 @@
     "vwap": 25251.03,
     "idx_fut_oi": null,
     "fii_fut_oi": null,
-    "FII_Index_futures": 0
+    "FII_Index_futures": -3107.38
   },
   {
     "date": "2026-12-30",
@@ -20757,5 +20757,19 @@
     "idx_fut_oi": 13023530,
     "fii_fut_oi": -90613,
     "FII_Index_futures": -890.53
+  },
+  {
+    "date": "2026-12-31",
+    "symbol": "NIFTY",
+    "ce_oi": 176408115,
+    "pe_oi": 135102370,
+    "open": 25113.45,
+    "high": 25309.9,
+    "low": 25045.1,
+    "close": 25309.9,
+    "vwap": 25144.63,
+    "idx_fut_oi": 13098995,
+    "fii_fut_oi": -99489,
+    "FII_Index_futures": -1470.15
   }
 ]

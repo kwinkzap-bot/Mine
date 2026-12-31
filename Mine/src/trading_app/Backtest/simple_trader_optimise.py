@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card, score_of, summarise
+from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, brokerage_for, rank_quality, return_dd, rupee_card, score_of, summarise
 from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
 _ST_PERIOD = (7, 10, 14)
@@ -110,8 +110,8 @@ LOCK_KEYS = ('prem_be_pct', 'prem_lock_pct')
 # The premium exits (SL %, TSL X, TSL Y, lock when up %, lock at %) a `full` run's priced rows are tried with, and what
 # its board ranks on: Score = (net / max DD) x (win % / 50), so a lock that lifts win % at the same return / DD wins.
 # Chosen 2026-12-31 on the average of ten settings (NIFTY 2020-26), not on the best row.
-FULL_STOPS = ((12.0, 10.0, 5.0, 0.0, 0.0), (10.0, 10.0, 5.0, 0.0, 0.0), (8.0, 10.0, 5.0, 0.0, 0.0),
-              (12.0, 10.0, 5.0, 8.0, 1.0), (12.0, 10.0, 5.0, 10.0, 2.0), (8.0, 10.0, 5.0, 8.0, 1.0))
+FULL_STOPS = ((12.0, 10.0, 5.0, 0.0, 0.0), (8.0, 10.0, 5.0, 0.0, 0.0), (13.0, 15.0, 10.0, 0.0, 0.0),
+              (15.0, 25.0, 15.0, 0.0, 0.0), (12.0, 10.0, 5.0, 10.0, 2.0), (12.0, 10.0, 5.0, 8.0, 1.0))
 FULL_RANK = 'score'
 FULL_ROWS = 15                                    # rows a `full` board shows (the user, 2026-12-31)
 
@@ -119,7 +119,59 @@ FULL_ROWS = 15                                    # rows a `full` board shows (t
 # The rules that skip weaker trades. A search priced on options walks the index without them and `verify_on_option`
 # applies them to the rows it picked: searched with them on, the rows chosen on 2020-23 did worse on 2024-26.
 SKIP_RULES = ('stop_after_win', 'max_prev_range', 'min_ema_atr')
-SPARE_ROWS = 6                                    # priced beyond FULL_ROWS, as two rows can end with the same trades
+PRICED_ROWS = 28                                  # rows a `full` board prices on options, to show the best FULL_ROWS
+MIN_A_YEAR = 12                                   # and the fewest trades a year one of them may have
+
+
+def slippage_of(d: Dict[str, Any]) -> float:
+    """₹ lost to the bid-offer gap on every trade of a `full` search (0 = not counted). Uncharged, a search prefers
+    many small trades that a real fill would eat."""
+    return max(0.0, _f(d, 'slippage', 0)) if is_full(d) else 0.0
+
+
+def _index_cost(d: Dict[str, Any]) -> float:
+    """That slippage and the brokerage as index points a trade: an option moves about half as much as its index."""
+    lots = max(1.0, _f(d, 'lots', 1))
+    return (slippage_of(d) + brokerage_for(int(lots))) / (max(1.0, _f(d, 'lot_value', 65)) * lots) / 0.5
+
+
+def _varied(rows: List[Dict[str, Any]], cost: float, years: float, n: int) -> List[Dict[str, Any]]:
+    """The rows of a `full` search worth pricing on options. The index walk has no premium stop, so it cannot say which
+    row the option will like: the leaders of four readings in turn (net / drawdown with none, half and all of the cost
+    of a trade taken off, and net after cost), never two of one kind (same indicators, SuperTrend factor, BB width and
+    RSI level) nor two that made about the same trades. The best rows by one reading alone were near-copies."""
+    rows = [r for r in rows if r['total_pnl'] > 0 and r['total_trades'] >= MIN_A_YEAR * years]
+    net = lambda r, c: r['total_pnl'] - c * r['total_trades']
+    keys = [lambda r, c=c: net(r, c) / max(r['max_drawdown'], 1.0) for c in (0.0, cost / 2, cost)] + [lambda r: net(r, cost)]
+    lists = [sorted(rows, key=lambda r, k=k: -k(r)) for k in keys]
+    near = lambda a, b: (abs(a['total_trades'] - b['total_trades']) <= 0.02 * b['total_trades']
+                         and abs(a['total_pnl'] - b['total_pnl']) <= 0.03 * b['total_pnl'])
+    out: List[Dict[str, Any]] = []
+    kinds = set()
+    for r in itertools.chain.from_iterable(zip(*lists)):
+        kind = tuple(r.get(k) for k in ('gates', 'st_mult', 'bb_mult', 'rsi_level'))
+        if len(out) >= n:
+            break
+        if kind in kinds or any(near(p, r) for p in out):
+            continue
+        kinds.add(kind)
+        out.append(r)
+    return out
+
+
+def after_slippage(priced: List[Dict[str, Any]], slip: float) -> Dict[str, float]:
+    """Net ₹, max drawdown ₹, win % and Score of priced trades with `slip` ₹ taken off each."""
+    run = peak = dd = 0.0
+    wins = n = 0
+    for t in priced:
+        if t.get('pnl_rupees') is None:
+            continue
+        v = t['pnl_rupees'] - slip
+        run, n, wins = run + v, n + 1, wins + (v > 0)
+        peak = max(peak, run)
+        dd = max(dd, peak - run)
+    win = 100.0 * wins / n if n else 0.0
+    return dict(slip_net=round(run), slip_dd=round(dd), slip_win=round(win, 1), score=score_of(run, dd, win))
 
 
 def lock_of(d: Dict[str, Any]) -> Tuple[float, float]:
@@ -189,6 +241,11 @@ def _ema_cci(df, d):
         direction=str(d.get('direction', 'short')))
 
 
+# A `full` search reaches the strict entries of Simple Trader 1-7 (RSI 78, CCI 280, %R -10, BB 3.3): few, bigger trades.
+FULL_GRID = [('st_period', _ST_PERIOD), ('st_mult', (1.5, 2.0, 3.0)), ('bb_period', _BB_PERIOD), ('bb_mult', (2.0, 2.5, 3.0, 3.3)),
+             ('rsi_level', (60, 66, 72, 78)), ('wr_level', (-12, -25, -40)), ('cci_level', (0, 120, 250))]
+
+
 def _base_grid(rsi: Tuple[float, ...]) -> List[Tuple[str, tuple]]:
     return [('st_period', _ST_PERIOD), ('st_mult', _ST_MULT), ('bb_period', _BB_PERIOD),
             ('bb_mult', _BB_MULT), ('rsi_level', rsi)]
@@ -208,7 +265,7 @@ SPECS: Dict[str, Tuple[Callable, Callable[[Dict[str, Any]], List[Tuple[str, tupl
     'st_rsi_cpr_bb_wr_sx': (_cpr_wr_sx, lambda d: _base_grid((64, 68, 72, 76)) + [
         ('wr_level', (-5, -10, -20))] + (
         [('cpr_narrow', (0.15, 0.2, 0.3))] if _f(d, 'cpr_narrow', 0.2) > 0 else []), False),
-    'st_all_indicators': (_all_ind, lambda d: _base_grid((55, 60, 65, 70)) + [
+    'st_all_indicators': (_all_ind, lambda d: FULL_GRID if is_full(d) else _base_grid((55, 60, 65, 70)) + [
         ('wr_level', (-20, -30, -40)), ('cci_level', (0, 100, 150))], False),
 }
 
@@ -374,6 +431,7 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
         cpr_val = eng.cpr_narrow if eng.cpr_narrow > 0 else 0.2
         days = sorted({str(t)[:10] for t in eng._base()['ts'] if str(t)[:10] >= from_date})
         cuts[i] = days[int(len(days) * 0.7)] if days else ''
+        ts_all = eng._base()['ts']
         min_trades, min_board = _thresholds(eng)
         positional = bool(getattr(eng, 'positional', False))
         if tf == page_tf:
@@ -496,7 +554,10 @@ def _optimise_gates(strategy: str, frames: List[Tuple[Optional[str], Dict[str, A
         progress(total, total)
     ordered, passed = rank_quality(rows, current, min_board=min_board, by=by)
     if is_full(frames[0][1]):
-        ordered = _fill_rows(rows, min_board)
+        d0 = frames[0][1]
+        years = len({str(t)[:10] for t in ts_all if str(t)[:10] >= from_date}) / 250
+        ordered = (_varied(rows, _index_cost(d0), years, 2 * PRICED_ROWS) if bool(d0.get('price_options', True)) else []) \
+            or _fill_rows(rows, min_board)
     return {'total_combos_tested': total, 'qualified': len(rows), 'passed': passed,
             'min_win': MIN_WIN_RATE, 'results': ordered[:top],
             'best': ordered[0] if ordered else None,
@@ -517,7 +578,7 @@ TIMEFRAMES = {'intraday': ('minute', '2minute', '3minute', '5minute', '15minute'
 
 def optimise_timeframes(strategy: str, bars_for: Callable[[str], Optional[pd.DataFrame]],
                         data: Dict[str, Any], from_date: str = '', top: int = 80,
-                        progress=None) -> Dict[str, Dict[str, Any]]:
+                        progress=None, only: Optional[Tuple[str, ...]] = None) -> Dict[str, Dict[str, Any]]:
     """{timeframe: board}, one board per timeframe of TIMEFRAMES (1m ... 15m, in that order): the
     gate search above on that timeframe's candles alone, ranked against its own rows (`positional`
     says which kind it is). The page's own settings are `current` on its Timeframe's board."""
@@ -527,7 +588,7 @@ def optimise_timeframes(strategy: str, bars_for: Callable[[str], Optional[pd.Dat
         data = {k: v for k, v in data.items() if k not in SKIP_RULES}
     modes = {'intraday': FULL_TIMEFRAMES} if is_full(data) else TIMEFRAMES
     for mode, tfs in modes.items():
-        for tf in tfs:
+        for tf in [t for t in tfs if only is None or t in only]:
             tick = (lambda done, total, tf=tf, **kw: progress(done, total, **dict(kw, board=tf))) if progress else None
             boards[tf] = _optimise_gates(strategy, [(tf, dict(data, interval=tf, positional=mode == 'positional'))],
                                          bars_for, from_date, top, tick, page_tf=page_tf, shortlist=TF_SHORTLIST)
@@ -620,22 +681,22 @@ def _fill_rows(rows: List[Dict[str, Any]], min_board: int) -> List[Dict[str, Any
     return sorted(rows, key=lambda r: (tier(r), -return_dd(r), -r['total_pnl'], r['max_drawdown']))
 
 
-def _shared_legs(price_fn, seen: Dict[tuple, Any], exits: tuple):
-    """`price_fn` (attach_option_legs bound to `exits`) asked only for trades no earlier row had: a board's rows share
-    most of theirs, and a leg's price depends on nothing but what is in the key."""
+def _shared_legs(price_all, seen: Dict[tuple, Any], exits: tuple, every: Tuple[tuple, ...]):
+    """`price_all` (attach_option_legs with `each_stop=every`) asked only for trades no earlier row had, and for all of the
+    board's exits at once: rows share most of their trades, a leg's price depends on nothing but what is in the key, and
+    reading its candles is nearly all the work."""
     def key(t):
-        return exits + tuple(t.get(k) for k in ('entry_time', 'type', 'entry_price', 'level', 'exit_time', 'exit_price',
+        return tuple(t.get(k) for k in ('entry_time', 'type', 'entry_price', 'level', 'exit_time', 'exit_price',
                                                 'intrabar_entry', 'intrabar_exit', 'exit_reason'))
 
     def price(batch, prog=None):
         new = [t for t in batch if key(t) not in seen]
         if new:
-            priced, info = price_fn(new, prog)
-            by_entry = {p['entry_time']: p for p in priced}
-            for t in new:
-                seen[key(t)] = by_entry.get(t['entry_time'])
+            each, info = price_all(new, prog)
+            for n, t in enumerate(new):
+                seen[key(t)] = {x: each[i][n] for i, x in enumerate(every)}
             seen['info'] = {k: v for k, v in info.items() if k not in ('index_trades', 'unpriced', 'truncated')}
-        got = [seen[key(t)] for t in batch]
+        got = [seen[key(t)][exits] for t in batch]
         return [dict(p) for p in got if p is not None], dict(seen.get('info') or {}, unpriced=sum(p is None for p in got))
     return price
 
@@ -682,7 +743,7 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
     seen = {tuple(t['entry_time'] for t in todo[0][1])} if todo else set()
     limit = shortlist if shortlist is not None else (GATE_SHORTLIST if 'gates' in names else SHORTLIST)
     for row in res['results']:
-        if len(todo) - (cur is not None) >= limit + (SPARE_ROWS if is_full(data) else 0):
+        if len(todo) - (cur is not None) >= (PRICED_ROWS if is_full(data) else limit):
             break
         trades = trades_for(row)
         sig = tuple(t['entry_time'] for t in trades)
@@ -695,9 +756,15 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
     by = FULL_RANK if full else RANK_BY.get(strategy, 'pf')
     polish = (FULL_STOPS if full else POLISH_STOPS.get(strategy, ())) if not positional else ()
     stop_keys = _STOP_KEYS if full else _STOP_KEYS[:3]
+    slip = slippage_of(data)
     page_stops = (sl_pct, tsl_x, tsl_y) + (lock_of(data) if full else ())
     rows, current = [], None
     seen_legs: Dict[tuple, Any] = {}
+    every = tuple(dict.fromkeys((page_stops,) + polish)) if full else ()
+
+    def all_exits(batch, prog):
+        return attach_option_legs(symbol, with_spot_level(batch, symbol) if on_future else batch, premium, mpb, prog,
+                                  calendar=calendar, index_minutes=index_minutes, each_stop=every)
     for n, (row, trades) in enumerate(todo, 1):
         if progress:
             progress(n - 1, len(todo))
@@ -721,13 +788,15 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
                         premium, mpb, prog, calendar=calendar, sl_pct=sl, tsl_x=tx, tsl_y=ty,
                         be_pct=be, lock_pct=at, index_minutes=index_minutes)
                 return price_with_reentries(
-                    eng, list(trades), _shared_legs(legs, seen_legs, (sl, tx, ty, be, at)) if full else legs)
+                    eng, list(trades), _shared_legs(all_exits, seen_legs, (sl, tx, ty, be, at), every) if full else legs)
             # A `full` board's rows take a fitted exit only; its star row keeps the page's own.
             stops = polish[0] if full and row is not cur else page_stops
             priced, info = price(*stops)
             if polish and row is not cur:
                 def rd(p, i):
                     card = rupee_card(p, data, i.get('lot'))
+                    if slip:
+                        return after_slippage(p, slip)['score']
                     sm = dict(summarise(p), **card)
                     return score_of(sm['net_rs'], sm['max_dd_rs'], sm['win_rate']) if full else return_dd(sm)
                 base = best = rd(priced, info)
@@ -746,6 +815,8 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
                    unpriced=info.get('unpriced', 0), reentries=info.get('reentries', 0),
                    recent_pnl=round(sum(t['pnl'] for t in priced if t['entry_time'][:10] >= cut), 2))
         if full:
+            if slip:
+                out.update(after_slippage(priced, slip), slippage=slip)
             out['worst_rs'] = round(min((t['pnl_rupees'] for t in priced if t.get('pnl_rupees') is not None), default=0.0))
         # The row's own trades, compact (BOOK_FIELDS): the 🧩 Combined popup merges ticked rows on them.
         out['book'] = [book_entry(t) for t in priced if t.get('pnl_rupees') is not None]
@@ -757,6 +828,9 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
         progress(len(todo), len(todo))
     ordered, passed = rank_quality(rows, current, min_board=res.get('min_board_trades', MIN_BOARD_TRADES),
                                    by=by)
+    if full and slip:           # `rank_quality` read the Score before slippage
+        for r in rows + ([current] if current is not None else []):
+            r['score'] = score_of(r['slip_net'], r['slip_dd'], r['slip_win'])
     if full:                    # every priced row stays, best Score first; one of those that made the same trades
         rows = list({repr(r['book']): r for r in reversed(rows)}.values())
         ordered = sorted(rows, key=lambda r: (-r['score'], -r['net_rs'], r['max_dd_rs']))[:limit]

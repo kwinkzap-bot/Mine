@@ -790,7 +790,8 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                        index_minutes: Optional[pd.DataFrame] = None,
                        cache_only: bool = False, tgt_pct: float = 0.0,
                        alt_exits: Optional[List[Tuple[float, ...]]] = None,
-                       be_pct: float = 0.0, lock_pct: float = 0.0
+                       be_pct: float = 0.0, lock_pct: float = 0.0,
+                       each_stop: Optional[List[Tuple[float, ...]]] = None
                        ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Re-price each index trade on the ≈`premium` CE. Returns (priced trades,
     info). A priced trade keeps its index move in `index_*` and carries the
@@ -799,13 +800,18 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
 
     `index_minutes` is the caller's 1-minute frame of the series the trade was
     decided on (the one `entry_price` is in). When the premium stop ends a trade
-    early, its `exit_price` / `index_pnl` are re-read off it at the stop minute."""
+    early, its `exit_price` / `index_pnl` are re-read off it at the stop minute.
+
+    `each_stop` = [(sl %, trail x, trail y, lock when up %, lock at %), …]: the candles are read once and the first answer is
+    one list per stop, each in the trades' order (None = no price) and equal to a call with that stop."""
     from trading_app.service import cpr_option_service as cos
 
     info: Dict[str, Any] = {'premium': premium, 'index_trades': len(trades),
                             'unpriced': 0, 'truncated': 0}
     if not trades:
         return [], info
+    if each_stop:
+        alt_exits = [(sl, 0.0, be, at, tx, ty) for sl, tx, ty, be, at in each_stop]
     work = trades[-MAX_OPTION_LEGS:]
     info['truncated'] = len(trades) - len(work)
 
@@ -884,14 +890,7 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
         info['lot'] = res.get('lot')
         info['cache_only'] = info.get('cache_only', False) or bool(res.get('cache_only'))
 
-    priced = []
-    info['not_cached'] = []             # places in `trades` whose candles were never read, so they may still exist
-    for n, (t, leg) in enumerate(zip(work, legs), info['truncated']):
-        if leg.get('pnl') is None:
-            info['unpriced'] += 1
-            if str(leg.get('error') or '').startswith(cos.NOT_CACHED):
-                info['not_cached'].append(n)
-            continue
+    def booked(t, leg):
         pnl = leg['pnl']
         # entry_price / exit_price stay the INDEX's — they are what the chart
         # shows and what the signal and the SuperTrend exit were decided on.
@@ -908,14 +907,38 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                 index_pnl = round((px - t['entry_price']) if t.get('type') != 'Short'
                                   else (t['entry_price'] - px), 2)
                 stopped['exit_price'] = round(px, 2)
-        priced.append(dict(
+        return dict(
             t, **stopped,
             index_pnl=index_pnl,
             entry_premium=leg['entry'], exit_premium=leg['exit'], pnl=pnl,
             result='WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'SCRATCH'),
             strike=leg['strike'], option_type=leg['option_type'], expiry=leg['expiry'],
-            **({'alt_exits': leg.get('alt'), 'exit_plain': leg.get('exit_plain')} if alt_exits else {}),
-        ))
+            **({'alt_exits': leg.get('alt'), 'exit_plain': leg.get('exit_plain')} if alt_exits and not each_stop else {}),
+        )
+    if each_stop:
+        def with_stop(leg, i):
+            on = each_stop[i][0] > 0 or each_stop[i][3] > 0           # as legs_at: no stop, no lock = nothing to walk
+            hit = leg['alt'][i] if on and leg.get('alt') else None
+            out = hit['exit'] if hit else leg.get('exit_plain')
+            if leg['entry'] is None or out is None:
+                return dict(leg, pnl=None)
+            return dict(leg, exit=out, pnl=round(out - leg['entry'], 2),
+                        **(dict(stop=hit['kind'], exit_time=hit['time']) if hit else {}))
+        got = []
+        for i in range(len(each_stop)):
+            one = [with_stop(leg, i) for leg in legs]
+            got.append([None] * info['truncated'] + [booked(t, leg) if leg['pnl'] is not None else None for t, leg in zip(work, one)])
+        info['not_cached'] = [n for n, leg in enumerate(legs, info['truncated']) if str(leg.get('error') or '').startswith(cos.NOT_CACHED)]
+        return got, info
+    priced = []
+    info['not_cached'] = []             # places in `trades` whose candles were never read, so they may still exist
+    for n, (t, leg) in enumerate(zip(work, legs), info['truncated']):
+        if leg.get('pnl') is None:
+            info['unpriced'] += 1
+            if str(leg.get('error') or '').startswith(cos.NOT_CACHED):
+                info['not_cached'].append(n)
+            continue
+        priced.append(booked(t, leg))
     return priced, info
 
 

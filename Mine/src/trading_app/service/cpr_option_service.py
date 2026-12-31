@@ -1212,8 +1212,8 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             leg['exit_plain'] = leg['exit']
             if alt_exits and leg['entry'] is not None and t_out:
                 leg['alt'] = []
-                for a_sl, a_tg, *a_be in alt_exits:              # (sl, target) or (sl, target, breakeven at, lock)
-                    h = _premium_stop(bars, leg['entry'], t_in, t_out, a_sl, 0.0, 0.0, tgt_pct=a_tg,
+                for a_sl, a_tg, *a_be in alt_exits:              # (sl, target[, breakeven at, lock[, trail x, trail y]])
+                    h = _premium_stop(bars, leg['entry'], t_in, t_out, a_sl, *(a_be[2:4] or (0.0, 0.0)), tgt_pct=a_tg,
                                       **(dict(zip(('be_pct', 'lock_pct'), a_be))))
                     leg['alt'].append({'exit': h['price'], 'time': h['time'], 'kind': h['kind']} if h else None)
             if (sl_pct > 0 or tgt_pct > 0 or be_pct > 0) and leg['entry'] is not None and t_out:

@@ -5638,12 +5638,16 @@ def _run_simple_trader_optimise(strategy, data):
         def _progress(done, total, **kw):
             task['progress'] = {'done': done, 'total': total, **kw}
 
-        boards = sto.optimise_timeframes(strategy, bars_for, data, from_date=start_date_str, top=80,
-                                         progress=_progress)
-        if bool(data.get('price_options', True)):
-            sto.verify_timeframes(strategy, boards, bars_for, data, symbol, sorted(set(minutes.index.date)),
-                                  start_date_str, progress=_progress, minutes=minutes, on_future=on_future)
+        if full:            # each timeframe in a process of its own, priced too
+            from trading_app.service import simple_trader_search
+            boards = simple_trader_search.boards(strategy, symbol, data, minutes, sorted(set(minutes.index.date)), start_date_str,
+                                                 bars_for, on_future, _progress)
         else:
+            boards = sto.optimise_timeframes(strategy, bars_for, data, from_date=start_date_str, top=80, progress=_progress)
+            if bool(data.get('price_options', True)):
+                sto.verify_timeframes(strategy, boards, bars_for, data, symbol, sorted(set(minutes.index.date)),
+                                      start_date_str, progress=_progress, minutes=minutes, on_future=on_future)
+        if not bool(data.get('price_options', True)):
             for board in boards.values():
                 board['results'] = board['results'][:25]
         if full:

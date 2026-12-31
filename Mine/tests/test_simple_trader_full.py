@@ -53,6 +53,17 @@ def test_a_request_without_full_builds_the_engine_the_live_algos_run(bars):
     assert sto.warmup_days({'htf': 'monthly'}) == 45
 
 
+def _each(legs):
+    """A fake attach_option_legs that also answers `each_stop`: a call for every exit, in the trades' order."""
+    def both(symbol, trades, *a, each_stop=None, **kw):
+        if not each_stop:
+            return legs(symbol, trades, *a, **kw)
+        got = [legs(symbol, trades, *a, **kw, **dict(zip(('sl_pct', 'tsl_x', 'tsl_y', 'be_pct', 'lock_pct'), x))) for x in each_stop]
+        at = [{p['entry_time']: p for p in priced} for priced, _ in got]
+        return [[one.get(t['entry_time']) for t in trades] for one in at], got[-1][1]
+    return both
+
+
 LOOSE = dict(rsi_level=55, rsi_cap=95, cci_level=20, wr_level=-45, cpr_narrow=5, bb_mult=1)
 
 
@@ -146,7 +157,7 @@ def test_each_board_row_is_the_backtest_of_its_settings(bars, monkeypatch):
             # what USE puts on the page: the swept numbers, the gates, and the fixed boxes
             sent = {**page, **{k: r[k] for k in board['swept'] if k in r}, **{k: r[k] for k in r if k.startswith('use_')}}
             t = [x for x in sto._all_ind(frames[tf], sent).simulate() if x['entry_time'][:10] >= '2025-01-01']
-            assert (len(t), round(sum(x['pnl'] for x in t), 1)) == (r['total_trades'], round(r['total_pnl'], 1))
+            assert len(t) == r['total_trades'] and sum(x['pnl'] for x in t) == pytest.approx(r['total_pnl'], abs=0.02)
             checked += 1
     assert checked > 5
 
@@ -241,7 +252,7 @@ def test_the_run_and_the_board_price_with_the_same_lock(bars, monkeypatch):
         up = 1.0 + ex[3] / 10
         return [dict(t, pnl=(p := (5.0 * up if n % 2 else -ex[0] / 4)), result='WIN' if p > 0 else 'LOSS', option_entry=250.0)
                 for n, t in enumerate(trades)], {'lot': 65, 'unpriced': 0}
-    monkeypatch.setattr(sto, 'attach_option_legs', legs)
+    monkeypatch.setattr(sto, 'attach_option_legs', _each(legs))
     monkeypatch.setattr(sb, 'attach_option_legs', legs)
     d = FULL(direction='both', avg5='pe', sl_pct=15, tsl_x=15, tsl_y=10, prem_be_pct=8, prem_lock_pct=1, lots=1, lot_value=65, **LOOSE)
     e = sto._all_ind(bars, d)
@@ -270,21 +281,22 @@ def test_a_full_board_keeps_rows_that_miss_the_win_rate_best_first():
 
 
 def test_rows_share_the_price_of_a_trade_they_both_have():
-    asked = []
+    asked, every = [], ((12, 0), (10, 0))
 
     def legs(batch, prog=None):
         asked.append([t['entry_time'] for t in batch])
-        return [dict(t, pnl=1) for t in batch if t['entry_time'] != 'x'], {'lot': 65, 'unpriced': 1, 'index_trades': 9}
+        return [[dict(t, pnl=x[0]) if t['entry_time'] != 'x' else None for t in batch] for x in every], {'lot': 65, 'unpriced': 1, 'index_trades': 9}
     t = lambda e, **k: dict(entry_time=e, exit_time='z', exit_reason='r', type='Long', entry_price=1.0, exit_price=2.0, **k)
     seen = {}
-    p, info = sto._shared_legs(legs, seen, (12, 0))([t('a'), t('x')])
+    price = lambda x: sto._shared_legs(legs, seen, x, every)
+    p, info = price((12, 0))([t('a'), t('x')])
     assert [q['entry_time'] for q in p] == ['a'] and info == {'lot': 65, 'unpriced': 1}
     p[0]['pnl'] = 99                                                    # a row booking its trades must not touch another's
-    p, info = sto._shared_legs(legs, seen, (12, 0))([t('a'), t('x'), t('b')])
-    assert asked[-1] == ['b'] and [q['pnl'] for q in p] == [1, 1] and info['unpriced'] == 1
-    sto._shared_legs(legs, seen, (10, 0))([t('a')])                     # another premium exit, or another way out
-    sto._shared_legs(legs, seen, (12, 0))([dict(t('a'), exit_time='y')])
-    assert asked[-2:] == [['a'], ['a']]
+    p, info = price((12, 0))([t('a'), t('x'), t('b')])
+    assert asked[-1] == ['b'] and [q['pnl'] for q in p] == [12, 12] and info['unpriced'] == 1
+    assert price((10, 0))([t('a')])[0][0]['pnl'] == 10 and len(asked) == 2      # another premium exit was read with the first
+    price((12, 0))([dict(t('a'), exit_time='y')])                               # another way out was not
+    assert asked[-1] == ['a'] and len(asked) == 3
 
 
 def test_only_the_three_indexes(post):
@@ -388,7 +400,7 @@ def test_the_search_leaves_the_skip_rules_to_the_pricing(bars, monkeypatch):
 def test_a_board_shows_a_book_once(bars, monkeypatch):
     legs = lambda symbol, trades, *a, **k: ([dict(t, pnl=4.0 if n % 2 else -3.0, result='WIN' if n % 2 else 'LOSS',
                                                   option_entry=250.0) for n, t in enumerate(trades)], {'lot': 65, 'unpriced': 0})
-    monkeypatch.setattr(sto, 'attach_option_legs', legs)
+    monkeypatch.setattr(sto, 'attach_option_legs', _each(legs))
     d = FULL(direction='both', lots=1, lot_value=65, **LOOSE)
     index = sto._all_ind(bars, d)
     from trading_app.Backtest import st_bb_rsi_engine as sb
@@ -397,3 +409,35 @@ def test_a_board_shows_a_book_once(bars, monkeypatch):
     sto.verify_on_option('st_all_indicators', res, bars, d, 'NIFTY', '3minute', None, False, '2025-01-01', shortlist=3)
     books = [repr(r['book']) for r in res['results']]
     assert len(books) == len(set(books)) and 0 < len(books) <= 3
+
+
+# ── Slippage, and which rows are priced (2026-12-31) ──────────────────────────
+
+def test_score_reads_the_trades_after_slippage():
+    from trading_app.Backtest.st_bb_rsi_engine import score_of
+    book = [dict(pnl_rupees=v) for v in (1000, 200, -500, None, 900)]
+    got = sto.after_slippage(book, 300)
+    assert got == dict(slip_net=400, slip_dd=900, slip_win=50.0, score=score_of(400, 900, 50.0))
+    assert sto.after_slippage([], 300)['slip_net'] == 0
+    assert sto.slippage_of({'slippage': 300}) == 0 and sto.slippage_of({'slippage': 300, 'full': True}) == 300
+    # ₹403 on a lot of 65 is 6.2 premium points, about 12.4 of the index
+    assert sto._index_cost(FULL(slippage=300, lots=1, lot_value=65)) == pytest.approx(403 / 65 / 0.5)
+
+
+def test_the_rows_priced_are_not_near_copies():
+    row = lambda n, pnl, dd, rsi, bb=3.0: dict(total_trades=n, total_pnl=pnl, max_drawdown=dd, rsi_level=rsi, bb_mult=bb, st_mult=2.0, gates='ST+BB')
+    many_small, few_big = row(2000, 9000.0, 300.0, 60), row(200, 4000.0, 400.0, 78)
+    copy, same_kind = row(1995, 9010.0, 310.0, 66), row(900, 5000.0, 350.0, 60)
+    rare, loser = row(20, 3000.0, 50.0, 72), row(400, -10.0, 900.0, 72)
+    got = sto._varied([many_small, few_big, copy, same_kind, rare, loser], 12.0, 7, 10)
+    assert many_small in got and few_big in got                       # each leads one of the readings
+    assert len(got) == 2 and rare not in got and loser not in got
+
+
+def test_kept_signals_follow_the_settings(bars):
+    e = sto._all_ind(bars, FULL(**LOOSE))
+    a = e.signals()
+    assert e.signals() is a
+    e.rsi_level = 70.0
+    fresh = sto._all_ind(bars, FULL(**dict(LOOSE, rsi_level=70)))
+    assert (e.signals()['signal'] == fresh.signals()['signal']).all() and (e.signals()['signal'] != a['signal']).any()

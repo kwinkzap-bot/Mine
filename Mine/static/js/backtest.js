@@ -811,7 +811,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const stFullOn = () => !!(window.ST_FULL && strategySelect?.selectedOptions[0]?.dataset.stOne);
     function stFullPayload() {
         if (!stFullOn()) return {};
-        const out = { full: true };
+        // Find Best Params counts this ₹ on every trade: the Slippage box of the Combined popups. BACKTEST does not read it.
+        const out = { full: true, slippage: window.BtSlip ? window.BtSlip() : 0 };
         Object.entries(ST_FULL_IDS).forEach(([k, id]) => {
             const el = document.getElementById(id);
             if (!el || (k in ST_FULL2 && !stFull2()) || (k in ST_FULL3 && !stFull3())) return;
@@ -8289,7 +8290,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (gridEl) gridEl._board = data;           // the 🧩 Combined popup's chips and cards read it
         const rankText = data.rank_by === 'return_dd'
             ? 'ranked on net P&L ÷ max drawdown (most profit for the drawdown taken), then net P&L'
-            : data.rank_by === 'score' ? 'ranked on Score = (net ÷ max DD) × (win % ÷ 50), after brokerage'
+            : data.rank_by === 'score' ? 'ranked on Score = (net ÷ max DD) × (win % ÷ 50), after brokerage' + (data.results?.[0]?.slippage ? ` and ₹${data.results[0].slippage} slippage a trade` : '')
             : 'ranked on profit factor, then lowest drawdown';
         if (data.timeframes && !data.timeframes.length) {
             if (metaEl) metaEl.textContent = 'No candles for these timeframes in the range.';
@@ -8323,6 +8324,8 @@ document.addEventListener('DOMContentLoaded', function() {
             { label: 'Win / Loss', key: 'wins', fmt: r => `${r.wins} / ${r.losses}` },
             { label: 'Total P&L (₹)', key: 'gross_rs', fmt: r => _rs(r.gross_rs || 0) },
             { label: 'Net P&L (₹)', key: 'net_rs', fmt: r => _rs(r.net_rs || 0) },
+            ...(allInd && data.results?.some(r => r.slippage) ? [{ label: 'After slippage (₹)', key: 'slip_net', thTitle: `Net P&L less ₹${data.results.find(r => r.slippage).slippage} a trade (the Slippage box of the Combined popup). Score is worked out on this.`,
+                            fmt: r => r.slip_net == null ? '—' : _rs(r.slip_net) }] : []),
             { label: 'Avg Win (₹)', key: 'avg_win_rs', fmt: r => _rs(r.avg_win_rs || 0) },
             { label: 'Avg Loss (₹)', key: 'avg_loss_rs', fmt: r => _rs(r.avg_loss_rs || 0) },
             ...(allInd ? [{ label: 'Worst trade (₹)', key: 'worst_rs', thTitle: 'The biggest loss on one trade, after brokerage.',

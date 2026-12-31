@@ -56,7 +56,7 @@ window.BtCombinedReport = function (o) {
     // maxOpen: a trade is skipped while `maxOpen` taken trades (any row) are still open at its entry.
     // Both use only what was known at each entry. 0 = off. On the Hull Suite boards (2020-26) a 4-loss pause cut a
     // 5-6 row book's max DD ~20 % for ~5 % of net; on 1-3 rows it did nothing. Max open trims DD and net alike.
-    const RULES_KEY = 'bt_combined_rules_v1';
+    const RULES_KEY = o.rulesKey || 'bt_combined_rules_v1';
     const rules = (() => { let r = {}; try { r = JSON.parse(localStorage.getItem(RULES_KEY) || '{}') || {}; } catch (e) { r = {}; }
                            return { pause: Math.max(0, parseInt(r.pause, 10) || 0), maxOpen: Math.max(0, parseInt(r.maxOpen, 10) || 0) }; })();
     function applyRules(all) {
@@ -80,6 +80,7 @@ window.BtCombinedReport = function (o) {
         return kept;
     }
     const allRows = () => applyRules(o.rows());
+    const keepRules = () => { try { localStorage.setItem(RULES_KEY, JSON.stringify(rules)); } catch (e) { /* private mode */ } };
     function rulesBar(total, kept) {
         const skipped = total - kept;
         return `<div class="bc-meta bc-rules" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
@@ -354,11 +355,12 @@ window.BtCombinedReport = function (o) {
         const el = e.target.closest('[data-rule]');
         if (!el) return;
         rules[el.dataset.rule] = Math.max(0, parseInt(el.value, 10) || 0);
-        try { localStorage.setItem(RULES_KEY, JSON.stringify(rules)); } catch (err) { /* private mode */ }
+        keepRules();
         page = 0;
         const sc = box.closest('.bt-modal-body') || box, top = sc.scrollTop;
         paint();
         sc.scrollTop = top;
+        if (o.onRules) o.onRules();
     });
     box.addEventListener('click', (e) => {
         const pg = e.target.closest('[data-page]');
@@ -385,7 +387,8 @@ window.BtCombinedReport = function (o) {
             sc.scrollTop = top;
         }
     });
-    return { paint, resetPage: () => { page = 0; } };
+    // rows: the trades the rules leave; setRules: a set of ⚡ Optimize brings its own Max open (cfg.targets)
+    return { paint, resetPage: () => { page = 0; }, rows: allRows, maxOpen: () => rules.pause ? -1 : rules.maxOpen, setRules: (maxOpen) => { rules.pause = 0; rules.maxOpen = maxOpen; keepRules(); } };
 };
 
 /* Backtest page — "Combined" popups for the Simple Trader group and the 🧲 ST Touch Break group.
@@ -584,6 +587,10 @@ window.BtCache = window.BtCache || (function () {
     // says so (a run that found no option candles for some trades) · optGroups = [{label, ids}]: ⚡ Optimize searches each on its
     // own, one tab each, the last shown first · optRows(trades, all) => the trades Optimize counts, null = leave the row out (optSkip
     // says why) · dropUnticked = a run skips rows unticked since it began.
+    // targets: { cap, net[, ret] }, a box each (ret: Return a year · last 3 yrs, in times the capital): 🎯 sets that need no more capital than that and earn at least that much (BtTargets), listed first and
+    // ticked. Such a set may skip a trade while N are open: ticking it sets the report's Max open, which 💰 Capital then reads too. rulesKey: that rule is this popup's own.
+    // optScore: ⚡ Optimize lists ⭐ Best score high up; optSix: 🏅 Best on all six (BtSixPoints) comes first and is ticked; capSlip: the
+    // capital's drawdown buffer counts the Slippage ₹ too, as the Max drawdown card does (all three: backtest_simple_combined.js).
     // optGroupOf(def) => a key or null (backtest_simple_combined.js): a set ⚡ Optimize finds never holds two rows of one key.
     function groupCombined(cfg) {
     const P = cfg.prefix, DEFS = cfg.defs;
@@ -666,7 +673,7 @@ window.BtCache = window.BtCache || (function () {
         DEFS.forEach(d => { if (state[d.id].all) Object.assign(state[d.id], kept(state[d.id].all)); });
         applyBasis();
         optSets = []; optFront = []; optTop = []; optScale = null; optPick = null; bestNote = '';
-        allRound = { rows: [], all: true, pool: 0 };
+        allRound = { rows: [], all: true, pool: 0 }; six = { rows: [], pool: 0 }; aimed = null;
         if (modal) { report.resetPage(); paintStatus(); paintResults(); paintOpt(); }
     }
     function fill(def, r, from, to, at) {
@@ -787,7 +794,7 @@ window.BtCache = window.BtCache || (function () {
     // The last search's Balance scale, for the 💰 panel's card: good only for the dates, P&L basis and slippage it ran on.
     let optScale = null;
     const optStamp = () => [$(P + 'From').value, $(P + 'To').value, basis, window.BtSlip(), cfg.slipKey ? cfg.slipKey() : ''].join('|');
-    const ticksAre = (c) => c.list.length === selected.size && c.list.every(d => selected.has(d.id));
+    const ticksAre = (c) => (!cfg.targets || (c.maxOpen || 0) === report.maxOpen()) && c.list.length === selected.size && c.list.every(d => selected.has(d.id));
     function balanceNow(s) {
         if (!optScale || !optFront.length || optScale.at !== optStamp()) return null;
         const hit = optFront.find(ticksAre);
@@ -811,7 +818,7 @@ window.BtCache = window.BtCache || (function () {
     function optShow(i, tick) {
         optTab = i;
         ({ optFront, optScale, optTop, optRet, allRound, capLists, capNeed, bestNote, optPick } = optSets[i]);
-        if (tick && optPick) { selected.clear(); optPick.list.forEach(d => selected.add(d.id)); }
+        if (tick && optPick) { selected.clear(); optPick.list.forEach(d => selected.add(d.id)); if (cfg.targets) report.setRules(optPick.maxOpen || 0); }
         report.resetPage(); paintStatus(); paintResults(); paintOpt();
     }
     async function findBest() {
@@ -838,7 +845,7 @@ window.BtCache = window.BtCache || (function () {
         const cand = done.map(d => ({ d, group: cfg.optGroupOf ? cfg.optGroupOf(d) ?? undefined : undefined, trades: counted.get(d.id).map(r => minRet ? withCost(r) : [r.entry, Number(r.net) || 0]) }))
             .filter(c => c.trades.reduce((a, x) => a + x[1], 0) > 0);
         const stamp = optStamp();
-        optFront = []; optScale = null; optTop = []; optRet = minRet; capLists = cand.map(c => counted.get(c.d.id)); capNeed = null;
+        optFront = []; optScale = null; optTop = []; optRet = minRet; capLists = cand.map(c => forCap(counted.get(c.d.id))); capNeed = null; six = { rows: [], pool: 0 }; aimed = null;
         allRound = { rows: [], all: true, pool: 0 }; optPick = null;
         if (!cand.length) { bestNote = `${tag}${done.length ? 'No strategy made a profit' : 'No strategy to search'} — nothing to combine.${skipNote}`; return; }
         // The search over hundreds of rows is slow, so its answer is kept too — on every candidate's every trade (a
@@ -848,7 +855,7 @@ window.BtCache = window.BtCache || (function () {
             let h1 = 0x811c9dc5, h2 = 5381;
             const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2, 33) + c | 0; } };
             cand.forEach(c => { eat(c.d.id); if (c.group !== undefined) eat('g' + c.group); c.trades.forEach(x => eat(x[0] + '|' + x[1] + (minRet ? '|' + x[2] + '|' + x[3] : '') + ';')); });
-            optKey = `opt|${minRet ? `v2|min${minRet}` : 'v1'}|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
+            optKey = `opt|${minRet ? `v2|min${minRet}` : 'v1'}${cfg.capSlip ? '|capslip' : ''}|${key}|${cand.length}|${h1 >>> 0}|${h2 >>> 0}`;
             const hit = await window.BtCache.get(optKey);
             if (hit) { res = hit.v; optAt = hit.at; }
         }
@@ -879,15 +886,26 @@ window.BtCache = window.BtCache || (function () {
         const worstOf = cand.map(c => Math.min(...c.trades.map(x => x[1])));
         optFront.forEach(c => { c.worst = Math.min(...c.idx.map(j => worstOf[j])); });
         allRound = met ? pickAllRound(from, to) : { rows: [], all: true, pool: 0 };
+        if (cfg.optSix) six = window.BtSixPoints(optFront.filter(c => !c.extra), capOf);
+        if (cfg.targets) {
+            // in book()'s order: of two trades starting in one minute with one place left, both must take the same one
+            const inBook = cand.map((c, j) => j).sort((a, b) => cand[a].d.id.localeCompare(cand[b].d.id));
+            const want = targetsNow(), k = `targets|v3|${want.cap}|${want.net}|${want.ret || 0}|${w3}|${optKey}`, hit = optKey && await window.BtCache.get(k);
+            aimed = hit ? hit.v : await window.BtTargets(inBook.map(j => ({ trades: counted.get(cand[j].d.id).map(withCost) })), { ...want, last: w3, onProgress: (x) => {
+                $(P + 'Note').textContent = `⚡ Searching sets up to ₹${want.cap.toLocaleString('en-IN')} of capital… ${Math.round(x * 100)} %`; } });
+            if (optKey && !hit) await window.BtCache.put(k, aimed);
+            aimed = { ...aimed, want, rows: aimed.rows.map(c => { const x = { ...full({ ...c, idx: c.idx.map(j => inBook[j]) }), extra: true }; x.net3 = c.net3; x.bal = balOf(x, true); return x; }) };
+            optFront = optFront.concat(aimed.rows);
+        }
         const slimC = (c) => ({ idx: c.idx, net: c.net, dd: c.dd, up: c.up, mo: c.mo, upPct: c.upPct, n: c.n, wins: c.wins, cap: c.cap });
         if (optKey && !optAt) await window.BtCache.put(optKey, { exhaustive: res.exhaustive, combos: res.combos, evals: res.evals,
             front: optFront.slice(0, nFront).map(slimC), top: minRet ? optFront.filter(c => high.has(c.idx.join())).map(slimC) : [] });
-        const top = !met ? optTop[0] : allRound.rows[0] || best5(optFront, (a, b) => b.bal - a.bal)[0];
+        const top = !met ? optTop[0] : aimed && aimed.met ? aimed.rows[0] : six.rows[0] ? six.rows[0] : cfg.optScore ? best5(optFront, (a, b) => b.sc - a.sc)[0] : allRound.rows[0] || best5(optFront, (a, b) => b.bal - a.bal)[0];
         optPick = top;
         bestNote = `⚡ ${tag}Optimize ${res.exhaustive ? `checked all ${res.combos.toLocaleString('en-IN')} combinations of`
                 : `searched (beam) ${res.evals.toLocaleString('en-IN')} combinations of`} ${cand.length} profitable strategies`
             + ` (${done.length - cand.length} losing left out): ` + (met
-                ? `${nFront} ${minRet ? `earning ${minRet}× or more a year ` : ''}are not beaten on net, drawdown, win % and positive months together. The best 5 of each pick are below; ticked: ${allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'}`
+                ? `${nFront} ${minRet ? `earning ${minRet}× or more a year ` : ''}are not beaten on net, drawdown, win % and positive months together. The best 5 of each pick are below; ticked: ${aimed && aimed.met ? '🎯 Your targets' : six.rows[0] ? '🏅 Best on all six' : cfg.optScore ? '⭐ Best score' : allRound.rows[0] ? '🏆 All-round' : '🎯 Balanced'}`
                 : `NO set found earns ${minRet}× its capital a year — the highest is ${yrOf(optTop[0]).toFixed(2)}×. Only the 5 highest are below (lower Min return a year for the other picks); ticked: 📈 Highest return`)
             + ` #1 (${top.list.length} strateg${top.list.length > 1 ? 'ies' : 'y'}).`
             + skipNote + (optAt ? ` 💾 Search cached ${window.BtCache.stamp(optAt)}.` : '');
@@ -917,11 +935,14 @@ window.BtCache = window.BtCache || (function () {
         }
         return c.cap;
     };
-    let allRound = { rows: [], all: true, pool: 0 };
+    const forCap = (rows) => cfg.capSlip ? rows.map(r => ({ ...r, nb: r.nb - (r.slip || 0) })) : rows;
+    let allRound = { rows: [], all: true, pool: 0 }, six = { rows: [], pool: 0 }, aimed = null;
+    const targetsNow = () => Object.fromEntries(Object.keys(cfg.targets).map(k => [k, Math.max(0, parseFloat($(P + 'T' + k).value) || 0)]));
     const pickAllRound = (from, to) => window.BtAllRound(optFront.filter(c => !c.extra), capOf, c => { const r = window.BtYearReturn(c.net, capOf(c), from, to); return r ? r.x : 0; }, optRet);
+    const BY_SCORE = ['⭐ Best score', 'net ÷ max DD × win % ÷ 50', (a, b) => b.sc - a.sc];
     const OPT_PICKS = [
         ['🎯 Balanced', 'net, drawdown, win % and months positive, each scaled 0-1 and averaged', (a, b) => b.bal - a.bal],
-        ['⭐ Best score', 'net ÷ max DD × win % ÷ 50', (a, b) => b.sc - a.sc],
+        ...(cfg.optScore ? [] : [BY_SCORE]),
         ['💰 Highest net', 'net ₹', (a, b) => b.net - a.net],
         ['🗓 Most months +', 'share of months positive, then score', (a, b) => (b.upPct || 0) - (a.upPct || 0) || b.sc - a.sc],
     ];
@@ -964,25 +985,27 @@ window.BtCache = window.BtCache || (function () {
         };
         const row = (c, i) => `<tr${same(c) ? ' style="font-weight:600;background:rgba(22,163,74,.08)"' : ''}>
             <td>#${i + 1}${same(c) ? ' ✔' : ''}</td>
-            <td title="${esc(c.list.map(d => d.name).join('\n'))}" style="cursor:help">${c.list.length}</td>
+            <td title="${esc(c.list.map(d => d.name).join('\n'))}" style="cursor:help">${c.list.length}${c.maxOpen ? ` · max ${c.maxOpen} open` : ''}</td>
             <td>${c.n}</td>${cfg.optRows ? `<td title="${c.real} of ${c.n} trades have a real option price; the others are estimated">${(c.real / c.n * 100).toFixed(0)} %</td>` : ''}<td>${c.win.toFixed(1)}</td><td class="bc-pos">${inr0(c.net)}</td><td class="bc-neg">${inr0(c.dd)}</td>
             <td class="bc-neg">${inr0(c.worst)}</td><td>${inr0(capOf(c))}</td><td>${yrCell(c)}</td><td>${yr3Cell(c)}</td><td>${c.dd > 0 ? (c.net / c.dd).toFixed(2) : '∞'}</td><td>${c.dd > 0 ? c.sc.toFixed(2) : '∞'}</td>
             <td title="${c.up} of ${c.mo} months">${c.mo ? `${c.up}/${c.mo} · ${(c.upPct || 0).toFixed(0)} %` : '–'}</td><td>${c.bal.toFixed(0)}</td>
             <td style="white-space:nowrap"><button type="button" class="bc-run" data-opt="${optFront.indexOf(c)}">Tick these</button>${window.StratBrokers && cfg.deploy !== false
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-deploy="${optFront.indexOf(c)}" title="Trade these strategies LIVE at a broker you pick (rows that are backtest-only are listed and skipped)">🚀 Deploy</button>` : ''}${cfg.cache
                 ? `<button type="button" class="bc-run bc-run-alt" style="margin-left:4px" data-copyset="${optFront.indexOf(c)}" title="Copy every strategy of this set with its full BACKTEST settings, trades and net ₹, as text to paste">📋 Copy settings</button>` : ''}</td></tr>`;
+        const pickRows = ([name, how, cmp]) => `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
+                <span style="font-weight:400;opacity:.65">— best 5 by ${esc(how)}</span></td></tr>` + best5(optFront, cmp).map(row).join('');
         box.innerHTML = tabs + `<div class="bc-scroll" style="margin:0 0 10px"><table class="bc-tbl">
             <thead><tr><th></th><th title="How many strategies the set ticks — hover a count for their names">Rows</th><th>Trades</th>${cfg.optRows ? '<th title="Share of the trades with a real option price. The rest are estimated, so the lower this is the less sure the row">Real price</th>' : ''}<th>Win %</th><th>Net ₹</th><th>Max DD ₹</th><th title="The worst single trade of the set">Worst trade</th>
             <th title="💰 Total capital needed: the most premium open at once + the drawdown buffer (as 💰 Capital needed)">Capital ₹</th><th title="Net ÷ the years From → To = P&amp;L a year, ÷ Capital ₹ — as the 💰 panel's Avg return a year card">Avg return a year</th><th title="The same on the last 3 years only (as of today): net of the trades entered since then ÷ those years ÷ Capital ₹">Return a year · last 3 yrs</th><th>Net ÷ DD</th>
             <th title="Net ÷ max DD × win % ÷ 50">Score</th><th title="Months with a positive net, of the months the book traded in">Months +</th>
             <th title="Net, max DD, win % and months positive each scaled 0-1 across the combinations, averaged">Balance</th><th></th></tr></thead>
-            <tbody>${allRound.rows.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="Every month positive first, then net ↑, capital ↓, max DD ↓, avg return a year ↑, worst trade ↓, win % ↑ and trades at or under the median — each a rank among the candidates, equal weight">🏆 All-round
+            <tbody>${aimed ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="Max N open: a new trade is skipped while N trades of the set are still open. Ticking the set puts N in the Max open box below.">🎯 Capital up to ${inr0(aimed.want.cap)}, net at least ${inr0(aimed.want.net)}${aimed.want.ret ? `, last 3 years at least ${aimed.want.ret}× a year` : ''}
+                <span style="font-weight:400;opacity:.65">— ${!aimed.rows.length ? 'no set needs that little capital' : (aimed.met ? `best 5 that reach ${aimed.want.ret ? 'all three' : 'both'}, by Score` : aimed.want.ret ? 'NO set reaches all three: the closest found' : 'NO set reaches both: the highest net within that capital')}</span></td></tr>` + aimed.rows.map(row).join('') : ''}${six.rows.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="Sets earning at least 60 % of the highest net found, each point a rank among them, equal weight">🏅 Best on all six
+                <span style="font-weight:400;opacity:.65">— best 5 of ${six.pool} sets: high net, low capital, fewer trades, high win %, low max DD, small worst trade, all counted equally</span></td></tr>` + six.rows.map(row).join('') : ''}${cfg.optScore ? pickRows(BY_SCORE) : ''}${allRound.rows.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="Every month positive first, then net ↑, capital ↓, max DD ↓, avg return a year ↑, worst trade ↓, win % ↑ and trades at or under the median — each a rank among the candidates, equal weight">🏆 All-round
                 <span style="font-weight:400;opacity:.65">— best 5 of ${allRound.pool} set${allRound.pool > 1 ? 's' : ''} with ${allRound.all ? 'EVERY month positive'
                 : 'the most months positive (none has every month positive)'}: high net, low capital, low DD, high return a year, small worst trade, high win %, fewer trades</span></td></tr>`
                 + allRound.rows.map(row).join('') : ''}${optTop.length ? `<tr><td colspan="16" style="font-weight:700;padding-top:10px">📈 Highest return a year
-                <span style="font-weight:400;opacity:.65">— best 5 by net a year ÷ Capital ₹${yrOf(optTop[0]) >= optRet - 1e-6 ? '' : ` (none reaches ${optRet}×)`}</span></td></tr>` + optTop.map(row).join('') : ''}${(optRet && !(optTop.length && yrOf(optTop[0]) >= optRet - 1e-6) ? [] : OPT_PICKS).map(([name, how, cmp]) => `<tr><td colspan="16" style="font-weight:700;padding-top:10px" title="${esc(how)}">${name}
-                <span style="font-weight:400;opacity:.65">— best 5 by ${esc(how)}</span></td></tr>`
-                + (best5(optFront, cmp).map(row).join(''))).join('')}</tbody></table></div>`;
+                <span style="font-weight:400;opacity:.65">— best 5 by net a year ÷ Capital ₹${yrOf(optTop[0]) >= optRet - 1e-6 ? '' : ` (none reaches ${optRet}×)`}</span></td></tr>` + optTop.map(row).join('') : ''}${(optRet && !(optTop.length && yrOf(optTop[0]) >= optRet - 1e-6) ? [] : OPT_PICKS).map(pickRows).join('')}</tbody></table></div>`;
     }
 
     // ── DOM ─────────────────────────────────────────────────────────────────────────────────
@@ -1001,6 +1024,9 @@ window.BtCache = window.BtCache || (function () {
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
                 ${window.BtSlipBox(P + 'Slip')}
+                ${cfg.targets ? [['cap', 'Capital up to ₹', 'most capital a 🎯 set may need: the most premium open at once + the worst drawdown'], ['net', 'Net at least ₹', 'net a 🎯 set must earn over From → To'],
+                    ['ret', 'Last 3 yrs at least ×', 'least Return a year · last 3 yrs of a 🎯 set, in times its capital: 2 = 200 % a year. 0 = no minimum']].filter(([k]) => k in cfg.targets)
+                    .map(([k, l, t]) => `<label title="⚡ Optimize: the ${t}. Press ⚡ Optimize after changing it.">${l} <input type="number" id="${P}T${k}" min="0" step="${k === 'ret' ? 0.1 : 10000}" style="width:${k === 'ret' ? 56 : 96}px" value="${cfg.targets[k]}"></label>`).join('') : ''}
                 ${cfg.minReturn ? `<label title="⚡ Optimize lists only sets whose Avg return a year (net a year ÷ Capital ₹) is at least this many times the capital: 2.5 = 250 % a year. 0 = no minimum. Press ⚡ Optimize after changing it.">Min return a year <input type="number" id="${P}MinRet" min="0" step="0.1" style="width:56px"> ×</label>` : ''}
                 <button type="button" id="${P}Rbi" class="bc-run bc-run-alt" title="Trades of the ticked strategies left out because they entered inside an RBI policy window (from the open to 30 min after the statement) — as the live algos skip them">📅 RBI</button>
                 <button type="button" id="${P}Best" class="bc-run" title="Run every strategy, then search the combinations and list the best 5 of each pick (balanced, score, net, months positive); the balanced best is ticked">⚡ Optimize</button>
@@ -1027,13 +1053,14 @@ window.BtCache = window.BtCache || (function () {
         $(P + 'From').value = rangeOverride ? rangeOverride[0] : (cfg.from || '2020-01-01');
         $(P + 'To').value = rangeOverride ? rangeOverride[1] : (cfg.to || todayIso());
         $(P + 'Close').addEventListener('click', close);
+        if (cfg.targets) Object.keys(cfg.targets).forEach(k => $(P + 'T' + k).addEventListener('change', () => { cfg.targets[k] = targetsNow()[k]; if (cfg.onTargets) cfg.onTargets(cfg.targets); }));
         if (cfg.minReturn) {
             let v = null; try { v = localStorage.getItem(MINRET_KEY); } catch (e) { /* private mode */ }
             $(P + 'MinRet').value = v === null ? cfg.minReturn : v;
             $(P + 'MinRet').addEventListener('change', () => { try { localStorage.setItem(MINRET_KEY, String(minRetNow())); } catch (e) { /* private mode */ } });
         }
         report = window.BtCombinedReport({
-            box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName,
+            box: $(P + 'Results'), rows: book, basis: () => basis, csvName: cfg.csvName, rulesKey: cfg.rulesKey, onRules: cfg.targets && (() => { paintCap(); paintOpt(); }),
             groups: () => DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length),
             meta: () => `${selected.size} of ${DEFS.length} strategies`,
             empty: () => cfg.empty ? cfg.empty() : running ? 'Running the strategies — results appear as each one finishes…'
@@ -1089,6 +1116,7 @@ window.BtCache = window.BtCache || (function () {
             const b = e.target.closest('[data-opt]'), c = b && optFront[+b.dataset.opt];
             if (!c) return;
             selected.clear(); c.list.forEach(d => selected.add(d.id));
+            if (cfg.targets) report.setRules(c.maxOpen || 0);
             report.resetPage(); paintStatus(); paintResults(); paintOpt();
         });
         $(P + 'Rbi').addEventListener('click', () => window.BtRbi && window.BtRbi.show(rbiRows(), cfg.title));
@@ -1104,10 +1132,11 @@ window.BtCache = window.BtCache || (function () {
     let opened = false, capOpen = !!cfg.capital, capMore = false, chipsOpen = false;      // cfg.capital: the 💰 panel is always there, with no button; cfg.picks: the chips are folded until asked for, so the figures come first
     function paintCap() {
         if (!capOpen || !modal) return;
-        const list = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length);
+        const list = DEFS.filter(d => selected.has(d.id) && state[d.id].trades.length), taken = cfg.targets ? new Set(report.rows()) : null;
+        if (taken) list.sort((a, b) => a.id.localeCompare(b.id));       // book()'s order within one minute, so the drawdown is the report's
         if (cfg.capital) $(P + 'Cap').style.display = list.length ? '' : 'none';        // nothing to say until a row has run
         window.BtCombinedCapital($(P + 'Cap'), list
-            .map(d => ({ name: d.name, color: d.color, rows: state[d.id].trades })), { from: $(P + 'From').value, to: $(P + 'To').value, balance: balanceNow });
+            .map(d => ({ name: d.name, color: d.color, rows: forCap(taken ? state[d.id].trades.filter(r => taken.has(r)) : state[d.id].trades) })), { from: $(P + 'From').value, to: $(P + 'To').value, balance: balanceNow, slip: cfg.capSlip && window.BtSlip() > 0 });
         if (!cfg.capital || !list.length) return;
         // always on show, so only its cards: the reasoning and the day table fold under one line, the book's figures stay in view
         const box = $(P + 'Cap'), cards = box.querySelector('.bc-cards'), more = document.createElement('details');
@@ -1789,7 +1818,7 @@ window.BtCombinedCapital = function (box, list, range) {
                 overlap they all hold premium together. Replaying every trade of the ticked rows, the most open at one
                 moment was <b>${inr(peak)}</b> at ${esc(stamp)}${who.length ? ` (${who.map(it => esc(it.name)).join(', ')})` : ''}.
                 Without that much free cash one of those entries is rejected for margin and the live book is no longer the backtest's.</li>
-            <li><b>Why ②:</b> the merged book once fell <b>${inr(ddv)}</b> from a high before recovering (net of brokerage).
+            <li><b>Why ②:</b> the merged book once fell <b>${inr(ddv)}</b> from a high before recovering (net of brokerage${range && range.slip ? ' and slippage' : ''}).
                 Money lost in that run is money no longer in the account, so the peak premium must still be affordable
                 after it — hence ① + ②.</li>
             <li><b>Not just the sum:</b> the largest single trade of every ticked row added together is ${inr(sumMax)};
@@ -2462,6 +2491,93 @@ window.BtRetPolish = async function (rows, yrs, top, maxMs = 20000) {
 // above it falls with its rank. Capital needs a replay of each set, so a big pool is first cut to the best 250 on the
 // cheap aims (net, DD, worst, win %, trades).
 // front = the search's sets with their `worst` trade; capOf(set) → ₹, yrOf(set) → net a year ÷ capital. Sets c.yr and c.ar on those ranked.
+// 🎯 The sets that need at most `cap` ₹ of capital and earn at least `net` ₹ (2026-12-31, the user: "max capital below 1L and P&L above 10L").
+// rows[i] = { trades: [entry, pnl ₹, exit, premium ₹] }. A set is some of the rows and a limit on trades open at once
+// (0 = none): while that many are open a new trade is skipped, as the report's Max open does. Capital = most premium open at
+// once + max drawdown, on the trades taken. Climbs from many random starts (always the same ones): first to both targets, then on Score
+// among the sets that keep to them. ret (with last = [from, to]): also the least BtYearReturn of the trades entered in `last`. Any rows may go together, also several of one index and timeframe: Max open is what limits the size.
+window.BtTargets = async function (rows, { cap, net, ret = 0, last = null, limits = [0, 4, 3, 2], evals = 90000, onProgress = () => {} }) {
+    const ev = [];
+    rows.forEach((r, i) => r.trades.forEach(([t, v, x, c]) => ev.push([t, x || t, i, Number(v) || 0, Number(c) || 0])));
+    ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[2] - b[2]);
+    const rank = new Map([...new Set(ev.flatMap(e => [e[0], e[1]]))].sort().map((t, i) => [t, i])), months = [...new Set(ev.map(e => e[0].slice(0, 7)))], mAt = new Map(months.map((m, i) => [m, i]));
+    const T = ev.length, N = rows.length, at = Int32Array.from(ev, e => rank.get(e[0])), out = Int32Array.from(ev, e => rank.get(e[1])), who = Uint16Array.from(ev, e => e[2]), late = Uint8Array.from(ev, e => last && e[0].slice(0, 10) >= last[0] && e[0].slice(0, 10) <= last[1] ? 1 : 0), val = Float64Array.from(ev, e => e[3]),
+        cost = Float64Array.from(ev, e => e[4]), mon = Uint16Array.from(ev, e => mAt.get(e[0].slice(0, 7))), sel = new Uint8Array(N), ox = new Int32Array(T), oc = new Float64Array(T);
+    const read = (idx, limit, each) => {
+        sel.fill(0); idx.forEach(i => { sel[i] = 1; });
+        let open = 0, held = 0, peak = 0, sum = 0, hi = 0, dd = 0, n = 0, wins = 0, net3 = 0;
+        for (let k = 0; k < T; k++) {
+            if (!sel[who[k]]) continue;
+            for (let j = 0; j < open;) if (ox[j] <= at[k]) { held -= oc[j]; open--; ox[j] = ox[open]; oc[j] = oc[open]; } else j++;
+            if (limit && open >= limit) continue;
+            ox[open] = out[k]; oc[open++] = cost[k]; held += cost[k];
+            if (held > peak) peak = held;
+            sum += val[k]; n++; if (val[k] > 0) wins++;
+            if (late[k]) net3 += val[k];
+            if (sum > hi) hi = sum; else if (hi - sum > dd) dd = hi - sum;
+            if (each) each(k);
+        }
+        return { net: sum, dd, n, wins, net3, cap: peak + dd };
+    };
+    const yr3 = (c) => { const y = last && window.BtYearReturn(c.net3, c.cap, last[0], last[1]); return y ? y.x : 0; }, need = last ? ret : 0;
+    const ok = (c) => c.cap <= cap && c.net >= net && yr3(c) >= need, score = (c) => c.net / Math.max(c.dd, 1) * c.wins / Math.max(c.n, 1);
+    const worth = (c) => ok(c) ? 1e12 + score(c) : need ? Math.min(1, c.net / Math.max(net, 1)) + Math.min(1, yr3(c) / need) - 4 * Math.max(0, c.cap / Math.max(cap, 1) - 1) : c.net - 40 * Math.max(0, c.cap - cap);
+    let seed = 7;
+    const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor(seed / 4294967296 * n); };
+    const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const found = new Map();
+    let done = 0;
+    const look = async (idx, limit) => {
+        if (++done % 1500 === 0) { onProgress(Math.min(1, done / evals)); await new Promise(r => setTimeout(r, 0)); }
+        const c = read(idx, limit);
+        if (c.cap <= cap && c.net > 0) { const s = [...idx].sort((a, b) => a - b); found.set(limit + '|' + s.join(), { idx: s, maxOpen: limit, ...c }); }
+        return worth(c);
+    };
+    for (let turn = 0; done < evals; turn++) {
+        const limit = limits[turn % limits.length], stop = done + evals / limits.length;       // no climb eats the others' share
+        let idx = [rnd(N)], now = await look(idx, limit), better = true;
+        while (better && done < Math.min(evals, stop)) {
+            better = false;
+            const moves = [];
+            for (let i = 0; i < N; i++) if (!idx.includes(i)) {
+                moves.push([...idx, i]);
+                idx.forEach(j => moves.push(idx.map(x => x === j ? i : x)));
+            }
+            if (idx.length > 1) idx.forEach(j => moves.push(idx.filter(x => x !== j)));
+            for (const m of mix(moves)) {
+                if (done >= evals) break;
+                const v = await look(m, limit);
+                if (v > now + 1e-9) { idx = m; now = v; better = true; break; }
+            }
+        }
+    }
+    const all = [...found.values()];
+    const met = all.some(ok);
+    const top = all.filter(c => !met || ok(c)).sort((a, b) => met ? score(b) - score(a) : worth(b) - worth(a)).slice(0, 5);
+    return { met, rows: top.map(c => {         // the rest of the grid's figures, on the trades taken
+        const by = new Map(); let worst = 0;
+        read(c.idx, c.maxOpen, k => { by.set(mon[k], (by.get(mon[k]) || 0) + val[k]); worst = Math.min(worst, val[k]); });
+        const up = [...by.values()].filter(v => v > 1e-9).length;
+        return { ...c, worst, up, mo: by.size, upPct: up / by.size * 100 };
+    }) };
+};
+
+// 🏅 Best on all six (2026-12-31, the user: "low capital, high Net P&L, less trades, high win rate, low max DD, low worst trade"): the
+// sets that earn at least 60 % of the highest net found (else one small row wins on five of the six), ranked on the six points
+// with equal weight, each a rank among those sets. No month rule: 🏆 All-round keeps only the sets with the most months
+// positive, and those were large, with the drawdown and capital that go with it.
+window.BtSixPoints = function (front, capOf) {
+    const floor = 0.6 * Math.max(...front.map(c => c.net)), pool = front.filter(c => c.net >= floor);
+    if (!pool.length || !(floor > 0)) return { rows: [], pool: 0 };
+    const total = new Map(pool.map(c => [c, 0]));
+    [c => c.net, c => -capOf(c), c => -c.n, c => c.wins / c.n, c => -c.dd, c => c.worst].forEach(f => {
+        const v = pool.map(f).sort((a, b) => a - b), below = new Map();       // equal values share a rank
+        v.forEach((x, i) => { if (!below.has(x)) below.set(x, i); });
+        pool.forEach(c => total.set(c, total.get(c) + below.get(f(c))));
+    });
+    return { rows: [...pool].sort((a, b) => total.get(b) - total.get(a) || b.net - a.net).slice(0, 5), pool: pool.length };
+};
+
 window.BtAllRound = function (front, capOf, yrOf, minRet) {
     const traded = front.filter(c => c.mo > 0);
     if (!traded.length) return { rows: [], all: true, pool: 0 };

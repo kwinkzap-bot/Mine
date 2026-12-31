@@ -40,12 +40,12 @@ def fingerprint() -> str:
     return hashlib.md5(repr(_cache['key']).encode()).hexdigest()[:8]
 
 
-def event_for(entry_time: Any) -> Optional[Dict[str, Any]]:
-    """The event whose window holds this entry ('YYYY-MM-DD HH:MM…' or ISO 'T'), or None."""
+def event_for(entry_time: Any, by_day: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Optional[Dict[str, Any]]:
+    """The event whose window holds this entry ('YYYY-MM-DD HH:MM…' or ISO 'T'), or None. `by_day` = _by_day() already read."""
     s = str(entry_time or '')
     if len(s) < 16:
         return None
-    evs = _by_day().get(s[:10])
+    evs = (_by_day() if by_day is None else by_day).get(s[:10])
     if not evs:
         return None
     hm = s[11:16]
@@ -61,14 +61,17 @@ def reason(e: Dict[str, Any]) -> str:
 
 def split(trades: List[Dict[str, Any]], key: str = 'entry_time') -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(kept, excluded). Each excluded trade is a copy carrying ``event_blackout`` (why)."""
-    if not trades or (not _by_day() and not any(t.get('event_blackout') for t in trades)):
+    if not trades:
+        return [], []
+    by_day = _by_day()          # once a list: a sweep splits millions of trades, and each read looks at the file
+    if not by_day and not any(t.get('event_blackout') for t in trades):
         return list(trades or []), []
     kept, out = [], []
     for t in trades:
         if t.get('event_blackout'):             # already set aside (carried through the option pricing)
             out.append(t)
             continue
-        e = event_for(t.get(key))
+        e = event_for(t.get(key), by_day)
         if e is None:
             kept.append(t)
         else:
