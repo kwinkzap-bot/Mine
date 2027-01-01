@@ -1,4 +1,4 @@
-"""📈 Highest return #1 (specs 150-167, its own /algo tab and /backtest group, 2026-12-10): the ⚡ Optimize Highest return a
+"""📈 Highest return #1 (specs 192-199 + 153-167; its own three Simple Trader rows gave way to the eight on 2027-01-01; its own /algo tab and /backtest group, 2026-12-10): the ⚡ Optimize Highest return a
 year #1 set of 🔎 All Best Params, replaced the same day by the 18 rows the user ticked there. Its rows are Find Best Params rows with numbers of their own, recovered by re-running the
 boards offline; the table here is what those boards said. Scratch env only; no broker, no network."""
 import os
@@ -15,7 +15,8 @@ from trading_app.service import simple_trader_live_engine as sim  # noqa: E402
 from trading_app.service import strategy_brokers as sbk  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HR1 = list(range(150, 168))
+EIGHT = list(range(192, 200))                 # Simple Trader 168-175
+HR1 = EIGHT + list(range(153, 168))
 TB = ('st_period', 'st_mult', 'modes', 'stop', 'min_wick_pct', 'touch_tol_pct', 'min_body_pct', 'outside_bar', 'from', 'until',
       'off', 'day', 'vwap_side', 'be', 'lock', 'sl')
 # n: (symbol, bar, direction, the board row)
@@ -33,15 +34,15 @@ TOUCH = {
 }
 
 
-def test_eighteen_specs_on_their_own_tab_and_the_others_unchanged():
+def test_twenty_three_specs_on_their_own_tab_and_the_others_unchanged():
     assert [n for n, _k, _p in sim.HR1_TABS] == HR1 and sim.PF_TABS['hr1'] == sim.HR1_TABS
     assert all(k == f'hr1-{n}' and p == f'hr{n}' for n, k, p in sim.HR1_TABS)
-    assert [sim.pf_serial(n) for n in HR1] == list(range(1, 19))
-    assert not any(n in sim.SPECS for n in range(140, 150))         # the first set's numbers are not reused
-    assert all(sim.SPECS[n].source is None for n in HR1)
-    assert [sim.family(sim.SPECS[n]) for n in HR1] == ['Simple Trader'] * 3 + ['ST Touch Break'] * 10 + ['Hull Suite'] + \
+    assert [sim.pf_serial(n) for n in HR1] == list(range(1, 24))
+    assert not any(n in sim.SPECS for n in range(140, 153))         # the numbers that left are not reused
+    assert all(sim.SPECS[n].source is None for n in HR1[8:]) and [sim.SPECS[n].source for n in EIGHT] == list(range(168, 176))
+    assert [sim.family(sim.SPECS[n]) for n in HR1] == ['Simple Trader'] * 8 + ['ST Touch Break'] * 10 + ['Hull Suite'] + \
         ['ALL Indicators'] * 4
-    assert len(sim.AR1_TABS) == 37 and len(sim.BS1_TABS) == 29 and all(n in sim.RETIRED for n in range(1, 8))
+    assert len(sim.AR1_TABS) == 41 and len(sim.BS1_TABS) == 33 and all(n in sim.RETIRED for n in range(1, 8))
     # the originals keep their numbers (a portfolio row has its own params dict)
     assert sim.RETIRED[2].params['rsi_exit'] == 45 and sim.RETIRED[7].params['rsi_level'] == 68 and sim.RETIRED[5].params['cci_level'] == 280
     assert (sim.RETIRED[5].symbol, sim.RETIRED[5].data, sim.RETIRED[5].premium, sim.RETIRED[5].params['rsi_level']) == ('NIFTY', 'fut', 250, 78)
@@ -51,22 +52,8 @@ def test_no_name_is_shared_with_another_tab():
     """🚀 Deploy finds a row by (family, index, name): a same-named older row has other numbers."""
     key = lambda sp: ('sai' if sp.group == 'sai' else sp.kind, sp.symbol, sp.tab.lower())
     other = {key(sp) for sp in [*sim.SPECS.values(), *sim.RETIRED.values()] if sp.portfolio != 'hr1'}
-    mine = [key(sim.SPECS[n]) for n in HR1]
-    assert len(set(mine)) == 18 and not set(mine) & other
-
-
-def test_the_simple_trader_rows():
-    a, b, c = (sim.SPECS[n] for n in (150, 151, 152))
-    box = lambda sp: (sp.symbol, sp.data, sp.bar, sp.side, sp.premium, sp.sl_pct, sp.tsl_x, sp.tsl_y, sp.max_trades)
-    assert a.params == dict(st_period=10, st_mult=1.5, ema_period=200, rsi_period=20, rsi_entry=30, rsi_exit=50, cci_period=20,
-                            cci_level=-200, wr_period=14, wr_level=-85, bb_period=20, bb_mult=2, cpr_narrow=0.2)
-    assert box(a) == ('NIFTY', 'spot', 3, 'short', 250, 15, 5, 5, 5)
-    assert b.params == dict(st_period=14, st_mult=2, rsi_period=14, rsi_level=78, cci_period=20, cci_level=350, wr_period=14,
-                            wr_level=-15, bb_period=15, bb_mult=2)
-    assert box(b) == ('NIFTY', 'fut', 3, 'long', 250, 15, 0, 0, 5)           # strategy 5 on NIFTY reads the future, as its board
-    assert c.params == dict(st_period=10, st_mult=1.5, rsi_period=14, rsi_level=72, rsi_cap=80, bb_period=15, bb_mult=2.5,
-                            wr_period=14, wr_level=-10, cpr_narrow=0.2)
-    assert box(c) == ('SENSEX', 'spot', 5, 'long', 500, 15, 15, 10, 5)
+    mine = [key(sim.SPECS[n]) for n in HR1[8:]]                   # the eight are the same rows on every tab
+    assert len(set(mine)) == 15 and not set(mine) & other
 
 
 @pytest.mark.parametrize('n', TOUCH)
@@ -133,7 +120,7 @@ def test_paper_until_a_broker_is_assigned_and_one_set_for_the_tab(monkeypatch, t
             assert p.label.startswith(f'📈 Highest return #1 · {i + 1}. ')
             assert algo.mode('u', p) == 'paper'                  # another tab's broker does not reach this one
         by = {s['n']: s for s in sbk.overview('u')['strategies']}
-        assert by[150]['set'] == 'hr1' and by[150]['set_title'] == '📈 Highest return #1'
+        assert by[192]['set'] == 'hr1' and by[192]['set_title'] == '📈 Highest return #1'
         sbk.assign('u', HR1, 1, 1)
         assert 'BROKER_1_HR1_ACTIVE=true' in path.read_text()
     finally:
@@ -143,10 +130,11 @@ def test_paper_until_a_broker_is_assigned_and_one_set_for_the_tab(monkeypatch, t
 def test_routes_deploy_and_the_page_tab_list():
     rules = {r.rule for r in build_route_app().url_map.iter_rules()}
     assert all(f'/api/algo/simple-trader-{n}/{leaf}' in rules for n in HR1 for leaf in ('status', 'settings', 'history', 'start', 'stop'))
-    rows = [{'name': sim.SPECS[n].tab, 'kind': 'sai' if sim.SPECS[n].group == 'sai' else sim.SPECS[n].kind,
+    rows = [{'name': sim.SPECS[n].tab, 'kind': sim.SPECS[n].group if sim.SPECS[n].group in ('sai', 'stf') else sim.SPECS[n].kind,
              'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab, 'own': False} for n in HR1]
     r = sbk.resolve(rows)
-    assert [p['id'] for p in r['portfolios']] == ['hr1'] and [f['n'] for f in r['portfolios'][0]['found']] == HR1
+    pf = {p['id']: p for p in r['portfolios']}
+    assert not pf['hr1']['missing'] and [f['n'] for f in pf['hr1']['found']] == HR1
     js = open(os.path.join(ROOT, 'static/js/algo.js')).read()
     assert '_pfPrefix(tab)' in js and '_pfPrefix(t)' in js       # any portfolio id switches; no list to extend
 
@@ -154,23 +142,19 @@ def test_routes_deploy_and_the_page_tab_list():
 def test_the_backtest_group_carries_the_live_numbers():
     from trading_app.app.routes.pages import _pf_own_rows
     own = _pf_own_rows()
-    assert list(own) == ['simple', 'hr1'] and own['hr1']['title'] == '📈 Highest return #1'
+    assert list(own) == ['simple', 'ar1', 'bs1', 'hr1'] and own['hr1']['max_open'] == 4 and own['hr1']['title'] == '📈 Highest return #1'
     rows = own['hr1']['rows']
     assert [r['t']['n'] for r in rows] == HR1 and [r['kind'] for r in rows] == \
-        ['st'] * 3 + ['stb'] * 10 + ['hs'] + ['sai'] * 4
-    assert [r['st'] for r in rows] == [2, 5, 7] + [None] * 15
+        ['stf'] * 8 + ['stb'] * 10 + ['hs'] + ['sai'] * 4
     assert [r['t']['timeframe'] for r in rows] == \
-        ['3minute', '3minute', '5minute', '3minute', '5minute', '3minute', '15minute', '15minute', '3minute', '5minute', '15minute', '3minute',
+        ['3minute', '5minute', '5minute', '3minute', '3minute', '3minute', '3minute', '3minute'] + \
+        ['3minute', '5minute', '3minute', '15minute', '15minute', '3minute', '5minute', '15minute', '3minute',
          '15minute', '15minute', '2minute', '3minute', 'minute', 'minute']
     for r in rows:
         sp, t = sim.SPECS[r['t']['n']], r['t']
         assert (t['symbol'], t['premium'], t['sl_pct'], t['max_trades_per_day'], t['start']) == \
             (sp.symbol, sp.premium, sp.sl_pct, sp.max_trades, '2020-01-01')
-        if r['kind'] != 'stb':
+        if r['kind'] not in ('stb', 'stf'):
             assert all(t[k] == v for k, v in sp.params.items())
-    assert [r['t']['gates'] for r in rows[14:]] == ['ST+RSI+BB+CCI+PP', 'ST+RSI+BB+PP', 'ST+BB+PP+CPR', 'ST+BB+%R+CCI+PP+CPR']
-    assert (rows[13]['t']['direction'], rows[13]['t']['slow_slope'], rows[13]['t']['stop_mode']) == ('both', False, 'two_bar')
-    js = open(os.path.join(ROOT, 'static/js/backtest.js')).read()
-    form = js[js.index('const PF_OWN_ST = {'):js.index('function pfOwnOrReset')]
-    for st in (2, 5, 7):
-        assert re.search(rf'\b{st}: {{ p:', form), st          # each Simple Trader row has a form to fill
+    assert [r['t']['gates'] for r in rows[19:]] == ['ST+RSI+BB+CCI+PP', 'ST+RSI+BB+PP', 'ST+BB+PP+CPR', 'ST+BB+%R+CCI+PP+CPR']
+    assert (rows[18]['t']['direction'], rows[18]['t']['slow_slope'], rows[18]['t']['stop_mode']) == ('both', False, 'two_bar')

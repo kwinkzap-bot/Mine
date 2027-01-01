@@ -1512,7 +1512,7 @@ window.BtCache = window.BtCache || (function () {
         (set ? set.rows : []).forEach((r, i) => {
             if (r.own) {
                 const k = r.own.kind;
-                defs.push({ ...ownDef(r.own), id: `${id}_${i + 1}`, group: fam[k] || r.own.family, name: `${i + 1}. ${r.own.t.tab}` });
+                defs.push({ ...ownDef(r.own), id: `${id}_${i + 1}`, group: fam[k] || (r.own.family === 'Simple Trader' ? fam.st : r.own.family), name: `${i + 1}. ${r.own.t.tab}` });
                 return;
             }
             const k = Object.keys(fam).find(x => r[x] != null);

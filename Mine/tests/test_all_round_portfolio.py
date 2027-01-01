@@ -1,4 +1,5 @@
-"""🏆 All-round #1 (specs 74-110, its own /algo tab, 2026-12-08): the 37 strategies of the 🧩 All groups popup's
+"""🏆 All-round #1 (specs 176-183 + 78-110, its own /algo tab, 2026-12-08; Simple Trader's eight replaced its old four on
+2027-01-01): the strategies of the 🧩 All groups popup's
 ⚡ Optimize All-round #1 set, each a spec of its own — a copy of the live spec it came from, or the backtest-only
 🎓 ALL Indicators row itself. The original tabs must be exactly as they were. Scratch env only; no broker, no network."""
 import json
@@ -16,8 +17,9 @@ from trading_app.app.utils.user_env import UserEnvManager  # noqa: E402
 from trading_app.service import simple_trader_live_engine as sim  # noqa: E402
 from trading_app.service import strategy_brokers as sbk  # noqa: E402
 
-AR1 = list(range(74, 111))
-SOURCES = (2, 3, 5, 7, 10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29, 66, 57, 58, 60, 70, 71)
+EIGHT = list(range(176, 184))                 # Simple Trader 168-175
+AR1 = EIGHT + list(range(78, 111))
+SOURCES = tuple(range(168, 176)) + (10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29, 66, 57, 58, 60, 70, 71)
 # the /backtest 🎓 rows (SAI_ROWS in backtest.js) that were backtest-only, in the order of specs 95-110
 NEW_ROWS = ('m3', 'c2', 'c5', 'b3', 'b4', 'd1', 'd3', 'e2', 'e3', 'e4', 'g1', 's1', 's2', 's5', 's6', 'w1')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,9 +55,9 @@ def _js_rows():
 
 # ── the specs ───────────────────────────────────────────────────────────────
 
-def test_thirty_seven_specs_on_their_own_tab_numbered_1_to_37():
+def test_forty_one_specs_on_their_own_tab_numbered_1_to_41():
     assert [n for n, _k, _p in sim.AR1_TABS] == AR1
-    assert [sim.ar1_serial(n) for n in AR1] == list(range(1, 38))
+    assert [sim.ar1_serial(n) for n in AR1] == list(range(1, 42))
     assert all(sim.SPECS[n].portfolio == 'ar1' for n in AR1)
     assert all(k == f'ar1-{n}' and p == f'ar{n}' for n, k, p in sim.AR1_TABS)
 
@@ -64,8 +66,9 @@ def test_the_original_tabs_are_untouched():
     # ST Touch Break / Hull Suite / 3 SuperTrend / ALL Indicators' own tabs were retired on 2026-12-08; their copies here stay
     assert sim.HULL_TABS == sim.TST_TABS == sim.SAI_TABS == []
     assert all(n in sim.RETIRED and not sim.RETIRED[n].portfolio for n, _k, _p in sim.MINE_TABS)   # /backtest's 🧲 list
-    assert not [n for n in sim.SPECS if n < 74] and all(n in sim.RETIRED for n in range(1, 8))      # Simple Trader 1-7: 2026-12-31
-    assert all(sim.SPECS[n].portfolio == ('bs1' if n < 140 else 'hr1' if n < 168 else 'simple') for n in sim.SPECS if n > 110)
+    assert not [n for n in sim.SPECS if n < 78] and all(n in sim.RETIRED for n in range(1, 8))      # Simple Trader 1-7: 2026-12-31
+    assert all(n not in sim.SPECS for n in (*range(111, 115), *range(140, 153)))                    # left; never reused
+    assert all(sim.SPECS[n].portfolio == ('bs1' if n < 140 else 'hr1' if n < 168 else 'simple') for n in sim.SPECS if 110 < n < 176)
     assert algo._label(sim.RETIRED[70]) == 'ALL Indicators · NIFTY - Buy - 1m - #1'
 
 
@@ -77,7 +80,7 @@ def test_each_copy_is_its_source(n, src):
               'sl_pct', 'tsl_x', 'tsl_y', 'max_trades', 'params', 'fixed', 'rule'):
         assert getattr(c, f) == getattr(o, f), f
     assert c.params is not o.params and c.fixed is not o.fixed
-    assert c.tab == (o.tab or f'{o.symbol} - {o.name}')
+    assert c.tab == (f'{o.symbol} - {o.tab}' if o.group == 'stf' else o.tab)
     assert sim.engine_kwargs(c, {}) == sim.engine_kwargs(o, {}) if c.kind in ('st', 'ema') else True
 
 
@@ -118,14 +121,15 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
         p = algo.PROFILES[n]
         assert p.pfx == f'ST{n}' and p.bpfx == 'AR1' and api._STBB_FLAGS[f'st{n}'] == 'AR1'   # one broker set for the tab
         assert p.state_file().endswith(f'simple_trader_{n}_state.json')
-        assert p.label.startswith(f'🏆 All-round #1 · {n - 73}. ')
+        assert p.label.startswith(f'🏆 All-round #1 · {AR1.index(n) + 1}. ')
         assert algo.mode('u', p) == 'paper'
-    assert algo.PROFILES[95].label == '🏆 All-round #1 · 22. ALL Indicators · NIFTY - Buy - 1m - #3'
+    assert algo.PROFILES[95].label == '🏆 All-round #1 · 26. ALL Indicators · NIFTY - Buy - 1m - #3'
+    assert algo.PROFILES[179].label == '🏆 All-round #1 · 4. Simple Trader · NIFTY - Both - 3m - #1'
 
 
 def test_the_event_blackout_group_is_the_familys():
     from trading_app.app.utils import event_blackout as eb
-    assert [eb.group_of(f'ST{n}') for n in (74, 78, 89, 93, 95)] == ['ar1'] * 5   # the tab, whatever the family
+    assert [eb.group_of(f'ST{n}') for n in (176, 78, 89, 93, 95)] == ['ar1'] * 5   # the tab, whatever the family
 
 
 def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
@@ -151,7 +155,8 @@ def test_portfolio_threads_share_one_read_and_the_others_do_not(monkeypatch):
 # ── brokers ─────────────────────────────────────────────────────────────────
 
 def _set_rows():
-    rows = [{'name': f'st{n}', 'spec': n} for n in SOURCES[:15]]
+    rows = [{'name': sim.SPECS[n].tab, 'kind': 'stf', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab} for n in SOURCES[:8]]
+    rows += [{'name': f'st{n}', 'spec': n} for n in SOURCES[8:19]]
     old = sim.RETIRED                   # ST Touch Break / 3 SuperTrend / ALL Indicators: own tabs retired 2026-12-08
     rows += [{'name': old[n].tab, 'kind': 'tst', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (66, 57, 58, 60)]
     rows += [{'name': old[n].tab, 'kind': 'sai', 'symbol': old[n].symbol, 'tab': old[n].tab} for n in (70, 71)]
@@ -162,9 +167,9 @@ def _set_rows():
 
 def test_the_set_resolves_to_its_own_tabs_and_to_the_portfolio():
     r = sbk.resolve(_set_rows())
-    assert r['found'] == [] and len(r['missing']) == 37                 # no strategy keeps an own tab
+    assert r['found'] == [] and len(r['missing']) == 41                 # no strategy keeps an own tab; 🎓 is a portfolio tab itself
     pf = next(p for p in r['portfolios'] if p['id'] == 'ar1')
-    assert pf['id'] == 'ar1' and pf['size'] == 37 and not pf['missing']
+    assert pf['id'] == 'ar1' and pf['size'] == 41 and not pf['missing']
     assert [f['n'] for f in pf['found']] == AR1
 
 
@@ -191,14 +196,14 @@ def env(tmp_path, monkeypatch):
     UserEnvManager.clear_cache()
 
 
-def test_a_broker_on_the_tab_is_one_flag_for_all_37_and_leaves_simple_trader_alone(env):
+def test_a_broker_on_the_tab_is_one_flag_for_all_and_leaves_simple_trader_alone(env):
     # one broker set per tab (2026-12-08): the old per-strategy ST8 / ST80 lines are left, and not read
-    r = sbk.assign('u', [74, 75], 1, 2, replace=True)
-    assert r['assigned'] == AR1 and r['sets'] == ['AR1'] and r['removed'] == []
+    r = sbk.assign('u', [176, 78], 1, 2, replace=True)
+    assert sorted(r['assigned']) == sorted(AR1) and r['sets'] == ['AR1'] and r['removed'] == []
     text = env.read_text()
     assert 'BROKER_1_AR1_ACTIVE=true' in text and 'BROKER_1_AR1_LOTS=2' in text and 'BROKER_1_SIMPLE_ACTIVE' not in text
     assert all(algo.mode('u', algo.PROFILES[n]) == 'live' for n in AR1)
-    assert algo.mode('u', algo.PROFILES[168]) == 'paper' and algo.mode('u', algo.PROFILES[111]) == 'paper'
+    assert algo.mode('u', algo.PROFILES[168]) == 'paper' and algo.mode('u', algo.PROFILES[115]) == 'paper'
 
 
 def test_overview_marks_the_portfolio(env):
@@ -276,7 +281,7 @@ def test_portfolio_threads_share_the_candles_but_not_the_frame():
     from datetime import datetime
     now, raw = datetime(2026, 12, 11, 10, 15, 4), _bars_1m()
     algo._SharedCandles._made.clear()
-    a, b = (algo.SimpleTraderAlgo('u', algo.PROFILES[n]) for n in (74, 75))
+    a, b = (algo.SimpleTraderAlgo('u', algo.PROFILES[n]) for n in (89, 100))                # two 3-minute rows
     alone = algo.StBbRsiAlgo._candles(a, raw, now)
     one = a._candles(raw, now)
     assert one.equals(alone) and len(one)                           # the same candles as the thread would build itself
@@ -294,7 +299,7 @@ def test_only_the_portfolio_threads_use_the_shared_kite_session(monkeypatch):
     kite = type('Kite', (), {'access_token': 'tok'})()
     monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: kite)
     algo.SharedKite._books.clear()
-    assert isinstance(algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite(), algo.SharedKite)
+    assert isinstance(algo.SimpleTraderAlgo('u', algo.PROFILES[78])._kite(), algo.SharedKite)
     own = algo.SimpleTraderAlgo('u', algo.PROFILES[2])
     assert own._kite() is kite
     trade = {'n': 1, 'status': 'open'}                 # entered, strike not picked yet: the entry still reads for itself
@@ -306,4 +311,4 @@ def test_only_the_portfolio_threads_use_the_shared_kite_session(monkeypatch):
     assert own._kite() is kite
     algo.SharedKite._books.clear()
     monkeypatch.setattr(algo.StBbRsiAlgo, '_kite', lambda self: None)
-    assert algo.SimpleTraderAlgo('u', algo.PROFILES[74])._kite() is None
+    assert algo.SimpleTraderAlgo('u', algo.PROFILES[78])._kite() is None

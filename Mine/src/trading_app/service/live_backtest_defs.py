@@ -171,6 +171,6 @@ def defs(username: str, key: str) -> Dict[str, Any]:
         return {'title': 'ATM Straddle', 'rows': [straddle_def(sa.settings(username))]}
     from trading_app.algo.simple_trader import simple_trader_algo as sb
     title = sim.SETS[key]
-    specs = [sp for sp in sim.SPECS.values() if sim.set_of(sp) == key]
+    specs = [sim.SPECS[n] for n, _k, _p in sim.PF_TABS[key]]
     return {'title': title, 'rows': [spec_def(sp, sb.settings(username, sb.PROFILES[sp.n])) for sp in specs],
             'max_open': sb.max_open(username, specs[0])}

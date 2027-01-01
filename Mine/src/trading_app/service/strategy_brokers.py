@@ -334,8 +334,14 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     instead and leave the original tabs alone."""
     specs = _specs()
     by_tab, pf_tab, pf_src = {}, {}, {}
+
+    def tab_key(kind, symbol, tab):
+        symbol, tab = str(symbol or 'NIFTY').upper(), _norm(tab)
+        if kind == 'stf' and tab.startswith(_norm(symbol + ' - ')):       # 🎓 rows: their own tab leaves the index out of the name
+            tab = tab[len(_norm(symbol + ' - ')):].strip()
+        return kind, symbol, tab
     for n, sp in specs.items():
-        key = (sp.group if sp.group in ('sai', 'stf') else sp.kind, sp.symbol, _norm(sp.tab))
+        key = tab_key(sp.group if sp.group in ('sai', 'stf') else sp.kind, sp.symbol, sp.tab)
         pf = getattr(sp, 'portfolio', '')
         if not pf:
             by_tab[key] = n
@@ -352,7 +358,7 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
                 return None
             return n if n in specs and not getattr(specs[n], 'portfolio', '') else None
         if r.get('kind') and r.get('tab') and r.get('own', True) is not False:
-            return by_tab.get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))
+            return by_tab.get(tab_key(r['kind'], r.get('symbol'), r['tab']))
         return None
 
     def name(r):
@@ -387,7 +393,7 @@ def resolve(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
             n = source(r)
             c = pf_src.get(pf, {}).get(n) if n is not None else None
             if c is None and r.get('kind') and r.get('tab'):
-                c = pf_tab.get(pf, {}).get((r['kind'], str(r.get('symbol') or 'NIFTY').upper(), _norm(r['tab'])))
+                c = pf_tab.get(pf, {}).get(tab_key(r['kind'], r.get('symbol'), r['tab']))
             if c is None:
                 pmiss.append(name(r))
             elif c not in [f['n'] for f in pfound]:

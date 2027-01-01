@@ -1,4 +1,5 @@
-"""⭐ Best score #1 (specs 111-139, its own /algo tab, 2026-12-08): the 29 strategies of the 🧩 All groups popup's
+"""⭐ Best score #1 (specs 184-191 + 115-139, its own /algo tab, 2026-12-08; Simple Trader's eight replaced its old four on
+2027-01-01): the strategies of the 🧩 All groups popup's
 ⚡ Optimize ⭐ Best score #1 set, built as 🏆 All-round #1's — a copy of the live spec, or of the backtest-only 🎓 ALL
 Indicators row. Neither the original tabs nor 🏆 change. Scratch env only; no broker, no network."""
 import os
@@ -14,13 +15,13 @@ from trading_app.algo.simple_trader import simple_trader_algo as algo  # noqa: E
 from trading_app.service import simple_trader_live_engine as sim  # noqa: E402
 from trading_app.service import strategy_brokers as sbk  # noqa: E402
 
-BS1 = list(range(111, 140))
+BS1 = list(range(184, 192)) + list(range(115, 140))
 # the rows ticked on the popup, in its order: a live spec, or a /backtest 🎓 SAI_ROWS id
-ROWS = (2, 3, 5, 7, 10, 34, 37, 39, 19, 25, 29, 66, 58, 60, 70, 71, 'c2', 'c3',
+ROWS = (*range(168, 176), 10, 34, 37, 39, 19, 25, 29, 66, 58, 60, 70, 71, 'c2', 'c3',
         'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1', 's2', 's3', 's5', 's6')
 # the popup's chip names (screenshot of 2026-12-08), family by family
-CHIPS = ('NIFTY - ST EMA RSI CCI WR CPR BB', 'NIFTY - ST RSI PP BB', 'NIFTY - ST RSI CCI WR PP BB Fut',
-         'SENSEX - ST RSI CPR BB WR SX2',
+CHIPS = ('BANKNIFTY - Both - 3m - #7', 'BANKNIFTY - Both - 5m - #7', 'BANKNIFTY - Both - 5m - #9', 'NIFTY - Both - 3m - #1',
+         'NIFTY - Both - 3m - #11', 'NIFTY - Both - 3m - #5', 'NIFTY - Both - 3m - #7', 'SENSEX - Both - 3m - #5',
          'NIFTY - Sell - 5m - #9', 'BANKNIFTY - Buy - 15m - #1', 'BANKNIFTY - Buy - 3m - #10', 'BANKNIFTY - Sell - 3m - #1',
          'SENSEX - Both - 5m - #3', 'SENSEX - Sell - 5m - #1', 'SENSEX - Sell - 3m - #6',
          'BANKNIFTY - Sell - 3m - #29', 'SENSEX - Sell - 5m - #34', 'SENSEX - Sell - 5m - #40',
@@ -32,9 +33,9 @@ FIELDS = ('name', 'cls', 'kind', 'group', 'symbol', 'data', 'bar', 'side', 'prem
           'sl_pct', 'tsl_x', 'tsl_y', 'max_trades', 'params', 'fixed', 'rule')
 
 
-def test_twenty_nine_specs_on_their_own_tab_numbered_1_to_29():
+def test_thirty_three_specs_on_their_own_tab_numbered_1_to_33():
     assert [n for n, _k, _p in sim.BS1_TABS] == BS1
-    assert [sim.pf_serial(n) for n in BS1] == list(range(1, 30))
+    assert [sim.pf_serial(n) for n in BS1] == list(range(1, 34))
     assert all(sim.SPECS[n].portfolio == 'bs1' for n in BS1)
     assert all(k == f'bs1-{n}' and p == f'bs{n}' for n, k, p in sim.BS1_TABS)
     assert tuple(sim.SPECS[n].tab for n in BS1) == CHIPS
@@ -42,10 +43,9 @@ def test_twenty_nine_specs_on_their_own_tab_numbered_1_to_29():
 
 
 def test_the_other_tabs_are_untouched():
-    assert [n for n, _k, _p in sim.AR1_TABS] == list(range(74, 111))
-    assert [sim.pf_serial(n) for n in range(74, 111)] == list(range(1, 38))
+    assert [n for n, _k, _p in sim.AR1_TABS] == [*range(176, 184), *range(78, 111)]
     assert sim.SAI_TABS == []                      # retired from /algo 2026-12-08; the copies stay
-    assert all(not sim.SPECS[n].portfolio for n in sim.SPECS if n < 74)
+    assert all(not sim.SPECS[n].portfolio for n in sim.SPECS if n < 78)
 
 
 @pytest.mark.parametrize('n,src', [(n, r) for n, r in zip(BS1, ROWS) if isinstance(r, int)])
@@ -99,8 +99,8 @@ def test_own_flags_files_labels_and_paper_by_default(monkeypatch):
         assert p.state_file().endswith(f'simple_trader_{n}_state.json')
         assert p.label.startswith(f'⭐ Best score #1 · {i + 1}. ')
         assert algo.mode('u', p) == 'paper'
-    assert algo.PROFILES[137].label == '⭐ Best score #1 · 27. ALL Indicators · SENSEX - Buy - 1m - #3'
-    assert [eb.group_of(f'ST{n}') for n in (111, 115, 122, 125, 129)] == ['bs1'] * 5   # the tab, whatever the family
+    assert algo.PROFILES[137].label == '⭐ Best score #1 · 31. ALL Indicators · SENSEX - Buy - 1m - #3'
+    assert [eb.group_of(f'ST{n}') for n in (184, 115, 122, 125, 129)] == ['bs1'] * 5   # the tab, whatever the family
 
 
 def test_each_spec_has_its_routes():
@@ -111,15 +111,16 @@ def test_each_spec_has_its_routes():
 
 
 def test_deploy_offers_this_tab_whole():
-    rows = [{'name': f'st{r}', 'spec': r} for r in ROWS[:11]]
+    rows = [{'name': sim.SPECS[r].tab, 'kind': 'stf', 'symbol': sim.SPECS[r].symbol, 'tab': sim.SPECS[r].tab} for r in ROWS[:8]]
+    rows += [{'name': f'st{r}', 'spec': r} for r in ROWS[8:15]]
     rows += [{'name': sim.RETIRED[r].tab, 'kind': 'tst', 'symbol': sim.RETIRED[r].symbol, 'tab': sim.RETIRED[r].tab} for r in (66, 58, 60)]
     rows += [{'name': sim.SPECS[n].tab, 'kind': 'sai', 'symbol': sim.SPECS[n].symbol, 'tab': sim.SPECS[n].tab,
-              'own': sim.SPECS[n].source is not None} for n in BS1[14:]]
+              'own': sim.SPECS[n].source is not None} for n in BS1[18:]]
     r = sbk.resolve(rows)
     pf = {p['id']: p for p in r['portfolios']}
-    assert pf['bs1']['size'] == 29 and not pf['bs1']['missing'] and [f['n'] for f in pf['bs1']['found']] == BS1
+    assert pf['bs1']['size'] == 33 and not pf['bs1']['missing'] and [f['n'] for f in pf['bs1']['found']] == BS1
     assert len(pf['ar1']['missing']) == 3                     # c3, b1, s3 are not on 🏆
-    assert r['found'] == []                                  # no own tabs are left (Simple Trader 1-7: 2026-12-31)
+    assert r['found'] == [] and [f['n'] for f in pf['simple']['found']] == list(range(168, 176))
 
 
 def test_overview_groups_it_under_its_title(tmp_path, monkeypatch):
@@ -131,7 +132,7 @@ def test_overview_groups_it_under_its_title(tmp_path, monkeypatch):
     UserEnvManager.clear_cache()
     try:
         by = {s['n']: s for s in sbk.overview('u')['strategies']}
-        assert by[111]['portfolio'] == 'bs1' and by[111]['group'] == '⭐ Best score #1'
+        assert by[184]['portfolio'] == 'bs1' and by[184]['group'] == '⭐ Best score #1'
         r = sbk.assign('u', BS1, 1, 2, replace=True)
         assert not r.get('removed')
         assert 'BROKER_1_ST74_ACTIVE' not in path.read_text() and 'BROKER_1_ST2_ACTIVE' not in path.read_text()

@@ -1,6 +1,6 @@
 """One broker read for many algo threads that ask the same question at the same second.
 
-The portfolio tabs (🏆 / ⭐ / 📈) run 84 threads on three indices. Each used to ask for itself, all in the
+The portfolio tabs (🏆 / ⭐ / 📈, and 🎓) run 105 threads on three indices. Each used to ask for itself, all in the
 second after a candle closed, so they queued behind each other at the brokers and the orders went out 4-8 s
 after the close the backtest books. On 2026-12-11 that was the whole of ⚖ Compare's ₹3,670 over 16 trades,
 and Kite refused 228 option quotes ("Too many requests") between 14:09 and 14:30.

@@ -507,7 +507,7 @@ plus every option of strategies 1-7 ALL Indicators lacks ("Add them"): Buy PE / 
 
 The user: "Ticked strategy should be updated or replaced in Simple Trader group and also with live algo Simple Trader". The 8 rows of the 🧩 Combined — Simple Trader popup's ⚡ Optimize
 (🎯 #1, "8 · max 3 open") replaced strategies 1-7 on /algo's Simple Trader tab and in /backtest's 🎓 group. **Specs 168-175** (`_full_row`, `SIMPLE_TABS`, portfolio id `simple`, kind `st`, group
-`stf`, engine `SimpleTraderFullEngine`; page keys `simple-<n>`, DOM `sim<n>`; routes +5 net, api 681, inventory 771). **Next free spec 176.** 1-7 are in `RETIRED` (never reuse; they still template 🏆 / ⭐ copies, which are
+`stf`, engine `SimpleTraderFullEngine`; page keys `simple-<n>`, DOM `sim<n>`; routes +5 net, api 681, inventory 771). **Next free spec 200** (176-199: next section). 1-7 are in `RETIRED` (never reuse; they still template 🏆 / ⭐ copies, which are
 unchanged) and their books `simple_trader_{1..7}_*.json`, real trades included, stay on disk but are on no page. Where this file says "Simple Trader 1-7" live, it is history.
 
 * **Rows**: 168 BANKNIFTY 3m #7 · 169 BANKNIFTY 5m #7 (touch stop) · 170 BANKNIFTY 5m #9 · 171-174 NIFTY 3m #1 #11 #5 #7 · 175 SENSEX 3m #5 (signals to 14:30, out 15:00). Each buys CE and PE, with the popup's own rules (PE only under the
@@ -524,6 +524,19 @@ unchanged) and their books `simple_trader_{1..7}_*.json`, real trades included, 
 * **In-sample**: sets chosen this way up to 2024 made 0.47× a year in 2025-26 against 1.89× when chosen, with capital ₹1.41 L and DD ₹79 k.
 
 Tests: `tests/test_simple_trader_eight.py`.
+
+## 🏆 / ⭐ / 📈 took the same eight, with a limit each (2027-01-01)
+
+The user, shown the options, chose "the 8 new strategies, and a limit": the old Simple Trader rows left these tabs (74-77, 111-114, 150-152: **never reuse**; books stay on
+disk, on no page) and copies of 168-175 head each: **176-183 🏆, 184-191 ⭐, 192-199 📈** (`_PF_SIMPLE_FIRST`; `_tabs` puts them first). Now 41 / 33 / 23 strategies; every other spec kept its number, not its serial.
+Older sections below still say 37 / 29 / 18. Routes +65 (api 746, inventory 836).
+
+* **At most 6 / 6 / 4 trades open** on 🏆 / ⭐ / 📈 (`sim.MAX_OPEN`, `ALGO_<AR1|BS1|HR1>_MAX_OPEN`, 0 = none), every family, by the Simple Trader tab's rules above. 🧪, 💰 and /backtest's 🧩 use the same.
+* 1 lot, 2020-26, after brokerage and ₹300 slippage, net on capital: 🏆 ₹33.2 L on ₹3.32 L → ₹35.7 L on ₹2.04 L; ⭐ ₹28.1 L on ₹2.67 L → ₹32.8 L on ₹1.90 L; 📈 ₹17.3 L on ₹1.39 L → ₹24.4 L on ₹1.52 L. The limit cuts the
+  capital, the swap adds the net. In-sample. The new rows earn less a trade (₹617 against ₹725) and trade more.
+* **The same trade is now on up to four tabs**: an account on two of them buys it twice (Broker 1 is on 🏆 and Simple Trader), and the limits are per tab.
+* /backtest: `_pf_own_rows` sends these rows and the limit for 🏆 / ⭐ too, so backtest.js's hand-kept lists no longer hold Simple Trader.
+* The copies share their work: `_SharedRunIn` (45 days read once per index, not per thread) and `sim._read` (one reading for the very same candles and numbers). All 32 decide in ~0.3 s, alone ~2.0 s. Not seen in market hours.
 
 ## 📈 Highest return #1 tab (2026-12-10)
 

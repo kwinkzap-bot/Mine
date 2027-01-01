@@ -165,10 +165,10 @@ def test_the_premium_stop_and_size_are_the_live_ones(env):
 
 
 def test_an_edited_live_setting_is_sent_and_named(env):
-    env.update(ST150_RSI_EXIT='55', ST150_PREMIUM='200')
-    r = next(r for r in _rows('hr1') if r['n'] == 150)
-    assert r['body']['rsi_exit'] == 55 and r['body']['premium'] == 200
-    assert 'premium 200 (its own 250)' in r['notes'][0] and 'rsi exit 55 (its own 50)' in r['notes'][0]
+    env.update(ST195_RSI_LEVEL='55', ST195_PREMIUM='200')
+    r = next(r for r in _rows('hr1') if r['n'] == 195)
+    assert r['body']['rsi_level'] == 55 and r['body']['premium'] == 200
+    assert 'premium 200 (its own 250)' in r['notes'][0] and f"rsi level 55 (its own {sim.SPECS[195].params['rsi_level']:g})" in r['notes'][0]
 
 
 def test_a_setting_the_route_cannot_take_is_said(env):

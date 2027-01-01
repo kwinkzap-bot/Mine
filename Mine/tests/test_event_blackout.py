@@ -300,8 +300,8 @@ def test_groups_are_read_from_each_callers_tag():
     # a chassis strategy is its /algo tab, whatever its family (2026-12-08 night)
     assert eb.group_of('ST1') == 'st' and eb.group_of('ST7') == 'st'
     assert eb.group_of('ST78') == 'ar1' and eb.group_of('ST89') == 'ar1' and eb.group_of('ST110') == 'ar1'
-    assert eb.group_of('ST111') == 'bs1' and eb.group_of('ST139') == 'bs1'
-    assert eb.group_of('ST150') == 'hr1' and eb.group_of('ST167') == 'hr1'
+    assert eb.group_of('ST115') == 'bs1' and eb.group_of('ST139') == 'bs1'
+    assert eb.group_of('ST192') == 'hr1' and eb.group_of('ST167') == 'hr1'
     assert [k for k, _ in eb.GROUPS] == ['tmf', 'st', 'ar1', 'bs1', 'hr1', 'ovn', 'so', 'straddle', 'scp', 'tg']
 
 
@@ -322,7 +322,7 @@ def test_an_allowed_group_trades_through_the_window_and_the_rest_stay_blocked(rb
     assert eb.blocked(now, 'ST89') and eb.blocked(now, 'TMF X')
     eb.set_allow({'ar1': True})
     assert eb.blocked(now, 'ST89') is None and eb.blocked(now, 'ST78') is None
-    assert eb.blocked(now, 'TMF X') and eb.blocked(now, 'ST1') and eb.blocked(now, 'ST111')
+    assert eb.blocked(now, 'TMF X') and eb.blocked(now, 'ST1') and eb.blocked(now, 'ST115')
     # adding an event keeps the switches, and they can be turned back off
     eb.add({'date': '2027-04-09', 'start': '10:00', 'end': '10:15'})
     assert eb.allowed()['ar1'] is True

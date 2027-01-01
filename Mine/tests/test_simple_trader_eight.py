@@ -171,7 +171,69 @@ def test_the_limit_is_a_setting_and_is_this_tabs_alone(tab):
     assert not algo.take_slot('u', sim.SPECS[169], _t(), DAY)
     env['ALGO_SIMPLE_MAX_OPEN'] = '0'
     assert algo.take_slot('u', sim.SPECS[169], _t(), DAY)
-    assert algo.max_open('u', sim.SPECS[74]) == 0 and algo.take_slot('u', sim.SPECS[74], _t(), DAY)
+    assert algo.max_open('u', sim.SPECS[78]) == 6 and algo.take_slot('u', sim.SPECS[78], _t(), DAY)
+
+
+# ── the eight on 🏆 / ⭐ / 📈, and those tabs' limits (2027-01-01) ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('pf,limit,size', (('ar1', 6, 41), ('bs1', 6, 33), ('hr1', 4, 23)))
+def test_the_other_tabs_open_with_the_eight_and_hold_their_own_limit_whatever_the_family(tab, pf, limit, size):
+    _env, insts = tab
+    ns = [n for n, _k, _p in sim.PF_TABS[pf]]
+    assert len(ns) == size and [sim.SPECS[n].source for n in ns[:8]] == EIGHT
+    for n in ns[:8]:
+        c, o = sim.SPECS[n], sim.SPECS[sim.SPECS[n].source]
+        assert sim.engine_kwargs(c, {}) == sim.engine_kwargs(o, {}) and c.params is not o.params
+        assert (c.symbol, c.bar, c.premium, c.sl_pct, c.tsl_x, c.tsl_y, c.max_trades, c.entry_start, c.cls) == \
+            (o.symbol, o.bar, o.premium, o.sl_pct, o.tsl_x, o.tsl_y, o.max_trades, o.entry_start, o.cls)
+        assert (sim.family(c), c.tab) == ('Simple Trader', f'{o.symbol} - {o.tab}')
+    kinds = {sim.SPECS[n].kind: n for n in ns}                     # one of every family it holds
+    held = [*kinds.values(), *(n for n in ns if n not in kinds.values())]
+    for n in held[:limit]:
+        insts[n] = _Inst([_t()])
+        assert algo.take_slot('u', sim.SPECS[n], insts[n].state['day']['trades'][0], DAY)
+    late = held[limit]
+    assert algo.settings('u', algo.PROFILES[late])['max_open'] == limit
+    assert not algo.take_slot('u', sim.SPECS[late], _t(), DAY)
+    assert algo.take_slot('u', sim.SPECS[168], _t(), DAY)          # another tab's trades do not count
+
+
+@pytest.mark.parametrize('n', (78, 92, 95, 163))                   # Touch Break, 3 SuperTrend, ALL Indicators, Hull Suite
+def test_over_the_limit_every_family_is_followed_on_paper_only(monkeypatch, tab, n):
+    _env, insts = tab
+    ns = [m for m, _k, _p in sim.PF_TABS[sim.set_of(sim.SPECS[n])] if m != n]
+    for m in ns[:algo.max_open('u', sim.SPECS[n])]:
+        insts[m] = _Inst([_t(slot=True)])
+    monkeypatch.setattr(algo.base, 'mode', lambda u, p: 'live')
+    a = algo.SimpleTraderAlgo('u', algo.PROFILES[n])
+    a.state = {'day': dict(sim.new_day(DAY), trades=[]), 'log': []}
+    sent = []
+    monkeypatch.setattr(a, '_enter_live', lambda t, s: sent.append(t) or {})
+    monkeypatch.setattr(a, '_spot', lambda *x, **k: 25000.0)
+    monkeypatch.setattr(a, '_entry_prices', lambda t: None)
+    monkeypatch.setattr(a, '_pick_strike', lambda *x, **k: {'strike': 25000, 'premium': 250.0})
+    monkeypatch.setattr(algo.StBbRsiAlgo, '_alert', lambda self, *x, **k: sent.append(x))
+    t = _t(signal={}, signal_bar=f'{DAY} 09:57:00', entry_bar_start=600, level=25000.0, stop=24950.0, stop_line=24950.0)
+    a.state['day']['trades'].append(t)
+    a._enter(t, NOW, algo.settings('u', a.p))
+    assert not sent and t['skipped'].startswith('not taken: ') and t['mode'] == 'paper' and 'slot' not in t
+
+
+def test_copies_share_one_reading_and_it_is_their_own_answer():
+    bars = _bars(3, days=20)
+    sim._reads.clear()
+    s = lambda n, **k: dict(sim.SPECS[n].params, spec=n, **k)
+    one = sim._read(sim.SPECS[171], bars, s(171))
+    assert all(sim._read(sim.SPECS[n], bars.copy(), s(n)) is one for n in (179, 187, 195))
+    alone = sim._Read(sim.SPECS[179], bars, s(179))
+    assert (one.ts, one.side, one.close, one.signal_info(True)) == (alone.ts, alone.side, alone.close, alone.signal_info(True))
+    edited, other = bars.copy(), sim._read(sim.SPECS[179], bars, s(179) | {'rsi_level': 40})
+    edited.iloc[-1, 3] += 0.05
+    assert other is not one and sim._read(sim.SPECS[179], edited, s(179)) is not one       # another setting, another candle
+    assert sim._read(sim.SPECS[179], bars.iloc[:-1], s(179)).ts < one.ts
+    for i in range(40):
+        sim._read(sim.SPECS[179], bars.iloc[:-1 - i], s(179))
+    assert len(sim._reads) <= 32
 
 
 def test_after_a_restart_the_state_files_are_counted_and_an_unreadable_one_buys_nothing(tab, tmp_path):
@@ -246,6 +308,8 @@ def test_compare_counts_it_as_not_taken_never_as_a_difference():
 def test_it_reads_the_backtests_run_in(monkeypatch):
     a = algo.SimpleTraderAlgo('u', algo.PROFILES[172])
     asked = []
+    algo._SharedRunIn._prior.clear()
+    algo.SharedHistory._cache.clear()
 
     class Feed:
         def historical_data(self, sym, start, end, *x, **k):
@@ -256,3 +320,7 @@ def test_it_reads_the_backtests_run_in(monkeypatch):
     first = min(x[0] for x in asked)
     assert first == (NOW.date() - timedelta(days=45)).isoformat()
     assert sum(x[0] == first for x in asked) == 1                           # the earlier days are fetched once a day
+    algo.SimpleTraderAlgo('u', algo.PROFILES[180])._history_rows(Feed(), NOW.date())
+    assert sum(x[0] == first for x in asked) == 1                           # ...for all four tabs
+    algo._SharedRunIn._prior.clear()
+    algo.SharedHistory._cache.clear()

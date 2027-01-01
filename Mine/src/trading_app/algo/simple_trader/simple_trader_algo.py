@@ -41,7 +41,7 @@ from trading_app.algo.st_bb_rsi.st_bb_rsi_algo import (   # noqa: F401 — the r
     StBbRsiAlgo, accounts, get_instance, load_history, mode, paper_lots, _flag, _hhmm, _now, _num, _uvar)
 from trading_app.app.utils.logger import logger
 from trading_app.service import simple_trader_live_engine as sim
-from trading_app.service.shared_market_reads import SharedHistory, SharedKite, own_book
+from trading_app.service.shared_market_reads import SharedHistory, SharedKite, _Locks, own_book
 from trading_app.service import hull_suite_live_engine as hsl
 from trading_app.service import st_touch_break_live_engine as tb
 from trading_app.service import triple_supertrend_live_engine as tsl
@@ -193,6 +193,39 @@ class _SharedCandles:
         return hit[1].copy()
 
 
+class _SharedRunIn:
+    """The long run-in (`_long_rows`) of the portfolio tabs: since 2027-01-01 four tabs hold the same eight Simple Trader
+    strategies, each wanting 45 days. The days before today are read once per feed, index and length, and one joined list
+    is handed to every thread that got the same read of today, so `_SharedCandles` resamples it once."""
+    _prior: Dict[Any, Any] = {}
+    _joined: Dict[Any, Any] = {}
+    _locks = _Locks()
+    _lock = threading.Lock()
+
+    @classmethod
+    def prior(cls, key, today: date, read):
+        with cls._locks.of(key):
+            hit = cls._prior.get(key)
+            if hit is None:
+                hit = read()
+                if hit:                                   # an empty answer is asked for again
+                    with cls._lock:
+                        cls._prior = {k: v for k, v in cls._prior.items() if today in k}       # yesterday's go
+                        cls._prior[key] = hit
+            return hit
+
+    @classmethod
+    def join(cls, prior, todays):
+        key = (id(prior), id(todays))
+        with cls._lock:
+            hit = cls._joined.get(key)
+            if hit is None or hit[0] is not prior or hit[1] is not todays:
+                at = _time.monotonic()
+                cls._joined = {k: v for k, v in cls._joined.items() if at - v[3] <= _CANDLES_KEEP_SECS}
+                hit = cls._joined[key] = (prior, todays, list(prior) + list(todays), at)
+            return hit[2]
+
+
 class SimpleProfile(base.Profile):
     """A Profile whose symbol is the option underlying and whose files are per strategy."""
 
@@ -284,7 +317,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
     # ── the hooks ──────────────────────────────────────────────────────
 
     def _feed(self, adapter):
-        """The portfolio tabs' 84 threads share one read of the same candles (service/shared_market_reads.py);
+        """The portfolio tabs' threads share one read of the same candles (service/shared_market_reads.py);
         every other tab reads for itself."""
         return SharedHistory(adapter) if self.spec.portfolio and adapter is not None else adapter
 
@@ -317,7 +350,7 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         return False
 
     def _candles(self, raw, now):
-        if not self.spec.portfolio or self.spec.kind == 'hs' or self.spec.group == 'stf':     # they join their own run-in: a new list each read
+        if not self.spec.portfolio or self.spec.kind == 'hs':
             return super()._candles(raw, now)
         return _SharedCandles.get(raw, self.spec.bar, now, lambda: super(SimpleTraderAlgo, self)._candles(raw, now))
 
@@ -346,13 +379,18 @@ class SimpleTraderAlgo(StBbRsiAlgo):
         sym = mc.resolve_symbol(self.p.symbol)
         cached = getattr(self, '_hs_prior', None)
         if not cached or cached[0] != (today, days):
-            prior = adapter.historical_data(sym, (today - timedelta(days=days)).isoformat(),
-                                            (today - timedelta(days=1)).isoformat(), 'minute', use_cache=False) or []
+            def read():
+                return adapter.historical_data(sym, (today - timedelta(days=days)).isoformat(),
+                                               (today - timedelta(days=1)).isoformat(), 'minute', use_cache=False) or []
+            shared = isinstance(adapter, SharedHistory)
+            prior = _SharedRunIn.prior((adapter._feed(), sym, today, days), today, read) if shared else read()
             if not prior:
                 logger.warning(f'[{self.p.tag}] no prior 1-minute history — the indicators cannot be drawn yet')
                 return []
             self._hs_prior = cached = ((today, days), prior)
         todays = adapter.historical_data(sym, today.isoformat(), today.isoformat(), 'minute', use_cache=False) or []
+        if isinstance(adapter, SharedHistory):
+            return _SharedRunIn.join(cached[1], todays)
         return list(cached[1]) + list(todays)
 
     def _bar_minutes(self) -> int:

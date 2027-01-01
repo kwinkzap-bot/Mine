@@ -1533,20 +1533,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const isRowOption = opt => !!(opt && (opt.dataset.stbRow || opt.dataset.hsRow || opt.dataset.tstRow || opt.dataset.saiRow || opt.dataset.pf || opt.dataset.stOne));
     // 🏆 All-round #1 / ⭐ Best score #1 (2026-12-09, the user: "create a backtest group for All-round #1 and Best Score #1
     // and list all the strategy"): the /algo portfolio tabs' sets, in their serial order. Each row is the backtest entry its
-    // copy was made from (simple_trader_live_engine AR1_SOURCES / _AR1_NEW / BS1_ROWS): a Simple Trader strategy, a 🧲 Touch
+    // copy was made from (simple_trader_live_engine AR1_SOURCES / _AR1_NEW / BS1_ROWS): a 🧲 Touch
     // Break row (its spec number), a 🟢 3 SuperTrend row or a 🎓 ALL Indicators row (live specs 66 = B29, 57 = 31, 58 = 34,
     // 60 = 40, 70 = m1, 71 = m2). The option is a clone of that entry plus data-pf, so picking it fills the form exactly as
     // the original does. Keep in step with the server's lists if a set changes.
     const PF_ST = ['', 'simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx', 'st_rsi_cpr_bb_wr_sx'];
     const PF_SETS = {
         ar1: { group: 'pf_ar1', title: '🏆 All-round #1', icon: '🏆', rows: [
-            ...[2, 3, 5, 7].map(n => ({ st: n })),
             ...[10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29].map(n => ({ stb: n })),
             ...['B29', 31, 34, 40].map(n => ({ tst: n })),
             ...['m1', 'm2', 'm3', 'c2', 'c5', 'b3', 'b4', 'd1', 'd3', 'e2', 'e3', 'e4', 'g1', 's1', 's2', 's5', 's6', 'w1'].map(n => ({ sai: n })),
         ] },
         bs1: { group: 'pf_bs1', title: '⭐ Best score #1', icon: '⭐', rows: [
-            ...[2, 3, 5, 7].map(n => ({ st: n })),
             ...[10, 34, 37, 39, 19, 25, 29].map(n => ({ stb: n })),
             ...['B29', 34, 40].map(n => ({ tst: n })),
             ...['m1', 'm2', 'c2', 'c3', 'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1', 's2', 's3', 's5', 's6'].map(n => ({ sai: n })),
@@ -1554,6 +1552,11 @@ document.addEventListener('DOMContentLoaded', function() {
     };
     // …and the sets with numbers of their own (📈 Highest return #1), in their /algo tab's order
     Object.entries(window.PF_OWN || {}).forEach(([id, s]) => {
+        if (PF_SETS[id]) {          // 🏆 / ⭐ (2027-01-01): their 🎓 Simple Trader rows come from the live specs, ahead of the list above
+            PF_SETS[id].rows.unshift(...s.rows.map((r, i) => ({ own: r, i })));
+            PF_SETS[id].maxOpen = s.max_open || 0;
+            return;
+        }
         // 'simple' fills the 🎓 Simple Trader group itself (2026-12-31: the live tab's eight rows, in place of strategies 1-7)
         PF_SETS[id] = { group: id === 'simple' ? 'simpler' : 'pf_' + id, title: s.title, icon: id === 'simple' ? '🎓' : s.title.split(' ')[0], maxOpen: s.max_open || 0, rows: s.rows.map((r, i) => ({ own: r, i })) };
     });

@@ -28,9 +28,9 @@ const _STBB = {};
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: 'sai', label: `ALL Indicators · ${i + 1}. ${m.tab}`, sai: true };
 });
-// 🏆 All-round #1 (specs 74-110): one tab, 37 copies of every family. Each sub-tab keeps its family's
-// rule line and fields (`kind`); `solo` = only the open sub-tab polls (37 at once would be 7 requests a second).
-// ⭐ Best score #1 (specs 111-139) the same way: window.PF_SETS holds every portfolio tab, `group` = its id.
+// 🏆 All-round #1: one tab, 41 strategies of every family. Each sub-tab keeps its family's
+// rule line and fields (`kind`); `solo` = only the open sub-tab polls (41 at once would be 8 requests a second).
+// ⭐ Best score #1 the same way: window.PF_SETS holds every portfolio tab, `group` = its id.
 (window.PF_SETS || []).forEach(s => s.tabs.forEach(m => {
     _STBB[m.key] = { p: m.p, api: '/api/algo/simple-trader-' + m.n, sym: m.symbol || 'NIFTY', pfx: 'ST' + m.n, simple: true,
                      group: s.id, solo: true, label: `${s.title} · ${m.serial}. ${m.family} · ${m.tab}`,
@@ -229,7 +229,6 @@ function _stbbRender(c, key, d) {
             + (s.sl_pct ? ` · live: premium stop-loss ${s.sl_pct}% under the fill` : ' · no premium stop')
             + (s.tsl_x && s.tsl_y ? `, trailing +${s.tsl_y}% of entry per +${s.tsl_x}% risen` : ', no trail')
             + ` · up to ${s.max_trades} trade(s) a day, re-entering on the next signal after a stop`
-            + (s.max_open ? ` · bought only while fewer than ${s.max_open} trades of this tab are open` : '')
             + (s.exit_cutoff ? ` · square-off ${s.exit_cutoff}` : '')
             + (d.live_armed && s.backstop_pct ? ` · broker SL-M rests at the initial stop` : '');
     } else if (c.simple) {
@@ -242,6 +241,8 @@ function _stbbRender(c, key, d) {
         + `no target, no stop — exits when SuperTrend turns against the trade, square-off 15:14`
         + (s.backstop_pct ? ` · broker backstop SL-M ${s.backstop_pct}% below the fill` : '');
 
+    // the tab's own limit holds for every family on it
+    if (s.max_open) _stbbEl(c, 'Rule').textContent += ` · bought only while fewer than ${s.max_open} trades of this tab are open`;
     if (window.AgxRule) window.AgxRule(_stbbEl(c, 'Rule'));   // the Rule card's labelled rows (algo_rail.js)
 
     // the same ₹ in the strategy list, the tab bar and the set bar (strategy_brokers.js's one shared overview) —

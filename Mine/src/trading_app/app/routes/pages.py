@@ -173,15 +173,17 @@ def _pf_own_rows():
     """The portfolio tabs whose rows are numbers of their own (📈 Highest return #1, 2026-12-10) for /backtest's group of
     that name: {id: {title, rows}}, each row read off its live spec, so the backtest of a row IS what /algo trades.
     `kind` = which form it fills: 'stb' ST Touch Break, 'sai' ALL Indicators, 'hs' Hull Suite, 'stf' 🎓 Simple Trader,
-    'st' the old Simple Trader `st` (1-7)."""
+    'st' the old Simple Trader `st` (1-7). 🏆 / ⭐ (hand-kept lists in backtest.js) send only their 🎓 Simple Trader rows."""
     from trading_app.service.simple_trader_live_engine import MAX_OPEN, OWN_PF, PF_TABS, PORTFOLIOS, SPECS, family, pf_serial
     gates = (('st', 'ST'), ('rsi', 'RSI'), ('bb', 'BB'), ('wr', '%R'), ('cci', 'CCI'), ('ema', 'EMA'), ('pivot', 'PP'),
              ('cpr_narrow', 'CPR'))
     out = {}
-    for pf in OWN_PF:
+    for pf in PF_TABS:
         rows = []
         for n, _key, _p in PF_TABS[pf]:
             sp = SPECS[n]
+            if pf not in OWN_PF and sp.group != 'stf':
+                continue
             fx = sp.fixed
             if sp.kind == 'tb':
                 kind, t = 'stb', _touch_break_row(sp)

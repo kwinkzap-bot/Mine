@@ -17,7 +17,9 @@ Everything takes plain dicts and a DataFrame of CLOSED candles, so it is tested 
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
+import threading
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -465,9 +467,8 @@ SAI_TABS = [(n, f'sai-{n}', f'sa{n}') for n, sp in SPECS.items() if sp.group == 
 # here trades the set without touching the original tabs, and the original tabs' ST<n>_* overrides are NOT carried over
 # (a copy reads the backtest row's numbers). `portfolio` keeps them off MINE_TABS / HULL_TABS / TST_TABS / SAI_TABS.
 PORTFOLIOS = {'simple': 'Simple Trader', 'ar1': '🏆 All-round #1', 'bs1': '⭐ Best score #1', 'hr1': '📈 Highest return #1'}
-AR1_FIRST = 74
-AR1_SOURCES = (2, 3, 5, 7,                      # Simple Trader
-               10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
+AR1_FIRST = 78                                   # 74-77 (Simple Trader 2 3 5 7) left on 2027-01-01: see _PF_SIMPLE_FIRST; not reused
+AR1_SOURCES = (10, 14, 34, 35, 37, 38, 39, 40, 19, 25, 29,   # ST Touch Break NIFTY 3 7 · BANKNIFTY 3 4 6 7 8 9 · SENSEX 1 7 11
                66, 57, 58, 60,                  # 3 SuperTrend BANKNIFTY #29 · SENSEX #31 #34 #40
                70, 71)                          # ALL Indicators NIFTY 1m #1 #2
 _KIND_NAME = {'tb': 'ST Touch Break', 'hs': 'Hull Suite', 'tst': '3 SuperTrend', 'st': 'Simple Trader', 'ema': 'Simple Trader'}
@@ -477,7 +478,7 @@ def family(sp: 'Spec') -> str:
     """The strategy family a spec belongs to, as /algo names its top tabs."""
     if sp.group == 'sai':
         return 'ALL Indicators'
-    if sp.group == 'stf':                       # one rule on three indexes: its tab lists them by index
+    if sp.group == 'stf' and sp.portfolio == 'simple':      # one rule on three indexes: its own tab lists them by index
         return sp.symbol
     return _KIND_NAME.get(sp.kind, 'Simple Trader')
 
@@ -532,8 +533,6 @@ for _i, _src in enumerate(AR1_SOURCES):
 for _i, _sp in enumerate(_AR1_NEW):
     _n = AR1_FIRST + len(AR1_SOURCES) + _i
     SPECS[_n] = _ar1_new(_n, _sp)
-# The tab's sub-tabs in the set's order: (spec number, page key, DOM prefix).
-AR1_TABS = [(n, f'ar1-{n}', f'ar{n}') for n, sp in SPECS.items() if sp.portfolio == 'ar1']
 
 
 # ── ⭐ Best score #1: a second portfolio tab (2026-12-08) ──────────────────────────────────────────────────────────
@@ -550,9 +549,8 @@ _SAI_ROWS.update(
     s3=_all_ind(0, 'SENSEX - Buy - 1m - #3', 1, 'ST+BB+%R+CCI+PP+CPR', 7, 2.5, 20, 3.5, 60, -40, 0, 0.2, 'touch', '09:15', '15:14', 5, '15:14',
                 symbol='SENSEX', premium=500, sl_pct=15, tsl_x=10, tsl_y=5),
 )
-BS1_FIRST = 111
-BS1_ROWS = (2, 3, 5, 7,                              # Simple Trader 2 3 5 7
-            10, 34, 37, 39, 19, 25, 29,             # ST Touch Break NIFTY 3 · BANKNIFTY 3 6 8 · SENSEX 1 7 11
+BS1_FIRST = 115                                      # 111-114 (Simple Trader 2 3 5 7) left on 2027-01-01; not reused
+BS1_ROWS = (10, 34, 37, 39, 19, 25, 29,             # ST Touch Break NIFTY 3 · BANKNIFTY 3 6 8 · SENSEX 1 7 11
             66, 58, 60,                             # 3 SuperTrend BANKNIFTY #29 · SENSEX #34 #40
             70, 71, 'c2', 'c3',                     # ALL Indicators NIFTY 1m #1 #2, 3m #2 #3 · SL 12
             'b1', 'b3', 'd1', 'e2', 'e3', 'e4', 'g1',   # BANKNIFTY 1m #1 #3, 2m #1, 3m #2 #3 #4, 15m #1
@@ -560,7 +558,6 @@ BS1_ROWS = (2, 3, 5, 7,                              # Simple Trader 2 3 5 7
 for _i, _row in enumerate(BS1_ROWS):
     SPECS[BS1_FIRST + _i] = (_pf_copy(BS1_FIRST + _i, SPECS[_row], 'bs1', _row) if isinstance(_row, int)
                              else _pf_copy(BS1_FIRST + _i, _SAI_ROWS[_row], 'bs1', None))
-BS1_TABS = [(n, f'bs1-{n}', f'bs{n}') for n, sp in SPECS.items() if sp.portfolio == 'bs1']
 
 
 # ── 📈 Highest return #1: a third portfolio tab (2026-12-10) ─────────────────────────────────────────────────────────
@@ -571,39 +568,14 @@ BS1_TABS = [(n, f'bs1-{n}', f'bs{n}') for n, sp in SPECS.items() if sp.portfolio
 # rows of that day's Find Best Params boards, not copies of a strategy that already exists, so `source` is None and the
 # numbers below are the only record of them; /backtest's group of the same name reads them from here (pages._pf_own_rows,
 # OWN_PF). Each was recovered by re-running its board offline and matching it to the ticked chip ("#n" = the chip's place).
-def _hr1_simple(n: int, src: int, tab: str, rule: str, **kw) -> 'Spec':
-    """Simple Trader `src` (1-7) on its Find Best Params row's numbers: `kw` = Spec fields, or engine params."""
-    sp = _pf_copy(n, SPECS[src], 'hr1', None)
-    sp.tab, sp.rule = tab, rule
-    for k, v in kw.items():
-        if k in sp.params:
-            sp.params[k] = v
-        else:
-            assert hasattr(sp, k), k
-            setattr(sp, k, v)
-    return sp
-
-
 def _hr1_new(n: int, sp: 'Spec') -> 'Spec':
     sp.n, sp.portfolio, sp.source = n, 'hr1', None
     return sp
 
 
-HR1_FIRST = 150              # 140-149 were the first set: do not reuse them (their paper books are on disk)
+HR1_FIRST = 153              # 140-149 were the first set, 150-152 its old Simple Trader rows (left 2027-01-01): do not reuse them
 # ' · 10 Dec' keeps these apart from the older 🏆 / ⭐ rows of the same board place (strategy_brokers.resolve goes by name)
 _HR1_ROWS = (
-    _hr1_simple(0, 2, 'NIFTY - Sell - 3m - ST2 #2',
-                'NIFTY 3-min: below SuperTrend(10,1.5), EMA(200), S1 and BB(20,2) lower; RSI(20) < 30, CCI(20) < -200,'
-                ' %R(14) < -85, narrow CPR → buy the ≈250 PE; exit when RSI(20) > 50',
-                st_mult=1.5, rsi_exit=50),
-    _hr1_simple(0, 5, 'NIFTY - Buy - 3m - ST5 #2',
-                'NIFTY FUTURE 3-min: close above SuperTrend(14,2), R1 and BB(15,2) upper; RSI(14) > 78, CCI(20) > 350,'
-                ' %R(14) > -15 → buy the ≈250 CE; exit on a close below SuperTrend',
-                st_period=14, bb_period=15, bb_mult=2, cci_level=350),
-    _hr1_simple(0, 7, 'SENSEX - Buy - 5m - ST7 #1',
-                'SENSEX 5-min: close above SuperTrend(10,1.5), traditional R1 and BB(15,2.5) upper, RSI(14) 72-80,'
-                ' %R(14) > -10, narrow CPR → buy the ≈500 CE; exit on a close below SuperTrend',
-                bb_period=15, rsi_level=72),
     #            tab                                    bar len fac setups  stop wick tol body outside from     until    sq-off  /day dir
     _touch_break(0, 'NIFTY - Buy - 3m - #3 · 10 Dec', 3, 14, 3, 'through', 0, 25, 0, 0, 'close', '10:30', '14:30', '15:15', 1, 'long', sl_pct=20),
     _touch_break(0, 'NIFTY - Buy - 5m - #17 · 10 Dec', 5, 10, 3, 'through', 0, 25, 0.02, 50, 'close', '10:30', '14:30', '15:15', 1, 'long', sl_pct=20),
@@ -635,7 +607,6 @@ _HR1_ROWS = (
 )
 for _i, _sp in enumerate(_HR1_ROWS):
     SPECS[HR1_FIRST + _i] = _hr1_new(HR1_FIRST + _i, _sp)
-HR1_TABS = [(n, f'hr1-{n}', f'hr{n}') for n, sp in SPECS.items() if sp.portfolio == 'hr1']
 
 
 # ── Simple Trader: the eight ticked rows (2026-12-31) ────────────────────────────────────────────────────────────────
@@ -686,11 +657,32 @@ for _sp in (
 ):
     SPECS[_sp.n] = _sp
 SIMPLE_TABS = [(n, f'simple-{n}', f'sim{n}') for n, sp in SPECS.items() if sp.portfolio == 'simple']
+
+# ── The same eight on 🏆 / ⭐ / 📈 (2027-01-01) ────────────────────────────────────────────────────────────────────────
+# The user: these three tabs still held the old Simple Trader rows (2 3 5 7; 📈 had three rows of its own). Each now opens with
+# copies of the eight (`source`), with own threads and books, and holds a limited number of trades at once (MAX_OPEN): the swap
+# raises the net, the limit is what cuts the capital. 1 lot, 2020-26, after brokerage and ₹300 slippage, before → after:
+# 🏆 ₹33.2 L on ₹3.32 L → ₹35.7 L on ₹2.04 L; ⭐ ₹28.1 L on ₹2.67 L → ₹32.8 L on ₹1.90 L; 📈 ₹17.3 L on ₹1.39 L → ₹24.4 L on
+# ₹1.52 L. In-sample: in 2025-26 alone 🏆 returns no more per rupee than its old rows under the same limit.
+_PF_SIMPLE_FIRST = {'ar1': 176, 'bs1': 184, 'hr1': 192}          # next free number: 200
+for _pf, _first in _PF_SIMPLE_FIRST.items():
+    for _i, (_src, _k, _p) in enumerate(SIMPLE_TABS):
+        _sp = SPECS[_first + _i] = _pf_copy(_first + _i, SPECS[_src], _pf, _src)
+        _sp.tab = f'{_sp.symbol} - {_sp.tab}'
+
+
+def _tabs(pf: str, prefix: str):
+    """A tab's sub-tabs, Simple Trader first: (spec number, page key, DOM prefix)."""
+    ns = sorted((n for n, sp in SPECS.items() if sp.portfolio == pf), key=lambda n: SPECS[n].group != 'stf')
+    return [(n, f'{pf}-{n}', f'{prefix}{n}') for n in ns]
+
+
+AR1_TABS, BS1_TABS, HR1_TABS = _tabs('ar1', 'ar'), _tabs('bs1', 'bs'), _tabs('hr1', 'hr')
 # Every portfolio tab's sub-tabs, by id.
 PF_TABS = {'simple': SIMPLE_TABS, 'ar1': AR1_TABS, 'bs1': BS1_TABS, 'hr1': HR1_TABS}
 OWN_PF = ('simple', 'hr1')   # tabs whose rows are numbers of their own: /backtest builds its group from the specs
 # tab → the most trades its strategies may hold open together (the rest are followed on paper, see simple_trader_algo)
-MAX_OPEN = {'simple': SIMPLE_MAX_OPEN}
+MAX_OPEN = {'simple': SIMPLE_MAX_OPEN, 'ar1': 6, 'bs1': 6, 'hr1': 4}     # ALGO_<KEY>_MAX_OPEN overrides; 0 = no limit
 
 # ── Retired from /algo (2026-12-08) ──────────────────────────────────────────────────────────────────────────────────
 # The user: "remove the Hull Suite, 3 SuperTrend, All Indicator and its all data … only in the Algo route not in the
@@ -730,7 +722,7 @@ def pf_serial(n: int) -> int:
 
 
 def ar1_serial(n: int) -> int:
-    """The number the 🏆 All-round #1 tab and the alerts show for spec `n` (1-37)."""
+    """The number the 🏆 All-round #1 tab and the alerts show for spec `n`."""
     return [m for m, _k, _p in AR1_TABS].index(n) + 1
 
 
@@ -820,6 +812,26 @@ class _Read:
         return out
 
 
+_reads: Dict[Any, _Read] = {}
+_reads_lock = threading.Lock()
+
+
+def _read(spec: Spec, bars: pd.DataFrame, s: Dict[str, Any]) -> _Read:
+    """Simple Trader's eight sit on four tabs (2027-01-01) and a reading is ~40 ms: the copies that see the very same
+    candles under the same numbers take one reading. Keyed on the candles themselves, so it can never answer for others."""
+    if spec.group != 'stf':
+        return _Read(spec, bars, s)
+    key = (spec.cls, repr(sorted(engine_kwargs(spec, s).items())), bars.index.values.tobytes(), tuple(bars.columns),
+           hashlib.blake2b(bars.to_numpy(dtype=float).tobytes()).digest())
+    with _reads_lock:                                    # a second thread waits for the first one's reading
+        rd = _reads.get(key)
+        if rd is None:
+            while len(_reads) >= 32:
+                _reads.pop(next(iter(_reads)))
+            rd = _reads[key] = _Read(spec, bars, s)
+        return rd
+
+
 def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Read the LAST candle of `bars` (every candle in it is closed). `s['spec']` is the
     strategy number. Returns events: {'event': 'entry'|'exit', 'trade': t, ...}. Mutates `day`."""
@@ -832,7 +844,7 @@ def on_bar(day: Dict[str, Any], bars: pd.DataFrame, s: Dict[str, Any]) -> List[D
         return hsl.on_bar(day, bars, dict(spec.fixed, **s), spec.bar)
     if spec.kind == 'tst':
         return tsl.on_bar(day, bars, dict(spec.fixed, **s), spec.bar)
-    rd = _Read(spec, bars, s)
+    rd = _read(spec, bars, s)
     if rd.ts[:10] != day['date'] or rd.ts == day.get('last_bar'):
         return []
     day['last_bar'] = rd.ts

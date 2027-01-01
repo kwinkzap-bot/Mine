@@ -63,14 +63,14 @@ def test_one_zerodha_or_fyers_broker_is_live_for_the_whole_tab(env):
     _, write = env
     write('BROKER_2_SIMPLE_ACTIVE=true\nBROKER_2_SIMPLE_LOTS=2\n')
     assert all(_mode(n) == 'live' for n in SIMPLE)
-    assert _mode(74) == 'paper' and _mode(111) == 'paper'            # other tabs are other sets
+    assert _mode(78) == 'paper' and _mode(115) == 'paper'            # other tabs are other sets
     assert [(a['instance'], a['lots']) for a in sb.accounts(USER, sb.PROFILES[170])] == [(2, 2)]
 
 
 def test_the_old_per_strategy_flag_is_not_read(env):
     _, write = env
     write('BROKER_1_ST168_ACTIVE=true\nBROKER_1_ST168_LOTS=1\nBROKER_1_ST74_ACTIVE=true\nBROKER_1_ST74_LOTS=1\n')
-    assert _mode(168) == 'paper' and _mode(74) == 'paper'
+    assert _mode(168) == 'paper' and _mode(78) == 'paper'
 
 
 def test_an_unsupported_or_switched_off_broker_does_not_make_it_live(env):
@@ -82,7 +82,7 @@ def test_an_unsupported_or_switched_off_broker_does_not_make_it_live(env):
 def test_the_dispatcher_reads_the_tabs_flag():
     from trading_app.app.routes import api
     assert api._STBB_FLAGS['st168'] == api._STBB_FLAGS['st175'] == 'SIMPLE'
-    assert api._STBB_FLAGS['st74'] == 'AR1' and api._STBB_FLAGS['st139'] == 'BS1'
+    assert api._STBB_FLAGS['st78'] == 'AR1' and api._STBB_FLAGS['st139'] == 'BS1'
 
 
 # ── assign / remove ─────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ def test_assign_writes_one_pair_of_flags_for_the_tab(env):
     assert r['assigned'] == SIMPLE and r['sets'] == ['SIMPLE'] and r['lots'] == 3
     text = path.read_text()
     assert 'BROKER_1_SIMPLE_ACTIVE=true' in text and 'BROKER_1_SIMPLE_LOTS=3' in text and '_ST169_' not in text
-    assert all(_mode(n) == 'live' for n in SIMPLE) and _mode(74) == 'paper'
+    assert all(_mode(n) == 'live' for n in SIMPLE) and _mode(78) == 'paper'
     a = sbk.assignments(USER)
     assert all([(x['instance'], x['lots']) for x in a[n]] == [(1, 3)] for n in SIMPLE)
 
@@ -117,10 +117,10 @@ def test_removing_the_last_broker_is_paper_and_keeps_the_lots(env):
 
 
 def test_a_set_on_two_tabs_writes_both(env):
-    r = sbk.assign(USER, [168, 74], 2, 1)
-    assert r['sets'] == ['SIMPLE', 'AR1'] and len(r['assigned']) == 8 + 37
-    assert _mode(111) == 'paper'
-    assert sbk.unassign(USER, [74], 2)['sets'] == ['AR1'] and _mode(168) == 'live' and _mode(74) == 'paper'
+    r = sbk.assign(USER, [168, 78], 2, 1)
+    assert r['sets'] == ['SIMPLE', 'AR1'] and len(r['assigned']) == 8 + 41
+    assert _mode(115) == 'paper'
+    assert sbk.unassign(USER, [78], 2)['sets'] == ['AR1'] and _mode(168) == 'live' and _mode(78) == 'paper'
 
 
 @pytest.mark.parametrize('args, msg', [
@@ -142,9 +142,9 @@ def test_overview_lists_each_tab_as_one_set(env):
     sbk.assign(USER, [168], 2, 1)
     d = sbk.overview(USER)
     by = {s['n']: s for s in d['strategies']}
-    assert by[168]['mode'] == by[175]['mode'] == 'live' and by[74]['mode'] == 'paper'
+    assert by[168]['mode'] == by[175]['mode'] == 'live' and by[78]['mode'] == 'paper'
     assert [b['instance'] for b in d['brokers'] if b['eligible']] == [1, 2, 7]
-    assert (by[168]['set'], by[168]['set_title'], by[74]['set'], by[111]['set']) == ('simple', 'Simple Trader', 'ar1', 'bs1')
+    assert (by[168]['set'], by[168]['set_title'], by[78]['set'], by[115]['set']) == ('simple', 'Simple Trader', 'ar1', 'bs1')
     assert by[168]['group'] == 'Simple Trader' and 8 not in by and 16 not in by   # the other own tabs left /algo 2026-12-08
 
 
@@ -232,19 +232,19 @@ def test_the_toggle_is_per_tab(env):
     _, write = env
     write('BROKER_1_SIMPLE_ACTIVE=true\nBROKER_1_SIMPLE_LOTS=1\nBROKER_1_AR1_ACTIVE=true\nBROKER_1_AR1_LOTS=1\n'
           'ALGO_AR1_SWITCH=paper\n')
-    assert _mode(168) == 'live' and _mode(74) == 'paper' and _mode(110) == 'paper'
+    assert _mode(168) == 'live' and _mode(78) == 'paper' and _mode(110) == 'paper'
 
 
 def test_set_switch_writes_one_flag_and_the_overview_shows_it(env):
     path, _ = env
     path.write_text(BASE + 'BROKER_1_BS1_ACTIVE=true\nBROKER_1_BS1_LOTS=1\n'); UserEnvManager.clear_cache()
-    out = sbk.set_switch(USER, [111], 'paper')
+    out = sbk.set_switch(USER, [115], 'paper')
     assert out['sets'] == ['BS1'] and out['switch'] == 'paper'
     assert 'ALGO_BS1_SWITCH=paper' in path.read_text()
     rows = {s['n']: s for s in sbk.overview(USER)['strategies']}
     assert rows[120]['switch'] == 'paper' and rows[120]['mode'] == 'paper' and rows[120]['brokers']
     with pytest.raises(ValueError):
-        sbk.set_switch(USER, [111], 'maybe')
+        sbk.set_switch(USER, [115], 'maybe')
 
 
 def test_route_mode_toggles_the_tab(client):
