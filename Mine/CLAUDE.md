@@ -1654,6 +1654,9 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
   confirmation) had its premium stop off the minute-before close, now off the fill as the backtest (`_intrabar`; spec 160: 348.80 → 382.40). The evening check skips market holidays. Stock Option Compare no longer explains a carried trade by today's CPR reading.
   30 Dec's two mismatches were the Mac asleep with its lid closed on battery: the app ran a few seconds every 15 minutes. Nothing in the app can prevent that.
 
+* **2027-01-01: all trades matched (paper).** One fault in the record only: a strategy without trades did not save `watch_from`, so after a mid-day restart a trade it had missed earlier would read "Not running" on ⚖ Compare
+  instead of a mismatch. Saved at the first tick now (`tick`; not over a state file that cannot be read). Broker 2 had no Zerodha login all day: its prices came from broker 1, but live orders there would have failed.
+
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
 

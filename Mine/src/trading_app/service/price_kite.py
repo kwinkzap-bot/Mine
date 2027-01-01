@@ -2,7 +2,9 @@
 
 The proxy exists for orders (they must leave from the registered address). Prices went through it too, with the 30 s wait
 an order needs: on 2026-12-17 one read held an entry for about 8 s and the proxy dropped nine others. A read here goes
-direct; if that fails or takes too long it is asked once more through the proxy, as before.
+direct; if that fails or takes too long it is asked once more through the proxy, as before. When the proxy fails too, direct
+is asked a last time, unless it was the slow one in this same read (1 Jan 2027, 11:21: one dropped connection sent
+every read to the proxy for 30 s, the proxy timed out, and open positions had no price).
 
 **No order can go out of this session**: every call that would change anything at the broker is refused here. Orders use
 the sessions `provider_logic.get_kite` hands out, which are untouched. `ALGO_PRICE_DIRECT=false` (restart) turns it off.
@@ -25,6 +27,7 @@ from trading_app.app.utils.logger import logger
 DIRECT_WAIT = (1.5, 2.5)      # seconds to connect, seconds to answer
 PROXY_WAIT = (3.0, 5.0)       # the second try
 SKIP_SECS = 30.0              # after a failed direct read the proxy is asked first for this long
+QUICK_SECS = 1.0              # a direct read that failed faster than this (a dropped connection) is worth one more try
 SLOW_SECS = 1.5               # a read slower than this is written to the log
 
 _READS = ('ltp', 'quote', 'ohlc', 'historical_data')
@@ -38,6 +41,7 @@ _can: Dict[str, Tuple[bool, float]] = {}      # access token -> (reads prices, u
 _served: Dict[str, Any] = {}                  # 'last' -> the pair that answered last
 _probe = threading.Lock()
 _NO = (kex.PermissionException, kex.TokenException)
+_NET = (requests.exceptions.RequestException, kex.DataException)      # the network, or an unreadable answer
 
 
 class _Pair:
@@ -57,6 +61,7 @@ class _Pair:
     def read(self, name: str, args, kw) -> Any:
         began = time.monotonic()
         way = 'direct'
+        again = True                                             # may direct be asked after the proxy fails too?
         try:
             if began >= self.skip_until:
                 try:
@@ -64,12 +69,24 @@ class _Pair:
                     self._answered()
                     return got
                 # the network, an unreadable answer, or Kite not serving this address: not Kite's answer to the question
-                except (requests.exceptions.RequestException, kex.DataException, kex.PermissionException) as e:
+                except (*_NET, kex.PermissionException) as e:
                     self.skip_until = time.monotonic() + SKIP_SECS
+                    again = isinstance(e, _NET) and time.monotonic() - began < QUICK_SECS
                     logger.warning(f'[PriceKite] direct {name} failed after {time.monotonic() - began:.1f} s '
                                    f'({type(e).__name__}): asking through the proxy')
             way = 'proxy'
-            got = getattr(self.proxied, name)(*args, **kw)
+            try:
+                got = getattr(self.proxied, name)(*args, **kw)
+            except _NET as e:
+                self.skip_until = 0.0                            # the proxy is no better: the next read goes direct first
+                if not again:
+                    raise
+                logger.warning(f'[PriceKite] the proxy failed {name} too ({type(e).__name__}): asking direct once more')
+                way = 'direct again'
+                try:
+                    got = getattr(self.direct, name)(*args, **kw)
+                except (*_NET, kex.PermissionException):
+                    raise e
             self._answered()
             return got
         except _NO as e:

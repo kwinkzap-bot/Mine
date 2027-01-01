@@ -257,14 +257,20 @@ class StBbRsiAlgo:
 
     # ── state ───────────────────────────────────────────────────────────
 
+    _unread = False                    # today's state file is there but could not be read
+
     def _load_state(self, today: str) -> Dict[str, Any]:
+        self._unread = False
         try:
             with open(self.p.state_file()) as f:
                 st = json.load(f)
             if st.get('day', {}).get('date') == today:
                 return st
-        except Exception:
+        except FileNotFoundError:
             pass
+        except Exception as e:
+            self._unread = True
+            logger.error(f'[{self.p.tag}] state file could not be read: {e}')
         return {'day': eng.new_day(today), 'log': []}
 
     def _save_state(self) -> None:
@@ -462,9 +468,12 @@ class StBbRsiAlgo:
         if not self.state or self.state['day']['date'] != today.isoformat():
             self.state = self._load_state(today.isoformat())
         day = self.state['day']
-        if day.get('last_bar') is None:
-            # When this algo began watching today: ⚖ Compare does not call a trade from before it a mismatch.
-            day.setdefault('watch_from', _hhmm(now))
+        if day.get('last_bar') is None and not day.get('watch_from'):
+            # When this algo began watching today: ⚖ Compare does not call a trade from before it a mismatch. Saved at
+            # once: a day without trades is not saved otherwise, and a restart then hid the morning as "Not running".
+            day['watch_from'] = _hhmm(now)
+            if not self._unread:                       # it may hold an open trade: never written over for this
+                self._save_state()
         s = self._settings()
         events: List[Dict[str, Any]] = []
 

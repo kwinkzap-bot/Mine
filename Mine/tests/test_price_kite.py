@@ -86,6 +86,38 @@ def test_both_ways_down_raises_as_before(net):
         pk.PriceKite.of(_login()).ltp(['NSE:A'])
 
 
+def test_when_the_proxy_fails_too_direct_is_asked_once_more(net, monkeypatch):
+    """1 Jan 2027, 11:21: a dropped connection sent the reads to the proxy, which timed out, while Kite itself answered."""
+    clock = {'t': 100.0}
+    monkeypatch.setattr(pk.time, 'monotonic', lambda: clock['t'])
+    p = pk.PriceKite.of(_login())
+    net.fail['direct'] = requests.exceptions.ConnectionError()
+    p.ltp(['NSE:A'])                                                 # the blip: direct fails, the proxy is asked first now
+    net.seen.clear(); net.fail.clear()
+    net.fail['proxy'] = requests.exceptions.ReadTimeout()
+    assert p.ltp(['NSE:A'])['NSE:A']['last_price'] == 5.0
+    assert [s[2] for s in net.seen] == ['proxy', 'direct']
+    net.seen.clear()
+    p.ltp(['NSE:A'])
+    assert [s[2] for s in net.seen] == ['direct']                    # and the next read does not wait on the proxy
+
+
+@pytest.mark.parametrize('took, ways', [(0.0, ['direct', 'proxy', 'direct']), (2.5, ['direct', 'proxy'])])
+def test_a_direct_read_that_was_slow_is_not_waited_for_twice(net, monkeypatch, took, ways):
+    clock = {'t': 100.0}
+    monkeypatch.setattr(pk.time, 'monotonic', lambda: clock['t'])
+    net.fail.update(direct=requests.exceptions.ConnectionError(), proxy=requests.exceptions.ProxyError())
+    inner = KiteConnect._request
+
+    def request(self, *a, **k):
+        clock['t'] += took
+        return inner(self, *a, **k)
+    monkeypatch.setattr(KiteConnect, '_request', request)
+    with pytest.raises(requests.exceptions.ProxyError):
+        pk.PriceKite.of(_login()).ltp(['NSE:A'])
+    assert [s[2] for s in net.seen] == ways
+
+
 def test_kite_service_does_not_put_the_proxy_back(net, monkeypatch):
     for k in ('STATIC_IP_KEY', 'STATIC_IP_SECRET', 'STATIC_IP_HOST'):
         monkeypatch.setenv(k, 'x')

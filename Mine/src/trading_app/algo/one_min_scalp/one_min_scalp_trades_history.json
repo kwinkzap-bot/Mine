@@ -262,5 +262,71 @@
   "pnl": -3.25,
   "charges": 103.0,
   "net": -106.25
+ },
+ {
+  "id": "SENSEX-CE-20270101143401",
+  "sid": "SENSEX",
+  "set": "1",
+  "set_name": "\u26a1 1-Min Scalping",
+  "n": 2,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "SENSEX",
+  "timeframe": "minute",
+  "label": "SENSEX",
+  "side": "SELL",
+  "option_type": "CE",
+  "strike": 81900,
+  "expiry": "2027-01-07",
+  "tsym": "SENSEX2710781900CE",
+  "contracts": [
+   "SENSEX2710781900CE"
+  ],
+  "rolls": 0,
+  "lot_size": 25,
+  "signal_candle": "2027-01-01 14:33",
+  "entry_time": "2027-01-01 14:34:01",
+  "exit_time": "2027-01-01 15:24:00",
+  "result": "Square-off",
+  "index_entry": 82163.34,
+  "index_exit": 82229.15,
+  "sl": 826.2,
+  "target": 275.4,
+  "entry_premium": 688.5,
+  "exit_premium": 702.55,
+  "gap_pct": 0.33,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 25,
+    "entry": 688.5,
+    "exit": 702.55,
+    "entry_time": "2027-01-01 14:34:01",
+    "exit_time": "2027-01-01 15:24:00",
+    "pnl": -351.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 14:34:01",
+      "tsym": "SENSEX2710781900CE",
+      "action": "SELL",
+      "qty": 25,
+      "price": 688.5
+     },
+     {
+      "t": "2027-01-01 15:24:00",
+      "tsym": "SENSEX2710781900CE",
+      "action": "BUY",
+      "qty": 25,
+      "price": 702.55
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -351.25,
+  "charges": 103.0,
+  "net": -454.25
  }
 ]

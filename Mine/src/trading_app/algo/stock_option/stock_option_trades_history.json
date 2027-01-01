@@ -5014,5 +5014,71 @@
   "pnl": 4281.25,
   "charges": 103.0,
   "net": 4178.25
+ },
+ {
+  "id": "2-eef53a9d7f-20270101130008",
+  "sid": "2-eef53a9d7f",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 183,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "INFY",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.5 \u00b7 both \u00b7 ST side \u00b7 ST 10/2 \u00b7 2 R \u00b7 1/day",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 1080.0,
+  "expiry": "2027-01-25",
+  "tsym": "INFY27JAN1080PE",
+  "contracts": [
+   "INFY27JAN1080PE"
+  ],
+  "rolls": 0,
+  "lot_size": 500,
+  "signal_candle": "2027-01-01 12:55",
+  "entry_time": "2027-01-01 13:00:08",
+  "exit_time": "2027-01-01 15:15:00",
+  "result": "Square-off 15:15",
+  "index_entry": 1079.1,
+  "index_exit": 1076.2,
+  "sl": 1082.47,
+  "target": 1072.35,
+  "entry_premium": 33.8,
+  "exit_premium": 35.1,
+  "gap_pct": 0.15,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 500,
+    "entry": 33.8,
+    "exit": 35.1,
+    "entry_time": "2027-01-01 13:00:08",
+    "exit_time": "2027-01-01 15:15:01",
+    "pnl": 650.0,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 13:00:08",
+      "tsym": "INFY27JAN1080PE",
+      "action": "BUY",
+      "qty": 500,
+      "price": 33.8
+     },
+     {
+      "t": "2027-01-01 15:15:01",
+      "tsym": "INFY27JAN1080PE",
+      "action": "SELL",
+      "qty": 500,
+      "price": 35.1
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 650.0,
+  "charges": 103.0,
+  "net": 547.0
  }
 ]

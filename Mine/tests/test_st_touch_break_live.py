@@ -891,3 +891,23 @@ def test_the_order_decided_at_a_close_goes_out_before_the_next_broker_read(paper
         a.spot = float(df['close'].iloc[k])
         a.tick((df.index[k] + pd.Timedelta(minutes=3, seconds=10)).to_pydatetime().replace(tzinfo=IST))
     assert len(seen) >= 3 and all(seen)             # every read found the trade already bought
+
+
+def test_a_restart_on_a_day_without_trades_keeps_when_the_algo_began_watching(paper8):
+    """1 Jan 2027: restarted at 13:43, every strategy without a trade read 'watching since 13:43', so a trade it had
+    missed in the morning would have shown as 'Not running' on ⚖ Compare."""
+    flat = _bars([(22000.0, 22000.0, 22000.0, 22000.0)] * 60)
+    _FakeAlgo('u', _prof(8), flat).tick(_at(9, 18))
+    again = _FakeAlgo('u', _prof(8), flat)
+    again.tick(_at(11, 30))
+    assert again.state['day']['trades'] == []
+    assert again.state['day']['watch_from'] == '09:18'
+
+
+def test_a_state_file_that_cannot_be_read_is_not_written_over_for_it(paper8):
+    prof = _prof(8)
+    with open(prof.state_file(), 'w') as f:
+        f.write('{"day": half a file')
+    _FakeAlgo('u', prof, _bars([(22000.0, 22000.0, 22000.0, 22000.0)] * 60)).tick(_at(9, 18))
+    with open(prof.state_file()) as f:
+        assert f.read() == '{"day": half a file'
