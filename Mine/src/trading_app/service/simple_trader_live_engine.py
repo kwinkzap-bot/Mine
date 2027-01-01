@@ -682,7 +682,8 @@ AR1_TABS, BS1_TABS, HR1_TABS = _tabs('ar1', 'ar'), _tabs('bs1', 'bs'), _tabs('hr
 PF_TABS = {'simple': SIMPLE_TABS, 'ar1': AR1_TABS, 'bs1': BS1_TABS, 'hr1': HR1_TABS}
 OWN_PF = ('simple', 'hr1')   # tabs whose rows are numbers of their own: /backtest builds its group from the specs
 # tab → the most trades its strategies may hold open together (the rest are followed on paper, see simple_trader_algo)
-MAX_OPEN = {'simple': SIMPLE_MAX_OPEN, 'ar1': 6, 'bs1': 6, 'hr1': 4}     # ALGO_<KEY>_MAX_OPEN overrides; 0 = no limit
+MAX_OPEN = {'simple': SIMPLE_MAX_OPEN, 'ar1': 5, 'bs1': 6, 'hr1': 4}     # ALGO_<KEY>_MAX_OPEN overrides; 0 = no limit
+# (🏆 was 6 for some hours: 5 makes room for 🌙 Overnight Momentum at the same account, Broker 1)
 
 # ── Retired from /algo (2026-12-08) ──────────────────────────────────────────────────────────────────────────────────
 # The user: "remove the Hull Suite, 3 SuperTrend, All Indicator and its all data … only in the Algo route not in the

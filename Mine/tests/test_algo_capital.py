@@ -84,12 +84,12 @@ window.gather().then(d => console.log(JSON.stringify(d)));
 def test_the_drawdown_counts_slippage_as_the_profit_does():
     """Until 2027-01-01 the Slippage box came off the profit but not off ②, so the capital read too low."""
     combined = (JS / 'backtest_combined.js').read_text(encoding='utf-8')
-    needer = re.search(r'window\.BtCapitalNeeder = function.*?\n};\n', combined, re.S).group(0)
+    needer = ''.join(re.search(rf'window\.{f} = function.*?\n}};\n', combined, re.S).group(0) for f in ('BtCapitalNeeder', 'BtYearReturn', 'BtLast3Years'))
     src = (JS / 'algo_capital.js').read_text(encoding='utf-8')
     code = """
 const document = { querySelectorAll: () => [], querySelector: () => null, getElementById: () => null };
 let slip = 0, cfg = null;
-const window = { BtSlip: () => slip, BtBrokerage: (l) => 100 * l, BtYearReturn: () => null, algoBacktestDef: (r) => r, BtGroupCombined: (c) => { cfg = c; return {}; } };
+const window = { BtSlip: () => slip, BtBrokerage: (l) => 100 * l, algoBacktestDef: (r) => r, BtGroupCombined: (c) => { cfg = c; return {}; } };
 """ + needer + src.replace('    window.algoCapitalOpen = async', '    window.make = make;\n    window.algoCapitalOpen = async') + """
 const day = (d, gross) => ({ entry: `2026-01-0${d} 10:00`, exit: `2026-01-0${d} 11:00`, prem: 100, lots: 1, lotSize: 10, gross });
 const rows = [day(1, 1100), day(2, -400), day(3, -400)];
@@ -106,4 +106,29 @@ console.log(JSON.stringify(out));
     out = json.loads(subprocess.run(['node', '-e', code], capture_output=True, text=True, check=True).stdout)
     # 2 lots: premium 100 × 10 × 2; two losers of 800 + 200 brokerage each, and 300 more each with slippage
     assert out['0'] == ['₹4,000', '₹2,000', '₹2,000']
-    assert out['300'] == ['₹4,600', '₹2,000', '₹2,600']
+    assert out['300'][:3] == ['₹4,600', '₹2,000', '₹2,600']
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='node is not installed')
+def test_the_last_3_years_return_is_beside_the_return_a_year():
+    combined = (JS / 'backtest_combined.js').read_text(encoding='utf-8')
+    fns = ''.join(re.search(rf'window\.{f} = function.*?\n}};\n', combined, re.S).group(0) for f in ('BtCapitalNeeder', 'BtYearReturn', 'BtLast3Years'))
+    src = (JS / 'algo_capital.js').read_text(encoding='utf-8')
+    code = """
+const document = { querySelectorAll: () => [], querySelector: () => null, getElementById: () => null };
+let cfg = null;
+const window = { BtSlip: () => 0, BtBrokerage: () => 0, algoBacktestDef: (r) => r, BtGroupCombined: (c) => { cfg = c; return {}; } };
+""" + fns + src.replace('    window.algoCapitalOpen = async', '    window.make = make;\n    window.algoCapitalOpen = async') + """
+const at = (yearsAgo, gross) => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - yearsAgo); const s = d.toISOString().slice(0, 10);
+    return { entry: s + ' 10:00', exit: s + ' 11:00', prem: 100, lots: 1, lotSize: 10, gross }; };
+const rows = [at(5, 6000), at(2, 3000)], day = (y) => at(y, 0).entry.slice(0, 10);
+window.make({ missing: [], tabs: [{ key: 'x', title: 'X', maxOpen: 0, list: [{ r: { id: 'a', n: 1, name: 'A', about: '' }, accounts: [{ i: 1, name: 'Acc', lots: 1 }], live: true }] }] });
+const ctx = { rows: () => rows, on: () => true, status: () => 'done', unpriced: () => false, since: () => day(6), msg: () => '', from: day(6), to: day(0) };
+const el = { dataset: { wired: '1' }, querySelector: () => null, querySelectorAll: () => [] };
+cfg.top(el, ctx);
+console.log(JSON.stringify({ html: el.innerHTML, cells: [...el.innerHTML.matchAll(/<td class="r bc-pos"[^>]*>([^<]*)/g)].map(m => m[1]) }));
+"""
+    out = json.loads(subprocess.run(['node', '-e', code], capture_output=True, text=True, check=True).stdout)
+    # capital 1,000: 9,000 over 6 years = 1,500 a year; 3,000 of it in the last 3 = 1,000 a year. The tab's row, then the strategy's.
+    assert out['cells'] == ['₹1,500', '150 %', '100 %'] * 2
+    assert 'Last 3 years, a year' in out['html'] and out['html'].count('Return a year · last 3 yrs</') >= 1

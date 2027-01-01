@@ -531,7 +531,7 @@ The user, shown the options, chose "the 8 new strategies, and a limit": the old 
 disk, on no page) and copies of 168-175 head each: **176-183 🏆, 184-191 ⭐, 192-199 📈** (`_PF_SIMPLE_FIRST`; `_tabs` puts them first). Now 41 / 33 / 23 strategies; every other spec kept its number, not its serial.
 Older sections below still say 37 / 29 / 18. Routes +65 (api 746, inventory 836).
 
-* **At most 6 / 6 / 4 trades open** on 🏆 / ⭐ / 📈 (`sim.MAX_OPEN`, `ALGO_<AR1|BS1|HR1>_MAX_OPEN`, 0 = none), every family, by the Simple Trader tab's rules above. 🧪, 💰 and /backtest's 🧩 use the same.
+* **At most 5 / 6 / 4 trades open** (🏆 was 6 until that afternoon) on 🏆 / ⭐ / 📈 (`sim.MAX_OPEN`, `ALGO_<AR1|BS1|HR1>_MAX_OPEN`, 0 = none), every family, by the Simple Trader tab's rules above. 🧪, 💰 and /backtest's 🧩 use the same.
 * 1 lot, 2020-26, after brokerage and ₹300 slippage, net on capital: 🏆 ₹33.2 L on ₹3.32 L → ₹35.7 L on ₹2.04 L; ⭐ ₹28.1 L on ₹2.67 L → ₹32.8 L on ₹1.90 L; 📈 ₹17.3 L on ₹1.39 L → ₹24.4 L on ₹1.52 L. The limit cuts the
   capital, the swap adds the net. In-sample. The new rows earn less a trade (₹617 against ₹725) and trade more.
 * **The same trade is now on up to four tabs**: an account on two of them buys it twice (Broker 1 was on 🏆 and Simple Trader until 2027-01-01), and the limits are per tab.
@@ -541,7 +541,7 @@ Older sections below still say 37 / 29 / 18. Routes +65 (api 746, inventory 836)
   **88 % of the Simple Trader tab's trades are also bought by 🏆 at the same account (Broker 1)**: without that tab the account needs ₹2.05 L, not ₹2.94 L, and earns ₹5.10 L a year, not ₹6.74 L.
 * **Second look (same day): 20 entry filters on the older strategies, none kept** (after a wide day, 5 / 20-day side, distance from EMA 20, VIX up / level, the day's range, side of the open / previous close / previous high-low, stop after a win or 1-2 losses): each lowered net, or helped in some years only.
   What did hold in nearly every period is Overnight Momentum SHARING an account with one of these tabs (it trades at other times): 🏆 max 6 ₹5.10 L a year on ₹2.05 L (249 %) → max 5 + Overnight ₹5.58 L on ₹2.07 L (269 %); max 4 + Overnight ₹5.00 L on ₹1.84 L (272 %).
-  Not applied. Overnight is Zerodha only, so not at Saranya (Fyers), and its own rows were chosen on these years.
+  **Applied that afternoon (the user)**: 🏆 max 5, and `BROKER_1_OVN_ACTIVE` / `LOTS=1` beside Broker 2 (Overnight stays on paper). Overnight is Zerodha only, so not at Saranya (Fyers), and its own rows were chosen on these years.
 * The copies share their work: `_SharedRunIn` (45 days read once per index, not per thread) and `sim._read` (one reading for the very same candles and numbers). All 32 decide in ~0.3 s, alone ~2.0 s. Not seen in market hours.
 
 ## 📈 Highest return #1 tab (2026-12-10)
@@ -1459,6 +1459,7 @@ everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` 
 * **Capital = ① most premium open at once + ② max drawdown** (after brokerage and the Slippage box since 2027-01-01, as 🧪; before that the box came off the profit only: 🏆 read ₹1.50 L, now ≈ ₹2.05 L), **per broker account at its
   own lots, then added up**: money at one account cannot cover another. Strategies with no account are one separate book at 1 lot. A row runs at 1 lot
   and is booked at each account's lots (`def.sizes`), brokerage re-read from `BtBrokerage` (a test holds it to `brokerage_for`).
+* **Return a year · last 3 yrs** (2027-01-01, the user) beside Return a year in all three tables and on the top card: `BtLast3Years` / `BtYearReturn` on the same capital, as 🧪's card.
 * Tabs do not add: By tab / Every strategy rows are each one's capital **if it ran alone**; only the headline is for the ticked set together.
 * A failed or unpriced strategy is named above the tables and is NOT in the figure, so the need reads low until it runs (Simple Trader 4 / 5 need
   the NIFTY future, so ICICI logged in). Not counted at all: 30-Min Fakeout, ATM Straddle, EMA Confluence, Swing Momentum (share value or margin).

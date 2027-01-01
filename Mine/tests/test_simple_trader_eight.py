@@ -171,12 +171,12 @@ def test_the_limit_is_a_setting_and_is_this_tabs_alone(tab):
     assert not algo.take_slot('u', sim.SPECS[169], _t(), DAY)
     env['ALGO_SIMPLE_MAX_OPEN'] = '0'
     assert algo.take_slot('u', sim.SPECS[169], _t(), DAY)
-    assert algo.max_open('u', sim.SPECS[78]) == 6 and algo.take_slot('u', sim.SPECS[78], _t(), DAY)
+    assert algo.max_open('u', sim.SPECS[78]) == 5 and algo.take_slot('u', sim.SPECS[78], _t(), DAY)
 
 
 # ── the eight on 🏆 / ⭐ / 📈, and those tabs' limits (2027-01-01) ─────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('pf,limit,size', (('ar1', 6, 41), ('bs1', 6, 33), ('hr1', 4, 23)))
+@pytest.mark.parametrize('pf,limit,size', (('ar1', 5, 41), ('bs1', 6, 33), ('hr1', 4, 23)))
 def test_the_other_tabs_open_with_the_eight_and_hold_their_own_limit_whatever_the_family(tab, pf, limit, size):
     _env, insts = tab
     ns = [n for n, _k, _p in sim.PF_TABS[pf]]

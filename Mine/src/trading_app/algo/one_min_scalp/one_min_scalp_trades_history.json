@@ -130,5 +130,137 @@
   "pnl": 2718.75,
   "charges": 103.0,
   "net": 2615.75
+ },
+ {
+  "id": "SENSEX-PE-20270101093301",
+  "sid": "SENSEX",
+  "set": "1",
+  "set_name": "\u26a1 1-Min Scalping",
+  "n": 2,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "SENSEX",
+  "timeframe": "minute",
+  "label": "SENSEX",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 82200,
+  "expiry": "2027-01-07",
+  "tsym": "SENSEX2710782200PE",
+  "contracts": [
+   "SENSEX2710782200PE"
+  ],
+  "rolls": 0,
+  "lot_size": 25,
+  "signal_candle": "2027-01-01 09:32",
+  "entry_time": "2027-01-01 09:33:01",
+  "exit_time": "2027-01-01 13:47:31",
+  "result": "Trailing stop",
+  "index_entry": 81912.67,
+  "index_exit": 82100.19,
+  "sl": 518.67,
+  "target": 257.34,
+  "entry_premium": 643.35,
+  "exit_premium": 520.2,
+  "gap_pct": 0.32,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 25,
+    "entry": 643.35,
+    "exit": 520.2,
+    "entry_time": "2027-01-01 09:33:02",
+    "exit_time": "2027-01-01 13:47:42",
+    "pnl": 3078.75,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 09:33:02",
+      "tsym": "SENSEX2710782200PE",
+      "action": "SELL",
+      "qty": 25,
+      "price": 643.35
+     },
+     {
+      "t": "2027-01-01 13:47:42",
+      "tsym": "SENSEX2710782200PE",
+      "action": "BUY",
+      "qty": 25,
+      "price": 520.2
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 3078.75,
+  "charges": 103.0,
+  "net": 2975.75
+ },
+ {
+  "id": "NIFTY-PE-20270101105601",
+  "sid": "NIFTY",
+  "set": "1",
+  "set_name": "\u26a1 1-Min Scalping",
+  "n": 1,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "NIFTY",
+  "timeframe": "minute",
+  "label": "NIFTY",
+  "side": "SELL",
+  "option_type": "PE",
+  "strike": 25350,
+  "expiry": "2027-01-12",
+  "tsym": "NIFTY2711225350PE",
+  "contracts": [
+   "NIFTY2711225350PE"
+  ],
+  "rolls": 0,
+  "lot_size": 65,
+  "signal_candle": "2027-01-01 10:55",
+  "entry_time": "2027-01-01 10:56:01",
+  "exit_time": "2027-01-01 13:48:57",
+  "result": "Trailing stop",
+  "index_entry": 25258.2,
+  "index_exit": 25245.15,
+  "sl": 227.13,
+  "target": null,
+  "entry_premium": 227.65,
+  "exit_premium": 227.7,
+  "gap_pct": 0.33,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 65,
+    "entry": 227.65,
+    "exit": 227.7,
+    "entry_time": "2027-01-01 10:56:02",
+    "exit_time": "2027-01-01 13:48:57",
+    "pnl": -3.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 10:56:02",
+      "tsym": "NIFTY2711225350PE",
+      "action": "SELL",
+      "qty": 65,
+      "price": 227.65
+     },
+     {
+      "t": "2027-01-01 13:48:57",
+      "tsym": "NIFTY2711225350PE",
+      "action": "BUY",
+      "qty": 65,
+      "price": 227.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": -3.25,
+  "charges": 103.0,
+  "net": -106.25
  }
 ]

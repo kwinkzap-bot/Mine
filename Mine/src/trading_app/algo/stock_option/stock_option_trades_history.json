@@ -4882,5 +4882,137 @@
   "pnl": 910.0,
   "charges": 103.0,
   "net": 807.0
+ },
+ {
+  "id": "1-4be2a61bca-20270101100506",
+  "sid": "1-4be2a61bca",
+  "set": "1",
+  "set_name": "CPR Stack \u00b7 HR #1",
+  "n": 10,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "AXISBANK",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.1 \u00b7 buy \u00b7 ST 10/3 \u00b7 2/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1400.0,
+  "expiry": "2027-01-25",
+  "tsym": "AXISBANK27JAN1400CE",
+  "contracts": [
+   "AXISBANK27JAN1400CE"
+  ],
+  "rolls": 0,
+  "lot_size": 625,
+  "signal_candle": "2027-01-01 10:00",
+  "entry_time": "2027-01-01 10:05:06",
+  "exit_time": "2027-01-01 13:50:02",
+  "result": "ST stop",
+  "index_entry": 1402.5,
+  "index_exit": 1413.9,
+  "sl": 1391.99,
+  "target": null,
+  "entry_premium": 40.85,
+  "exit_premium": 47.7,
+  "gap_pct": 0.86,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 625,
+    "entry": 40.85,
+    "exit": 47.7,
+    "entry_time": "2027-01-01 10:05:06",
+    "exit_time": "2027-01-01 13:50:04",
+    "pnl": 4281.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 10:05:06",
+      "tsym": "AXISBANK27JAN1400CE",
+      "action": "BUY",
+      "qty": 625,
+      "price": 40.85
+     },
+     {
+      "t": "2027-01-01 13:50:04",
+      "tsym": "AXISBANK27JAN1400CE",
+      "action": "SELL",
+      "qty": 625,
+      "price": 47.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 4281.25,
+  "charges": 103.0,
+  "net": 4178.25
+ },
+ {
+  "id": "2-4be2a61bca-20270101100506",
+  "sid": "2-4be2a61bca",
+  "set": "2",
+  "set_name": "CPR Stack \u00b7 HN #1",
+  "n": 37,
+  "date": "2027-01-01",
+  "mode": "paper",
+  "symbol": "AXISBANK",
+  "timeframe": "5minute",
+  "label": "near 0.5 \u00b7 narrow <0.1 \u00b7 buy \u00b7 ST 10/3 \u00b7 2/day",
+  "side": "BUY",
+  "option_type": "CE",
+  "strike": 1400.0,
+  "expiry": "2027-01-25",
+  "tsym": "AXISBANK27JAN1400CE",
+  "contracts": [
+   "AXISBANK27JAN1400CE"
+  ],
+  "rolls": 0,
+  "lot_size": 625,
+  "signal_candle": "2027-01-01 10:00",
+  "entry_time": "2027-01-01 10:05:06",
+  "exit_time": "2027-01-01 13:50:02",
+  "result": "ST stop",
+  "index_entry": 1402.5,
+  "index_exit": 1413.9,
+  "sl": 1391.99,
+  "target": null,
+  "entry_premium": 40.85,
+  "exit_premium": 47.7,
+  "gap_pct": 0.86,
+  "legs": {
+   "paper": {
+    "name": "Paper",
+    "lots": 1,
+    "qty": 625,
+    "entry": 40.85,
+    "exit": 47.7,
+    "entry_time": "2027-01-01 10:05:06",
+    "exit_time": "2027-01-01 13:50:04",
+    "pnl": 4281.25,
+    "charges": 103.0,
+    "fills": [
+     {
+      "t": "2027-01-01 10:05:06",
+      "tsym": "AXISBANK27JAN1400CE",
+      "action": "BUY",
+      "qty": 625,
+      "price": 40.85
+     },
+     {
+      "t": "2027-01-01 13:50:04",
+      "tsym": "AXISBANK27JAN1400CE",
+      "action": "SELL",
+      "qty": 625,
+      "price": 47.7
+     }
+    ],
+    "unconfirmed": null
+   }
+  },
+  "pnl": 4281.25,
+  "charges": 103.0,
+  "net": 4178.25
  }
 ]
