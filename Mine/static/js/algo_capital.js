@@ -3,7 +3,7 @@
  *
  * algoCapitalOpen() opens the Combined popup (backtest_combined.js, BtGroupCombined) over every option-buying tab of the page
  * with the strategies that are LIVE now ticked, BACKTESTs them on their live settings and shows the money they need:
- *     ① the most option premium open at one moment + ② the worst fall of the book = capital needed
+ *     ① the most option premium open at one moment + ② the worst fall of the book, after brokerage and slippage = capital needed
  * — the 💰 panel's reading (BtCapitalNeeder), worked out PER BROKER ACCOUNT at that account's lots, because each account
  * must hold its own money. A tab with no account is counted on its own at 1 lot. Tick a tab or a strategy to add or drop it.
  *
@@ -64,12 +64,13 @@
         const same = (a, b) => a.length === b.length && a.every(id => b.includes(id));
 
         // ── The figures ────────────────────────────────────────────────────────────────────────────
-        const scaled = new WeakMap();       // a strategy's trades → lots → the same trades at those lots
-        function atLots(rows, lots) {
+        const scaled = new WeakMap();       // a strategy's trades → lots + slippage → the same trades booked at those
+        function atLots(rows, lots, slip) {
             let m = scaled.get(rows); if (!m) scaled.set(rows, m = new Map());
-            if (!m.has(lots)) m.set(lots, rows.map(r => ({ entry: r.entry, exit: r.exit, prem: r.prem, lots, lotSize: r.lotSize,
-                nb: r.gross / r.lots * lots - window.BtBrokerage(lots) })));
-            return m.get(lots);
+            const key = lots + '|' + slip;
+            if (!m.has(key)) m.set(key, rows.map(r => ({ entry: r.entry, exit: r.exit, prem: r.prem, lots, lotSize: r.lotSize,
+                nb: r.gross / r.lots * lots - window.BtBrokerage(lots) - slip })));
+            return m.get(key);
         }
         /* A tab with a limit on open trades (Simple Trader: 3) skips the rest: the trades it takes of `ids`, as the report does it. */
         function limited(ids, ctx) {
@@ -95,13 +96,13 @@
             ids.forEach(id => {
                 const x = of.get(id), rows = few.get(id) || ctx.rows(id);
                 (x.accounts.length ? x.accounts : [{ i: 0, name: 'No account yet', lots: 1 }]).forEach(a => {
-                    const b = books.get(a.i) || { i: a.i, name: a.name, n: 0, trades: 0, lists: [] };
-                    b.n++; b.trades += rows.length; b.lists.push(atLots(rows, a.lots)); books.set(a.i, b);
+                    const b = books.get(a.i) || { i: a.i, name: a.name, n: 0, lists: [] };
+                    b.n++; b.lists.push(atLots(rows, a.lots, slip)); books.set(a.i, b);
                 });
             });
             const accounts = [...books.values()].sort((a, b) => !a.i - !b.i || a.i - b.i).map(b => {
                 const p = window.BtCapitalNeeder(b.lists).parts(b.lists.map((_, i) => i));
-                return { name: b.name, i: b.i, n: b.n, peak: p.peak, at: p.at, dd: p.dd, cap: p.peak + p.dd, net: p.net - slip * b.trades };
+                return { name: b.name, i: b.i, n: b.n, peak: p.peak, at: p.at, dd: p.dd, cap: p.peak + p.dd, net: p.net };
             });
             const sum = (k) => accounts.reduce((a, x) => a + x[k], 0);
             const out = { accounts, peak: sum('peak'), dd: sum('dd'), cap: sum('cap'), net: sum('net'), n: ids.length };
@@ -214,7 +215,7 @@
 
         const why = () => `<details class="acap-how"${how ? ' open' : ''}><summary>How this is worked out</summary><ul>
             <li><b>① Premium open at once:</b> a bought option is paid in full. The backtest replays every trade of the ticked strategies at your lots, and ① is the most money tied up in open options at any one moment.</li>
-            <li><b>② Drawdown buffer:</b> the worst fall of that account's result from its best point, after brokerage. After a losing run like that, the account must still be able to pay for ①.</li>
+            <li><b>② Drawdown buffer:</b> the worst fall of that account's result from its best point, after brokerage and the slippage in the box above (as in 🧪 Backtest). After a losing run like that, the account must still be able to pay for ①.</li>
             <li><b>Tabs do not simply add up:</b> strategies at the same account share money when their trades do not overlap, so the total is usually less than the sum of the rows.</li>
             <li><b>It is the past, not a promise:</b> a future losing run can be deeper than ②, so keep some money above this figure.</li></ul></details>`;
 

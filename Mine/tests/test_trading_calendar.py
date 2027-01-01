@@ -61,6 +61,13 @@ def test_trading_days_before_skips_a_holiday_not_just_weekends():
     assert tc.trading_days_before(date(2026, 4, 6), 3) == date(2026, 3, 30)
 
 
+def test_2027_is_listed_and_every_entry_is_a_weekday():
+    days = sorted(date.fromisoformat(d) for d in tc.NSE_HOLIDAYS if d.startswith('2027'))
+    assert len(days) == 10 and all(d.weekday() < 5 for d in days)
+    # Republic Day is a Tuesday: that week's NIFTY expiry day is shut, so the session before it is Mon the 25th.
+    assert tc.previous_trading_day(date(2027, 1, 27)) == date(2027, 1, 25)
+
+
 def test_unknown_year_fails_open_and_warns_once(caplog):
     tc._warned_years.discard(2030)
     with caplog.at_level('WARNING'):

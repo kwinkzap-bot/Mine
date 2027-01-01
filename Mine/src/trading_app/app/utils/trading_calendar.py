@@ -29,6 +29,17 @@ logger = logging.getLogger(__name__)
 # so entries that fall on a Saturday/Sunday are harmless duplicates of the
 # weekday rule. Mirror of NSE_HOLIDAYS in static/js/common.js.
 NSE_HOLIDAYS: FrozenSet[str] = frozenset({
+    # 2027 — NSE/CMTR/78111 (22 Dec 2026); dates read from Zerodha's calendar. Its other nine fall on a weekend.
+    '2027-01-26',  # Republic Day
+    '2027-03-10',  # Id-Ul-Fitr (Ramzan Id)
+    '2027-03-22',  # Holi
+    '2027-03-26',  # Good Friday
+    '2027-04-14',  # Dr. Baba Saheb Ambedkar Jayanti
+    '2027-04-15',  # Shri Ram Navami
+    '2027-04-19',  # Shri Mahavir Jayanti
+    '2027-05-17',  # Bakri Id
+    '2027-06-16',  # Muharram
+    '2027-10-29',  # Diwali Laxmi Pujan (Muhurat session only)
     # 2026 — NSE/CMTR/71775 (12 Dec 2025) + addendum NSE/CMTR/72260 (12 Jan 2026)
     '2026-01-15',  # Municipal Corporation Election — Maharashtra
     '2026-01-26',  # Republic Day

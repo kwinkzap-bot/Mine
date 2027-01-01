@@ -78,3 +78,32 @@ window.gather().then(d => console.log(JSON.stringify(d)));
     # its number is 1 as well, but it is not Simple Trader 1: paper, at its own account
     assert not ovn['live'] and ovn['accounts'] == [{'i': 2, 'name': 'B', 'lots': 3}]
     assert [m['name'] for m in out['missing']] == ['Brand new'] and out['missing'][0]['why'] == 'unknown tab'
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='node is not installed')
+def test_the_drawdown_counts_slippage_as_the_profit_does():
+    """Until 2027-01-01 the Slippage box came off the profit but not off ②, so the capital read too low."""
+    combined = (JS / 'backtest_combined.js').read_text(encoding='utf-8')
+    needer = re.search(r'window\.BtCapitalNeeder = function.*?\n};\n', combined, re.S).group(0)
+    src = (JS / 'algo_capital.js').read_text(encoding='utf-8')
+    code = """
+const document = { querySelectorAll: () => [], querySelector: () => null, getElementById: () => null };
+let slip = 0, cfg = null;
+const window = { BtSlip: () => slip, BtBrokerage: (l) => 100 * l, BtYearReturn: () => null, algoBacktestDef: (r) => r, BtGroupCombined: (c) => { cfg = c; return {}; } };
+""" + needer + src.replace('    window.algoCapitalOpen = async', '    window.make = make;\n    window.algoCapitalOpen = async') + """
+const day = (d, gross) => ({ entry: `2026-01-0${d} 10:00`, exit: `2026-01-0${d} 11:00`, prem: 100, lots: 1, lotSize: 10, gross });
+const rows = [day(1, 1100), day(2, -400), day(3, -400)];
+window.make({ missing: [], tabs: [{ key: 'x', title: 'X', maxOpen: 0, list: [{ r: { id: 'a', n: 1, name: 'A', about: '' }, accounts: [{ i: 1, name: 'Acc', lots: 2 }], live: true }] }] });
+const ctx = { rows: () => rows, on: () => true, status: () => 'done', unpriced: () => false, since: () => '2026-01-01', msg: () => '', from: '2026-01-01', to: '2026-01-31' };
+const out = {};
+for (slip of [0, 300]) {
+    const el = { dataset: { wired: '1' }, querySelector: () => null, querySelectorAll: () => [] };
+    cfg.top(el, ctx);
+    out[slip] = [...el.innerHTML.split('By tab')[0].matchAll(/acap-t?v ?">([^<]*)/g)].map(m => m[1]);
+}
+console.log(JSON.stringify(out));
+"""
+    out = json.loads(subprocess.run(['node', '-e', code], capture_output=True, text=True, check=True).stdout)
+    # 2 lots: premium 100 × 10 × 2; two losers of 800 + 200 brokerage each, and 300 more each with slippage
+    assert out['0'] == ['₹4,000', '₹2,000', '₹2,000']
+    assert out['300'] == ['₹4,600', '₹2,000', '₹2,600']

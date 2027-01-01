@@ -512,7 +512,7 @@ unchanged) and their books `simple_trader_{1..7}_*.json`, real trades included, 
 
 * **Rows**: 168 BANKNIFTY 3m #7 · 169 BANKNIFTY 5m #7 (touch stop) · 170 BANKNIFTY 5m #9 · 171-174 NIFTY 3m #1 #11 #5 #7 · 175 SENSEX 3m #5 (signals to 14:30, out 15:00). Each buys CE and PE, with the popup's own rules (PE only under the
   5-day average, no trade after a wide day, distance from EMA 20, stop after a win). The specs are the only record. `/backtest`'s group is built from them (`OWN_PF`, `pages._pf_own_rows`).
-* **Same account settings as before** (`BROKER_<i>_SIMPLE_*`, `ALGO_SIMPLE_SWITCH`): it was on Paper at the change and stays there; Broker 1 is assigned at 1 lot, so **Live sends real orders there at once**.
+* **Same account settings as before** (`BROKER_<i>_SIMPLE_*`, `ALGO_SIMPLE_SWITCH`): it was on Paper at the change and stays there; Broker 1 was taken off it on 2027-01-01 (its trades are mostly 🏆's too): no account, so paper whatever the switch says.
 * **At most 3 trades open across the tab** (`sim.MAX_OPEN`, `ALGO_SIMPLE_MAX_OPEN`, 0 = none; read at each entry). `take_slot` holds a place until every leg is sold and buys nothing if a book cannot be read. A trade over the limit is
   `t['skipped']`: followed on paper only so its strategy goes on as in the backtest, no order, alert, history or ₹, shown as missed; ⚖ Compare leaves it out and counts it (`lvb.over_limit`). Live is first come, first served; the backtest
   settles trades of the same minute by row. Limits are for one tab only.
@@ -534,8 +534,14 @@ Older sections below still say 37 / 29 / 18. Routes +65 (api 746, inventory 836)
 * **At most 6 / 6 / 4 trades open** on 🏆 / ⭐ / 📈 (`sim.MAX_OPEN`, `ALGO_<AR1|BS1|HR1>_MAX_OPEN`, 0 = none), every family, by the Simple Trader tab's rules above. 🧪, 💰 and /backtest's 🧩 use the same.
 * 1 lot, 2020-26, after brokerage and ₹300 slippage, net on capital: 🏆 ₹33.2 L on ₹3.32 L → ₹35.7 L on ₹2.04 L; ⭐ ₹28.1 L on ₹2.67 L → ₹32.8 L on ₹1.90 L; 📈 ₹17.3 L on ₹1.39 L → ₹24.4 L on ₹1.52 L. The limit cuts the
   capital, the swap adds the net. In-sample. The new rows earn less a trade (₹617 against ₹725) and trade more.
-* **The same trade is now on up to four tabs**: an account on two of them buys it twice (Broker 1 is on 🏆 and Simple Trader), and the limits are per tab.
+* **The same trade is now on up to four tabs**: an account on two of them buys it twice (Broker 1 was on 🏆 and Simple Trader until 2027-01-01), and the limits are per tab.
 * /backtest: `_pf_own_rows` sends these rows and the limit for 🏆 / ⭐ too, so backtest.js's hand-kept lists no longer hold Simple Trader.
+* **Looked for more the same day, nothing kept** (chosen on earlier years, read on later): dropping the weakest 15-60 % of strategies (by net, net a trade or net on capital) mostly earned less per rupee on unseen years; one trade an index and side,
+  one an option, a daily loss stop, no entries after 13:00 / 14:00, no CE beside a PE: worse, or good in some years only. A lower limit does trade profit for capital in nearly every period: 🏆 max 4 ₹4.10 L a year on ₹1.52 L against ₹5.10 L on ₹2.05 L; ⭐ ₹3.79 L / ₹1.46 L against ₹4.69 L / ₹1.90 L.
+  **88 % of the Simple Trader tab's trades are also bought by 🏆 at the same account (Broker 1)**: without that tab the account needs ₹2.05 L, not ₹2.94 L, and earns ₹5.10 L a year, not ₹6.74 L.
+* **Second look (same day): 20 entry filters on the older strategies, none kept** (after a wide day, 5 / 20-day side, distance from EMA 20, VIX up / level, the day's range, side of the open / previous close / previous high-low, stop after a win or 1-2 losses): each lowered net, or helped in some years only.
+  What did hold in nearly every period is Overnight Momentum SHARING an account with one of these tabs (it trades at other times): 🏆 max 6 ₹5.10 L a year on ₹2.05 L (249 %) → max 5 + Overnight ₹5.58 L on ₹2.07 L (269 %); max 4 + Overnight ₹5.00 L on ₹1.84 L (272 %).
+  Not applied. Overnight is Zerodha only, so not at Saranya (Fyers), and its own rows were chosen on these years.
 * The copies share their work: `_SharedRunIn` (45 days read once per index, not per thread) and `sim._read` (one reading for the very same candles and numbers). All 32 decide in ~0.3 s, alone ~2.0 s. Not seen in market hours.
 
 ## 📈 Highest return #1 tab (2026-12-10)
@@ -1450,7 +1456,7 @@ everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` 
 (`BtGroupCombined`) over every chassis tab's live settings (`/api/algo/backtest-defs/<set>`), 2020-01-01 → today. No new route. Opens on what is
 **live now** and runs it; "Every tab · 91" or a tab's Calculate adds the rest. Runs are cached per row (`cfg.cache`; 🔄 Recalculate re-runs).
 
-* **Capital = ① most premium open at once + ② max drawdown** (net of brokerage, before slippage), the 💰 panel's reading, **per broker account at its
+* **Capital = ① most premium open at once + ② max drawdown** (after brokerage and the Slippage box since 2027-01-01, as 🧪; before that the box came off the profit only: 🏆 read ₹1.50 L, now ≈ ₹2.05 L), **per broker account at its
   own lots, then added up**: money at one account cannot cover another. Strategies with no account are one separate book at 1 lot. A row runs at 1 lot
   and is booked at each account's lots (`def.sizes`), brokerage re-read from `BtBrokerage` (a test holds it to `brokerage_for`).
 * Tabs do not add: By tab / Every strategy rows are each one's capital **if it ran alone**; only the headline is for the ticked set together.
