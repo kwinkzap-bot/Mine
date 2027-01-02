@@ -610,6 +610,8 @@ def get_available_brokers() -> EndpointResponse:
                 config['access_token'] = session.get(f'fyers_{instance_num}_access_token') or user_vars.get(f'{broker_prefix}ACCESS_TOKEN')
                 config['app_id'] = user_vars.get(f'{broker_prefix}APP_ID')
                 config['secret'] = user_vars.get(f'{broker_prefix}SECRET_KEY')
+                config['order_app_id'] = user_vars.get(f'{broker_prefix}ORDER_APP_ID')
+                config['order_token'] = user_vars.get(f'{broker_prefix}ORDER_ACCESS_TOKEN')
             elif broker_type == 'icici':
                 # The Breeze session token lives only in the env file — the
                 # callback that writes it arrives cross-site, with no session
@@ -726,6 +728,11 @@ def get_available_brokers() -> EndpointResponse:
                         else:
                             s_pops.append(f'fyers_{instance_num}_access_token')
                             msg_status = 'Token expired'
+                        if is_logged_in and b_conf.get('order_app_id'):
+                            # Orders go through an app of their own; without its login the account cannot trade.
+                            token = b_conf.get('order_token')
+                            if not token or not FyersOrderService(app_id=b_conf['order_app_id'], access_token=token).verify_token():
+                                is_logged_in, msg_status = False, 'Order login needed'
 
                 elif broker_type == 'icici':
                     # Without this branch the page reported a perfectly live
@@ -13502,7 +13509,8 @@ def debug_token_status() -> EndpointResponse:
 def split_quantity_by_freeze_limit(symbol: str, total_qty: int, provider) -> list:
     """Splits the quantity (in units/shares) into chunks of at most 27 lots."""
     import re
-    tsym_upper = symbol.upper()
+    # Fyers writes NSE:NIFTY…: read with its prefix, the lot came out as 1 and a 65 sale as 27 + 27 + 11.
+    tsym_upper = symbol.upper().split(':', 1)[-1]
     underlying = 'NIFTY'
     if tsym_upper.startswith('BANKNIFTY'):
         underlying = 'BANKNIFTY'
@@ -13689,13 +13697,10 @@ def dispatch_stop_to_brokers(symbol, strike, option_type, trigger_price, action,
         elif b_type == 'fyers':
             try:
                 from trading_app.service.fyers_order_services import FyersOrderService
-                fyers_at = session_data.get(f'fyers_{i}_access_token') or \
-                           UserEnvManager.get_user_var(username, f'BROKER_{i}_ACCESS_TOKEN')
-                fyers_id = UserEnvManager.get_user_var(username, f'BROKER_{i}_APP_ID')
-                if not fyers_at:
+                fyers_svc = FyersOrderService.for_broker(username, i, session_data)
+                if not fyers_svc:
                     results.append({'broker': 'fyers', 'instance': i, 'success': False, 'error': 'No access token'})
                     continue
-                fyers_svc = FyersOrderService(app_id=fyers_id, access_token=fyers_at)
                 lot_qty = lots_for(i) * standard_lot
                 fyers_sym = _fyers_option_symbol(fyers_svc, symbol, strike, option_type)
                 if not fyers_sym:
@@ -13704,7 +13709,7 @@ def dispatch_stop_to_brokers(symbol, strike, option_type, trigger_price, action,
                 if limit_price:
                     side = fyers_svc.SIDE_BUY if str(action).upper() == 'BUY' else fyers_svc.SIDE_SELL
                     r = fyers_svc.place_order(symbol=fyers_sym, side=side, quantity=lot_qty,
-                                              order_type=3, limit_price=float(limit_price),
+                                              order_type=4, limit_price=float(limit_price),
                                               stop_price=float(trigger_price),
                                               product_type='INTRADAY')
                 else:
@@ -14121,14 +14126,15 @@ def cancel_broker_order() -> EndpointResponse:
                     cancelled.append(order_id)
 
                 elif broker_type == 'fyers':
-                    fyers_at = session.get(f'fyers_{instance}_access_token') or UserEnvManager.get_user_var(_username, f'BROKER_{instance}_ACCESS_TOKEN')
-                    fyers_id = UserEnvManager.get_user_var(_username, f'BROKER_{instance}_APP_ID')
-                    if not fyers_at:
+                    from trading_app.service.fyers_order_services import FyersOrderService
+                    fyers_service = FyersOrderService.for_broker(_username, instance, dict(session))
+                    if not fyers_service:
                         failed.append({'order_id': order_id, 'error': 'Fyers not authenticated'})
                         continue
-                    from trading_app.service.fyers_order_services import FyersOrderService
-                    fyers_service = FyersOrderService(app_id=fyers_id, access_token=fyers_at)
-                    fyers_service.cancel_order(order_id=str(order_id))
+                    res = fyers_service.cancel_order(order_id=str(order_id))
+                    if not res.get('success'):
+                        failed.append({'order_id': order_id, 'error': res.get('error') or 'Cancel refused'})
+                        continue
                     cancelled.append(order_id)
 
                 elif broker_type == 'dhan':
@@ -14218,12 +14224,9 @@ def _broker_client(broker, instance, username, session_data) -> Tuple[Optional[s
         return 'kite', kite
 
     if broker == 'fyers':
-        token = session_data.get(f'fyers_{instance}_access_token') or UserEnvManager.get_user_var(username, f'BROKER_{instance}_ACCESS_TOKEN')
-        app_id = UserEnvManager.get_user_var(username, f'BROKER_{instance}_APP_ID')
-        if not token:
-            return None, 'Fyers not authenticated'
         from trading_app.service.fyers_order_services import FyersOrderService
-        return 'fyers', FyersOrderService(app_id=app_id, access_token=token)
+        svc = FyersOrderService.for_broker(username, instance, session_data)
+        return ('fyers', svc) if svc else (None, 'Fyers not authenticated')
 
     if broker == 'dhan':
         token = session_data.get(f'dhan_{instance}_access_token') or UserEnvManager.get_user_var(username, f'BROKER_{instance}_ACCESS_TOKEN')
@@ -14304,15 +14307,10 @@ def _modify_order_at_brokers(broker_legs, username, session_data, price=None, qu
 
             elif kind == 'fyers':
                 if trigger_price is not None:
-                    # type 4 = SL-M. limitPrice is sent alongside stopPrice
-                    # because Fyers requires a non-zero limit price even on a
-                    # stop-market — placement does the same (see
-                    # FyersOrderService.place_stoploss_order).
-                    res = client.modify_order(
+                    res = client.modify_stoploss_order(
                         order_id=order_id,
-                        order_type=3 if price is not None else 4,   # 3 = SL, 4 = SL-M
-                        stop_price=float(trigger_price),
-                        limit_price=float(price if price is not None else trigger_price),
+                        new_trigger_price=float(trigger_price),
+                        limit_price=float(price) if price is not None else None,
                         quantity=int(quantity) if quantity else None,
                     )
                 else:
@@ -14775,7 +14773,19 @@ def _place_exit_leg(kind, client, pos, side, qty):
                 side=(client.SIDE_SELL if side == 'SELL' else client.SIDE_BUY),
                 quantity=chunk, order_type=2,
                 product_type=raw.get('productType') or 'INTRADAY')
-            ids.append((res or {}).get('order_id'))
+            # A refused sale raises: until 2027-01-01 it came back as an exit without an id, and the position
+            # was taken for sold. Fyers may also accept an order and reject it a moment later.
+            if not (res or {}).get('success'):
+                raise RuntimeError((res or {}).get('error') or 'Fyers refused the order')
+            status, _avg, filled = client.settle(res['order_id'])
+            if status == 'PENDING':                    # still resting: taken back, so that it is not sold twice
+                client.cancel_order(order_id=res['order_id'])
+                status, _avg, filled = client.settle(res['order_id'])
+                if status == 'PENDING':
+                    raise RuntimeError(f"Fyers has not filled order {res['order_id']} and it could not be cancelled")
+            if status in ('REJECTED', 'CANCELLED') and filled < chunk:
+                raise RuntimeError(f"Fyers {status.lower()} the order: {client.last_error or 'no reason given'}")
+            ids.append(res['order_id'])
         elif kind == 'dhan':
             res = client.place_order(
                 security_id=raw.get('securityId'),
@@ -15486,12 +15496,9 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
             return result, (200 if result['success'] else 400)
 
         elif broker == 'fyers':
-            fyers_at = session_data.get(f'fyers_{_active_instance}_access_token') or UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_ACCESS_TOKEN')
-            fyers_id = UserEnvManager.get_user_var(username, f'BROKER_{_active_instance}_APP_ID')
-            if not fyers_at: return {'success': False, 'error': 'Fyers not authenticated'}, 401
-
             from trading_app.service.fyers_order_services import FyersOrderService
-            fyers_service = FyersOrderService(app_id=fyers_id, access_token=fyers_at)
+            fyers_service = FyersOrderService.for_broker(username, _active_instance, session_data)
+            if not fyers_service: return {'success': False, 'error': 'Fyers not authenticated'}, 401
             kite = get_kite()
             if not kite: return {'success': False, 'error': 'Kite required for Fyers'}, 401
             from trading_app.service.kite_order_services import KiteService
@@ -15506,13 +15513,29 @@ def _dispatch_order_to_brokers(symbol, strike, option_type, action, strategy, us
 
             result = fyers_service.place_order(symbol=f_symbol, side=fyers_side, quantity=main_qty, order_type=fyers_order_type, limit_price=limit_price if limit_price else 0.0, product_type='INTRADAY')
 
+            if result['success'] and strategy in _STBB_FLAGS:
+                # A strategy's leg is managed from here on, so it must be one: Fyers may accept an order and reject
+                # it a moment later, and a stop resting behind a rejected buy is a fresh short.
+                status, avg, filled = fyers_service.settle(result['order_id'])
+                if status == 'PENDING':
+                    fyers_service.cancel_order(order_id=result['order_id'])
+                    status, avg, filled = fyers_service.settle(result['order_id'])
+                if status in ('REJECTED', 'CANCELLED') and not filled:
+                    why = fyers_service.last_error or 'no reason given'
+                    logger.error(f'[Fyers] {action} {f_symbol} {status}: {why}')
+                    return {'success': False, 'error': f'Fyers {status.lower()} the order: {why}'}, 400
+                if filled and out_meta is not None:
+                    out_meta['quantity'] = filled
+                    out_meta['lots'] = filled // lot_size
+                result['price'] = avg or result.get('price') or 0
+
             if result['success']:
                 from trading_app.app.utils.order_tracker import BotOrderTracker
                 if kite_opt_sym:
                     BotOrderTracker.add_symbol(username, kite_opt_sym)
                     BotOrderTracker.add_symbol(username, f'NSE:{kite_opt_sym}')
 
-                if action == 'BUY':
+                if action == 'BUY' and (_auto_sl or strategy == 'intrinsic'):
                     try:
                         entry = result.get('price', 0)
                         if not entry or entry == 0:
@@ -20642,11 +20665,9 @@ def place_portfolio_cnc_order() -> EndpointResponse:
 
         elif broker_type == 'fyers':
             from trading_app.service.fyers_order_services import FyersOrderService
-            svc = FyersOrderService(
-                access_token=conf.get('access_token', ''),
-                app_id=conf.get('app_id', ''),
-                secret_key=conf.get('secret', ''),
-            )
+            svc = FyersOrderService.for_broker(username, conf['instance_num'], dict(session))
+            if not svc:
+                return jsonify({'success': False, 'error': 'Fyers not connected'}), 400
             exch_prefix = 'BSE' if exchange == 'BSE' else 'NSE'
             # Strip existing exchange prefix if symbol already has one
             bare_sym = symbol.split(':', 1)[-1].split('-')[0] if ':' in symbol or '-' in symbol else symbol
@@ -21777,10 +21798,7 @@ def _sm_build_order_service(username: str, instance_num: int, broker_type: str):
     try:
         if broker_type == 'fyers':
             from trading_app.service.fyers_order_services import FyersOrderService
-            at = session.get(f'fyers_{instance_num}_access_token') or env('ACCESS_TOKEN')
-            if not at:
-                return None
-            return FyersOrderService(app_id=env('APP_ID'), access_token=at)
+            return FyersOrderService.for_broker(username, instance_num, dict(session))
 
         if broker_type == 'dhan':
             from trading_app.service.dhan_order_services import DhanOrderService

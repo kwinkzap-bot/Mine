@@ -94,6 +94,7 @@ _PRIOR_DAYS = 14                      # calendar days of 1-minute history: indic
 _STOPPABLE = ('zerodha', 'kite', 'fyers')
 _SYNC_SECS = 15
 _BOOK_WAIT_SECS = 120
+_EXIT_TRIES = 40                      # a Fyers sale that was refused is sent again every _SYNC_SECS, this many times
 _STALE_SECS = 150                     # an entry candle older than this at the moment of reading is a LATE entry
 _ENTRY_TRIES = 6                      # a refused / unpriced entry is retried this many times (every _RETRY_SECS)
 _RETRY_SECS = 10
@@ -655,6 +656,8 @@ class StBbRsiAlgo:
             for key, leg in (t.get('legs') or {}).items():
                 if key == 'paper':
                     continue
+                if self._retry_exit(t, leg):
+                    changed = True
                 if leg.get('entry_record') and not leg.get('entry_confirmed'):
                     f = self._fills(leg['entry_record'])
                     if f and f[0] == 'EXECUTED' and f[1]:
@@ -683,6 +686,41 @@ class StBbRsiAlgo:
             if self._book_if_settled(t):
                 changed = True
         return changed
+
+    def _retry_exit(self, t, leg) -> bool:
+        """A Fyers leg whose trade is over but whose sale was refused, or whose stop was left resting after the
+        sale: tried again. The sale is capped at what Fyers says is held, so one that did go through, or a position
+        closed by hand, is found flat and never sold twice. Zerodha legs are as before: an alert, then by hand."""
+        if leg.get('broker') != 'fyers' or t.get('status') != 'closed':
+            return False
+        tries = int(leg.get('exit_tries') or 0)
+        if not (leg.get('open') and leg.get('exit_error') or leg.get('stop_left')) or tries >= _EXIT_TRIES:
+            return False
+        leg['exit_tries'] = tries + 1
+        if leg.get('stop_left'):
+            from trading_app.app.order_placement.op_signal_engine import _cancel_leg, _session
+            from trading_app.app.utils.mine_order_store import MineOrderStore
+            rec = MineOrderStore.get_order(leg.get('sl_record'))
+            if not rec or _cancel_leg(rec, self.username, _session(self.username)):
+                leg.pop('stop_left')
+                leg.pop('exit_error', None)
+                self._note(f"#{t['n']} {leg['name']}: the stop left resting is now cancelled")
+        else:
+            got = self._exit_live(t, leg, None, quiet=True)
+            if got.get('open') is False:
+                leg.pop('exit_error', None)
+                if got.get('exit') is None:
+                    got['exit'] = self._premium(t['option']['strike'], t['option']['type'])
+                leg.update(got, exit_time=_hhmmss(_now()))
+                t['flat_at'] = _time.time()
+                self._note(f"#{t['n']} {leg['name']}: sold on try {tries + 2}")
+                self._alert('stbb_exit', f"{self.p.label} — sold at {leg['name']} after a refusal", f'try {tries + 2}', t)
+            else:
+                leg.update(got)
+        if leg['exit_tries'] >= _EXIT_TRIES and (leg.get('open') or leg.get('stop_left')):
+            self._alert('stbb_order_failed', f"{self.p.label} — STILL NOT OUT at {leg['name']}",
+                        f"{leg.get('exit_error') or 'the stop could not be cancelled'} — square it off by hand", t)
+        return True
 
     def _book_if_settled(self, t) -> bool:
         """Write the trade's history row once: when it is over (or every leg is flat
@@ -886,7 +924,7 @@ class StBbRsiAlgo:
                 'executed_at': int(_time.time() * 1000) if qty else None,
                 'broker_order_ids': summary,
             })
-            leg = {'name': a['name'], 'instance': a['instance'], 'lots': qty // lot_size if lot_size else lots,
+            leg = {'name': a['name'], 'instance': a['instance'], 'broker': a.get('type'), 'lots': qty // lot_size if lot_size else lots,
                    'qty': qty, 'entry': entry, 'open': qty > 0, 'entry_record': rec['id'],
                    'entry_time': _hhmmss(_now())}          # this account's order, not the trade's minute
             if qty:
@@ -994,7 +1032,7 @@ class StBbRsiAlgo:
         from trading_app.app.routes.api import resolve_standard_lot
         return int(leg.get('lots') or 1) * int(resolve_standard_lot(self.p.symbol) or 65)
 
-    def _exit_live(self, t, leg, exit_px) -> Dict[str, Any]:
+    def _exit_live(self, t, leg, exit_px, quiet: bool = False) -> Dict[str, Any]:
         """Cancel the backstop (if any) and sell what this account still holds, scoped
         to this trade's records at this account. Never raises."""
         from trading_app.app.routes.api import exit_selected_records
@@ -1008,14 +1046,19 @@ class StBbRsiAlgo:
                 log_tag=f"STBB {self._signal_id(t)} {leg['name']}", max_qty=int(leg.get('qty') or 0))
         except Exception as e:
             logger.error(f"[{self.p.tag}] exit at {leg['name']} failed: {e}", exc_info=True)
-            self._alert('stbb_order_failed', f"{self.p.label} — EXIT FAILED at {leg['name']}",
-                        f'{e} — square it off by hand', t)
+            if not quiet:
+                self._alert('stbb_order_failed', f"{self.p.label} — EXIT FAILED at {leg['name']}",
+                            f'{e} — square it off by hand', t)
             return {'exit_error': str(e)}
         errs = res.get('errors') or []
-        if errs:
-            self._alert('stbb_order_failed', f"{self.p.label} — exit refused at {leg['name']}", str(errs[0]), t)
-            return {'exit_error': str(errs[0])}
         exits = [ex for ex in (res.get('exits') or []) if int(ex.get('instance') or 0) == int(leg['instance'])]
+        stop_left = bool(errs and exits and leg.get('broker') == 'fyers')      # sold, but a stop would not cancel
+        if errs:
+            if not quiet:
+                self._alert('stbb_order_failed', f"{self.p.label} — " + ('SOLD, BUT A STOP IS STILL RESTING'
+                            if stop_left else 'exit refused') + f" at {leg['name']}", str(errs[0]), t)
+            if not stop_left:
+                return {'exit_error': str(errs[0])}
         if not exits:
             f = self._fills(leg.get('sl_record'))
             if f and f[0] == 'EXECUTED' and f[2] > 0:
@@ -1035,7 +1078,8 @@ class StBbRsiAlgo:
                                   'success': True, 'quantity': int(e.get('quantity') or 0)}
                                  for e in exits for oid in (e.get('order_ids') or [])],
         })
-        return {'exit': exit_px, 'open': False, 'exit_record': rec['id']}
+        out = {'exit': exit_px, 'open': False, 'exit_record': rec['id']}
+        return dict(out, stop_left=True, exit_error=str(errs[0])) if stop_left else out
 
     def _signal_id(self, t) -> str:
         return f"{self.p.key}-{self.state['day']['date']}-{t['n']}"

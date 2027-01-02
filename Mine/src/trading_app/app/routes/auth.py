@@ -896,6 +896,9 @@ def _update_dhan_env_credentials(access_token: Optional[str] = None,
         return False
 
 
+_FYERS_ORDER_STATE = 'fyers_order_app'      # comes back from Fyers on the callback: which app was logged in to
+
+
 @auth_bp.route('/login/fyers')
 def fyers_login():
     """
@@ -928,9 +931,16 @@ def fyers_login():
             if val: return val
         return os.getenv(env_key, '')
     
-    # Get credentials - UserEnvManager auto-translates FYERS_APP_ID -> BROKER_{N}_APP_ID
-    app_id = get_var('FYERS_APP_ID')
-    secret_key = get_var('FYERS_SECRET_KEY')
+    # ?app=order logs in to the app that places orders (BROKER_{N}_ORDER_APP_ID); without it, the app that reads
+    # candles. Logging in to the second leads on to the first, so one click does both.
+    order_app = request.args.get('app') == 'order'
+    if order_app:
+        app_id = get_var(f'BROKER_{fyers_instance}_ORDER_APP_ID') if fyers_instance else ''
+        secret_key = get_var(f'BROKER_{fyers_instance}_ORDER_SECRET_KEY') if fyers_instance else ''
+    else:
+        # UserEnvManager auto-translates FYERS_APP_ID -> BROKER_{N}_APP_ID
+        app_id = get_var('FYERS_APP_ID')
+        secret_key = get_var('FYERS_SECRET_KEY')
     
     if not app_id or not secret_key:
         error_msg = "Fyers credentials not configured. "
@@ -954,7 +964,8 @@ def fyers_login():
         fyers_service = FyersOrderService(app_id=app_id)
         
         # Generate OAuth URL
-        auth_url = fyers_service.generate_auth_code_url()
+        auth_url = (fyers_service.generate_auth_code_url(state=_FYERS_ORDER_STATE) if order_app
+                    else fyers_service.generate_auth_code_url())
         
         if not auth_url:
             logger.error("[Fyers Login] Failed to generate OAuth URL")
@@ -1029,7 +1040,10 @@ def fyers_oauth_callback():
         
         # Import UserEnvManager
         from trading_app.app.utils.user_env import UserEnvManager
-        
+
+        if state == _FYERS_ORDER_STATE:
+            return _finish_fyers_order_login(auth_code, username, fyers_instance)
+
         # If no username in session, try to get credentials from os.environ directly
         if not username:
             logger.warning("[Fyers Callback] No username in session, trying os.environ")
@@ -1087,6 +1101,9 @@ def fyers_oauth_callback():
                 logger.info(f"[Fyers Callback] ✅ Authentication successful")
                 logger.info(f"[Fyers Callback] Access token: {access_token[:30]}...")
             
+            if username and fyers_instance and UserEnvManager.get_user_var(username, f'BROKER_{fyers_instance}_ORDER_APP_ID'):
+                return redirect(url_for('auth.fyers_login', app='order'))
+
             # Redirect to home page (like Kite callback)
             return redirect(url_for('pages.index'))
         else:
@@ -1109,6 +1126,24 @@ def fyers_oauth_callback():
             'traceback': traceback.format_exc(),
             'success': False
         }), 500
+
+
+def _finish_fyers_order_login(auth_code: str, username: Optional[str], instance: Optional[int]):
+    """Exchange the code of the order app and store its token as BROKER_{N}_ORDER_ACCESS_TOKEN. The data app's
+    token, in the session and in the environment, is left alone."""
+    from trading_app.app.utils.user_env import UserEnvManager
+    from trading_app.service.fyers_order_services import FyersOrderService
+    if not username or not instance:
+        return render_template('auth_error.html', error='Fyers order login: log in to this app first, then try again'), 400
+    pfx = f'BROKER_{instance}_ORDER_'
+    svc = FyersOrderService(app_id=UserEnvManager.get_user_var(username, pfx + 'APP_ID'),
+                            secret_key=UserEnvManager.get_user_var(username, pfx + 'SECRET_KEY'))
+    if not svc.generate_access_token(auth_code, save=False):
+        return render_template('auth_error.html', error='Fyers order login failed', error_description=svc.last_error), 401
+    if not UserEnvManager.save_user_vars(username, {pfx + 'ACCESS_TOKEN': svc.access_token}):
+        return render_template('auth_error.html', error='Fyers order login: the token could not be saved'), 500
+    logger.info(f'[Fyers Callback] order app of broker {instance} logged in')
+    return redirect(url_for('pages.index'))
 
 
 def _update_fyers_env_credentials(access_token: Optional[str] = None, username: Optional[str] = None, instance_num: Optional[int] = None) -> bool:

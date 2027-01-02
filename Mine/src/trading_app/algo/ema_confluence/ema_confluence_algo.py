@@ -756,12 +756,10 @@ class EmaConfluenceAlgo:
                 svc: Any = KiteService(kite_instance=kite)
             elif b_type == 'fyers':
                 from trading_app.service.fyers_order_services import FyersOrderService
-                access_token = self._uvar(f'BROKER_{i}_ACCESS_TOKEN')
-                if not access_token:
+                svc = FyersOrderService.for_broker(self.username, i)
+                if not svc:
                     self.log.warning(f"Broker {i} ({name}): Fyers not authenticated — no session")
                     return None
-                svc = FyersOrderService(app_id=self._uvar(f'BROKER_{i}_APP_ID'),
-                                        access_token=access_token)
             else:
                 return None
             return {'idx': i, 'kind': b_type, 'name': name, 'svc': svc,

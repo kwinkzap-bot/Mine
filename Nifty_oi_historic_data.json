@@ -20771,5 +20771,19 @@
     "idx_fut_oi": 13098995,
     "fii_fut_oi": -99489,
     "FII_Index_futures": -1470.15
+  },
+  {
+    "date": "2027-01-01",
+    "symbol": "NIFTY",
+    "ce_oi": 206932830,
+    "pe_oi": 164615815,
+    "open": 25206.3,
+    "high": 25339.95,
+    "low": 25138.8,
+    "close": 25275.5,
+    "vwap": 25278.25,
+    "idx_fut_oi": null,
+    "fii_fut_oi": null,
+    "FII_Index_futures": 0
   }
 ]

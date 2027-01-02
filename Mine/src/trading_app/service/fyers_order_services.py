@@ -1,12 +1,13 @@
 import logging
 import os
+import threading
+import time
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Set
 from datetime import datetime
 import requests
 import hashlib
 import urllib.parse
-from fyers_apiv3 import fyersModel
 
 load_dotenv()
 
@@ -18,7 +19,8 @@ class FyersOrderService:
     Official Docs: https://myapi.fyers.in/docsv3
     """
     
-    def __init__(self, app_id: Optional[str] = None, access_token: Optional[str] = None, secret_key: Optional[str] = None):
+    def __init__(self, app_id: Optional[str] = None, access_token: Optional[str] = None, secret_key: Optional[str] = None,
+                 proxies: Optional[Dict[str, str]] = None):
         """
         Initialize FyersOrderService with Fyers credentials.
         
@@ -59,39 +61,18 @@ class FyersOrderService:
         self.base_url = "https://api-t1.fyers.in/api/v3"
         self.last_error = None
         
-        # Initialize Fyers SDK client if we have access token
-        self.fyers_client = None
-        if self.access_token and self.app_id:
-            try:
-                # Validate token format before SDK init
-                if ':' not in str(self.access_token):
-                    logging.warning(f"[FyersOrderService] Access token missing app_id prefix. Expected format: 'appid:token'")
-                    # Don't fail - REST API will handle it
-                else:
-                    # Extract token part (SDK expects just the token, not app_id:token format)
-                    token_only = self.access_token.split(':')[-1] if ':' in self.access_token else self.access_token
-                    if not token_only or len(token_only.strip()) < 10:
-                        logging.warning(f"[FyersOrderService] Invalid token format extracted: {token_only[:20] if token_only else 'empty'}")
-                    else:
-                        self.fyers_client = fyersModel.FyersModel(
-                            token=token_only,
-                            is_async=False,
-                            client_id=self.app_id,
-                            log_path=""
-                        )
-                        logging.info("[FyersOrderService] ✓ Fyers SDK client initialized with token format: extracted")
-            except Exception as e:
-                logging.warning(f"[FyersOrderService] Failed to init SDK client: {e}")
-                self.fyers_client = None
-        
+        # Orders (place / modify / cancel) leave through these; reads and logins go direct. Fyers checks
+        # the static IP on order requests only.
+        self.order_proxies = proxies or None
+
         logging.info("[FyersOrderService] Initialized with Fyers credentials")
         logging.debug(f"[FyersOrderService] Redirect URI: {self.redirect_uri}")
         
         # Order type mappings for Fyers
         self.ORDER_TYPE_LIMIT = 1
         self.ORDER_TYPE_MARKET = 2
-        self.ORDER_TYPE_STOP_LOSS = 3
-        self.ORDER_TYPE_STOP_LOSS_MARKET = 4
+        self.ORDER_TYPE_STOP_LOSS_MARKET = 3      # SL-M: a trigger only
+        self.ORDER_TYPE_STOP_LOSS = 4             # SL-L: a trigger and a limit
         
         # Transaction type (side) mappings (Fyers API v3: 1 = Buy, -1 = Sell)
         self.SIDE_BUY = 1
@@ -108,6 +89,96 @@ class FyersOrderService:
         self.VALIDITY_DAY = 'DAY'
         self.VALIDITY_IOC = 'IOC'
     
+    # Ids Fyers has already given us: an order found in the book after a lost answer must not be one of these.
+    _known_ids: Set[str] = set()
+    _known_lock = threading.Lock()
+
+    @classmethod
+    def for_broker(cls, username: str, instance: int, session_data: Optional[Dict[str, Any]] = None) -> Optional['FyersOrderService']:
+        """The service that may place orders at one broker slot, or None when it has no login.
+
+        Since 1 April 2026 a Fyers app ending in -100 reads data only; orders need the "Algo Trading App" (-200).
+        With ``BROKER_<i>_ORDER_APP_ID`` set, orders use that app and its own daily token and the slot's ordinary
+        app goes on serving candles. It never falls back to the data app: Fyers would refuse the order.
+        Static IP: ``BROKER_<i>_STATIC_IP_KEY|SECRET|HOST`` when the slot has its own, else the shared one."""
+        from trading_app.app.utils.user_env import UserEnvManager
+
+        def var(name):
+            return (UserEnvManager.get_user_var(username, f'BROKER_{instance}_{name}') or '').strip()
+
+        if var('ORDER_APP_ID'):
+            app_id, token = var('ORDER_APP_ID'), var('ORDER_ACCESS_TOKEN')
+        else:
+            app_id = var('APP_ID')
+            token = (session_data or {}).get(f'fyers_{instance}_access_token') or var('ACCESS_TOKEN')
+        if not token or not app_id:
+            return None
+        own = bool(var('STATIC_IP_KEY'))
+
+        def ip(name):
+            return var(name) if own else os.getenv(name, '').strip()
+
+        key, secret, host = ip('STATIC_IP_KEY'), ip('STATIC_IP_SECRET'), ip('STATIC_IP_HOST')
+        if own and not host:
+            host = os.getenv('STATIC_IP_HOST', '').strip()
+        url = f'http://{key}:{secret}@{host}' if key and secret and host else ''
+        return cls(app_id=app_id, access_token=token, proxies={'http': url, 'https': url} if url else None)
+
+    def _send_order(self, method: str, payload: Dict[str, Any]) -> requests.Response:
+        """One order request. Fyers takes POST / PATCH / DELETE at /orders/sync; /orders is the order book (GET)."""
+        return requests.request(method, f"{self.base_url}/orders/sync",
+                                headers={"Authorization": self.access_token, "Content-Type": "application/json"},
+                                json=payload, proxies=self.order_proxies, timeout=30)
+
+    def _order_id(self, data: Dict[str, Any]) -> Optional[str]:
+        nested = data.get('data')
+        oid = data.get('id') or (nested.get('id') if isinstance(nested, dict) else None)
+        if not oid:
+            return None
+        with self._known_lock:
+            self._known_ids.add(str(oid))
+        return str(oid)
+
+    def _sent_anyway(self, payload: Dict[str, Any], sent: datetime) -> Optional[str]:
+        """The answer to a placement was lost: look for the order in the book, so it is neither sent twice nor forgotten."""
+        for attempt in range(3):
+            if attempt:
+                time.sleep(1)
+            for o in (self.get_orderbook().get('orders') or []):
+                oid = str(o.get('id') or '')
+                try:
+                    at = datetime.strptime(str(o.get('orderDateTime')), '%d-%b-%Y %H:%M:%S')
+                    same = (o.get('symbol') == payload['symbol'] and int(o.get('side') or 0) == payload['side']
+                            and int(o.get('qty') or 0) == int(payload['qty']) and (at - sent).total_seconds() >= -5)
+                except (TypeError, ValueError):
+                    continue
+                with self._known_lock:
+                    if oid and same and oid not in self._known_ids:
+                        self._known_ids.add(oid)
+                        return oid
+        return None
+
+    def settle(self, order_id: Any, secs: float = 4.0) -> tuple:
+        """(status, average price, filled quantity) once Fyers has finished with an order: FILLED, REJECTED or
+        CANCELLED; PENDING when it still rests after ``secs``; UNKNOWN when the book never showed it. Fyers
+        accepts an order first and may reject it a moment later (funds, for one)."""
+        end, last = time.time() + secs, ('UNKNOWN', None, 0)
+        while True:
+            for o in (self.get_orderbook().get('orders') or []):
+                if str(o.get('id')) == str(order_id):
+                    try:
+                        code, filled = int(o.get('status') or 0), int(o.get('filledQty') or 0)
+                    except (TypeError, ValueError):
+                        break
+                    last = ({1: 'CANCELLED', 2: 'FILLED', 5: 'REJECTED'}.get(code, 'PENDING'),
+                            float(o.get('tradedPrice') or 0) or None, filled)
+                    self.last_error = o.get('message') or None
+                    if last[0] != 'PENDING':
+                        return last
+            if time.time() >= end:
+                return last
+            time.sleep(0.4)
+
     def _parse_response(self, response: requests.Response, method_name: str = "API") -> Dict[str, Any]:
         """
         Safely parse JSON response from Fyers API.
@@ -159,41 +230,7 @@ class FyersOrderService:
                 'parse_error': True
             }
 
-    def _place_order_via_sdk(self, payload: Dict[str, Any], method_name: str = "place_order") -> Dict[str, Any]:
-        """Fallback path using FYERS SDK client when REST returns auth/404/parse errors."""
-        if not self.fyers_client:
-            return {'success': False, 'error': 'Fyers SDK client not initialized'}
-
-        try:
-            # Different SDK versions accept either positional payload or data=payload
-            try:
-                sdk_resp = self.fyers_client.place_order(payload)  # type: ignore[misc]
-            except TypeError:
-                sdk_resp = self.fyers_client.place_order(data=payload)  # type: ignore[misc]
-
-            logging.info(f"[{method_name}] SDK response: {sdk_resp}")
-            if isinstance(sdk_resp, dict):
-                ok = str(sdk_resp.get('s', '')).lower() == 'ok' or bool(sdk_resp.get('id'))
-                if ok:
-                    return {
-                        'success': True,
-                        'order_id': sdk_resp.get('id') or sdk_resp.get('data', {}).get('id'),
-                        'response': sdk_resp,
-                        'source': 'sdk'
-                    }
-                return {
-                    'success': False,
-                    'error': sdk_resp.get('message') or sdk_resp.get('error') or str(sdk_resp),
-                    'response': sdk_resp,
-                    'source': 'sdk'
-                }
-
-            return {'success': False, 'error': f'Unexpected SDK response type: {type(sdk_resp).__name__}', 'source': 'sdk'}
-        except Exception as e:
-            logging.error(f"[{method_name}] SDK fallback failed: {e}", exc_info=True)
-            return {'success': False, 'error': str(e), 'source': 'sdk'}
-    
-    def generate_auth_code_url(self) -> str:
+    def generate_auth_code_url(self, state: str = "security_state_token") -> str:
         """
         Generate authorization URL for OAuth flow.
         User needs to open this URL in browser and login to get auth_code.
@@ -215,7 +252,6 @@ class FyersOrderService:
                 return ""
             
             # OAuth 2.0 parameters per Fyers API v3 spec
-            state = "security_state_token"  # Should be random, but kept simple for now
             response_type = "code"
             
             # Construct auth URL - Fyers OAuth 2.0 endpoint
@@ -238,7 +274,7 @@ class FyersOrderService:
             self.last_error = f"Failed to generate auth URL: {str(e)}"
             return ""
     
-    def generate_access_token(self, auth_code: str) -> bool:
+    def generate_access_token(self, auth_code: str, save: bool = True) -> bool:
         """
         Generate access token from authorization code.
         
@@ -295,8 +331,8 @@ class FyersOrderService:
                     logging.info("[generate_access_token] ✅ Access token generated successfully!")
                     logging.debug(f"[generate_access_token] Token format: {self.app_id}:***")
                     
-                    # Save to .env
-                    self._save_token(access_token)
+                    if save:
+                        self._save_token(access_token)
                     return True
                 else:
                     self.last_error = "No access token in response from Fyers"
@@ -426,7 +462,7 @@ class FyersOrderService:
             symbol: Trading symbol (e.g., "NSE:SBIN-EQ", "NSE:NIFTY24JAN21000CE")
             side: 1 for BUY, -1 for SELL
             quantity: Number of shares/lots
-            order_type: 1=LIMIT, 2=MARKET, 3=STOP_LOSS, 4=STOP_LOSS_MARKET
+            order_type: 1=LIMIT, 2=MARKET, 3=SL-M (trigger only), 4=SL (trigger and limit)
             product_type: 'INTRADAY', 'CNC', 'MARGIN', 'CO', 'BO'
             limit_price: Price for LIMIT orders
             stop_price: Trigger price for STOP_LOSS orders
@@ -452,12 +488,6 @@ class FyersOrderService:
             # Use REST API directly (more reliable than SDK for authentication)
             logging.info(f"[place_order] Using REST API to place order for symbol: {symbol}")
             
-            url = f"{self.base_url}/orders"
-            headers = {
-                "Authorization": self.access_token,
-                "Content-Type": "application/json"
-            }
-            
             payload = {
                 "symbol": symbol,
                 "qty": quantity,
@@ -473,21 +503,27 @@ class FyersOrderService:
                 "takeProfit": take_profit
             }
             
-            logging.debug(f"[place_order] REST URL: {url}")
-            logging.debug(f"[place_order] REST Headers: Authorization={self.access_token[:30]}..., Content-Type=application/json")
-            logging.debug(f"[place_order] REST Payload: {payload}")
-            
-            response = requests.post(url, headers=headers, json=payload, timeout=30)
-            
+            sent = datetime.now()
+            try:
+                response = self._send_order('POST', payload)
+            except (requests.exceptions.ProxyError, requests.exceptions.ConnectTimeout):
+                raise                                          # never reached Fyers
+            except requests.exceptions.RequestException as e:
+                found = self._sent_anyway(payload, sent)
+                if not found:
+                    raise
+                logging.warning(f"[place_order] the answer was lost ({type(e).__name__}) but order {found} is at Fyers")
+                return {'success': True, 'order_id': found, 'symbol': symbol, 'price': limit_price, 'quantity': quantity,
+                        'side': 'BUY' if side == 1 else 'SELL', 'order_type': order_type, 'product_type': product_type,
+                        'timestamp': order_time, 'platform': 'FYERS'}
+
             logging.info(f"[place_order] REST Response status: {response.status_code}")
-            logging.debug(f"[place_order] REST Response body: {response.text}")
-            
             data = self._parse_response(response, "place_order")
             
             logging.info(f"[place_order] REST Parsed response: {data}")
             
-            if response.status_code == 200 and data.get('s') == 'ok':
-                order_id = data.get('id')
+            order_id = self._order_id(data) if response.status_code == 200 and data.get('s') == 'ok' else None
+            if order_id:
                 
                 logging.info(f"✅ {order_time} Fyers Order placed successfully. Order ID: {order_id} | "
                            f"Symbol: {symbol} @ ₹{limit_price} | Qty: {quantity}")
@@ -505,42 +541,7 @@ class FyersOrderService:
                     'platform': 'FYERS'
                 }
             else:
-                # Handle error responses
-                if response.status_code == 404:
-                    error_msg = f"404 Not Found - Check API endpoint or authentication. Response: {data.get('raw_response', response.text)}"
-                    logging.error(f"[place_order] 404 Error - Endpoint might be wrong or auth failed")
-                    logging.error(f"[place_order] URL used: {url}")
-                    logging.error(f"[place_order] Response: {response.text[:200]}")
-                else:
-                    error_msg = data.get('message') or data.get('error') or 'Unknown error'
-
-                # Fallback to SDK on likely REST/auth compatibility issues
-                should_try_sdk = (
-                    response.status_code in (401, 403, 404)
-                    or data.get('parse_error') is True
-                    or 'authenticate' in str(error_msg).lower()
-                    or 'unauthor' in str(error_msg).lower()
-                )
-                if should_try_sdk:
-                    logging.warning(f"[place_order] REST failed ({error_msg}). Trying SDK fallback...")
-                    sdk_result = self._place_order_via_sdk(payload, method_name="place_order")
-                    if sdk_result.get('success'):
-                        order_id = sdk_result.get('order_id')
-                        logging.info(f"✅ {order_time} Fyers Order placed successfully via SDK. Order ID: {order_id}")
-                        return {
-                            'success': True,
-                            'order_id': order_id,
-                            'symbol': symbol,
-                            'price': limit_price,
-                            'quantity': quantity,
-                            'side': 'BUY' if side == 1 else 'SELL',
-                            'order_type': order_type,
-                            'product_type': product_type,
-                            'timestamp': order_time,
-                            'platform': 'FYERS'
-                        }
-                    error_msg = sdk_result.get('error') or error_msg
-                
+                error_msg = data.get('message') or data.get('error') or 'Unknown error'
                 logging.error(f"❌ {order_time} Order placement failed: {error_msg}")
                 return {
                     'success': False,
@@ -571,7 +572,7 @@ class FyersOrderService:
             limit_price: New limit price (optional)
             quantity: New quantity (optional)
             stop_price: New trigger price — moves a resting SL order's stop
-                (send with order_type=4 for SL-M)
+                (order_type 3 = SL-M, 4 = SL with limit_price)
 
         Returns:
             Dict with modification status
@@ -583,12 +584,6 @@ class FyersOrderService:
                     'success': False,
                     'error': 'Not authenticated - missing access_token'
                 }
-            
-            url = f"{self.base_url}/orders"
-            headers = {
-                "Authorization": self.access_token,
-                "Content-Type": "application/json"
-            }
             
             payload: Dict[str, Any] = {"id": order_id}
             
@@ -603,7 +598,7 @@ class FyersOrderService:
 
             logging.info(f"[modify_order] Modifying order {order_id}: {payload}")
             
-            response = requests.put(url, headers=headers, json=payload, timeout=30)
+            response = self._send_order('PATCH', payload)
             data = self._parse_response(response, "modify_order")
             
             logging.info(f"[modify_order] Response ({response.status_code}): {data}")
@@ -651,17 +646,11 @@ class FyersOrderService:
                     'error': 'Not authenticated - missing access_token'
                 }
             
-            url = f"{self.base_url}/orders"
-            headers = {
-                "Authorization": self.access_token,
-                "Content-Type": "application/json"
-            }
-            
             payload = {"id": order_id}
             
             logging.info(f"[cancel_order] Cancelling order {order_id}")
             
-            response = requests.delete(url, headers=headers, json=payload, timeout=30)
+            response = self._send_order('DELETE', payload)
             data = self._parse_response(response, "cancel_order")
             
             logging.info(f"[cancel_order] Response ({response.status_code}): {data}")
@@ -690,151 +679,55 @@ class FyersOrderService:
                 'order_id': order_id
             }
     
-    def place_stoploss_order(self, symbol: str, trigger_price: float, 
+    @staticmethod
+    def _tick(price: float) -> float:
+        return round(round(float(price) / 0.05) * 0.05, 2)
+
+    def _stop_limit_price(self, trigger: float, side: int) -> float:
+        """The limit of a stop that had to be sent as SL: wide (STOP_LIMIT_PCT), so that a fast move still fills it."""
+        return max(0.05, self._tick(trigger * (1 + self.STOP_LIMIT_PCT / 100.0 * (1 if side == self.SIDE_BUY else -1))))
+
+    STOP_LIMIT_PCT = 10
+
+    def place_stoploss_order(self, symbol: str, trigger_price: float,
                             quantity: int, product_type: str = 'INTRADAY', transaction_type: str = 'SELL') -> Dict[str, Any]:
-        """
-        Place a stop loss order on Fyers platform.
-        """
-        try:
-            # Map transaction type (Fyers V3: 1=BUY, -1=SELL)
-            fyers_side = self.SIDE_SELL
-            if str(transaction_type).upper() in ['BUY', 'B', '1']: fyers_side = self.SIDE_BUY
-            elif str(transaction_type).upper() in ['SELL', 'S', '2', '-1']: fyers_side = self.SIDE_SELL
+        """Rest one stop at Fyers: an SL-M (type 3) and, should Fyers refuse that type on this contract, at once or
+        just after accepting it, an SL (type 4) whose limit is STOP_LIMIT_PCT past the trigger."""
+        side = self.SIDE_BUY if str(transaction_type).upper() in ('BUY', 'B', '1') else self.SIDE_SELL
+        trigger = self._tick(trigger_price)
+        logging.info(f"[place_stoploss_order] Placing SL order: {transaction_type} {symbol} @ {trigger:.2f}, Qty: {quantity}")
+        res: Dict[str, Any] = {}
+        for kind in (self.ORDER_TYPE_STOP_LOSS_MARKET, self.ORDER_TYPE_STOP_LOSS):
+            limit = 0.0 if kind == self.ORDER_TYPE_STOP_LOSS_MARKET else self._stop_limit_price(trigger, side)
+            res = self.place_order(symbol=symbol, side=side, quantity=int(quantity), order_type=kind,
+                                   product_type=product_type, limit_price=limit, stop_price=trigger)
+            if res.get('success'):
+                if self.settle(res['order_id'], secs=1.0)[0] not in ('REJECTED', 'CANCELLED'):
+                    return {'success': True, 'order_id': res['order_id'], 'symbol': symbol, 'trigger_price': trigger,
+                            'quantity': quantity, 'order_type': 'STOPLOSS'}
+                res = {'success': False, 'error': self.last_error or 'Fyers rejected the stop', 'symbol': symbol}
+            elif 'status_code' not in res:
+                break                                      # no answer from Fyers: it may be there, never a second one
+            logging.warning(f"[place_stoploss_order] type {kind} refused for {symbol}: {res.get('error')}")
+        return {'success': False, 'error': res.get('error') or 'Order placement failed', 'symbol': symbol}
 
-            # Validate credentials FIRST
-            if not self.access_token:
-                logging.error("[place_stoploss_order] Not authenticated. Missing access_token.")
-                return {'success': False, 'error': 'Not authenticated - missing access_token'}
-            
-            if not isinstance(self.access_token, str) or len(self.access_token.strip()) < 10:
-                logging.error(f"[place_stoploss_order] Invalid access_token format")
-                return {'success': False, 'error': 'Invalid access_token format'}
-            
-            url = f"{self.base_url}/orders"
-            headers = {
-                "Authorization": self.access_token.strip(),
-                "Content-Type": "application/json"
-            }
-            
-            # For Stop Loss Market (type 4), Fyers requires limitPrice >= 0.0025
-            # Since it's a market order, we set limitPrice = stopPrice (trigger price)
-            # This ensures the order executes at market when trigger is hit
-            payload = {
-                "symbol": symbol,
-                "qty": int(quantity),
-                "type": 4,  # 4 = STOP_LOSS_MARKET
-                "side": fyers_side,
-                "productType": product_type,
-                "limitPrice": float(trigger_price),  # Must be >= 0.0025, use trigger_price
-                "stopPrice": float(trigger_price),
-                "validity": "DAY",
-                "disclosedQty": 0,
-                "offlineOrder": False
-            }
-            
-            logging.info(f"[place_stoploss_order] Placing SL order: {transaction_type} {symbol} @ {trigger_price:.2f}, Qty: {quantity}")
-            logging.debug(f"[place_stoploss_order] Payload: {payload}")
-            
-            response = requests.post(url, headers=headers, json=payload, timeout=30)
-            data = self._parse_response(response, "place_stoploss_order")
-            
-            logging.debug(f"[place_stoploss_order] Response: {data}")
-            
-            if response.status_code == 200 and data.get('s') == 'ok':
-                order_id = data.get('data', {}).get('id') if isinstance(data.get('data'), dict) else data.get('id')
-                if order_id:
-                    logging.info(f"✅ SL Order placed: {order_id} | {symbol} @ {trigger_price:.2f}")
-                    return {
-                        'success': True,
-                        'order_id': order_id,
-                        'symbol': symbol,
-                        'trigger_price': trigger_price,
-                        'quantity': quantity,
-                        'order_type': 'STOPLOSS'
-                    }
-            
-            error_msg = data.get('message') or data.get('error') or 'Order placement failed'
-
-            # Fallback to SDK on likely REST/auth compatibility issues
-            should_try_sdk = (
-                response.status_code in (401, 403, 404)
-                or data.get('parse_error') is True
-                or 'authenticate' in str(error_msg).lower()
-                or 'unauthor' in str(error_msg).lower()
-            )
-            if should_try_sdk:
-                logging.warning(f"[place_stoploss_order] REST failed ({error_msg}). Trying SDK fallback...")
-                sdk_result = self._place_order_via_sdk(payload, method_name="place_stoploss_order")
-                if sdk_result.get('success'):
-                    order_id = sdk_result.get('order_id')
-                    return {
-                        'success': True,
-                        'order_id': order_id,
-                        'symbol': symbol,
-                        'trigger_price': trigger_price,
-                        'quantity': quantity,
-                        'order_type': 'STOPLOSS'
-                    }
-                error_msg = sdk_result.get('error') or error_msg
-
-            logging.error(f"❌ SL Order failed: {error_msg}")
-            return {'success': False, 'error': error_msg, 'symbol': symbol}
-            
-        except Exception as e:
-            logging.error(f"❌ Exception placing SL order: {e}", exc_info=True)
-            return {'success': False, 'error': str(e), 'symbol': symbol}
-    
     def modify_stoploss_order(self, order_id: str, new_trigger_price: float,
-                             quantity: Optional[int] = None) -> Dict[str, Any]:
-        """
-        Modify an existing stop loss order with a new trigger price.
-        
-        Used for trailing SL - updates the trigger price as price moves favorably.
-        
-        Args:
-            order_id: Order ID to modify
-            new_trigger_price: New SL trigger price
-            quantity: Optional quantity update
-            
-        Returns:
-            Dict with success status and details
-        """
-        try:
-            if not self.access_token:
-                return {'success': False, 'error': 'Access token not available'}
-            
-            url = f"{self.base_url}/orders"
-            headers = {
-                "Authorization": self.access_token,
-                "Content-Type": "application/json"
-            }
-            
-            payload: Dict[str, Any] = {"id": order_id, "stopPrice": new_trigger_price}
-            
-            if quantity is not None:
-                payload["qty"] = quantity
-            
-            logging.info(f"[modify_stoploss_order] Modifying SL order {order_id} to {new_trigger_price:.2f}")
-            
-            response = requests.put(url, headers=headers, json=payload, timeout=30)
-            data = self._parse_response(response, "modify_stoploss_order")
-            
-            if response.status_code == 200 and data.get('s') == 'ok':
-                logging.info(f"✅ SL Order modified: {order_id} -> Trigger: {new_trigger_price:.2f}")
-                return {
-                    'success': True,
-                    'order_id': order_id,
-                    'new_trigger_price': new_trigger_price
-                }
-            
-            error_msg = data.get('message') or 'Modification failed'
-            logging.error(f"❌ Modify failed: {error_msg}")
-            return {'success': False, 'error': error_msg, 'order_id': order_id}
-            
-        except Exception as e:
-            logging.error(f"❌ Exception modifying SL order: {e}", exc_info=True)
-            return {'success': False, 'error': str(e), 'order_id': order_id}
-    
+                             quantity: Optional[int] = None, limit_price: Optional[float] = None) -> Dict[str, Any]:
+        """Move a resting stop. Its type is read from the book first: an SL needs its limit moved along with the
+        trigger, and an SL-M takes none. ``limit_price`` names the limit of a stop-limit order."""
+        row: Dict[str, Any] = next((o for o in (self.get_orderbook().get('orders') or []) if str(o.get('id')) == str(order_id)), {})
+        trigger = self._tick(new_trigger_price)
+        kind = self.ORDER_TYPE_STOP_LOSS if limit_price is not None or row.get('type') == self.ORDER_TYPE_STOP_LOSS \
+            else self.ORDER_TYPE_STOP_LOSS_MARKET
+        limit = None
+        if kind == self.ORDER_TYPE_STOP_LOSS:
+            limit = float(limit_price) if limit_price is not None \
+                else self._stop_limit_price(trigger, int(row.get('side') or self.SIDE_SELL))
+        res = self.modify_order(order_id=order_id, order_type=kind, limit_price=limit, quantity=quantity, stop_price=trigger)
+        if res.get('success'):
+            res['new_trigger_price'] = trigger
+        return res
+
     def get_orderbook(self) -> Dict[str, Any]:
         """
         Get all orders for the day.
@@ -1025,25 +918,13 @@ class FyersOrderService:
         Returns:
             Lot size (default: 1 if not found)
         """
-        # Default lot sizes for Indian options as of Jan 2026
-        default_lots = {
-            'NIFTY': 65,
-            'BANKNIFTY': 25,
-            'FINNIFTY': 40,
-            'MIDCPNIFTY': 50,
-            'SENSEX': 10,
-            'BANKEX': 15
-        }
-        
+        from trading_app.service.fno_contracts import index_lots, lot_sizes
         try:
-            lot_size = default_lots.get(symbol, 1)
-            logging.info(f"✓ Lot size for {symbol}: {lot_size}")
-            return lot_size
-            
+            return index_lots().get(symbol) or lot_sizes().get(symbol) or 1
         except Exception as e:
             logging.error(f"Error getting lot size for {symbol}: {e}")
-            return default_lots.get(symbol, 1)
-    
+            return 1
+
     def get_option_symbol(self, symbol: str, strike: int, option_type: str) -> str:
         """
         Get the trading symbol for an option on Fyers.

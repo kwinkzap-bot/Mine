@@ -1656,6 +1656,8 @@ A missed setup pairs anywhere in its break window (Hull Suite fills up to `break
 
 * **2027-01-01: all trades matched (paper).** One fault in the record only: a strategy without trades did not save `watch_from`, so after a mid-day restart a trade it had missed earlier would read "Not running" on ⚖ Compare
   instead of a mismatch. Saved at the first tick now (`tick`; not over a state file that cannot be read). Broker 2 had no Zerodha login all day: its prices came from broker 1, but live orders there would have failed.
+  Same evening (the user: "Yes, add it"): a price read that the proxy fails too is asked direct once more, unless direct was the slow one in that read (`price_kite._Pair.read`), and the next read starts direct.
+  At 11:21 one dropped connection had sent every read to the proxy for 30 s, and the proxy timed out. Orders untouched. Look for `asking direct once more` in the log.
 
 Tests: `tests/test_shared_market_reads.py`, `tests/test_live_vs_backtest.py` (TMF too), `test_simple_trader_live.py::test_the_futures_closing_session_is_not_part_of_the_day`,
 `test_st_touch_break_live.py::test_a_restart_past_a_finished_trade_still_arms_the_touch_candle_that_just_closed`, `test_tmf_algo.py` (last section).
@@ -2801,6 +2803,19 @@ Both added 2026-11-01 and removed the same day: `Backtest/rsi_credit_spread_engi
 their /backtest options, panels and JS, `icici_data_service.historical_option_daily` (Iron Condor was its
 only caller) and both test files. `Pine script/RSI Iron Condor 1-1 Strategy.pine` is a TradingView script,
 not part of the app, and was left.
+
+## Orders at Fyers (2027-01-01)
+
+⭐ Best score #1 is meant for Saranya (Fyers), slot 3. No Fyers order had ever gone out from this app, and the path could not have worked. **Tested only on a made-up Fyers** (`tests/test_fyers_orders.py`).
+
+* **Always build the service with `FyersOrderService.for_broker(user, slot, session)`**: it picks the order app, its token and the static IP. Since 1 April 2026 an app ending in -100 reads data only; orders need the "Algo Trading App" (-200),
+  with the IP whitelisted at Fyers (changeable once in 7 days). `BROKER_<i>_ORDER_APP_ID` / `_ORDER_SECRET_KEY` are that app; its token is saved as `_ORDER_ACCESS_TOKEN`. The slot's `APP_ID` stays the data app the algos read candles with.
+  With an order app set and not logged in, orders are refused, never sent through the data app. One click on Fyers login does both (`/auth/login/fyers`, then `?app=order`).
+* **Static IP**: orders only, through `STATIC_IP_*`, or the slot's own `BROKER_<i>_STATIC_IP_KEY|SECRET|HOST`. staticip.in refused Fyers that day ("403 Domain Not Allowed"): `api-t1.fyers.in` must be allowed there. Never sent direct instead.
+* Place / modify / cancel are POST / PATCH / DELETE `/orders/sync`; `/orders` is the book. **Type 3 is SL-M, 4 is SL (trigger and limit)**; they were swapped. A refused SL-M rests as an SL with its limit 10 % past the trigger.
+* `settle()`: Fyers accepts an order and may reject it a moment later. A strategy's buy counts only once filled (one still resting after 4 s is cancelled); a sale refused, rejected or resting raises.
+* A refused Fyers sale is sent again every 15 s, 40 times (`StBbRsiAlgo._retry_exit`), capped at what Fyers says is held; so is the cancel of a stop left after the sale. **Zerodha legs are not retried**, as before: an alert, then by hand.
+* `split_quantity_by_freeze_limit` read `NSE:NIFTY…` as lot 1 and cut a 65 sale into 27 + 27 + 11, which the exchange would refuse.
 
 ## The env file is read by threads and rewritten whole
 

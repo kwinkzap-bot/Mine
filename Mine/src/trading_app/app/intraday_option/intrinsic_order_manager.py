@@ -94,9 +94,7 @@ class IntrinsicOrderManager:
                 return DhanOrderService(access_token=access_token, client_id=client_id)
             elif broker_type == 'fyers':
                 from trading_app.service.fyers_order_services import FyersOrderService
-                access_token = session_data.get(f'fyers_{instance_id}_access_token') or UserEnvManager.get_user_var(username, f'BROKER_{instance_id}_ACCESS_TOKEN')
-                app_id = UserEnvManager.get_user_var(username, f'BROKER_{instance_id}_APP_ID')
-                return FyersOrderService(app_id=app_id, access_token=access_token)
+                return FyersOrderService.for_broker(username, instance_id, session_data)
             return None
 
         service = get_service()
