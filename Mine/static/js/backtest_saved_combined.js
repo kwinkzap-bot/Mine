@@ -117,7 +117,8 @@
         const gap = flag(GAP, '1') !== '0' && spreads, slip = (r) => { const v = gap ? gapSlip(spreads, r) : null; return v == null ? window.BtSlip() : v; };
         const defs = data.items.map(defOf), key = (x) => [x.symbol, x.frame || x.timeframe, x.label].join('|');
         const byKey = new Map(defs.map(x => [key(x), x])), want = sent.map(r => ({ r, d: byKey.get(key(r)) })).filter(x => x.d);
-        const got = await window.BtCache.getMany(want.map(({ d: x }) => `bt|v1|${x.ep}|${JSON.stringify({ symbol: x.symbol, interval: x.interval, start_date: d.from, end_date: d.to, ...x.build() })}`));
+        const kept = (delay) => window.BtCache.getMany(want.map(({ d: x }) => `bt|v1|${x.ep}|${JSON.stringify({ symbol: x.symbol, interval: x.interval, start_date: d.from, end_date: d.to, ...x.build(), ...(delay ? window.BtDelay.of(x.ep) : {}) })}`));
+        const [late, plain] = await Promise.all([kept(true), kept(false)]), got = late.map((v, i) => v || plain[i]);      // run with the order delay, else before it existed
         const items = [], bt = {};
         want.forEach(({ r, d: x }, i) => {
             if (!got[i]) return;

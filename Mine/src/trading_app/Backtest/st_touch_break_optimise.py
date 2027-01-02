@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pandas as pd
 
 from trading_app.Backtest.st_bb_rsi_engine import (
-    MIN_BOARD_TRADES, MIN_TRADES, attach_option_legs, rank_quality, rupee_card, score_of, summarise)
+    MIN_BOARD_TRADES, MIN_TRADES, attach_option_legs, delay_kw, rank_quality, rupee_card, score_of, summarise)
 from trading_app.Backtest.st_touch_break_engine import StTouchBreakEngine, _parse_hhmm
 from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
@@ -363,7 +363,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, minutes: pd.DataFram
                 # 2026-12-06 its 14 ticked SENSEX rows booked ₹15.7 L / 40 % win / DD ₹39 k where BACKTEST of
                 # the same rows (and live) booked ₹12.5 L / 36.6 % / DD ₹83 k.
                 lambda batch, prog: attach_option_legs(symbol, batch, premium, mpb, prog, calendar=calendar,
-                                                       sl_pct=sl, tsl_x=tx, tsl_y=ty, index_minutes=minutes),
+                                                       sl_pct=sl, tsl_x=tx, tsl_y=ty, index_minutes=minutes, **delay_kw(data)),
                 progress=legs)
             rupee_card(p, data, inf.get('lot'))      # puts pnl_rupees on each trade
             worst = min((float(t['pnl_rupees']) for t in p if t.get('pnl_rupees') is not None), default=0.0)

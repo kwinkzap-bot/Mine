@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, brokerage_for, rank_quality, return_dd, rupee_card, score_of, summarise
+from trading_app.Backtest.st_bb_rsi_engine import MIN_BOARD_TRADES, MIN_TRADES, MIN_WIN_RATE, _parse_hhmm, attach_option_legs, delay_kw, brokerage_for, rank_quality, return_dd, rupee_card, score_of, summarise
 from trading_app.Backtest.optimise_common import hhmm as _hhmm, num as _f
 
 _ST_PERIOD = (7, 10, 14)
@@ -764,7 +764,7 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
 
     def all_exits(batch, prog):
         return attach_option_legs(symbol, with_spot_level(batch, symbol) if on_future else batch, premium, mpb, prog,
-                                  calendar=calendar, index_minutes=index_minutes, each_stop=every)
+                                  calendar=calendar, index_minutes=index_minutes, each_stop=every, **delay_kw(data))
     for n, (row, trades) in enumerate(todo, 1):
         if progress:
             progress(n - 1, len(todo))
@@ -779,14 +779,14 @@ def verify_on_option(strategy: str, res: Dict[str, Any], df: pd.DataFrame, data:
                 symbol, with_spot_level(trades, symbol) if on_future else trades, premium or 0.0, None,
                 calendar=calendar, roll=str(data.get('roll', 'same')),
                 min_sessions=max(0, int(data.get('min_sessions', 5) or 0)),
-                sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y)
+                sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y, **delay_kw(data))
         else:
             def price(sl, tx, ty, be=0.0, at=0.0):
                 def legs(batch, prog):
                     return attach_option_legs(
                         symbol, with_spot_level(batch, symbol) if on_future else batch,
                         premium, mpb, prog, calendar=calendar, sl_pct=sl, tsl_x=tx, tsl_y=ty,
-                        be_pct=be, lock_pct=at, index_minutes=index_minutes)
+                        be_pct=be, lock_pct=at, index_minutes=index_minutes, **delay_kw(data))
                 return price_with_reentries(
                     eng, list(trades), _shared_legs(all_exits, seen_legs, (sl, tx, ty, be, at), every) if full else legs)
             # A `full` board's rows take a fitted exit only; its star row keeps the page's own.
@@ -888,7 +888,7 @@ def add_later(strategy: str, board: Dict[str, Any], df: pd.DataFrame, data: Dict
 
     def all_exits(batch, prog):
         return attach_option_legs(symbol, batch, float(data.get('premium') or 250), int(tf[0]), prog, calendar=calendar,
-                                  index_minutes=minutes, each_stop=every)
+                                  index_minutes=minutes, each_stop=every, **delay_kw(data))
     for r in rows:
         _apply_row(eng, board['swept'], r, data)
         trades = [t for t in eng.simulate() if t['entry_time'][:10] >= cut]

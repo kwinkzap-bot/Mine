@@ -920,6 +920,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (end) end.value = localToday();
     }
 
+    // The strategies that show the Order Delay box (window.BtDelay): their options are priced on candle closes. 3 SuperTrend: intraday only.
+    const ORDER_DELAY = new Set(['simpler_trader', 'st_ema_rsi_cci', 'st_rsi_pp_bb', 'st_rsi_pp_bb_fut', 'st_rsi_cci_wr_pp_bb_fut', 'st_rsi_cpr_bb_sx',
+        'st_rsi_cpr_bb_wr_sx', 'st_all_indicators', 'st_touch_break', 'hull_suite', 'triple_st', 'cpr_stack', 'renko_supertrend', 'hilega_milega', 'ma_htf']);
     function updateStrategyView() {
         if (!strategySelect) return;
 
@@ -1035,6 +1038,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (intFg) intFg.style.display = '';
         if (startDateFg) startDateFg.style.display = '';
         if (endDateFg)   endDateFg.style.display   = '';
+
+        // Order Delay: the strategies whose options are priced by attach_option_legs / attach_positional_legs on candle closes
+        const delayFg = document.getElementById('orderDelayFg');
+        if (delayFg) delayFg.style.display = ORDER_DELAY.has(val) ? '' : 'none';
 
         const optBtn         = document.getElementById('runOptimiseBtn');
         const smGoLiveBtn    = document.getElementById('smGoLiveBtn');
@@ -3267,6 +3274,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 payload.lot_value          = parseFloat(document.getElementById('pcLotValue')?.value || 65);
             }
 
+            Object.assign(payload, window.BtDelay.of(endpoint));
+
             // Find Best Params asks for the payload this strategy's run would post, so the
             // sweep reads exactly the filters the page has set — nothing is sent.
             if (endpoint && window._btCapture) {
@@ -4005,7 +4014,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const resp = await fetch('/api/backtest/triple-supertrend', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                body: JSON.stringify({ ...payload, ...window.BtDelay.of('triple-supertrend') }),
             });
             let data = await resp.json();
             if (!data.success || !data.task_id) throw new Error(data.error || 'Backtest failed');
@@ -4092,7 +4101,7 @@ document.addEventListener('DOMContentLoaded', function() {
             exclude_more: ck('csExclude', true), tol_pct: parseFloat(v('csTol', 0.02)), direction: v('csDirection', 'both'),
             st_agree: ck('csStAgree', true), st_period: parseInt(v('csStPeriod', 10)), st_mult: parseFloat(v('csStMult', 3)),
             rr: parseFloat(v('csRr', 0)), entry_start: v('csFrom', '09:20'), entry_end: v('csUntil', '14:30'),
-            square_off: v('csSquare', '15:15'), max_trades: parseInt(v('csMax', 1)),
+            square_off: v('csSquare', '15:15'), max_trades: parseInt(v('csMax', 1)), ...window.BtDelay.of('cpr-stack'),
             lots: Math.max(1, parseInt(v('csLots', 1))),
         };
     }
@@ -4322,6 +4331,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function rsPayload() {
         const v = (id, d) => { const el = document.getElementById(id); return el && el.value !== '' ? el.value : d; };
         return {
+            ...window.BtDelay.of('renko-supertrend'),
             start_date: document.getElementById('startDate')?.value, end_date: document.getElementById('endDate')?.value,
             symbol: v('rsSymbol', 'NIFTY'), timeframe: v('rsTimeframe', '5minute'),
             brick: parseFloat(v('rsBrick', 0.1)), brick_unit: v('rsBrickUnit', 'pct'),
@@ -9843,6 +9853,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(stratBody || {
+                    ...window.BtDelay.of('st-bb-rsi'),
                     symbol:     (symbolSearch.value || 'NIFTY').trim().toUpperCase(),
                     start_date: document.getElementById('startDate')?.value,
                     end_date:   document.getElementById('endDate')?.value,
@@ -10692,7 +10703,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     max_open:   Math.max(0, parseInt(document.getElementById('tstMaxOpen')?.value ?? 10) || 0),
                     compound:   (document.getElementById('tstCompound')?.value || 'true') === 'true',
                     lots:       Math.max(1, parseInt(document.getElementById('tstLots')?.value || 1)),
-                    ...tstTrendFilters(),
+                    ...tstTrendFilters(), ...window.BtDelay.of('triple-supertrend'),
                 }),
             });
             let data = await resp.json();

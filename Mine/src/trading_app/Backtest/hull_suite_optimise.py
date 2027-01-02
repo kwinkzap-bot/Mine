@@ -28,7 +28,7 @@ import pandas as pd
 
 from trading_app.Backtest.hull_suite_engine import STOP_MODES, HullSuiteEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
-    MAX_OPTION_LEGS, MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, brokerage_for, return_dd,
+    MAX_OPTION_LEGS, MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, delay_kw, brokerage_for, return_dd,
     rupee_card, summarise)
 from trading_app.Backtest.optimise_common import hhmm as _hhmm
 
@@ -421,7 +421,7 @@ def _leg_key(t: Dict[str, Any], bar: int) -> tuple:
 
 
 def price_pool(symbol: str, lists, premium: float, calendar, minutes: Optional[pd.DataFrame], cap: int,
-               exits: List[tuple], progress: Optional[Callable] = None) -> tuple:
+               exits: List[tuple], progress: Optional[Callable] = None, delay: Optional[Dict[str, float]] = None) -> tuple:
     """({leg key: the trade priced with no premium stop, every pair of `exits` beside it in `alt_exits`}, counts).
     `lists` is [(trades, bar_minutes)] over all rows: they share most trades, so each is priced once. The cache is
     read first; of the trades whose candles were never read the newest `cap` go to Breeze, the rest wait for a later
@@ -443,7 +443,7 @@ def price_pool(symbol: str, lists, premium: float, calendar, minutes: Optional[p
             for n in range(0, len(mine), MAX_OPTION_LEGS):
                 part = mine[n:n + MAX_OPTION_LEGS]
                 priced, info = attach_option_legs(symbol, [dict(union[k], _k=k) for k in part], premium or None, bar,
-                                                  None, calendar=calendar, index_minutes=minutes, alt_exits=alt, **kw)
+                                                  None, calendar=calendar, index_minutes=minutes, alt_exits=alt, **(delay or {}), **kw)
                 pool.update((p['_k'], p) for p in priced)
                 lot = info.get('lot') or lot
                 unread += ([part[i] for i in info['not_cached']] if 'not_cached' in info
@@ -513,7 +513,7 @@ def verify_timeframes(res: Dict[str, Any], bars_for: Callable[[str], Optional[pd
         b['results'] = rows
         lists.append(_row_trades(b, bars_for(tf), data, tf_minutes(tf), start_date, minutes))
     pool, stats = price_pool(symbol, [x for li in lists for x in li], float(data.get('premium') or 0), calendar, minutes,
-                             cold_leg_cap() if cold_cap is None else cold_cap, premium_exits(data),
+                             cold_leg_cap() if cold_cap is None else cold_cap, premium_exits(data), delay=delay_kw(data),
                              progress=(lambda k, m: progress(k, m, stage='fetching option candles')) if progress else None)
     for n, ((b, tf, rows, shown), trades) in enumerate(zip(jobs, lists)):
         if progress:
@@ -581,7 +581,7 @@ def later_check(bars_for: Callable[[str], Optional[pd.DataFrame]], data: Dict[st
             jobs.append((b, row, len(lists)))
             lists.append((_trades(eng, cut), bar))
     exits = premium_exits(data)
-    pool, stats = price_pool(symbol, lists, float(data.get('premium') or 0), calendar, minutes, cap, exits)
+    pool, stats = price_pool(symbol, lists, float(data.get('premium') or 0), calendar, minutes, cap, exits, delay=delay_kw(data))
     boards: Dict[str, Dict[str, Any]] = {}
     for b, row, at in jobs:
         trades, bar = lists[at]
@@ -623,7 +623,7 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any]
     res['results'] = res['results'][:shortlist]
     trades = _row_trades(res, df, data, minutes_per_bar, start_date, minutes)
     pool, stats = price_pool(symbol, trades, float(data.get('premium') or 0), calendar, minutes, cold_cap,
-                             premium_exits(data))
+                             premium_exits(data), delay=delay_kw(data))
     _book_rows(res, trades, pool, data, stats['lot'])
 
 

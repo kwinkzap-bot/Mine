@@ -96,6 +96,13 @@
                     <label for="endDate">End Date</label>
                     <input type="date" id="endDate">
                 </div>
+                {% if order_delay %}
+                <!-- Option prices only (backtest.js ORDER_DELAY): seconds between a candle's close and the order; opens on the live algos' usual delay (LIVE_ORDER_DELAY) -->
+                <div class="form-group" id="orderDelayFg" style="display:none">
+                    <label for="orderDelay">Order Delay (sec)</label>
+                    <input type="number" id="orderDelay" value="{{ live_order_delay or 0 }}" min="0" max="30" step="1" title="Live orders go out about 3 seconds after the candle closes. Buys and sells decided at a candle close are booked this many seconds later, on the option's next 1-minute candle. Signals, strike and premium stop stay the same; fills at a level inside a candle are not moved. 0 = the close itself.">
+                </div>
+                {% endif %}
                 <div class="form-group" id="mainIntervalFg">
                     <label for="interval">Timeframe</label>
                     <select id="interval">

@@ -403,12 +403,15 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
                            progress=None, calendar=None, min_sessions: int = POSITIONAL_MIN_SESSIONS,
                            roll: str = 'same', roll_minute: str = ROLL_MINUTE,
                            sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
-                           cache_only: bool = False
+                           cache_only: bool = False, delay_s: float = 0.0
                            ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Re-price each positional index trade on an option held, and rolled, across its sessions.
 
     `cache_only` (CPR Stack Reversal in market hours): read expired contracts from the disk cache
     alone, never Breeze; a contract-session not cached leaves that trade unpriced.
+
+    `delay_s` (the Order delay box): an entry / exit decided on a close is booked that many seconds later; rolls and the
+    premium stop's level and price are not touched.
 
     `attach_option_legs` prices a trade inside one session on the weekly expiry running that
     day: the wrong contract for a trade held for days. Here the trade is bought on the nearest
@@ -472,7 +475,7 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
         b = cos.bar_at(bars, t_in)
         if not b:
             return None
-        day, entry_px, legs, stopped, t_from = d_in, b['close'], [], None, t_in
+        day, entry_px, legs, stopped, t_from, first_bars = d_in, b['close'], [], None, t_in, bars
 
         def stop_scan(con_, bars_, day0, t_start, day_end, t_end, entry_):
             """The premium stop over every session of this contract's hold, or None."""
@@ -531,6 +534,13 @@ def attach_positional_legs(symbol: str, trades: List[Dict[str, Any]], premium: f
             legs.append({'strike': con['strike'], 'expiry': con['expiry'], 'entry': entry_px,
                          'exit': sold['close'], 'exit_day': expiry.isoformat()})
             con, day, entry_px, t_from = nxt, expiry, bought['close'], roll_minute
+        if delay_s > 0:
+            if t['entry_time'][11:16] != t_in and not t.get('intrabar_entry'):          # not an order at the opening bell
+                late = cos.delayed_px(first_bars, t_in, delay_s)
+                legs[0]['entry'] = legs[0]['entry'] if late is None else late
+            if not stopped and t['exit_time'][11:16] != t_out and not t.get('intrabar_exit'):
+                late = cos.delayed_px(bars_out, t_out, delay_s)
+                legs[-1]['exit'] = legs[-1]['exit'] if late is None else late
         return {'legs': [dict(g, entry=round(g['entry'], 2), exit=round(g['exit'], 2)) for g in legs],
                 'option_type': con['option_type'], 'stopped': stopped}
 

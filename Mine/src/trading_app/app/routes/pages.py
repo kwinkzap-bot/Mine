@@ -136,8 +136,10 @@ def backtest():
     """Backtest Strategy page."""
     from trading_app.service import one_min_scalp_set as oss, overnight_momentum_set as oms
     from trading_app.service.fno_contracts import index_lots
+    from trading_app.Backtest.st_bb_rsi_engine import LIVE_ORDER_DELAY
     return render_template('backtest.html', mine_live=_mine_live_tabs(), pf_own=_pf_own_rows(), bm_live={'name': oms.NAME, 'since': oms.SINCE, 'rows': oms.ROWS},
                            msc_live={'name': oss.NAME, 'since': oss.SINCE, 'rows': oss.ROWS}, index_lots=index_lots(),
+                           order_delay=True, live_order_delay=LIVE_ORDER_DELAY,        # this server reads `order_delay`; the page hides the box from an older one
                            st_full=3)       # this server reads the extra boxes of ⛏️ Mine → 🎓 Simple Trader
 
 
@@ -338,7 +340,8 @@ def algo():
         current_app.logger.error(f'[algo] Stock Option sets unreadable: {e}')
         so_sets = []
     from trading_app.service.fno_contracts import index_lots
-    return render_template('algo.html', mine_tabs=mine_tabs, pf_sets=pf_sets, so_sets=so_sets, index_lots=index_lots())
+    from trading_app.Backtest.st_bb_rsi_engine import LIVE_ORDER_DELAY
+    return render_template('algo.html', live_order_delay=LIVE_ORDER_DELAY, mine_tabs=mine_tabs, pf_sets=pf_sets, so_sets=so_sets, index_lots=index_lots())
 
 
 @pages_bp.route('/trading')

@@ -67,7 +67,8 @@ def boards(strategy: str, symbol: str, data: Dict[str, Any], minutes, calendar, 
         progress(sum(v[1] for v in rows), sum(v[2] for v in rows), **({'stage': 'pricing'} if rows is pricing else {}))
 
     def live(trades, premium, mpb, stops):
-        return sto.attach_option_legs(symbol, trades, premium, mpb, calendar=calendar, index_minutes=minutes, each_stop=stops)
+        return sto.attach_option_legs(symbol, trades, premium, mpb, calendar=calendar, index_minutes=minutes, each_stop=stops,
+                                      **sto.delay_kw(data))
 
     def here(tf):
         def early(t):

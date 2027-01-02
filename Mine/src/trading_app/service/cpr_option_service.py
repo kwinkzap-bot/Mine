@@ -438,6 +438,26 @@ def _intrabar_px(b: Dict[str, Any], mid: bool, frac: Optional[float] = None,
     return (b['open'] + b['close']) / 2
 
 
+def delayed_px(bars: List[Dict[str, Any]], decided: Optional[str], delay_s: float) -> Optional[float]:
+    """What an order sent `delay_s` seconds after the close of minute `decided` traded at: the NEXT minute's own bar, walked
+    open → first extreme → second extreme → close (low first on an up minute) at an even pace. None when that very minute has
+    no bar. On 167 live orders (Oct 2026 - Jan 2027) the close read ₹45 a leg better than live, this ₹14."""
+    if not decided or delay_s <= 0:
+        return None
+    want = _plus_minutes(decided, 1)
+    b = next((x for x in bars if x['time'] == want), None)
+    if b is None or None in (b.get('open'), b.get('high'), b.get('low')):
+        return None
+    low_first = b['close'] >= b['open']
+    pts = [b['open'], b['low'] if low_first else b['high'], b['high'] if low_first else b['low'], b['close']]
+    left = sum(abs(y - x) for x, y in zip(pts, pts[1:])) * min(delay_s, 60.0) / 60.0
+    for x, y in zip(pts, pts[1:]):
+        if left <= abs(y - x):
+            return x + (left if y > x else -left)
+        left -= abs(y - x)
+    return pts[-1]
+
+
 def option_leg(tm: Dict[str, Any], con: Dict[str, Any], spot: List[Dict[str, Any]],
                opt: List[Dict[str, Any]], lot: int, sim: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The premium the index trade `tm` would have paid and collected on
@@ -1108,8 +1128,12 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
             sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
             cache_only: bool = False, tgt_pct: float = 0.0,
             alt_exits: Optional[List[Tuple[float, ...]]] = None, be_pct: float = 0.0,
-            lock_pct: float = 0.0) -> Dict[str, Any]:
+            lock_pct: float = 0.0, delay_s: float = 0.0) -> Dict[str, Any]:
     """Price one option leg per trade in `trades`.
+
+    `delay_s` (the Backtest page's Order delay box) books an entry / exit decided on a minute's CLOSE that many seconds later
+    (`delayed_px`). Only the booked price moves: the strike, the premium stop's level and every exit are decided as without
+    it, as live does. A fill inside a minute (`entry_mid` / `exit_mid`) and a premium stop / target keep their level.
 
     `tgt_pct` adds a premium target to the premium stop (see _premium_stop). `alt_exits` = [(sl %, target %), …]
     also decides each of those pairs on the same bars and leaves them on the leg as `alt` — [{'exit', 'time',
@@ -1221,6 +1245,15 @@ def legs_at(symbol: str, trades: List[Dict[str, Any]],
                                     be_pct=be_pct, lock_pct=lock_pct)
                 if hit:
                     leg.update(exit=hit['price'], exit_time=hit['time'], stop=hit['kind'])
+            if delay_s > 0:
+                late_in = None if t.get('entry_mid') else delayed_px(bars, t_in, delay_s)
+                late_out = None if t.get('exit_mid') else delayed_px(bars, t_out, delay_s)
+                if late_in is not None and leg['entry'] is not None:
+                    leg['entry'] = round(late_in, 2)
+                if late_out is not None and leg['exit_plain'] is not None:
+                    leg['exit_plain'] = round(late_out, 2)
+                    if not leg.get('stop'):
+                        leg['exit'] = leg['exit_plain']
             if leg['entry'] is not None and leg['exit'] is not None:
                 # Long premium on both sides: a CALL for a BUY, a PUT for a
                 # SELL. Exit minus entry is the move either way.

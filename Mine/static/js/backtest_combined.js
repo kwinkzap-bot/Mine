@@ -29,6 +29,19 @@ window.BtSlipWire = function (el, onChange) {
     el.addEventListener('focus', () => { el.value = window.BtSlip() || 0; });
 };
 
+/* Order delay (2027-01-02): the Backtest page's box, in seconds. `of(endpoint)` = what a run there sends, {} when it is 0, or when the
+ * endpoint does not price orders on candle closes (/algo has no box: its popups use the live algos' usual delay, window.LIVE_ORDER_DELAY). Part of the payload, so cached runs differ by it. */
+window.BtDelay = (function () {
+    const EPS = new Set(['st-bb-rsi', 'hilega-milega', 'st-touch-break', 'ma-htf', 'hull-suite', 'st-ema-rsi-cci', 'st-rsi-pp-bb', 'st-rsi-cpr-bb-sx',
+        'st-rsi-cpr-bb-wr-sx', 'st-all-indicators', 'st-rsi-pp-bb-fut', 'st-rsi-cci-wr-pp-bb-fut', 'triple-supertrend', 'cpr-stack', 'renko-supertrend']);
+    const box = () => document.getElementById('orderDelay');
+    const secs = () => { const v = Number(box() ? box().value : window.LIVE_ORDER_DELAY); return isFinite(v) && v > 0 ? Math.min(30, v) : 0; };
+    const has = (ep) => EPS.has(String(ep || '').replace('/api/backtest/', ''));
+    const text = () => secs() ? `Order delay ${secs()} s` : '';
+    document.addEventListener('change', (e) => { if (e.target === box()) document.querySelectorAll('.bt-delay-tag').forEach(el => { el.textContent = text(); }); });
+    return { secs, has, text, of: (ep) => secs() && has(ep) ? { order_delay: secs() } : {} };
+})();
+
 window.BtCombinedReport = function (o) {
     'use strict';
     const box = o.box;
@@ -655,14 +668,15 @@ window.BtCache = window.BtCache || (function () {
         const st = state[d.id];
         st.trades = d.preset.filter(t => t.pnl != null).map(t => norm(d, t));
         st.excluded = []; st.warning = d.presetNote || ''; st.unpriced = false;
-        st.from = cfg.from; st.range = (cfg.from || '') + '|' + (cfg.to || todayIso());
+        st.from = cfg.from; st.range = (cfg.from || '') + '|' + (cfg.to || todayIso()) + (window.BtDelay.has(d.ep) && window.BtDelay.secs() ? '|d' + window.BtDelay.secs() : '');
         st.status = 'done'; st.src = 'board'; st.at = d.presetAt || 0;
     });
 
     // ── cfg.cache (🔎 All Find Best Params): each row's BACKTEST is kept in BtCache on its endpoint + full payload, so a
     // row already backtested on these dates and numbers is read back instead of run; Recalculate runs and overwrites.
+    const rangeKey = (from, to) => from + '|' + to + (DEFS.some(d => window.BtDelay.has(d.ep)) && window.BtDelay.secs() ? '|d' + window.BtDelay.secs() : '');      // what a finished row ran on
     const payloadOf = (def, from, to) => ({ symbol: def.symbol, interval: def.interval,
-        start_date: def.minStart && from < def.minStart ? def.minStart : from, end_date: to, ...def.build() });
+        start_date: def.minStart && from < def.minStart ? def.minStart : from, end_date: to, ...def.build(), ...window.BtDelay.of(def.ep) });
     const cacheKey = (def, from, to) => `bt|v1|${def.ep}|${JSON.stringify(payloadOf(def, from, to))}`;
     const TRADE_KEYS = ['entry_time', 'exit_time', 'option_type', 'side', 'direction', 'strike', 'entry_premium', 'exit_premium',
                         'lots', 'lot_size', 'exit_reason', 'gross_pnl_rupees', 'pnl_rupees', 'pnl', 'est'];       // what norm() reads
@@ -681,13 +695,13 @@ window.BtCache = window.BtCache || (function () {
         Object.assign(state[def.id], {
             status: 'done', src: 'run', at, msg: '', progress: null, ...kept(r.trades.map(t => norm(def, t))),
             excluded: r.excluded.map(t => ({ ...t, strategy: def.name, color: def.color })),
-            warning: r.warning, unpriced: r.unpriced, redo: !!r.redo, from: r.from, range: from + '|' + to,
+            warning: r.warning, unpriced: r.unpriced, redo: !!r.redo, from: r.from, range: rangeKey(from, to),
         });
     }
     const again = (d) => !!(state[d.id].redo && cfg.redoNow && cfg.redoNow(state[d.id]));
     const isRun = (d, key) => { const s = state[d.id]; return s.status === 'done' && s.src === 'run' && s.range === key && !again(d); };
     async function hydrate(defs, from, to) {
-        const want = defs.filter(d => !isRun(d, from + '|' + to));
+        const want = defs.filter(d => !isRun(d, rangeKey(from, to)));
         const got = await window.BtCache.getMany(want.map(d => cacheKey(d, from, to)));
         want.forEach((d, i) => { if (got[i]) fill(d, got[i].v, from, to, got[i].at); });
     }
@@ -732,7 +746,7 @@ window.BtCache = window.BtCache || (function () {
             if (cfg.cache && !r.unpriced) await window.BtCache.put(key, r);
         } catch (e) {
             const msg = e.message || String(e);
-            if (cfg.cache && prev.status === 'done' && prev.range === from + '|' + to) {
+            if (cfg.cache && prev.status === 'done' && prev.range === rangeKey(from, to)) {
                 Object.assign(st, prev, { warning: `re-run failed (${msg}) — showing the result from ${window.BtCache.stamp(prev.at)}` });
             } else { st.status = 'error'; st.msg = msg; }
         }
@@ -756,7 +770,7 @@ window.BtCache = window.BtCache || (function () {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
         $(P + 'Run').textContent = 'Stop'; $(P + 'Best').disabled = true;
         if (cfg.cache) $(P + 'Recalc').disabled = true;
-        const key = from + '|' + to;
+        const key = rangeKey(from, to);
         let todo = list || DEFS.filter(d => selected.has(d.id));
         if (cfg.cache) {
             if (!force) {       // cached rows first, then only what is missing is run
@@ -824,7 +838,7 @@ window.BtCache = window.BtCache || (function () {
     }
     async function findBest() {
         const from = $(P + 'From').value || cfg.from || '2020-01-01', to = $(P + 'To').value || todayIso();
-        const key = from + '|' + to;
+        const key = rangeKey(from, to);
         if (!(await runAll(DEFS.filter(d => !(state[d.id].status === 'done' && state[d.id].range === key))))) return;
         applyBasis();
         const groups = cfg.optGroups || [{ label: '', ids: DEFS.map(d => d.id) }], found = [];
@@ -1026,6 +1040,7 @@ window.BtCache = window.BtCache || (function () {
                 <label>To <input type="date" id="${P}To"></label>
                 <label>P&amp;L <select id="${P}Basis"><option value="gross"${basis === 'gross' ? ' selected' : ''}>Gross</option><option value="net"${basis === 'net' ? ' selected' : ''}>Net of brokerage</option></select></label>
                 ${window.BtSlipBox(P + 'Slip')}
+                ${DEFS.some(d => window.BtDelay.has(d.ep)) ? `<span class="bt-delay-tag" title="Buys and sells decided at a candle close are priced this many seconds later, as live orders go out. On the Backtest page: its Order Delay box; rows already run keep their figures until you press Run.">${window.BtDelay.text()}</span>` : ''}
                 ${cfg.targets ? [['cap', 'Capital up to ₹', 'most capital a 🎯 set may need: the most premium open at once + the worst drawdown'], ['net', 'Net at least ₹', 'net a 🎯 set must earn over From → To'],
                     ['ret', 'Last 3 yrs at least ×', 'least Return a year · last 3 yrs of a 🎯 set, in times its capital: 2 = 200 % a year. 0 = no minimum']].filter(([k]) => k in cfg.targets)
                     .map(([k, l, t]) => `<label title="⚡ Optimize: the ${t}. Press ⚡ Optimize after changing it.">${l} <input type="number" id="${P}T${k}" min="0" step="${k === 'ret' ? 0.1 : 10000}" style="width:${k === 'ret' ? 56 : 96}px" value="${cfg.targets[k]}"></label>`).join('') : ''}
@@ -1151,7 +1166,7 @@ window.BtCache = window.BtCache || (function () {
     function paintResults() { if (report) report.paint(); paintCap(); paintTop(); }
     function paintTop() {
         if (!cfg.top || !modal) return;
-        const from = $(P + 'From').value || cfg.from, to = $(P + 'To').value || todayIso(), key = from + '|' + to;
+        const from = $(P + 'From').value || cfg.from, to = $(P + 'To').value || todayIso(), key = rangeKey(from, to);
         const ran = (id) => state[id].status === 'done' && state[id].range === key;      // run, and on the dates shown
         cfg.top($(P + 'Top'), {
             from, to, running, on: (id) => selected.has(id),
@@ -1189,7 +1204,7 @@ window.BtCache = window.BtCache || (function () {
             cancelled = true;
             while (running) await new Promise(r => setTimeout(r, 200));
         }
-        const key = ($(P + 'From').value || cfg.from) + '|' + ($(P + 'To').value || todayIso());
+        const key = rangeKey($(P + 'From').value || cfg.from, $(P + 'To').value || todayIso());
         const todo = DEFS.filter(d => selected.has(d.id) && !(state[d.id].status === 'done' && state[d.id].range === key && !again(d)));
         if (!todo.length) return;
         const run = runAll(todo);
@@ -1332,7 +1347,7 @@ window.BtCache = window.BtCache || (function () {
         running = true; cancelled = false; queued = new Set(defs.map(d => d.id)); through = 0;
         rangeOverride = [from, to];
         if (modal) { $(P + 'From').value = from; $(P + 'To').value = to; }
-        const key = from + '|' + to;
+        const key = rangeKey(from, to);
         try {
             for (let i = 0; i < defs.length; i++) {
                 const d = defs[i];

@@ -28,7 +28,7 @@ import pandas as pd
 
 from trading_app.Backtest.ma_htf_engine import MaHtfEngine
 from trading_app.Backtest.st_bb_rsi_engine import (
-    MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, rank_quality, return_dd, rupee_card,
+    MIN_BOARD_TRADES, MIN_TRADES, _parse_hhmm, attach_option_legs, delay_kw, rank_quality, return_dd, rupee_card,
     summarise)
 from trading_app.Backtest.optimise_common import hhmm as _hhmm
 
@@ -334,10 +334,10 @@ def verify_on_option(res: Dict[str, Any], df: pd.DataFrame, data: Dict[str, Any]
         if eng.positional:
             priced, info = attach_positional_legs(
                 symbol, trades, premium or 250.0, None, calendar=calendar, roll=str(data.get('roll', 'same')),
-                min_sessions=max(0, int(data.get('min_sessions', 5) or 0)))
+                min_sessions=max(0, int(data.get('min_sessions', 5) or 0)), **delay_kw(data))
         else:
             priced, info = attach_option_legs(symbol, trades, premium or None, minutes_per_bar, None,
-                                              calendar=calendar)
+                                              calendar=calendar, **delay_kw(data))
         out = {k: row[k] for k in names if k in row}
         out.update(summarise(priced))
         out.update(rupee_card(priced, data, info.get('lot')))

@@ -5445,22 +5445,24 @@ def _sbr_read(f, on_future=False, warmup_days=45):
 
 def _sbr_price_legs(f, engine, bars, minutes_per_bar, **kwargs):
     """Price each trade on its option: held and rolled across sessions for a positional engine."""
+    from trading_app.Backtest.st_bb_rsi_engine import delay_kw
+
     def price(trades, progress, sessions):
         if getattr(engine, 'positional', False):
             from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
             return attach_positional_legs(f.symbol, trades, f.premium or 250.0, progress, calendar=sessions,
                                           roll=str(f.data.get('roll', 'same')),
-                                          min_sessions=max(0, int(f.data.get('min_sessions', 5) or 0)))
+                                          min_sessions=max(0, int(f.data.get('min_sessions', 5) or 0)), **delay_kw(getattr(f, 'data', None)))
         from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
         return attach_option_legs(f.symbol, trades, f.premium or None, minutes_per_bar, progress,
-                                  calendar=sessions, **kwargs)
+                                  calendar=sessions, **delay_kw(getattr(f, 'data', None)), **kwargs)
     return price
 
 
 def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False, lock=(0.0, 0.0)):
     """Price each trade on its option; one the premium stop ends early frees the day for a re-entry."""
     def price(trades, progress, sessions):
-        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs
+        from trading_app.Backtest.st_bb_rsi_engine import attach_option_legs, delay_kw
         from trading_app.Backtest.st_ema_rsi_cci_engine import price_with_reentries, with_spot_level
         return price_with_reentries(
             engine, trades,
@@ -5468,7 +5470,7 @@ def _sbr_price_with_reentries(f, engine, bars, minutes_per_bar, on_future=False,
                 f.symbol, with_spot_level(batch, f.symbol) if on_future else batch,
                 f.premium or None, minutes_per_bar, prog or progress,
                 calendar=sessions, sl_pct=f.sl_pct, tsl_x=f.tsl_x, tsl_y=f.tsl_y, index_minutes=bars.minutes,
-                be_pct=lock[0], lock_pct=lock[1]),
+                be_pct=lock[0], lock_pct=lock[1], **delay_kw(getattr(f, 'data', None))),
             progress)
     return price
 
@@ -5840,7 +5842,7 @@ def _verify_on_option(res, cur_trades, bars, minutes, knobs, symbol, interval, d
     res['current'] with those figures, ranked by rank_quality. The index figures stay on each
     row as index_pnl / index_pf."""
     from trading_app.Backtest.st_bb_rsi_engine import (
-        StBbRsiEngine, attach_option_legs, summarise, rank_quality, rupee_card, _parse_hhmm)
+        StBbRsiEngine, attach_option_legs, delay_kw, summarise, rank_quality, rupee_card, _parse_hhmm)
     from trading_app.Backtest.st_touch_break_optimise import book_entry
     premium = float(data.get('premium') or 250) or None
     sl_pct = max(0.0, float(data.get('sl_pct') or 0))
@@ -5871,7 +5873,7 @@ def _verify_on_option(res, cur_trades, bars, minutes, knobs, symbol, interval, d
 
     def _priced(row, trades):
         priced, info = attach_option_legs(symbol, trades, premium, mpb, None, calendar=calendar,
-                                          sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y)
+                                          sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y, **delay_kw(data))
         sm = summarise(priced)
         out = {k: row[k] for k in param_keys}
         out.update(sm)
@@ -9234,10 +9236,11 @@ def run_triple_supertrend_backtest_api():
             direction = 'both'
         if 'buffer_pct' not in data:
             buffer_pct = 0.05
+        from trading_app.Backtest.st_bb_rsi_engine import delay_kw
         return _tst_intraday(fyers, single or 'NIFTY', timeframe, start_date_str, end_date_str,
                              dict(direction=direction, tol_pct=tol, min_wick_pct=wick, color=color,
                                   confirm_days=confirm_days, break_days=break_days,
-                                  buffer_pct=buffer_pct, gap=gap, rr=rr, **_tst_trend_filters(data)), lots)
+                                  buffer_pct=buffer_pct, gap=gap, rr=rr, **_tst_trend_filters(data)), lots, delay=delay_kw(data))
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:
@@ -9397,7 +9400,7 @@ def _tst_trend_filters(data: dict) -> dict:
 
 
 def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_date_str: str,
-                  params: dict, lots: int):
+                  params: dict, lots: int, delay: Optional[dict] = None):
     """The 3 SuperTrend Touch rule on an index's 3 / 5 / 15-minute candles
     (triple_supertrend_engine.run_intraday), booked on the CE (BUY) / PE (SELL)
     nearest ≈₹250 (NIFTY) / ≈₹500 (BANKNIFTY, SENSEX) — `_tst_premium` — through st_bb_rsi_engine.attach_option_legs — ICICI's recorded option
@@ -9440,7 +9443,7 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
                 ev_in = [dict(t, event_blackout=t.get('event_blackout') or 'RBI') for t in ev_out
                          if t['entry_time'][:10] >= start_date_str]
                 priced, info = attach_option_legs(symbol, trades + ev_in, _tst_premium(symbol), bar_minutes,
-                                                  _progress, calendar=sessions, index_minutes=minutes)
+                                                  _progress, calendar=sessions, index_minutes=minutes, **(delay or {}))
                 lot = int(info.get('lot') or 65)
                 basis = 'option'
                 if info.get('unpriced') or info.get('truncated'):
@@ -9503,7 +9506,7 @@ def _tst_intraday(fyers, symbol: str, timeframe: str, start_date_str: str, end_d
 
 
 def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: str,
-                           end_date_str: str, end_dt, lots: int, filters: Optional[dict] = None):
+                           end_date_str: str, end_dt, lots: int, filters: Optional[dict] = None, delay: Optional[dict] = None):
     """Find Best Params on intraday candles (under the page's trend `filters`, not swept), the TIMEFRAME swept too (the user's
     ask, 2026-11-30): 3, 5 and 15 minutes in turn, each every combo of
     triple_supertrend_engine.sweep_intraday (5,760), each UNIQUE trade priced on
@@ -9562,7 +9565,7 @@ def _tst_intraday_optimise(fyers, symbol: str, timeframe: str, start_date_str: s
                         part = batch[a:a + MAX_OPTION_LEGS]
                         priced, info = attach_option_legs(symbol, part, premium, bar_minutes, None,
                                                           calendar=sessions, index_minutes=minutes,
-                                                          cache_only=cache_only)
+                                                          cache_only=cache_only, **(delay or {}))
                         lot = int(info.get('lot') or lot)
                         for t in priced:
                             legs[t['_tid']] = t
@@ -9683,8 +9686,9 @@ def triple_supertrend_optimise():
     from trading_app.Backtest.triple_supertrend_engine import INTRADAY_INTERVALS
     timeframe = str(data.get('timeframe', 'day'))
     if timeframe in INTRADAY_INTERVALS:
+        from trading_app.Backtest.st_bb_rsi_engine import delay_kw
         return _tst_intraday_optimise(fyers, single or 'NIFTY', timeframe, start_date_str,
-                                      end_date_str, end_dt, lots, filters=_tst_trend_filters(data))
+                                      end_date_str, end_dt, lots, filters=_tst_trend_filters(data), delay=delay_kw(data))
     try:
         lot_sizes = _fno_lot_sizes()
     except FileNotFoundError as e:
@@ -10111,6 +10115,7 @@ def run_cpr_stack_backtest_api():
     if start > end:
         return jsonify({'success': False, 'error': 'From is after To'}), 400
     from trading_app.Backtest import cpr_stack_engine as cse
+    from trading_app.Backtest.st_bb_rsi_engine import delay_kw
     timeframe = str(data.get('timeframe') or '5minute')
     if timeframe not in cse.INTERVALS:
         return jsonify({'success': False, 'error': 'Timeframe is 5minute or 60minute'}), 400
@@ -10165,11 +10170,11 @@ def run_cpr_stack_backtest_api():
                     from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
                     priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol), _progress,
                                                           calendar=sessions, cache_only=in_market,
-                                                          min_sessions=cse.POSITIONAL_MIN_SESSIONS)
+                                                          min_sessions=cse.POSITIONAL_MIN_SESSIONS, **delay_kw(data))
                 else:
                     priced, info = attach_option_legs(symbol, legs, _tst_premium(symbol), bar_minutes,
                                                       _progress, calendar=sessions, index_minutes=minutes,
-                                                      cache_only=in_market)
+                                                      cache_only=in_market, **delay_kw(data))
                 lot = int(info.get('lot') or _cs_lot(symbol))
                 basis = 'option'
                 # A trade with no option candles is booked on the stock's (index's) own price × lot, not dropped.
@@ -10307,6 +10312,7 @@ def optimise_cpr_stack_api():
     if start > end:
         return jsonify({'success': False, 'error': 'From is after To'}), 400
     from trading_app.Backtest import cpr_stack_engine as cse
+    from trading_app.Backtest.st_bb_rsi_engine import delay_kw
     page_tf = str(data.get('timeframe') or '5minute')
     if page_tf not in cse.INTERVALS:
         return jsonify({'success': False, 'error': 'Timeframe is 5minute or 60minute'}), 400
@@ -10384,11 +10390,11 @@ def optimise_cpr_stack_api():
                         from trading_app.Backtest.hilega_milega_engine import attach_positional_legs
                         priced, info = attach_positional_legs(symbol, legs, _tst_premium(symbol), _legs_prog,
                                                               calendar=sessions_cal, cache_only=in_market,
-                                                              min_sessions=cse.POSITIONAL_MIN_SESSIONS)
+                                                              min_sessions=cse.POSITIONAL_MIN_SESSIONS, **delay_kw(data))
                     else:
                         priced, info = attach_option_legs(symbol, legs, _tst_premium(symbol), cse.INTERVALS[tf],
                                                           _legs_prog, calendar=sessions_cal, index_minutes=minutes,
-                                                          cache_only=in_market)
+                                                          cache_only=in_market, **delay_kw(data))
                     lot = lot or int(info.get('lot') or 0) or None
                     unpriced += int(info.get('unpriced') or 0)
                     for t in priced:
@@ -10468,6 +10474,7 @@ def optimise_cpr_stack_api():
 def _rs_request():
     """(what both Renko SuperTrend routes read from the request, None) or (None, the error answer)."""
     from trading_app.Backtest import renko_supertrend_engine as rse
+    from trading_app.Backtest.st_bb_rsi_engine import delay_kw
     from trading_app.service import cpr_option_service as cos
     bad = lambda msg, code=400: (None, (jsonify({'success': False, 'error': msg}), code))
     data = request.get_json(silent=True) or {}
@@ -10513,7 +10520,8 @@ def _rs_request():
     if fyers is None:
         return bad('Fyers is not logged in — run the daily Fyers login first.', 503)
     return {'symbol': symbol, 'start': start, 'end': end, 'asked': asked, 'timeframe': timeframe, 'params': p,
-            'lots': lots, 'sl_pct': sl_pct, 'be_pct': be_pct, 'lock_pct': lock_pct, 'fyers': fyers}, None
+            'lots': lots, 'sl_pct': sl_pct, 'be_pct': be_pct, 'lock_pct': lock_pct, 'fyers': fyers,
+            'delay': delay_kw(data)}, None
 
 
 _RS_STOCK_ROWS, _RS_STOCK_REQUESTS = 8, 900        # a stock's board: rows a timeframe, ICICI requests (90 a minute)
@@ -10567,7 +10575,7 @@ def _rs_price(q, trades, minutes, cap, progress, alt_exits=None, order=None):
             part = rows[a:a + 500]
             got, inf = attach_option_legs(q['symbol'], part, _tst_premium(q['symbol']), 1,
                                           lambda d, _t, _a=a: progress(_a + d, len(rows), note), calendar=sessions,
-                                          index_minutes=minutes, cache_only=cache_only,
+                                          index_minutes=minutes, cache_only=cache_only, **(q.get('delay') or {}),
                                           **({'alt_exits': alt_exits} if alt_exits else
                                              {k: q[k] for k in ('sl_pct', 'be_pct', 'lock_pct')}))
             lot = lot or int(inf.get('lot') or 0) or None
@@ -10779,6 +10787,8 @@ def _rs_board(q, progress, top=None, cap=None, star_row=True):
     logger.info('[RenkoST optimise] %s %s..%s: %d settings, %d rows, %d of %d legs priced, %d still to fetch', q['symbol'],
                 start, end, tried, len(out), len(priced), len(keys), len(pending))
     try:
+        if q.get('delay'):          # 🏆 All symbols compares symbols without an order delay
+            raise ValueError('run with an Order delay')
         best_rows = ras.best(out)
         keep = [{**{k: v for k, v in r.items() if k != 'book'},
                  'capital': round(max((e[4] for e in r['book']), default=0) * qty + r.get('dd', 0))} for r in best_rows]

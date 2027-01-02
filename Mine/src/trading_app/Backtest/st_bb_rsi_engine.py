@@ -784,6 +784,20 @@ def _index_close_at(minutes: Optional[pd.DataFrame], stamp: str) -> Optional[flo
     return v if np.isfinite(v) else None
 
 
+MAX_ORDER_DELAY = 30.0
+# What the pages open on: candle close → order sent, the middle of 45 live entries in December 2026 (one in ten took 4.8 s or more). A run that sends no `order_delay` still has none.
+LIVE_ORDER_DELAY = 3
+
+
+def delay_kw(data: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """The Order delay box (`order_delay`, seconds) as the keyword both leg pricers take; {} when it is off or unreadable."""
+    try:
+        v = float((data or {}).get('order_delay') or 0)
+    except (TypeError, ValueError):
+        return {}
+    return {'delay_s': min(v, MAX_ORDER_DELAY)} if v > 0 else {}
+
+
 def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float = 250.0,
                        bar_minutes: int = 5, progress=None, calendar=None,
                        sl_pct: float = 0.0, tsl_x: float = 0.0, tsl_y: float = 0.0,
@@ -791,7 +805,7 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                        cache_only: bool = False, tgt_pct: float = 0.0,
                        alt_exits: Optional[List[Tuple[float, ...]]] = None,
                        be_pct: float = 0.0, lock_pct: float = 0.0,
-                       each_stop: Optional[List[Tuple[float, ...]]] = None
+                       each_stop: Optional[List[Tuple[float, ...]]] = None, delay_s: float = 0.0
                        ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Re-price each index trade on the ≈`premium` CE. Returns (priced trades,
     info). A priced trade keeps its index move in `index_*` and carries the
@@ -801,6 +815,8 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
     `index_minutes` is the caller's 1-minute frame of the series the trade was
     decided on (the one `entry_price` is in). When the premium stop ends a trade
     early, its `exit_price` / `index_pnl` are re-read off it at the stop minute.
+
+    `delay_s`: see cos.legs_at — orders decided on a close are booked that many seconds later.
 
     `each_stop` = [(sl %, trail x, trail y, lock when up %, lock at %), …]: the candles are read once and the first answer is
     one list per stop, each in the trades' order (None = no price) and equal to a call with that stop."""
@@ -877,6 +893,7 @@ def attach_option_legs(symbol: str, trades: List[Dict[str, Any]], premium: float
                                trading_days=calendar, sl_pct=sl_pct, tsl_x=tsl_x, tsl_y=tsl_y,
                                **({'cache_only': True} if cache_only else {}),
                                **({'tgt_pct': tgt_pct} if tgt_pct else {}),
+                               **({'delay_s': delay_s} if delay_s else {}),
                                **({'be_pct': be_pct, 'lock_pct': lock_pct} if be_pct else {}),
                                **({'alt_exits': alt_exits} if alt_exits else {}))
                    for ch in chunks]

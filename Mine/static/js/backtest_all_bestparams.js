@@ -428,7 +428,7 @@
         const from = val('bafFrom', '2020-01-01'), to = val('bafTo', todayIso());
         gs.forEach(g => (g.subs ? subs : [null]).forEach(sub => ss.forEach(sym => {
             const base = g.base(sym, sub);
-            const body = { symbol: sym, start_date: from, end_date: to, ...base, ...(g.strategy ? { strategy: g.strategy } : {}) };
+            const body = { symbol: sym, start_date: from, end_date: to, ...base, ...(g.strategy ? { strategy: g.strategy } : {}), ...window.BtDelay.of(g.tst ? 'triple-supertrend' : 'st-bb-rsi') };
             // `v1` = the shape of what is stored; raise it when that (or what a sweep means for the same body) changes.
             out.push({ g, sub, sym, base, body, key: `sweep|v1|${g.tst ? 'tst' : 'sbr'}|${JSON.stringify(body)}`, ticks: {}, status: 'waiting', boards: [] });
         })));
