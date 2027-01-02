@@ -130,5 +130,5 @@ console.log(JSON.stringify({ html: el.innerHTML, cells: [...el.innerHTML.matchAl
 """
     out = json.loads(subprocess.run(['node', '-e', code], capture_output=True, text=True, check=True).stdout)
     # capital 1,000: 9,000 over 6 years = 1,500 a year; 3,000 of it in the last 3 = 1,000 a year. The tab's row, then the strategy's.
-    assert out['cells'] == ['₹1,500', '150 %', '100 %'] * 2
+    assert out['cells'] == ['₹1,500', '₹1,000', '150 %', '100 %'] * 2
     assert 'Last 3 years, a year' in out['html'] and out['html'].count('Return a year · last 3 yrs</') >= 1

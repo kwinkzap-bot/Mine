@@ -115,13 +115,13 @@
         const yearly = (f, from, to) => window.BtYearReturn(f.net, f.cap, from, to);
         // Return a year over the last 3 years, on the same capital: 🧪 Backtest's card of that name (BtLast3YearsCard).
         const last3 = (f, from, to) => { const w = window.BtLast3Years(from, to), y = w && window.BtYearReturn(f.net3, f.cap, w[0], w[1]); return y && { ...y, from: w[0], to: w[1] }; };
-        const last3Cell = (f, from, to) => {
-            const y = last3(f, from, to);
-            return y ? `<td class="r ${tone(y.x)}" title="${inr(y.perYear)} a year from ${y.from} to ${y.to}, on the same capital">${(y.x * 100).toFixed(0)} %</td>` : '<td class="r" title="No date of the range falls in the last 3 years">—</td>';
-        };
+        // Profit a year · last 3 yrs · Return a year · last 3 yrs
         const yearCells = (f, from, to, asked) => {
-            const y = yearly(f, from, to), since = asked && from > asked ? ` title="Over its own years: its option data starts ${from}"` : '';
-            return (y ? `<td class="r ${tone(y.perYear)}"${since}>${inr(y.perYear)}</td><td class="r ${tone(y.x)}">${(y.x * 100).toFixed(0)} %</td>` : '<td class="r">—</td><td class="r">—</td>') + last3Cell(f, from, to);
+            const y = yearly(f, from, to), y3 = last3(f, from, to), since = asked && from > asked ? `Over its own years: its option data starts ${from}` : '';
+            const why3 = y3 ? `Trades bought from ${y3.from} to ${y3.to}, on the same capital` : 'No date of the range falls in the last 3 years';
+            const cell = (v, text, title) => `<td class="r${v == null ? '' : ' ' + tone(v)}"${title ? ` title="${title}"` : ''}>${v == null ? '—' : text(v)}</td>`;
+            const pct = (v) => `${(v * 100).toFixed(0)} %`;
+            return cell(y && y.perYear, inr, since) + cell(y3 && y3.perYear, inr, why3) + cell(y && y.x, pct, '') + cell(y3 && y3.x, pct, why3);
         };
 
         // ── The panel ──────────────────────────────────────────────────────────────────────────────
@@ -172,7 +172,7 @@
               ${failed.length ? `<div class="bc-warn">${strategies(failed.length)} failed and ${failed.length === 1 ? 'is' : 'are'} not in this figure, so the real need is higher: ${[...new Set(failed.map(ctx.msg))].map(m =>
                   `${esc(failed.filter(id => ctx.msg(id) === m).map(id => of.get(id).r.name).join(', '))} (${esc(m || 'no reason given')})`).join('; ')}</div>` : ''}
               ${bad.length ? `<div class="bc-warn">${strategies(bad.length)} ran without option prices, so the premium is missing and the figure is too low. Log in to ICICI and press Recalculate.</div>` : ''}
-              ${accts.length > 1 ? `<div class="bc-scroll"><table class="bc-tbl acap-tbl"><thead><tr><th>Account</th><th class="r">Strategies</th><th class="r">① Premium at once</th><th class="r">② Drawdown</th><th class="r">Capital needed</th><th class="r">Profit a year</th><th class="r">Return a year</th><th class="r">Return a year · last 3 yrs</th></tr></thead>
+              ${accts.length > 1 ? `<div class="bc-scroll"><table class="bc-tbl acap-tbl"><thead><tr><th>Account</th><th class="r">Strategies</th><th class="r">① Premium at once</th><th class="r">② Drawdown</th><th class="r">Capital needed</th><th class="r">Profit a year</th><th class="r">Profit a year · last 3 yrs</th><th class="r">Return a year</th><th class="r">Return a year · last 3 yrs</th></tr></thead>
                 <tbody>${accts.map(a => `<tr><td><b>${esc(a.name)}</b>${a.i ? '' : ' <span class="acap-dim">1 lot each</span>'}</td><td class="r">${a.n}</td><td class="r">${inr(a.peak)}</td><td class="r">${inr(a.dd)}</td><td class="r"><b>${inr(a.cap)}</b></td>${yearCells(a, ctx.from, ctx.to)}</tr>`).join('')}</tbody></table></div>` : ''}`;
         }
 
@@ -184,7 +184,7 @@
                 const going = ctx.running && on && over < t.ids.length;
                 const cells = over === t.ids.length && done.length ? (() => { const f = need(done, ctx);
                     return `<td class="r">${inr(f.peak)}</td><td class="r">${inr(f.dd)}</td><td class="r"><b>${inr(f.cap)}</b></td>${yearCells(f, ctx.from, ctx.to)}`; })()
-                    : `<td colspan="6" class="r">${going ? `<span class="acap-dim">${over} of ${t.ids.length} done</span>` : `<button type="button" class="acap-go" data-go="${t.key}">Calculate</button>`}</td>`;
+                    : `<td colspan="7" class="r">${going ? `<span class="acap-dim">${over} of ${t.ids.length} done</span>` : `<button type="button" class="acap-go" data-go="${t.key}">Calculate</button>`}</td>`;
                 return `<tr class="${on ? 'on' : ''}"><td><label><input type="checkbox" data-tab="${t.key}"${on === t.ids.length ? ' checked' : ''}${on && on < t.ids.length ? ' data-mixed="1"' : ''}> <b>${esc(t.title)}</b></label> ${pill(t)}</td>
                     <td>${tabWhere(t)}</td><td class="r">${on && on < t.ids.length ? `${on} of ` : ''}${t.ids.length}${t.maxOpen ? ` <span class="acap-dim" title="This tab never holds more trades than this together; the rest are left out of its figures">max ${t.maxOpen} open</span>` : ''}${failed ? ` <span class="bc-neg" title="Not in this row's figures">(${failed} failed)</span>` : ''}</td>${cells}</tr>`;
             };
@@ -192,12 +192,12 @@
             const btn = (k, label, ids, title) => `<button type="button" class="bc-pick${same(on, ids) ? ' on' : ''}" data-pick="${k}" title="${title}">${label}</button>`;
             return `<div class="acap-h"><h4>By tab <small>each tab's capital if it ran alone</small></h4><span>
                 ${liveIds.length ? btn('live', `Live now · ${liveIds.length}`, liveIds, 'Tick only the strategies sending real orders now') : ''}${btn('all', `Every tab · ${all.length}`, all.map(x => x.id), 'Tick every strategy. The first time takes several minutes.')}</span></div>
-              <div class="bc-scroll"><table class="bc-tbl acap-tbl"><thead><tr><th>Tab</th><th>Account × lots</th><th class="r">Strategies</th><th class="r">① Premium at once</th><th class="r">② Drawdown</th><th class="r">Capital needed</th><th class="r">Profit a year</th><th class="r">Return a year</th><th class="r">Return a year · last 3 yrs</th></tr></thead>
+              <div class="bc-scroll"><table class="bc-tbl acap-tbl"><thead><tr><th>Tab</th><th>Account × lots</th><th class="r">Strategies</th><th class="r">① Premium at once</th><th class="r">② Drawdown</th><th class="r">Capital needed</th><th class="r">Profit a year</th><th class="r">Profit a year · last 3 yrs</th><th class="r">Return a year</th><th class="r">Return a year · last 3 yrs</th></tr></thead>
                 <tbody>${tabs.map(row).join('')}</tbody></table></div>`;
         }
 
         const COLS = [['name', 'Strategy'], ['tab', 'Tab'], ['where', 'Account × lots'], ['trades', 'Trades'], ['peak', '① Premium at once'], ['dd', '② Drawdown'],
-                      ['cap', 'Capital needed'], ['year', 'Profit a year'], ['ret', 'Return a year'], ['ret3', 'Return a year · last 3 yrs']];
+                      ['cap', 'Capital needed'], ['year', 'Profit a year'], ['year3', 'Profit a year · last 3 yrs'], ['ret', 'Return a year'], ['ret3', 'Return a year · last 3 yrs']];
         function stratTable(ctx) {
             const shown = tabs.filter(t => t.ids.some(ctx.on));
             if (!shown.length) return '';
@@ -205,7 +205,7 @@
                 const x = of.get(id), status = ctx.status(id), f = status === 'done' ? need([id], ctx) : null;
                 const y = f && yearly(f, ctx.since(id), ctx.to), y3 = f && last3(f, ctx.since(id), ctx.to);        // SENSEX options start later: its own years
                 return { id, x, status, f, name: x.r.name, tab: x.tab.title, where: where(x), trades: f ? ctx.rows(id).length : null,
-                         peak: f && f.peak, dd: f && f.dd, cap: f && f.cap, year: y && y.perYear, ret: y && y.x, ret3: y3 && y3.x };
+                         peak: f && f.peak, dd: f && f.dd, cap: f && f.cap, year: y && y.perYear, year3: y3 && y3.perYear, ret: y && y.x, ret3: y3 && y3.x };
             });
             const text = ['name', 'tab', 'where'].includes(sort);
             rows.sort((a, b) => {           // not calculated yet → last, whichever way it is sorted
@@ -219,13 +219,13 @@
                 <tbody>${rows.map(r => `<tr class="${ctx.on(r.id) ? 'on' : 'off'}"><td><input type="checkbox" data-one="${r.id}"${ctx.on(r.id) ? ' checked' : ''} aria-label="Count ${esc(r.name)}"></td>
                   <td title="${esc(r.x.r.about)}">${esc(r.name)}${r.x.stopped ? ' <span class="acap-pill">STOPPED</span>' : ''}</td><td>${esc(r.tab)}</td><td>${r.where}</td>
                   ${r.f ? `<td class="r">${r.trades.toLocaleString('en-IN')}</td><td class="r">${inr(r.peak)}</td><td class="r">${inr(r.dd)}</td><td class="r"><b>${inr(r.cap)}</b></td>${yearCells(r.f, ctx.since(r.id), ctx.to, ctx.from)}`
-                    : `<td colspan="7" class="r acap-dim" title="${esc(ctx.msg(r.id))}">${wait[r.status] || ''}</td>`}</tr>`).join('')}</tbody></table></div>`;
+                    : `<td colspan="8" class="r acap-dim" title="${esc(ctx.msg(r.id))}">${wait[r.status] || ''}</td>`}</tr>`).join('')}</tbody></table></div>`;
         }
 
         const why = () => `<details class="acap-how"${how ? ' open' : ''}><summary>How this is worked out</summary><ul>
             <li><b>① Premium open at once:</b> a bought option is paid in full. The backtest replays every trade of the ticked strategies at your lots, and ① is the most money tied up in open options at any one moment.</li>
             <li><b>② Drawdown buffer:</b> the worst fall of that account's result from its best point, after brokerage and the slippage in the box above (as in 🧪 Backtest). After a losing run like that, the account must still be able to pay for ①.</li>
-            <li><b>Return a year · last 3 yrs:</b> the profit of the trades bought in the last 3 years, a year, divided by the same capital. A strategy whose option prices start later is read from its own first day; a tab or an account always over the full 3 years.</li>
+            <li><b>Last 3 yrs:</b> Profit a year counts the trades bought in the last 3 years, and Return a year divides that by the same capital. A strategy whose option prices start later is read from its own first day; a tab or an account always over the full 3 years.</li>
             <li><b>Tabs do not simply add up:</b> strategies at the same account share money when their trades do not overlap, so the total is usually less than the sum of the rows.</li>
             <li><b>It is the past, not a promise:</b> a future losing run can be deeper than ②, so keep some money above this figure.</li></ul></details>`;
 

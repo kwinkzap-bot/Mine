@@ -457,7 +457,9 @@ def test_the_page_carries_the_form_and_sends_what_the_route_reads():
     html = open(os.path.join(root, 'templates/backtest.html'), encoding='utf-8').read()
     js = open(os.path.join(root, 'static/js/backtest.js'), encoding='utf-8').read()
     assert 'value="one_min_scalp"' not in html and not re.search(r"mine: .*'one_min_scalp'", js)               # its ⛏️ Mine entry went on 2026-12-27
-    assert "strategyStatusSelect.value = 'scalping'" in js                                                     # the page opens on its own group
+    assert "new Option(MSC_LIVE.name, 'scalping')" in js                                                       # its own group
+    assert '<option value="testing" selected>' in html and '<option value="renko_supertrend" selected>' in html  # the page opens on Renko (2027-01-02)
+    assert "strategyStatusSelect.value = 'scalping'" not in js
     body = js[js.index('function mscPayload()'):js.index('let _mscRun')]
     for k in (*ose.DEFAULTS, 'capital_per_lot', 'lots'):
         assert f'{k}:' in body, k

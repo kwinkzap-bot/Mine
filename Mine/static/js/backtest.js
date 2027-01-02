@@ -1707,7 +1707,7 @@ document.addEventListener('DOMContentLoaded', function() {
         last.after(new Option(BM_LIVE.name, 'overnight'));
     }
     // ⚡ 1-Min Scalping (2026-12-26): the NIFTY + SENSEX pair the /algo → Selling tab trades (service/one_min_scalp_set.py): the strategy's
-    // only place since its ⛏️ Mine entry went (2026-12-27), and what the page opens on. 🧩 Combined there runs this pair as one account (algo_backtest_popup.js, the live tab's 🧪 Backtest).
+    // only place since its ⛏️ Mine entry went (2026-12-27). The page opens on 🧱 Renko SuperTrend again (2027-01-02: the two `selected` options in backtest.html). 🧩 Combined there runs this pair as one account (algo_backtest_popup.js, the live tab's 🧪 Backtest).
     const MSC_LIVE = window.MSC_LIVE && (window.MSC_LIVE.rows || []).length ? window.MSC_LIVE : null;
     if (MSC_LIVE && strategySelect && strategyStatusSelect) {
         PF_GROUP.scalping = 'msc';
@@ -1720,7 +1720,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         const all = [...strategyStatusSelect.options], last = all.find(o => o.value === 'overnight') || all.filter(o => /^pf_/.test(o.value)).pop() || all.find(o => o.value === MINE_GROUP);
         last.after(new Option(MSC_LIVE.name, 'scalping'));
-        strategyStatusSelect.value = 'scalping';
     }
     // 🎓 Simple Trader in ⛏️ Mine (2026-12-31, the user: one strategy with every option of the Simple Trader group, no strategy list): the
     // ALL Indicators strategy, whose form has every indicator of strategies 1-7, each with its own switch. ✅ Success still lists it by its own name.

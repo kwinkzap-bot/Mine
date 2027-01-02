@@ -1463,7 +1463,7 @@ everything". Button **💰 Capital** before 📅 Events → `algoCapitalOpen()` 
 * **Capital = ① most premium open at once + ② max drawdown** (after brokerage and the Slippage box since 2027-01-01, as 🧪; before that the box came off the profit only: 🏆 read ₹1.50 L, now ≈ ₹2.05 L), **per broker account at its
   own lots, then added up**: money at one account cannot cover another. Strategies with no account are one separate book at 1 lot. A row runs at 1 lot
   and is booked at each account's lots (`def.sizes`), brokerage re-read from `BtBrokerage` (a test holds it to `brokerage_for`).
-* **Return a year · last 3 yrs** (2027-01-01, the user) beside Return a year in all three tables and on the top card: `BtLast3Years` / `BtYearReturn` on the same capital, as 🧪's card.
+* **Return a year · last 3 yrs** (2027-01-01, the user) beside Return a year, and **Profit a year · last 3 yrs** (2027-01-02) beside Profit a year, in all three tables and on the top card: `BtLast3Years` / `BtYearReturn` on the same capital, as 🧪's card.
 * Tabs do not add: By tab / Every strategy rows are each one's capital **if it ran alone**; only the headline is for the ticked set together.
 * A failed or unpriced strategy is named above the tables and is NOT in the figure, so the need reads low until it runs (Simple Trader 4 / 5 need
   the NIFTY future, so ICICI logged in). Not counted at all: 30-Min Fakeout, ATM Straddle, EMA Confluence, Swing Momentum (share value or margin).
@@ -2065,7 +2065,7 @@ same RSI, target 60 %, cost at 20 %, 15 minutes after a loss. Both 09:30-14:45, 
   backtest's `exit_of`, a test). A buy-back is a LIMIT 1 % over the offer and retries until flat, with no price limit; it never buys more than the broker's net.
 * 📅 Events blocks it (group `scp`). In 🧪 Backtest and Combined; not in 💰 Capital (margin), ⚖ Compare, the evening check or 🧾 Brokers (the tab has its own accounts).
 * **/backtest group ⚡ 1-Min Scalping** (after 🌙, same day, the user): the two rows (`window.MSC_LIVE`, options `data-msc-row`, `MscLiveRow` fills the form). **The strategy's only place since 27 Dec, when the user had its
-  ⛏️ Mine entry removed**, and what /backtest opens on (set in backtest.js); engine, routes, form and Find Best Params stay. 🧩 Combined there = the live tab's 🧪 Backtest popup (`algoBacktestOpen('scp')`, from 27 May 2024): 1,632 trades, ₹6,63,206, DD ₹46.2 k. The Best Params popup (`MscCombined`) opens from **🧩 NIFTY + SENSEX** beside Recalculate on the board.
+  ⛏️ Mine entry removed** (and what /backtest opened on until 2027-01-02); engine, routes, form and Find Best Params stay. 🧩 Combined there = the live tab's 🧪 Backtest popup (`algoBacktestOpen('scp')`, from 27 May 2024): 1,632 trades, ₹6,63,206, DD ₹46.2 k. The Best Params popup (`MscCombined`) opens from **🧩 NIFTY + SENSEX** beside Recalculate on the board.
 * **Replayed on saved prices** (`tests/one_min_scalp_replay.py`, 44 days): 62 of 63 trades had the backtest's entry, option and reason. Points were lower: stops fill past their level. The other trade was an option without a price yet.
 * 1 lot each, 27 May 2024 → Dec 2026, out at 15:24, after brokerage: NIFTY 731 trades ₹2.99 L, DD ₹28.9 k; SENSEX 901, ₹3.64 L, DD ₹40.7 k. **No slippage in it**: with 0.5 % lost on each side the pair made ≈ ₹4.5 L instead of ₹7.1 L (at
   15:28). Chosen on those same days.
@@ -2101,7 +2101,7 @@ Tests: `tests/test_overnight_momentum_algo.py`, `tests/test_algo_overnight_page.
 The user asked for a backtest of SuperTrend on Renko bricks, read on the candlestick chart. `Backtest/renko_supertrend_engine.py` (pure), routes
 `POST /api/backtest/renko-supertrend{,/optimise}` (+2, inventory 745; polled on `/backtest/triple-supertrend/status/<id>`), params row
 `#renkoStParamsRow` (`rs*` ids), JS `runRenkoSt` / `runRsOptimise` / `renderRsBoard`, results in the multi-symbol ₹ view (`isWcb`). **Backtest only.** **The /backtest default
-selection 2026-12-20 → 24** (the user: "make this default"; the two `selected` options in `templates/backtest.html`, replacing 🧱 CPR Stack).
+selection 2026-12-20 → 24 and again since 2027-01-02** (the user: "make this default"; the two `selected` options in `templates/backtest.html`, replacing 🧱 CPR Stack).
 
 * **Bricks come from candle closes** (1 / 3 / 5 min), size = % of the PREVIOUS session's close (or points), two bricks to turn, running on across
   sessions. SuperTrend runs on the bricks. **Fills are the candle's close, never the brick's level** (what makes Renko-chart backtests look too good).
